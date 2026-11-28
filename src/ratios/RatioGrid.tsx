@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 
 export const monitorColumns = [ ["a", "Último A"], ["b", "Último B"], ["c", "Referencia C"], ["ratio", "Ratio / brecha"], ["daily", "Var. diaria"], ["updated", "Últ. valor"] ] as const;
-export const operationColumns = [ ["quantity", "Cant. abiertas A/B"], ["ratio", "Ratio entrada → actual"], ["realized", "Realizado"], ["pending", "Pendiente"], ["net", "Neto total"], ["updated", "Últ. valor"] ] as const;
+export const operationColumns = [ ["quantity", "Cant. abiertas A/B"], ["ratio", "Ratio / brecha"], ["realized", "Realizado"], ["pending", "Pendiente"], ["net", "Neto total"], ["updated", "Últ. valor"] ] as const;
 type Columns = readonly (readonly [string, string])[];
 export const storedGridColumns = (value: unknown, columns: Columns) => Array.isArray(value)
   ? columns.map(([id]) => id).filter(id => value.includes(id)) : columns.map(([id]) => id);

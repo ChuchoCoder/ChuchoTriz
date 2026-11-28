@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { applyDefaultWatch, bestBookPrice, DEFAULT_WATCH_PAIRS, resolveDefaultWatch, closeOperation, closeOperationByQuantity, partialCloseQuantities, correctOperation, counterpart, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, goalReached, invertWatchPair, isClosed, operationPnl, pairRatioLabel, parseGoal, validateBook, validateOperation, type RatioOperation, type TradingInstrument } from "./trading";
 import { calculateRatio, instrumentDetail, pairLabel } from "./model";
-import { canTradeReference, closeMetrics, closeOperationIndependently, currentSpread, isMonitorOnly, parseSpreadGoal, recordedCloses, remaining, reviseRecordedClose, spreadAt, spreadGoalReached, tradingBookSchema } from "./trading";
+import { canTradeReference, closeMetrics, closeOperationIndependently, currentSpread, dollarFuturePesoLeg, isMonitorOnly, parseSpreadGoal, recordedCloses, remaining, reviseRecordedClose, spreadAt, spreadGoalReached, tradingBookSchema } from "./trading";
 
 const instrument = (id: string, currency = "ARS"): TradingInstrument => ({ id, symbol: id, market: "bm", currency, settlement: "2", cfi: "ESXXXX", amountFactor: 1, quantityStep: 1, quantityUnit: "nominales" });
 const defaultInstrument = (symbol: string): TradingInstrument => symbol === "DLR/SPOT" ? { ...instrument("rx_DDF_DLR_SPOT"), symbol, market: "rx", settlement: "Referencia", cfi: "MRIXXX", monitorOnly: true } : instrument(symbol, symbol === "AL30D" ? "USD" : symbol === "AL30C" ? "EXT" : "ARS");
@@ -113,7 +113,11 @@ it("uses raw positive ratio targets and percentage minus one for equal currencie
   expect(parseGoal("1584,99", a, usd)).toBe(1584.99);
   expect(pairRatioLabel(1.065, a, b)).toMatch(/6,50/); expect(pairRatioLabel(1584.986387, a, usd)).toMatch(/1.584,99/);
   const o = operation(); o.targetRatio = 1; expect(goalInput(o)).toBe("0");
-  expect(goalReached(o, 1)).toBe(true); o.direction = -1; expect(goalReached(o, .9)).toBe(true);
+  expect(goalReached(o, 1)).toBe(true);
+  expect(goalReached(o, .9)).toBe(false);
+  o.direction = -1;
+  expect(goalReached(o, 1)).toBe(true);
+  expect(goalReached(o, 1.1)).toBe(false);
 });
 it("sizes same-currency B using entry prices, nominal factors and lots", () => {
   const a = instrument("A"), b = instrument("B");
@@ -282,14 +286,17 @@ it("can finish a historical position with one already closed leg and validates e
   expect(() => closeOperationByQuantity(o, 0, 50, [110, 45], "2025-12-31T13:00:00.000Z")).toThrow(/cierres/);
 });
 
-it("tracks a manually entered reference and two independent goals with a historical partial close", () => {
+it("tracks only the spread goal for a reference operation, including legacy A/B targets", () => {
   const o = operation(), c = defaultInstrument("DLR/SPOT"), goal = parseSpreadGoal("1", "below");
   o.reference = { instrument: c, entry: 195, divisor: 100, goal };
-  o.targetRatio = 2.1;
+  o.targetRatio = 1.9;
   expect(spreadAt(100, 50, o.reference.entry, o.reference.divisor)).toBeCloseTo(2 / 1.95);
   const quotes = { A: { last: 100 }, B: { last: 50 }, [c.id]: { last: 200 } };
   expect(spreadGoalReached(goal, currentSpread(o, quotes))).toBe(true);
-  expect(goalReached(o, currentRatio(o, quotes))).toBe(false);
+  const liveRatio = currentRatio(o, quotes);
+  expect(goalReached(o, liveRatio)).toBe(false);
+  expect(goalInput(o)).toBe("");
+  expect(goalReached({ ...o, reference: undefined }, liveRatio)).toBe(true);
   expect(spreadGoalReached(goal, currentSpread(o, { ...quotes, [c.id]: { last: 197 } }))).toBe(false);
   expect(currentSpread(o, { A: quotes.A, B: quotes.B })).toBeUndefined();
   expect(() => closeOperation(o, .25, [105, 50], exitAt)).toThrow(/precio de referencia C/);
@@ -323,6 +330,25 @@ it("allows a future only as the optional C leg and values and closes it in contr
   expect(isClosed(full)).toBe(true);
   expect(operationPnl(full, {})[0].gross).toBeCloseTo(250);
   expect(reviseRecordedClose(full, recordedCloses(full)[0].key, null)).toEqual(partial);
+});
+
+it("identifies the peso leg for DLR and keeps reversed spreads in pesos per dollar", () => {
+  const ars = instrument("AL30"), usd = instrument("AL30D", "USD");
+  const c: TradingInstrument = { ...instrument("DLR/DIC26"), market: "rx", settlement: "Futuro", cfi: "FXXXXX", quantityUnit: "contratos" };
+  expect(dollarFuturePesoLeg(ars, usd, c)).toBe(0);
+  expect(dollarFuturePesoLeg(usd, ars, c)).toBe(1);
+  expect(dollarFuturePesoLeg(ars, instrument("BMA"), c)).toBeUndefined();
+  expect(dollarFuturePesoLeg(ars, usd, { ...c, symbol: "RFX20/DIC26" })).toBeUndefined();
+  expect(spreadAt(50, 80000, 160000, 100, true)).toBe(1);
+  const o = operation();
+  o.reference = { instrument: c, divisor: 100, entry: 160000, invertPair: true };
+  expect(tradingBookSchema([], [o])).toBe(5);
+  expect(() => validateBook({ ...emptyBook(), schema: 4, operations: [o] })).toThrow(/esquema 5/);
+  expect(validateBook({ ...emptyBook(), schema: 5, operations: [o] }).operations[0].reference?.invertPair).toBe(true);
+  const quotes = { A: { last: 50 }, B: { last: 80000 }, [c.id]: { last: 160000 } };
+  expect(currentSpread(o, quotes)).toBe(1);
+  expect(currentSpread(o, { ...quotes, B: { last: 80_000, issue: "Desconectado" } })).toBeUndefined();
+  expect(closeMetrics(o, recordedCloses(closeOperation(o, .25, [50, 82000], exitAt, 160000))[0]).spread).toBe(1.025);
 });
 
 it("calculates a plain closing ratio from recorded prices rather than market prices", () => {

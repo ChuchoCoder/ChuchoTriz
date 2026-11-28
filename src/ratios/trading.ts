@@ -1,4 +1,4 @@
-import { calculateRatio, pairKey, ratioLabel, referenceCQuote, tickerKey, type RatioInstrument, type RatioReference } from "./model";
+import { pairKey, ratioLabel, tickerKey, type RatioInstrument, type RatioReference } from "./model";
 import { formatOptionInput } from "../optionsSimulator/format";
 
 export interface TradingInstrument extends RatioInstrument {
@@ -26,6 +26,7 @@ export interface OperationReference {
   instrument: TradingInstrument;
   divisor?: 100;
   entry: number;
+  invertPair?: true; // DLR configured with the peso leg in B. Keep older records in their stored orientation.
   goal?: { value: number; comparison: "above" | "below" };
 }
 export interface RatioOperation {
@@ -33,8 +34,9 @@ export interface RatioOperation {
   fx: number; // Retained for compatibility with historical records; sizing no longer converts currencies.
   targetRatio: number | null; legs: TradingLegs; reference?: OperationReference;
 }
-export interface TradingBook { schema: 1 | 2 | 3 | 4; revision: string; watchDefaults?: 1; watch: TradingPair[]; operations: RatioOperation[] }
+export interface TradingBook { schema: 1 | 2 | 3 | 4 | 5; revision: string; watchDefaults?: 1; watch: TradingPair[]; operations: RatioOperation[] }
 export function tradingBookSchema(watch: readonly TradingPair[], operations: readonly RatioOperation[] = []): TradingBook["schema"] {
+  if (operations.some(o => o.reference?.invertPair)) return 5;
   if (operations.some(o => o.reference)) return 4;
   return watch.some(p => p.cDivisor) ? 3 : watch.some(p => p.c) ? 2 : 1;
 }
@@ -54,6 +56,11 @@ export const isRateInstrument = (i: Pick<TradingInstrument, "cfi">) => i.cfi ===
 export const isMonitorOnly = (i: TradingInstrument) => isRateInstrument(i) || i.monitorOnly === true || i.id === "rx_DDF_DLR_SPOT";
 export const canTradeReference = (i: TradingInstrument) => i.market === "rx" && i.settlement === "Futuro" &&
   i.quantityUnit === "contratos" && (i.cfi === "FXXXSX" || i.cfi === "FXXXXX") && i.id !== "rx_DDF_DLR_SPOT";
+export function dollarFuturePesoLeg(a?: TradingInstrument, b?: TradingInstrument, c?: TradingInstrument): 0 | 1 | undefined {
+  if (!c || !canTradeReference(c) || c.currency !== "ARS" || !/^DLR\//i.test(c.symbol)) return;
+  if (a?.currency === "ARS" && (b?.currency === "USD" || b?.currency === "EXT")) return 0;
+  if (b?.currency === "ARS" && (a?.currency === "USD" || a?.currency === "EXT")) return 1;
+}
 export async function resolveDefaultWatch(search: (query: string) => Promise<TradingInstrument[]>) {
   const symbols = [...new Set(DEFAULT_WATCH_PAIRS.flat())], instruments = new Map<string, TradingInstrument>();
   await Promise.all(symbols.map(async symbol => {
@@ -98,7 +105,7 @@ export function defaultMarketRights(i: Pick<TradingInstrument, "cfi" | "market">
 }
 export const sameCurrency = (a: RatioInstrument, b: RatioInstrument) => !!a.currency && a.currency === b.currency;
 export const pairRatioLabel = (raw: number | undefined, a: RatioInstrument, b: RatioInstrument) => ratioLabel(raw, sameCurrency(a, b) ? "percent" : "number");
-export const goalInput = (o: RatioOperation): string => o.targetRatio === null ? "" : String(sameCurrency(o.legs[0].instrument, o.legs[1].instrument) ? Number(((o.targetRatio - 1) * 100).toFixed(10)) : o.targetRatio);
+export const goalInput = (o: RatioOperation): string => o.reference || o.targetRatio === null ? "" : String(sameCurrency(o.legs[0].instrument, o.legs[1].instrument) ? Number(((o.targetRatio - 1) * 100).toFixed(10)) : o.targetRatio);
 export function parseGoal(value: string, a: RatioInstrument, b: RatioInstrument): number | null {
   if (value.trim() === "") return null;
   const n = Number(value.replace(",", ".")), raw = sameCurrency(a, b) ? 1 + n / 100 : n;
@@ -112,13 +119,14 @@ export function parseSpreadGoal(value: string, comparison: "above" | "below"): O
   return { value: raw, comparison };
 }
 export const spreadGoalInput = (goal: OperationReference["goal"]) => goal ? String(Number(((goal.value - 1) * 100).toFixed(10))) : "";
+export const goalComparison = (direction: RatioOperation["direction"]): "above" | "below" => direction === 1 ? "above" : "below";
 export function spreadGoalReached(goal: OperationReference["goal"], spread?: number) {
   if (!goal || !positive(spread)) return false;
   const delta = spread - goal.value;
   return Math.abs(delta) <= 2 * Number.EPSILON * Math.max(spread, goal.value) ||
     (goal.comparison === "above" ? delta > 0 : delta < 0);
 }
-export const goalReached = (o: RatioOperation, raw: number | undefined) => o.targetRatio !== null && positive(raw) && (o.direction === 1 ? raw >= o.targetRatio : raw <= o.targetRatio);
+export const goalReached = (o: RatioOperation, raw: number | undefined) => !o.reference && o.targetRatio !== null && positive(raw) && (goalComparison(o.direction) === "above" ? raw >= o.targetRatio : raw <= o.targetRatio);
 export const closedQuantity = (l: TradingLeg) => l.exits.reduce((n, e) => n + e.quantity, 0);
 export const remaining = (l: TradingLeg) => l.quantity - closedQuantity(l);
 export const isClosed = (o: RatioOperation) => o.legs.every(l => remaining(l) === 0);
@@ -135,6 +143,7 @@ export function validateOperation(o: RatioOperation): void {
   const reference = o.reference, future = o.legs[2];
   if (reference !== undefined && (!validInstrument(reference?.instrument) || !positive(reference.entry) ||
     reference.divisor !== undefined && reference.divisor !== 100 ||
+    reference.invertPair !== undefined && reference.invertPair !== true ||
     reference.goal !== undefined && (!positive(reference.goal?.value) || !["above", "below"].includes(reference.goal.comparison)))) {
     throw Error("Revisá el precio y el objetivo de la referencia C.");
   }
@@ -374,20 +383,25 @@ export function currentRatio(o: RatioOperation, quotes: Record<string, TradingQu
   const a = quotes[o.legs[0].instrument.id], b = quotes[o.legs[1].instrument.id];
   return !a?.issue && !b?.issue && positive(a?.last) && positive(b?.last) ? a.last / b.last : undefined;
 }
-export function spreadAt(priceA?: number, priceB?: number, priceC?: number, divisor?: 100) {
+export function spreadAt(priceA?: number, priceB?: number, priceC?: number, divisor?: 100, invertPair?: true) {
   if (!positive(priceA) || !positive(priceB) || !positive(priceC)) return undefined;
-  return calculateRatio({ last: priceA }, { last: priceB }, { last: priceC / (divisor ?? 1) }).ratio;
+  const base = invertPair ? priceB / priceA : priceA / priceB;
+  const reference = priceC / (divisor ?? 1);
+  const ratio = base / reference;
+  return finite(ratio) && finite(base - reference) ? ratio : undefined;
 }
 export function currentSpread(o: RatioOperation, quotes: Record<string, TradingQuote>): number | undefined {
   if (!o.reference) return;
-  const c = referenceCQuote(quotes, { c: o.reference.instrument, cDivisor: o.reference.divisor });
-  return calculateRatio(quotes[o.legs[0].instrument.id], quotes[o.legs[1].instrument.id], c).ratio;
+  const c = quotes[o.reference.instrument.id];
+  const a = quotes[o.legs[0].instrument.id], b = quotes[o.legs[1].instrument.id];
+  if (a?.issue || b?.issue || c?.issue) return;
+  return spreadAt(a?.last, b?.last, c?.last, o.reference.divisor, o.reference.invertPair);
 }
 export function closeMetrics(o: RatioOperation, close: RecordedClose) {
   const a = close.entries.find(entry => entry.leg === 0)?.price, b = close.entries.find(entry => entry.leg === 1)?.price;
   const priceC = close.entries.find(entry => entry.leg === 2)?.price ?? close.entries.find(entry => entry.referencePrice !== undefined)?.referencePrice;
   const ratio = positive(a) && positive(b) ? a / b : undefined;
-  return { priceC, ratio: positive(ratio) ? ratio : undefined, spread: spreadAt(a, b, priceC, o.reference?.divisor) };
+  return { priceC, ratio: positive(ratio) ? ratio : undefined, spread: spreadAt(a, b, priceC, o.reference?.divisor, o.reference?.invertPair) };
 }
 export function dailyPriceChange(quote?: TradingQuote): number | undefined {
   if (quote?.issue || !positive(quote?.last) || !positive(quote?.reference)) return;
@@ -408,7 +422,7 @@ export function validInstrument(value: unknown): value is TradingInstrument {
 export function validateBook(value: unknown): TradingBook {
   if (!value || typeof value !== "object") throw Error("Registro de ratios inválido; no se reemplazó el guardado.");
   const b = value as TradingBook;
-  if (![1, 2, 3, 4].includes(b.schema) || b.watchDefaults !== undefined && b.watchDefaults !== 1 || typeof b.revision !== "string" || b.revision.length > 80 || !Array.isArray(b.watch) || b.watch.length > MAX_WATCH ||
+  if (![1, 2, 3, 4, 5].includes(b.schema) || b.watchDefaults !== undefined && b.watchDefaults !== 1 || typeof b.revision !== "string" || b.revision.length > 80 || !Array.isArray(b.watch) || b.watch.length > MAX_WATCH ||
     !Array.isArray(b.operations) || b.operations.length > MAX_OPERATIONS || new Set(b.operations.map(o => o?.id)).size !== b.operations.length ||
     new Set(b.watch.map(p => p?.id)).size !== b.watch.length ||
     b.watch.some(p => !text(p?.id) || !validInstrument(p.a) || !validInstrument(p.b) || p.a.id === p.b.id ||
@@ -416,5 +430,6 @@ export function validateBook(value: unknown): TradingBook {
       p.cDivisor !== undefined && (b.schema < 3 || !p.c || p.cDivisor !== 100)) ||
     new Set(b.watch.map(pairKey)).size !== b.watch.length) throw Error("Registro de ratios inválido; no se reemplazó el guardado.");
   if (b.schema < 4 && b.operations.some(o => o?.reference !== undefined)) throw Error("El registro de ratios con referencia C necesita el esquema 4.");
+  if (b.schema < 5 && b.operations.some(o => o?.reference?.invertPair !== undefined)) throw Error("El registro con brecha B/A necesita el esquema 5.");
   b.operations.forEach(validateOperation); return b;
 }

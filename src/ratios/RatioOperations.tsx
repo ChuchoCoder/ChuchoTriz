@@ -12,7 +12,7 @@ import { numeric } from "../optionsSimulator/model";
 import { useRatioMarket } from "./tradingMarket";
 import { readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
 import { applyDefaultWatch, bestBookPrice, closeOperation, closeOperationByQuantity, closeOperationIndependently, needsCloseReference, partialCloseQuantities, validateIndependentClose, closedQuantity, correctOperation, counterpart, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, invertWatchPair, isMonitorOnly, isRateInstrument, resolveDefaultWatch,
-  canTradeReference, closeMetrics, currentSpread, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, sameCurrency,
+  canTradeReference, closeMetrics, currentSpread, dollarFuturePesoLeg, goalComparison, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, sameCurrency,
   parseSpreadGoal, recordedCloses, reviseRecordedClose, spreadAt, spreadGoalInput, spreadGoalReached, tradingLegNames, validateBook, validateOperation, type CloseCorrection, type OperationReference, type TradingLegIndex, type RatioOperation, type TradingBook, type TradingInstrument, type TradingLeg, type TradingPair, type TradingQuote } from "./trading";
 import styles from "./RatioOperations.css?inline";
 import { installToolStyles } from "../toolStyles";
@@ -34,13 +34,13 @@ interface Draft {
   explicitDate?: boolean;
 }
 interface ReferenceDraft {
-  instrument: TradingInstrument; divisor?: 100; price: string; copiedPrice?: boolean; goal: string; comparison: "above" | "below";
-  future: boolean; side: 1 | -1; quantity: string; factor: string; step: string; ddmm: string;
+  instrument: TradingInstrument; divisor?: 100; price: string; copiedPrice?: boolean; goal: string;
+  future: boolean; manualSide?: TradingLeg["side"]; quantity: string; factor: string; step: string; ddmm: string;
 }
 function referenceDraft(instrument: TradingInstrument, divisor?: 100, saved?: OperationReference, future?: TradingLeg): ReferenceDraft {
   return {
     instrument, divisor, price: saved ? formatOptionInput(saved.entry, 21) : "", goal: spreadGoalInput(saved?.goal),
-    comparison: saved?.goal?.comparison ?? "below", future: !!future, side: future?.side ?? 1,
+    future: !!future, manualSide: future?.side,
     quantity: future ? String(future.quantity) : "", factor: future ? formatOptionInput(future.factor, 21) : "",
     step: String(future?.step ?? 1), ddmm: future ? formatOptionInput(future.ddmm, 21) : "",
   };
@@ -48,6 +48,7 @@ function referenceDraft(instrument: TradingInstrument, divisor?: 100, saved?: Op
 const dateInput = (iso = new Date().toISOString()) => new Date(iso).toLocaleString("sv-SE", { timeZone: "America/Argentina/Buenos_Aires" }).slice(0, 16).replace(" ", "T");
 const emptyDraft = (): Draft => ({ pa: "", pb: "", qa: "100", fa: "", fb: "", sa: "1", sb: "1", ddmma: "", ddmmb: "", commission: "0", target: "", at: dateInput(), direction: 1, sourceA: "last", sourceB: "last" });
 const input = (n?: number) => n === undefined ? "" : formatOptionInput(n);
+const comparisonSymbol = (comparison: ReturnType<typeof goalComparison>) => comparison === "above" ? "≥" : "≤";
 function withMarketEntry(previous: Draft, change: Partial<Draft>, copiedC = false): Draft {
   const next = { ...previous, ...change };
   if (!next.reference || previous.explicitDate || !(change.pa || change.pb || copiedC)) return next;
@@ -78,7 +79,10 @@ const positiveInput = (value: string) => {
   const number = Number(value);
   return number > 0 && Number.isFinite(number);
 };
-const operationPair = (o: RatioOperation) => ({ a: o.legs[0].instrument, b: o.legs[1].instrument, c: o.reference?.instrument, cDivisor: o.reference?.divisor });
+const operationPair = (o: RatioOperation) => {
+  const [a, b] = o.reference?.invertPair ? [o.legs[1], o.legs[0]] : o.legs;
+  return { a: a.instrument, b: b.instrument, c: o.reference?.instrument, cDivisor: o.reference?.divisor };
+};
 function lastPairedCloseMetrics(o: RatioOperation) {
   const closes = recordedCloses(o), latest = closes.find(close => close.entries.some(e => e.leg === 0) && close.entries.some(e => e.leg === 1));
   if (!latest) return undefined;
@@ -86,8 +90,11 @@ function lastPairedCloseMetrics(o: RatioOperation) {
   const last = closes.findLast(close => close.at === latest.at && close.entries.some(e => e.leg === 0) && close.entries.some(e => e.leg === 1)) ?? latest;
   return { at: last.at, ...closeMetrics(o, last) };
 }
-const operationQuoteTime = (o: RatioOperation, quotes: Record<string, TradingQuote>) =>
-  isClosed(o) ? undefined : ratioUpdatedAt(quotes[o.legs[0].instrument.id], quotes[o.legs[1].instrument.id], referenceCQuote(quotes, operationPair(o)));
+const operationQuoteTime = (o: RatioOperation, quotes: Record<string, TradingQuote>) => {
+  if (isClosed(o)) return;
+  const pair = operationPair(o);
+  return ratioUpdatedAt(quotes[pair.a.id], quotes[pair.b.id], referenceCQuote(quotes, pair));
+};
 const operationStatus = (o: RatioOperation) => isClosed(o) ? "Cerrada" : o.legs.some(l => l.exits.length) ? "Parcial" : "Abierta";
 const dailyLabel = (n: number) => n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" }) + "%";
 
@@ -301,13 +308,27 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const pa = numeric(draft.pa), pb = numeric(draft.pb), qa = numeric(draft.qa), fa = numeric(draft.fa), fb = numeric(draft.fb), sa = numeric(draft.sa), sb = numeric(draft.sb);
   const mixed = draft.a && draft.b && !sameCurrency(draft.a, draft.b);
   const qb = mixed && draft.preservedB !== undefined ? draft.preservedB : draft.a && draft.b ? counterpart(qa, pa, pb, fa, fb, sb, draft.a, draft.b) : NaN;
-  const marketRatio = !edit && draft.a && draft.b ? calculateRatio(quotes[draft.a.id], quotes[draft.b.id]) : undefined;
-  const formRatio = edit && pa > 0 && pb > 0 ? pa / pb : marketRatio?.ratio;
-  const formRatioLabel = edit ? "Ratio de apertura" : "Ratio de mercado A/B";
   const ref = draft.reference;
+  const sideB = draft.direction === 1 ? -1 : 1;
+  const sameEditedPair = !!edited && edited.legs[0].instrument.id === draft.a?.id && edited.legs[1].instrument.id === draft.b?.id;
+  const pesoLeg = dollarFuturePesoLeg(draft.a, draft.b, ref?.instrument);
+  const inferredSideC = pesoLeg === 0 ? sideB : pesoLeg === 1 ? draft.direction : undefined;
+  const savedSideC = sameEditedPair && edited?.direction === draft.direction ? edited.legs[2]?.side : undefined;
+  const sideC = inferredSideC === undefined ? ref?.manualSide : savedSideC ?? inferredSideC;
+  const invertSpread = (sameEditedPair ? edited?.reference?.invertPair : pesoLeg === 1) || undefined;
+  const directionComparison = goalComparison(invertSpread ? sideB : draft.direction);
+  const previousSpreadGoal = edited?.reference?.goal;
+  const unchangedSpreadGoal = previousSpreadGoal && sameEditedPair && edited?.direction === draft.direction &&
+    ref?.goal.trim() && Number(ref.goal) === Number(spreadGoalInput(previousSpreadGoal))
+    ? previousSpreadGoal : undefined;
+  const spreadComparison = unchangedSpreadGoal?.comparison ?? directionComparison;
   const openReferenceQuote = ref && quotes[ref.instrument.id];
-  const marketSpread = ref && draft.a && draft.b
-    ? calculateRatio(quotes[draft.a.id], quotes[draft.b.id], referenceCQuote(quotes, { c: ref.instrument, cDivisor: ref.divisor })).ratio : undefined;
+  const marketA = invertSpread ? draft.b : draft.a, marketB = invertSpread ? draft.a : draft.b;
+  const marketRatio = (!edit || ref) && marketA && marketB
+    ? calculateRatio(quotes[marketA.id], quotes[marketB.id], ref && referenceCQuote(quotes, { c: ref.instrument, cDivisor: ref.divisor }))
+    : undefined;
+  const formRatio = edit && !ref && pa > 0 && pb > 0 ? pa / pb : marketRatio?.ratio;
+  const formRatioLabel = ref ? "Brecha de mercado" : edit ? "Ratio de apertura" : "Ratio de mercado A/B";
   function changeReference(change: Partial<ReferenceDraft>) {
     setDraft(previous => {
       if (!previous.reference) return previous;
@@ -348,21 +369,21 @@ export default function RatioOperations({ active }: { active: boolean }) {
     const a = draft.a, b = draft.b;
     if (!a || !b) { setIssue("Seleccioná ambos instrumentos, con coincidencia exacta o desde el catálogo."); return; }
     try {
-      const targetRatio = edited && draft.target === goalInput(edited) ? edited.targetRatio : parseGoal(draft.target, a, b);
+      const targetRatio = ref ? null : edited && draft.target === goalInput(edited) ? edited.targetRatio : parseGoal(draft.target, a, b);
       const openedAt = edited && draft.at === dateInput(edited.openedAt) ? edited.openedAt : new Date(draft.at + ":00-03:00").toISOString();
-      const makeLeg = (instrument: TradingInstrument, i: number): TradingLeg => ({ instrument, side: (i === 0 ? draft.direction : -draft.direction) as 1 | -1,
+      const makeLeg = (instrument: TradingInstrument, i: number): TradingLeg => ({ instrument, side: i === 0 ? draft.direction : sideB,
         quantity: i === 0 ? qa : qb, entry: i === 0 ? pa : pb, factor: i === 0 ? fa : fb, step: i === 0 ? sa : sb, ddmm: numeric(i === 0 ? draft.ddmma : draft.ddmmb), exits: [] });
       let next: RatioOperation = { id: edit?.id ?? crypto.randomUUID(), openedAt, direction: draft.direction, commission: numeric(draft.commission), fx: edited?.fx ?? 1,
         targetRatio, legs: [makeLeg(a, 0), makeLeg(b, 1)] };
       if (ref) {
         if (!positiveInput(ref.price)) throw Error("Ingresá el precio de C al momento de la apertura.");
-        const goal = edited?.reference?.goal;
-        const savedGoal = goal && ref.goal === spreadGoalInput(goal) && ref.comparison === goal.comparison ? goal : parseSpreadGoal(ref.goal, ref.comparison);
-        next.reference = { instrument: ref.instrument, divisor: ref.divisor, entry: Number(ref.price), goal: savedGoal };
+        const savedGoal = unchangedSpreadGoal ?? parseSpreadGoal(ref.goal, spreadComparison);
+        next.reference = { instrument: ref.instrument, divisor: ref.divisor, entry: Number(ref.price), invertPair: invertSpread, goal: savedGoal };
         if (ref.future) {
+          if (sideC === undefined) throw Error("Elegí el sentido de la pata C.");
           if (ref.ddmm.trim() === "") throw Error("Ingresá los DDMM del contrato C, o 0 si no corresponden.");
           next.legs = [next.legs[0], next.legs[1], {
-            instrument: ref.instrument, side: ref.side, quantity: Number(ref.quantity), entry: next.reference.entry,
+            instrument: ref.instrument, side: sideC, quantity: Number(ref.quantity), entry: next.reference.entry,
             factor: Number(ref.factor), step: Number(ref.step), ddmm: Number(ref.ddmm), exits: [],
           }];
         }
@@ -467,45 +488,48 @@ export default function RatioOperations({ active }: { active: boolean }) {
   }
   const pnlLines = (o: RatioOperation, field: "realized" | "pending" | "net" | "gross" | "commission" | "ddmm") => operationPnl(o, quotes).map(p =>
     <span key={p.currency} className={field === "commission" || field === "ddmm" ? "" : signed(p[field])} title={p.issue}>{money(p[field], p.currency)}</span>);
-  function operationMetrics(o: RatioOperation) {
-    const closed = isClosed(o), closing = closedMetrics.get(o.id);
-    const ratio = closed ? closing?.ratio : currentRatio(o, quotes);
-    const spread = closed ? closing?.spread : currentSpread(o, quotes);
-    return { closed, closing, ratio, spread, ratioReached: !closed && goalReached(o, ratio),
-      spreadReached: !closed && spreadGoalReached(o.reference?.goal, spread) };
+  function operationValue(o: RatioOperation, closed = isClosed(o)) {
+    if (closed) {
+      const closing = closedMetrics.get(o.id);
+      return o.reference ? closing?.spread : closing?.ratio;
+    }
+    return o.reference ? currentSpread(o, quotes) : currentRatio(o, quotes);
   }
-  function operationGoals(o: RatioOperation, metrics: ReturnType<typeof operationMetrics>, compact = false) {
+  function operationSummary(o: RatioOperation, compact = false) {
+    const closed = isClosed(o), value = operationValue(o, closed);
+    const [a, b] = o.legs, reference = o.reference;
     const Tag = compact ? "small" : "p";
-    const goal = o.reference?.goal;
-    const [a, b] = o.legs;
-    const ratioText = o.targetRatio === null ? "Sin objetivo de ratio"
-      : `Objetivo${o.reference ? " A/B" : ""}: ${pairRatioLabel(o.targetRatio, a.instrument, b.instrument)}${metrics.closed ? "" : metrics.ratioReached ? " · alcanzado" : " · pendiente"}`;
-    const spreadStatus = metrics.closed ? "" : metrics.spread === undefined ? " · sin cotización" : metrics.spreadReached ? " · alcanzado" : " · pendiente";
+    const closing = closed ? closedMetrics.get(o.id) : undefined;
+    const when = tradeLabel(closing ? Date.parse(closing.at) : undefined);
+    if (reference) {
+      const start = spreadAt(a.entry, b.entry, reference.entry, reference.divisor, reference.invertPair);
+      const goal = reference.goal;
+      const reached = !closed && spreadGoalReached(goal, value);
+      const status = closed ? "" : value === undefined ? " · sin cotización" : reached ? " · alcanzado" : " · pendiente";
+      return <>
+        <span title={closed ? `Brecha de entrada y último cierre con ambas patas · ${when}` : "Brecha de entrada y actual"}>{!compact && "Brecha · "}{ratioLabel(start, "percent")} → {ratioLabel(value, "percent")}</span>
+        <Tag className={reached ? "ro-up" : ""}>{goal ? `Objetivo de brecha ${comparisonSymbol(goal.comparison)} ${ratioLabel(goal.value, "percent")}${status}` : "Sin objetivo de brecha"}</Tag>
+      </>;
+    }
+    const reached = !closed && goalReached(o, value);
+    const status = closed ? "" : reached ? " · alcanzado" : " · pendiente";
     return <>
-      <Tag className={metrics.ratioReached ? "ro-up" : ""}>{ratioText}</Tag>
-      {goal && <Tag className={metrics.spreadReached ? "ro-up" : ""}>Objetivo de brecha {goal.comparison === "above" ? "≥" : "≤"} {ratioLabel(goal.value, "percent")}{spreadStatus}</Tag>}
+      <span title={closed ? `A/B de entrada y último cierre con ambas patas · ${when}` : "A/B de entrada y actual"}>{pairRatioLabel(a.entry / b.entry, a.instrument, b.instrument)} → {pairRatioLabel(value, a.instrument, b.instrument)}</span>
+      <Tag className={reached ? "ro-up" : ""} title={compact && o.targetRatio !== null ? "Objetivo de ratio" : undefined}>{o.targetRatio === null ? "Sin objetivo de ratio" : `${compact ? "" : "Objetivo "}${comparisonSymbol(goalComparison(o.direction))} ${pairRatioLabel(o.targetRatio, a.instrument, b.instrument)}${status}`}</Tag>
     </>;
   }
-  function ratioSummary(o: RatioOperation, { closed, closing, ratio, spread }: ReturnType<typeof operationMetrics>) {
-    const [a, b] = o.legs;
-    const reference = o.reference;
-    return <>
-      <span title={closed ? `A/B de entrada y último cierre con ambas patas · ${tradeLabel(closing ? Date.parse(closing.at) : undefined)}` : "A/B de entrada y actual"}>{pairRatioLabel(a.entry / b.entry, a.instrument, b.instrument)} → {pairRatioLabel(ratio, a.instrument, b.instrument)}</span>
-      {reference && <small>Brecha {closed ? "de entrada → último cierre A/B" : "de entrada → actual"} · {ratioLabel(spreadAt(a.entry, b.entry, reference.entry, reference.divisor), "percent")} → {ratioLabel(spread, "percent")}</small>}
-    </>;
-  }
-  const selectedMetrics = op && operationMetrics(op);
   const selectedPnl = op ? operationPnl(op, quotes) : [];
   const bothPairedLegsOpen = op && remaining(op.legs[0]) > 0 && remaining(op.legs[1]) > 0;
   const shownRatio = (raw: number | undefined, percent: boolean) => raw === undefined ? undefined : percent ? (raw - 1) * 100 : raw;
   const monitorRows = projectGrid(book.watch, "watch", monitorSort, (pair, column) => {
     if (column === "pair") return pairLabel(pair);
     const a = quotes[pair.a.id], b = quotes[pair.b.id], c = referenceCQuote(quotes, pair);
-    if (column === "updated") return ratioUpdatedAt(a, b, c);
+    const reverse = dollarFuturePesoLeg(pair.a, pair.b, pair.c) === 1;
+    if (column === "updated") return reverse ? ratioUpdatedAt(b, a, c) : ratioUpdatedAt(a, b, c);
     if (column === "a") return a?.issue ? undefined : a?.last;
     if (column === "b") return b?.issue ? undefined : b?.last;
     if (column === "c") return c?.issue ? undefined : c?.last;
-    const result = calculateRatio(a, b, c);
+    const result = reverse ? calculateRatio(b, a, c) : calculateRatio(a, b, c);
     return column === "daily" ? result.change : shownRatio(result.ratio, !!pair.c || sameCurrency(pair.a, pair.b));
   });
   const pnlCurrencies = [...new Set(book.operations.flatMap(o => o.legs.map(l => l.instrument.currency)))].sort();
@@ -517,8 +541,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
     const [a, b] = operation.legs;
     if (column === "updated") return operationQuoteTime(operation, quotes);
     if (column === "ratio") {
-      const value = isClosed(operation) ? closedMetrics.get(operation.id)?.ratio : currentRatio(operation, quotes);
-      return shownRatio(value, sameCurrency(a.instrument, b.instrument));
+      return shownRatio(operationValue(operation), !!operation.reference || sameCurrency(a.instrument, b.instrument));
     }
     if (column === "realized" || column === "pending" || column === "net") return operationPnl(operation, quotes).find(p => p.currency === sortCurrency)?.[column];
     return undefined;
@@ -602,17 +625,21 @@ export default function RatioOperations({ active }: { active: boolean }) {
         const rate = isRateInstrument(p.a) || isRateInstrument(p.b);
         const monitorOnly = isMonitorOnly(p.a) || isMonitorOnly(p.b);
         const a = quotes[p.a.id], b = quotes[p.b.id], c = referenceCQuote(quotes, p);
-        const result = calculateRatio(a, b, c), reference = referenceCFormula(p.cDivisor), updatedAt = ratioUpdatedAt(a, b, c);
-        return <tr key={p.id} data-row-id={p.id} {...rowDrop("watch", p.id)} className={dropTarget === `watch:${p.id}` ? "ro-drop-target" : gridDrag?.from === p.id ? "ro-dragging" : undefined}><td><div className="ro-pair-cell">{rowHandle("watch", p.id, `par ${label}`, monitorRowIds)}<div><strong title={`${p.a.symbol}/${p.b.symbol}`}>{label}</strong><small>{currencyLabel(p.a.currency)} / {currencyLabel(p.b.currency)}{p.c ? ` · brecha (A/B ÷ ${reference} − 1) × 100` : rate ? " · tasas TNA" : ""}</small></div></div></td>
+        const reverse = dollarFuturePesoLeg(p.a, p.b, p.c) === 1;
+        const [ratioA, ratioB] = reverse ? [b, a] : [a, b];
+        const formula = reverse ? "B/A" : "A/B";
+        const chartPair = reverse ? { ...p, a: p.b, b: p.a } : p;
+        const result = calculateRatio(ratioA, ratioB, c), reference = referenceCFormula(p.cDivisor), updatedAt = ratioUpdatedAt(ratioA, ratioB, c);
+        return <tr key={p.id} data-row-id={p.id} {...rowDrop("watch", p.id)} className={dropTarget === `watch:${p.id}` ? "ro-drop-target" : gridDrag?.from === p.id ? "ro-dragging" : undefined}><td><div className="ro-pair-cell">{rowHandle("watch", p.id, `par ${label}`, monitorRowIds)}<div><strong title={`${p.a.symbol}/${p.b.symbol}`}>{label}</strong><small>{currencyLabel(p.a.currency)} / {currencyLabel(p.b.currency)}{p.c ? ` · brecha (${formula} ÷ ${reference} − 1) × 100` : rate ? " · tasas TNA" : ""}</small></div></div></td>
           {showMonitor("a") && <td title={`Última operación A: ${tradeLabel(a?.tradedAt)}`}><OptionQuoteValue key={p.a.id} value={a?.issue ? undefined : a?.last} formatValue={n => numberLabel(n) + (isRateInstrument(p.a) ? "% TNA" : "")} /></td>}
           {showMonitor("b") && <td title={`Última operación B: ${tradeLabel(b?.tradedAt)}`}><OptionQuoteValue key={p.b.id} value={b?.issue ? undefined : b?.last} formatValue={n => numberLabel(n) + (isRateInstrument(p.b) ? "% TNA" : "")} /></td>}
           {showMonitor("c") && hasReference && <td title={p.c ? `${p.c.symbol}${p.cDivisor ? ` ÷ ${p.cDivisor}` : ""} · ${tradeLabel(c?.tradedAt)}` : undefined}>{p.c ? <OptionQuoteValue key={p.c.id} value={c?.issue ? undefined : c?.last} formatValue={numberLabel} /> : "—"}</td>}
-          {showMonitor("ratio") && <td className="ro-ratio" title={result.issue || (p.c ? `((A/B) ÷ ${reference} − 1) × 100. Diferencia absoluta |A/B − ${reference}| entre paréntesis.` : undefined)}><OptionQuoteValue key={pairKey(p)} value={result.ratio} formatValue={n => p.c ? ratioLabel(n, "percent", result.absoluteDifference) : pairRatioLabel(n, p.a, p.b)} /></td>}
+          {showMonitor("ratio") && <td className="ro-ratio" title={result.issue || (p.c ? `((${formula}) ÷ ${reference} − 1) × 100. Diferencia absoluta |${formula} − ${reference}| entre paréntesis.` : undefined)}><OptionQuoteValue key={pairKey(p)} value={result.ratio} formatValue={n => p.c ? ratioLabel(n, "percent", result.absoluteDifference) : pairRatioLabel(n, p.a, p.b)} /></td>}
           {showMonitor("daily") && <td className={`ro-daily ${signed(result.change)}`} title={result.referenceIssue || result.issue || "(Ratio actual / ratio de referencia diaria − 1) × 100"}>{result.change === undefined ? "—" : dailyLabel(result.change)}</td>}
           {showMonitor("updated") && <td className="ro-updated" title={`Hora de mercado del último precio de A/B${p.c ? "/C" : ""}: ${tradeLabel(updatedAt)}`}>{ratioTimeLabel(updatedAt)}</td>}
           <td><div className="ro-actions">
-            <RatioChartLink pair={p} />
-            {p.c && <IntradayChartButton pair={p} />}
+            <RatioChartLink pair={chartPair} />
+            {p.c && <IntradayChartButton pair={chartPair} />}
             <button type="button" className="ro-monitor-operation" disabled={!available || monitorOnly} title={monitorOnly ? "A y B deben admitir el registro de una posición." : undefined} onClick={() => begin(p)}>{monitorOnly ? "Sólo monitor" : "Abrir operación"}</button>
             <button type="button" disabled={!available || !!p.c} aria-label={`Invertir ${label}`} title={p.c ? "Comparación (A/B)/C; agregá otra fórmula para cambiar el sentido" : "Invertir A/B"} onClick={() => void commit(base => invertWatchPair(base, p.id))}>⇄</button>
             <button type="button" disabled={!available} aria-label={`Quitar par ${label}`} onClick={() => void commit(base => ({ ...base, watch: base.watch.filter(x => x.id !== p.id) }))}>×</button>
@@ -623,8 +650,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
     {view === "opening" && <form aria-label={edit ? "Editar operación de ratio" : "Abrir operación de ratio"} onSubmit={e => { e.preventDefault(); void saveEntry(); }}>
       {edit && <p className="ro-notice">Las cantidades son totales de apertura. Los cierres registrados se conservan; corregir precios o gastos recalcula el resultado.</p>}
       <div className={ref ? "ro-entry-grid ro-entry-grid-with-reference" : "ro-entry-grid"}><div className="ro-direction"><button type="button" aria-pressed={draft.direction === 1} disabled={!available || partiallyClosed} onClick={() => selectDirection(1)}>Long {draft.a?.symbol || "A"} / Short {draft.b?.symbol || "B"}</button>
-        <div className="ro-opening-ratio" title={edit ? undefined : marketRatio?.issue || "Calculado con el último precio de A y de B, igual que en el Monitor."}>
-          <small>{formRatioLabel}</small><output aria-label={formRatioLabel} aria-live={edit ? undefined : "off"}>{draft.a && draft.b ? pairRatioLabel(formRatio, draft.a, draft.b) : "—"}</output>
+        <div className="ro-opening-ratio" title={marketRatio && (marketRatio.issue || (ref ? "Calculada con los últimos precios de A, B y C." : "Calculado con los últimos precios de A y B."))}>
+          <small>{formRatioLabel}</small><output aria-label={formRatioLabel} aria-live={ref || !edit ? "off" : undefined}>{ref ? ratioLabel(formRatio, "percent") : draft.a && draft.b ? pairRatioLabel(formRatio, draft.a, draft.b) : "—"}</output>
         </div>
         <button type="button" aria-pressed={draft.direction === -1} disabled={!available || partiallyClosed} onClick={() => selectDirection(-1)}>Long {draft.b?.symbol || "B"} / Short {draft.a?.symbol || "A"}</button></div>
         {leg("a")}{leg("b")}
@@ -637,27 +664,23 @@ export default function RatioOperations({ active }: { active: boolean }) {
               onClick={() => changeReference({ price: formatOptionInput(openReferenceQuote!.last!, 21), copiedPrice: true })}>Usar último C · {numberLabel(openReferenceQuote?.last)}</button>
           </div>
           {(draft.explicitDate || ref.divisor) && <small>{draft.explicitDate ? "Ingresá los precios de la fecha elegida. " : ""}{ref.divisor ? "C se ingresa antes de dividir por 100." : ""}</small>}
-          <dl className="ro-reference-spreads">
-            <div><dt>Brecha de entrada</dt><dd><output>{ratioLabel(spreadAt(pa, pb, Number(ref.price), ref.divisor), "percent")}</output></dd></div>
-            <div><dt>Brecha de mercado</dt><dd><output>{ratioLabel(marketSpread, "percent")}</output></dd></div>
+          <dl className="ro-reference-spread">
+            <dt>Brecha de entrada{invertSpread && " · B/A vs C"}</dt><dd><output>{ratioLabel(spreadAt(pa, pb, Number(ref.price), ref.divisor, invertSpread), "percent")}</output></dd>
           </dl>
-          <div className="ro-close-fields">
-            <label>Objetivo de brecha (%)<input type="number" step="any" value={ref.goal} disabled={!available}
-              onChange={e => changeReference({ goal: e.target.value })} /></label>
-            <label>Condición de brecha<select aria-label="Condición de brecha" value={ref.comparison} disabled={!available}
-              onChange={e => changeReference({ comparison: e.target.value === "above" ? "above" : "below" })}>
-              <option value="below">Menor o igual (≤)</option><option value="above">Mayor o igual (≥)</option>
-            </select></label>
-          </div>
+          <label>Objetivo de brecha para el desarme (%)<input type="number" step="any" value={ref.goal} disabled={!available} aria-describedby="ro-spread-goal-condition"
+            onChange={e => changeReference({ goal: e.target.value })} /></label>
+          <small id="ro-spread-goal-condition">{spreadComparison !== directionComparison ? "Condición guardada" : "Según el sentido A/B"} · Brecha {comparisonSymbol(spreadComparison)} objetivo</small>
           {canTradeReference(ref.instrument) && <div className="ro-close-leg">
             <label className="ro-compare"><input type="checkbox" checked={ref.future} disabled={!available || partiallyClosed}
               onChange={e => changeReference({ future: e.target.checked })} />Registrar C como tercera pata</label>
             {ref.future && <>
-              <div className="ro-close-fields">
-                <label>Sentido C<select aria-label="Sentido C" value={ref.side} disabled={!available || partiallyClosed}
-                  onChange={e => changeReference({ side: e.target.value === "1" ? 1 : -1 })}>
-                  <option value={1}>Long</option><option value={-1}>Short</option>
+              {inferredSideC === undefined
+                ? <label>Sentido C<select aria-label="Sentido C" value={ref.manualSide ?? ""} required disabled={!available || partiallyClosed}
+                  onChange={e => changeReference({ manualSide: e.target.value === "" ? undefined : e.target.value === "1" ? 1 : -1 })}>
+                  <option value="">Elegí el sentido</option><option value={1}>Long C</option><option value={-1}>Short C</option>
                 </select></label>
+                : <p className="ro-reference-side"><small>{sideC === inferredSideC ? "Sentido de C" : "Sentido de C guardado"}</small><strong className={sideC === 1 ? "ro-chip buy" : "ro-chip sell"}>{sideC === 1 ? "Long" : "Short"} C</strong></p>}
+              <div className="ro-close-fields">
                 <label>Contratos C<input type="number" step="1" min="1" value={ref.quantity} required disabled={!available}
                   onChange={e => changeReference({ quantity: e.target.value })} /></label>
                 <label>Factor monetario C<input type="number" step="any" min={Number.MIN_VALUE} value={ref.factor} required disabled={!available || partiallyClosed}
@@ -675,7 +698,9 @@ export default function RatioOperations({ active }: { active: boolean }) {
           {ref && <h4 id="ro-entry-data-title">Datos de la operación</h4>}
           <label>Comisión % · compra y venta<input aria-label="Comisión %" type="number" min="0" max="100" step="any" value={draft.commission} disabled={!available} required onChange={e => setDraft(p => ({ ...p, commission: e.target.value }))} /></label><small>Un único porcentaje en cada compra y venta, al abrir y cerrar.</small>
           <label>Fecha/hora de apertura · Argentina<input type="datetime-local" value={draft.at} max={dateInput()} disabled={!available} required onChange={e => changeEntryDate(e.target.value)} /></label>
-          <label>Ratio objetivo {ref ? "A/B " : ""}{draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(%)" : "(número)"} · opcional<input aria-label="Ratio objetivo" type="number" step="any" value={draft.target} disabled={!available} onChange={e => setDraft(p => ({ ...p, target: e.target.value }))} /></label><small>{draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(A/B − 1) × 100. Ej.: 1,065 → 6,50%." : "Cociente A/B sin conversiones."} {draft.direction === 1 ? "Objetivo al alza (≥)." : "Objetivo a la baja (≤)."}</small>
+          {!ref && <>
+            <label>Ratio objetivo {draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(%)" : "(número)"} · opcional<input aria-label="Ratio objetivo" type="number" step="any" value={draft.target} disabled={!available} onChange={e => setDraft(p => ({ ...p, target: e.target.value }))} /></label><small>{draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(A/B − 1) × 100. Ej.: 1,065 → 6,50%." : "Cociente A/B sin conversiones."} Según el sentido A/B · Ratio {comparisonSymbol(directionComparison)} objetivo</small>
+          </>}
           {mixed && <small>{draft.preservedB !== undefined ? "Cantidad B histórica conservada hasta cambiar A." : "Distinta moneda: B copia los nominales de A."} El P&L se mantiene separado por moneda.</small>}
           {ref && entryActions}
         </aside>
@@ -688,21 +713,19 @@ export default function RatioOperations({ active }: { active: boolean }) {
         {pnlCurrencies.length > 1 && <label className="ro-sort-currency">P&amp;L en <select aria-label="Moneda para ordenar P&L" value={sortCurrency} onChange={event => { gridSortVersion.current.operations++; setPnlCurrency(event.target.value); }}>{pnlCurrencies.map(currency => <option key={currency} value={currency}>{currencyLabel(currency)}</option>)}</select></label>}
         <div className="ro-filters"><button type="button" aria-pressed={!all} onClick={() => { setAll(false); if (op && isClosed(op)) setSelected(undefined); }}>Abiertas</button><button type="button" aria-pressed={all} onClick={() => setAll(true)}>Todas</button></div></div>
         <div className="ro-table-wrap ro-grid-wrap"><table className="ro-operations-table"><thead><tr>{operationsHeader("Par / sentido", "pair")}{operationsHeader("Estado", "status")}{operationColumns.map(([column, label]) => showOperation(column) && <GridSortHeader key={column} label={label} column={column} sort={operationsSort} disabled={!ready} description={column === "quantity" ? "Ordenar por la cantidad abierta de A" : ["realized", "pending", "net"].includes(column) ? `Ordenar importes en ${currencyLabel(sortCurrency)}; sin valor al final` : undefined} onSort={key => changeGridSort("operations", key)} />)}<th scope="col">Acciones</th></tr></thead><tbody>{ready && operationsRows.map(o => {
-          const metrics = showOperation("ratio") ? operationMetrics(o) : undefined;
           const updatedAt = showOperation("updated") ? operationQuoteTime(o, quotes) : undefined;
           return <tr key={o.id} data-row-id={o.id} {...rowDrop("operations", o.id)} onClick={event => { if (!(event.target as Element).closest("button,input,select,a")) setSelected(o.id); }} className={[selected === o.id ? "ro-selected" : "", dropTarget === `operations:${o.id}` ? "ro-drop-target" : gridDrag?.from === o.id ? "ro-dragging" : ""].filter(Boolean).join(" ")}>
           <td><div className="ro-pair-cell">{rowHandle("operations", o.id, `operación ${o.legs[0].instrument.symbol}/${o.legs[1].instrument.symbol}`, operationsRowIds)}<div><div className="ro-pair-chips" aria-label={`Par ${o.legs[0].instrument.symbol}/${o.legs[1].instrument.symbol}`}>{o.legs.map(l => <span key={l.instrument.id} className={`ro-chip ${l.side === 1 ? "buy" : "sell"}`}><strong>{l.instrument.symbol}</strong><span>{l.side === 1 ? "Long" : "Short"}</span></span>)}</div>{o.reference && <small>vs {o.reference.instrument.symbol}{o.reference.divisor ? " ÷ 100" : ""}</small>}</div></div></td><td className="ro-state">{operationStatus(o)}</td>{showOperation("quantity") && <td>{o.legs.map(l => numberLabel(remaining(l))).join(" / ")}</td>}
-          {metrics && <td>{ratioSummary(o, metrics)}{operationGoals(o, metrics, true)}</td>}
+          {showOperation("ratio") && <td>{operationSummary(o, true)}</td>}
           {(["realized", "pending", "net"] as const).map(field => showOperation(field) && <td key={field}>{pnlLines(o, field)}</td>)}{showOperation("updated") && <td className="ro-updated" title={`Hora de mercado del ratio: ${tradeLabel(updatedAt)}`}>{ratioTimeLabel(updatedAt)}</td>}<td><div className="ro-actions"><RatioChartLink pair={operationPair(o)} />{o.reference && <IntradayChartButton pair={operationPair(o)} />}<button type="button" className="ro-action-icon" aria-label="Detalle" title="Ver detalle" onClick={() => { setSelected(o.id); setIssue(""); }}><GridActionIcon action="detail" /></button>{!isClosed(o) && <button type="button" className="ro-action-icon" aria-label="Editar" title="Editar operación" disabled={!available} onClick={() => beginEdit(o)}><GridActionIcon action="edit" /></button>}<button type="button" className="ro-action-icon ro-danger" aria-label="Eliminar" title="Eliminar operación" disabled={!available} onClick={() => void remove(o)}><GridActionIcon action="delete" /></button></div></td>
         </tr>; })}</tbody></table></div>
         {ready && !book.operations.some(o => all || !isClosed(o)) && <p className="ro-empty">Sin operaciones en esta vista. Elegí un par en el Monitor y registrá su apertura.</p>}
       </div>
-      {op && selectedMetrics && <aside className="ro-detail">
+      {op && <aside className="ro-detail">
         <header className="ro-detail-heading">
           <h3>{op.reference ? pairLabel(operationPair(op)) : `${op.legs[0].instrument.symbol}/${op.legs[1].instrument.symbol}`}</h3>
           <small>{new Date(op.openedAt).toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hourCycle: "h23" })}</small>
-          {operationGoals(op, selectedMetrics)}
-          <div className="ro-detail-ratio" aria-label="Ratio de la operación">{ratioSummary(op, selectedMetrics)}</div>
+          <div className="ro-detail-ratio" aria-label={op.reference ? "Brecha de la operación" : "Ratio de la operación"}>{operationSummary(op)}</div>
           {op.reference && <small>C de entrada · {numberLabel(op.reference.entry)}{op.reference.divisor ? " (precio antes de dividir por 100)" : ""}</small>}
         </header>
         <div className="ro-detail-summary">

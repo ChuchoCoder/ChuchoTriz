@@ -83,9 +83,13 @@ cotización como no disponible; no completa datos con el cierre anterior.
 En el Monitor los futuros se eligen como referencia. El gráfico nativo muestra
 el contrato en el panel de Referencia C, entre las velas de A y el indicador
 A/B. Al abrir desde una fila con C futuro, **Registrar C como tercera pata**
-permite incluir la posición localmente. Ingresá el sentido, los contratos, el
-lote, el factor monetario y los DDMM. El factor multiplica el resultado en la
-moneda del contrato. En el cierre podés marcar **Ingresar cantidades por pata**
+permite incluir la posición localmente. Para un futuro DLR y un par en
+pesos y dólares, comprar la pata en pesos deduce **Short C** y venderla deduce
+**Long C**. Para otros futuros o pares, elegí el sentido de C. Al editar una posición anterior,
+se conserva el sentido registrado de C mientras se mantenga el sentido A/B.
+Ingresá los contratos, el lote, el factor monetario y los DDMM. El factor
+multiplica el resultado en la moneda del contrato. En el cierre podés marcar
+**Ingresar cantidades por pata**
 para registrar las cantidades ejecutadas y cerrar C por separado si corresponde.
 Si A y B tenían saldo en la fecha elegida, se registran juntas para conservar
 el ratio de cierre. Después de cerrar los contratos de C, los accesos de
@@ -153,15 +157,32 @@ cotización en un minuto posterior, la apertura toma la hora nueva y pide
 volver a elegir los precios de mercado copiados antes. Al elegir una fecha
 de apertura o cierre, se cargan los precios manualmente. Escribí siempre
 el precio original de C. La brecha de entrada usa los precios A y B registrados
-y el precio de C ingresado. El objetivo de A/B y el de brecha son independientes.
-Para la brecha podés elegir **Menor o igual** o **Mayor o igual**.
+y el precio de C ingresado. Si hay referencia C, el único objetivo opcional es
+la **brecha para el desarme (%)**. En nuevas operaciones y al cambiar el objetivo
+o el sentido, el lado Long del numerador usa **mayor o igual (≥)** y el lado
+Short usa **menor o igual (≤)**. Para el futuro DLR, la brecha del Monitor y de
+nuevas operaciones mantiene la pata en pesos como numerador, incluso si se
+cargó como B. Los registros anteriores conservan su fórmula. El objetivo de
+las operaciones sin C aplica la regla al ratio A/B.
+
+En **Operaciones abiertas**, la grilla y el detalle comparan la brecha de
+entrada con la indicativa calculada con los últimos precios y muestran el estado del objetivo de brecha. Si falta
+una cotización válida, el objetivo figura **sin cotización**. Al quedar
+cerrada, se muestra la brecha del último cierre con ambas patas A/B registradas
+juntas, calculada con el C de ese cierre si está disponible. En operaciones
+anteriores con C se conserva la condición de brecha hasta que se cambie
+el objetivo o el sentido. Si sólo
+tenían un objetivo A/B, podés editar la operación abierta para definir su
+objetivo de brecha.
 
 En el Monitor, **Invertir A/B** queda desactivado en las filas con C. Para
 elegir otra comparación, editá el widget o quitá y agregá la fila del Monitor.
 Cada operación guarda su referencia aunque después quites la fila.
 
-Los guardados con una operación que incluye C usan el esquema 4. Los
-esquemas 1 a 3 siguen siendo compatibles para leer registros anteriores.
+Los guardados con una operación que incluye C usan el esquema 4. Si incluyen
+una operación cuya brecha usa B/A, usan el esquema 5. La extensión lee los
+esquemas anteriores. Para abrir un registro que usa el esquema 5 hace falta
+una versión de la extensión compatible con ese esquema.
 Después de actualizar la extensión, recargá las pestañas de Matriz.
 
 ## Pares del monitor
@@ -223,8 +244,8 @@ movimiento reducido se usa una marca estática breve.
   El precio manual sigue disponible.
 - La apertura empieza con las dos direcciones identificadas por ticker
   (por ejemplo, Long BMA / Short GGAL y Long GGAL / Short BMA). Entre ambas
-  se muestra el ratio de mercado A/B con los últimos precios, igual que en el
-  Monitor. Al editar una operación, se muestra el ratio de sus precios de entrada.
+  se muestra la brecha de mercado si hay referencia C. Para un ratio simple
+  se muestra el ratio de mercado A/B al abrir y el ratio de entrada al editar.
   Pulsar una dirección carga y resalta la mejor Ask para la pata long y la
   mejor Bid para la short, incluso al pulsar otra vez la dirección activa.
   Esos precios actualizan el dimensionamiento B y conservan la cantidad A.
@@ -234,10 +255,10 @@ movimiento reducido se usa una marca estática breve.
 - La comisión es un solo porcentaje, inicialmente 0%, para cada compra/venta
   de entrada y salida. Los DDMM de cada pata son editables y aparecen antes
   de su Monto A/B, en la misma fila del resumen debajo de los books.
-- Si las monedas coinciden, ratio y objetivo son `(A/B − 1) × 100`; en monedas
-  distintas se usa A/B. El objetivo se guarda siempre como cociente positivo;
-  0% equivale a 1. El objetivo se alcanza al alza para Long A o a la baja para
-  Short A. Es independiente del P&L monetario.
+- En un ratio simple, el ratio y su objetivo se expresan como `(A/B − 1) × 100`
+  si las monedas coinciden y como A/B si son distintas. El objetivo se guarda
+  como cociente positivo, donde 0% equivale a 1. Se alcanza al alza para Long A
+  o a la baja para Short A. Es independiente del P&L monetario.
 - No se pide tipo de cambio para dimensionar cantidades. El P&L se muestra
   separado por moneda; no suma ARS, USD y USD C. Al editar un registro anterior
   con distinta cantidad B se conserva esa cantidad hasta cambiar A o los
