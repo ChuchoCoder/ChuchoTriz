@@ -71,3 +71,12 @@ El tiempo mediano de JavaScript pasó de 265 a 251 ms, con rangos de 231–303
 y 236–261 ms. El tiempo mediano de tareas pasó de 845 a 848 ms, con rangos de
 746–960 y 784–864 ms. En todas las corridas hubo dos consultas al abrir y cero
 antes de seleccionar la fila o al mover el cursor.
+
+### Botones de rango y bandas
+
+En `885134d` pasaron 33 controles de histórico en cada tema. Se comprobaron
+el estado activo, la selección por teclado, la apertura y cancelación de
+Fechas, y la disposición de los botones con un ancho de ventana de 420 px.
+El cambio se limita a los controles del panel abierto. El fixture confirmó
+que abrir o cancelar Fechas y cambiar de bandas con los cierres disponibles
+conserva el número de consultas diarias.
