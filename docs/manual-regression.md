@@ -161,7 +161,7 @@ El grupo `intraday-quotes` cuenta las lecturas de cotización de cuatro gráfico
 
 | Casos de la guía | Grupo de navegador | Cobertura reproducible |
 | --- | --- | --- |
-| SM-01 | `opening` | Apertura/cierre/reapertura, una instancia y coexistencia de herramientas. |
+| SM-01–SM-01f | `opening` | Apertura y cierre, enlaces directos en ambos modos, historial, ruta y parámetros de Matriz, y regreso del foco al acceso correspondiente. Incluye reescrituras repetidas del gráfico. |
 | SM-02, SM-03, SM-02-shortcut, RG-01 | `presets` | RAW válido/inválido, guardado/recarga, modo Sumar por preset, expansión con parcial fijo o aleatorio, limpieza de parciales visibles y ocultos con Mostrar todo, último preset, Limpiar, reemplazo de formulario y foco tras cotización. El engranaje abre la configuración que usa el ticket, conserva el borrador y devuelve el foco al cerrar. |
 | AC-01–AC-08 | `autocomplete` | Default apagado, presets manuales, elección exacta por ticker/plazos, persistencia, ajuste global ausente y clave antigua ignorada, preferencias por instrumento conservadas al guardar presets, eventos externos, errores/reintentos, guardados demorados, remount, teclado y geometría a 1024/1440/1920. |
 | SM-11, SM-11-labels, SM-11-column, SM-11-menu, SM-11-long-labels, SM-11-autocomplete, SM-11-empty | `mini-layout` | Los presets usan las filas disponibles a la izquierda de las acciones, sin scroll en el mini formulario. Los que no entran y los de etiqueta larga se leen completos en el menú. Autocompletar ocupa su propia fila arriba cuando los controles no entran juntos y hay altura disponible. Si cambia la distribución, se mantienen el foco y el estado de guardado de Autocompletar. Verifica la altura nativa y la posición estable de las acciones al cambiar de instrumento y con el ticket vacío. |
@@ -185,6 +185,8 @@ El grupo `intraday-quotes` cuenta las lecturas de cotización de cuatro gráfico
 | RG-10 | `layout` | Geometría a 1024/1920, scroll, controles, teclado y devolución de foco. |
 | TH-01–TH-09, TH-15 | `theme-controls` | Contraste de presets en reposo y al pasar el mouse, mini formulario, Configuración, editor de presets, simulador, ejecuciones, Ratios y Opciones independiente. |
 | TH-10–TH-14, TH-16–TH-24 | `theme-widgets` | Contraste del widget Ratios y del Book intradiario, icono del encabezado, ubicación del gráfico, ancho reducido y redimensionamiento del widget. |
+| TH-25–TH-30 | `theme-controls` | Contraste de la preferencia, su error, los iconos de la barra y la pestaña Cantidades rápidas en Configuración. Apertura de cada herramienta, devolución del foco, persistencia y regreso al menú agrupado. |
+| TH-31 | `theme-controls` | Posición del formulario para agregar pares debajo de la grilla de Ratios y contraste de Agregar referencia C. |
 | Cadena de opciones | `options-grid` | Densidad, geometría y scroll mientras cargan las cotizaciones. |
 | Ratios | `ratio-operations`, `ratios-widget`, `ratio-history`, `ratio-chart`, `ratio-futures`, `intraday` | Recorridos dedicados en ambos temas. El histórico cubre posición, selección, rangos, estilos, bandas móviles y recuperación sin datos. |
 

@@ -148,6 +148,17 @@ Abrí **Configuración** desde el icono de ChuchoTriz en la barra izquierda de
 Matriz. La extensión no agrega un popup de configuración a la barra superior
 de Chrome.
 
+En **Cantidades rápidas**, activá **Mostrar herramientas en la barra izquierda**
+para abrir **Ratios**, **Simulador de opciones** y **Operaciones de opciones**
+con sus propios botones. El icono de ChuchoTriz abre **Configuración** con la
+pestaña **Cantidades rápidas**, desde donde podés volver al menú agrupado. La preferencia
+se guarda automáticamente y se conserva al recargar Matriz.
+
+Podés copiar cada enlace de la barra izquierda o del menú agrupado y abrirlo en otra pestaña. La
+URL de Matriz conserva su pantalla y agrega `chuchotriz=configuracion`,
+`chuchotriz=ratios`, `chuchotriz=simulador` o `chuchotriz=operaciones`.
+También podés cambiar de herramienta con Atrás y Adelante del navegador.
+
 ### Editor visual
 
 **Autocompletar al seleccionar** viene desactivado por defecto. El checkbox

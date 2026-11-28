@@ -1,17 +1,55 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import ChuchoTrizTools, { type ChuchoTrizTool } from "./ChuchoTrizTools";
+import ChuchoTrizTools, { sameTabClick, toolTabs, type ChuchoTrizTool } from "./ChuchoTrizTools";
 import type { PresetEditorRequest } from "./InstrumentPresetsOptions";
 import { containsChangedElements, observePageStructure } from "./pageStructure";
+import ToolbarIcon from "./ToolbarIcon";
 import chuchotrizIcon from "../public/logo48.png?inline";
 import "./SettingsMenu.css";
 
 const barSelector = ".DirectAccessBar";
-const menuHash = "#chuchotriz";
+const legacyMenuHash = "#chuchotriz";
+const routeParameter = "chuchotriz";
+const toolPaths = {
+  menu: "menu",
+  ratios: "ratios",
+  simulator: "simulador",
+  executions: "operaciones",
+  presets: "configuracion",
+} as const satisfies Record<ChuchoTrizTool | "menu", string>;
+type MenuRoute = keyof typeof toolPaths;
+const pathTools = new Map(Object.entries(toolPaths).map(([tool, path]) => [path as string, tool as MenuRoute]));
+const sidebarShortcutsKey = "ChuchoTrizSidebarShortcuts";
+const shortcutTabs = toolTabs.filter(tool => tool.id !== "presets");
 const headerSelector = ".HeaderDMA";
 const toolsSelector = "#ToolPanel";
 const drawerSelector = "#ToolPanel .ToolContent";
 const boundarySelectors = [headerSelector, barSelector, toolsSelector, drawerSelector, "#MiniOrderForm", ".MobileHeaderDma", ".MobileFooterDma"];
+
+function requestedTool(url: URL): MenuRoute | undefined {
+  return pathTools.get(url.searchParams.get(routeParameter) ?? "") ?? (url.hash === legacyMenuHash ? "menu" : undefined);
+}
+
+function nativeSearch(url: URL) {
+  // Keep Matriz's query segments byte for byte, including encoding and valueless flags.
+  return url.search.slice(1).split("&")
+    .filter(segment => !new URLSearchParams(segment).has(routeParameter)).join("&");
+}
+
+function matrizUrl(address: string | URL) {
+  const url = new URL(address);
+  if (pathTools.has(url.searchParams.get(routeParameter) ?? "")) url.search = nativeSearch(url);
+  if (url.hash === legacyMenuHash) url.hash = "";
+  return url;
+}
+
+function toolUrl(href: string, tool: MenuRoute) {
+  const url = new URL(href);
+  const original = nativeSearch(url);
+  url.search = `${original ? original + "&" : ""}${routeParameter}=${toolPaths[tool]}`;
+  if (url.hash === legacyMenuHash) url.hash = "";
+  return url.href;
+}
 
 function bounds() {
   const [header, bar, tools, drawer, ticket, mobileHeader, mobileFooter] = boundarySelectors.map(selector => {
@@ -27,38 +65,168 @@ function bounds() {
 
 export type PresetSettingsRequest = PresetEditorRequest & { returnFocus: () => HTMLElement | null };
 
+function useSidebarShortcuts() {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const revision = useRef(0);
+
+  useEffect(() => {
+    let disposed = false;
+    const initialRevision = revision.current;
+    const handleChange = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area !== "local" || !(sidebarShortcutsKey in changes)) return;
+      revision.current++;
+      setEnabled(changes[sidebarShortcutsKey].newValue === true);
+      setError("");
+    };
+    chrome.storage.onChanged.addListener(handleChange);
+    void chrome.storage.local.get(sidebarShortcutsKey).then(values => {
+      if (!disposed && revision.current === initialRevision) setEnabled(values[sidebarShortcutsKey] === true);
+    }, () => {
+      if (disposed || revision.current !== initialRevision) return;
+      setEnabled(false);
+      setError("No se pudo leer la preferencia de la barra izquierda.");
+    });
+    return () => { disposed = true; chrome.storage.onChanged.removeListener(handleChange); };
+  }, []);
+
+  async function save(next: boolean) {
+    const beforeSave = revision.current;
+    setSaving(true);
+    setError("");
+    try {
+      await chrome.storage.local.set({ [sidebarShortcutsKey]: next });
+      if (revision.current === beforeSave) setEnabled(next);
+    } catch {
+      setError("No se pudo guardar la preferencia. Volvé a intentar.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return { enabled, saving, error, save };
+}
+
 export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettingsRequest }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
   const [visited, setVisited] = useState(false);
-  const [tab, setTab] = useState<ChuchoTrizTool>("ratios");
+  const [selectedTool, setTab] = useState<MenuRoute>("menu");
+  const [hostUrl, setHostUrl] = useState(() => matrizUrl(location.href).href);
+  const observedUrl = useRef("");
+  const chartUrlRepairs = useRef(0);
   const [position, setPosition] = useState(bounds);
   const closeButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<PresetSettingsRequest["returnFocus"] | null>(null);
   const panel = useRef<HTMLElement>(null);
   const [colorScheme, setColorScheme] = useState("dark");
+  const sidebar = useSidebarShortcuts();
+  const [railVisible, setRailVisible] = useState(false);
+  const observeRail = sidebar.enabled === true && slot !== null;
+  const navigationReady = sidebar.enabled !== null;
+  const splitNavigation = observeRail && railVisible;
+  const menuTool = sidebar.enabled === true ? "presets" : "ratios";
+  const tab = selectedTool === "menu" ? menuTool : selectedTool;
 
-  function openPanel(tool: ChuchoTrizTool, resolveTrigger?: PresetSettingsRequest["returnFocus"]) {
+  function openPanel(tool: MenuRoute, resolveTrigger?: PresetSettingsRequest["returnFocus"]) {
     returnFocus.current = resolveTrigger ?? null;
     setPosition(bounds());
     setTab(tool);
     setVisited(true);
     setOpen(true);
+    closeButton.current?.focus();
+  }
+
+  function navigateToTool(tool: MenuRoute) {
+    updateUrl(toolUrl(location.href, tool), "pushState");
+  }
+
+  function focusLauncher() {
+    const trigger = returnFocus.current?.();
+    if (trigger?.isConnected) trigger.focus();
+    else (document.querySelector<HTMLAnchorElement>(".ct-free-settings-slot a[aria-current=page]")
+      ?? document.querySelector<HTMLAnchorElement>(".ct-free-settings-item"))?.focus();
+  }
+
+  function closeFromNavigation() {
+    if (panel.current?.contains(document.activeElement)) focusLauncher();
+    setOpen(false);
   }
 
   useEffect(() => {
-    const openFromUrl = (event?: HashChangeEvent) => {
-      if (location.hash === menuHash) openPanel("ratios");
-      else if (event && new URL(event.oldURL).hash === menuHash) setOpen(false);
+    const openFromUrl = (event?: Event) => {
+      if (observedUrl.current === location.href) return;
+      const previous = observedUrl.current ? new URL(observedUrl.current) : undefined;
+      const address = new URL(location.href);
+      const requested = requestedTool(address);
+      const native = matrizUrl(address);
+      setHostUrl(native.href);
+      const navigationType = (event as (Event & { navigationType?: string }) | undefined)?.navigationType;
+      if (navigationType !== "replace") chartUrlRepairs.current = 0;
+      const previousTool = previous && requestedTool(previous);
+      const previousNative = previous && matrizUrl(previous);
+      const chartCanonicalization = navigationType === "replace" && native.pathname.startsWith("/security/")
+        && previousNative?.pathname === native.pathname && previousNative.hash === native.hash
+        && native.searchParams.has("interval");
+      if ((navigationType === "push" || navigationType === "replace")
+        && requested && previousTool === requested && previousNative?.href !== native.href && !chartCanonicalization) {
+        // A native navigation copied our query to a different screen. Only clear the new entry.
+        updateUrl(native.href, "replaceState");
+        closeFromNavigation();
+        return;
+      }
+      if (chartCanonicalization && !requested && previousTool && chartUrlRepairs.current < 2) {
+        // Allow the chart's startup rewrites without fighting a site that keeps removing the route.
+        chartUrlRepairs.current++;
+        updateUrl(toolUrl(native.href, previousTool), "replaceState");
+        return;
+      }
+      observedUrl.current = location.href;
+      if (!requested) {
+        closeFromNavigation();
+        return;
+      }
+      if (requested !== previousTool) openPanel(requested);
     };
     openFromUrl();
-    window.addEventListener("hashchange", openFromUrl);
-    return () => window.removeEventListener("hashchange", openFromUrl);
+    const navigation = (window as Window & { navigation?: EventTarget }).navigation;
+    if (navigation) navigation.addEventListener("currententrychange", openFromUrl);
+    else {
+      window.addEventListener("popstate", openFromUrl);
+      window.addEventListener("hashchange", openFromUrl);
+    }
+    return () => {
+      navigation?.removeEventListener("currententrychange", openFromUrl);
+      window.removeEventListener("popstate", openFromUrl);
+      window.removeEventListener("hashchange", openFromUrl);
+    };
   }, []);
 
   useEffect(() => {
-    if (presetRequest) openPanel("presets", presetRequest.returnFocus);
+    if (!presetRequest) return;
+    openPanel("presets", presetRequest.returnFocus);
+    navigateToTool("presets");
   }, [presetRequest]);
+
+  useEffect(() => {
+    if (open && selectedTool === "menu" && navigationReady) {
+      setTab(current => current === "menu" ? menuTool : current);
+    }
+  }, [open, selectedTool, navigationReady, menuTool]);
+
+  useEffect(() => {
+    if (!observeRail || !slot) {
+      setRailVisible(false);
+      return;
+    }
+    // Keep the grouped tabs available when Matriz hides the desktop bar.
+    const resize = new ResizeObserver(([{ contentRect }]) => {
+      setRailVisible(contentRect.width > 0 && contentRect.height > 0);
+    });
+    resize.observe(slot);
+    return () => resize.disconnect();
+  }, [observeRail, slot]);
 
   useEffect(() => {
     if (open) closeButton.current?.focus();
@@ -133,9 +301,10 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
       if (observed.some(node => !node.isConnected) || containsChangedElements(elements, structureSelector)) bind();
     });
     const navigate = (event: MouseEvent) => {
-      if (event.target instanceof Element) {
-        const item = event.target.closest(`${barSelector} a.Item, ${headerSelector} a.NavItem`);
-        if (item && !item.closest(".ct-free-settings-slot")) hidePanel();
+      if (sameTabClick(event) && event.target instanceof Element) {
+        const item = event.target.closest<HTMLAnchorElement>(`${barSelector} a.Item, ${headerSelector} a.NavItem`);
+        if (item && (!item.target || item.target === "_self") && !item.closest(".ct-free-settings-slot")
+          && matrizUrl(item.href).href === matrizUrl(location.href).href) hidePanel();
       }
     };
     document.addEventListener("click", navigate, true);
@@ -147,37 +316,62 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
     };
   }, [open]);
 
+  function updateUrl(href: string, method: "pushState" | "replaceState") {
+    observedUrl.current = href;
+    if (href === location.href) return;
+    if (method === "pushState") chartUrlRepairs.current = 0;
+    history[method](history.state, "", href);
+  }
+
   function hidePanel() {
     setOpen(false);
-    if (location.hash === menuHash) {
-      const url = new URL(location.href);
-      url.hash = "";
-      history.replaceState(history.state, "", url);
-    }
+    const href = matrizUrl(location.href).href;
+    updateUrl(href, "pushState");
+    setHostUrl(href);
   }
 
   function close() {
     hidePanel();
-    const trigger = returnFocus.current?.();
-    (trigger?.isConnected ? trigger : slot?.querySelector<HTMLAnchorElement>("a"))?.focus();
+    focusLauncher();
   }
 
+  const activeShortcut = splitNavigation ? shortcutTabs.find(tool => tool.id === tab) : undefined;
+  const settingsSelected = open && !activeShortcut;
+  const menuRoute = navigationReady ? menuTool : "menu";
   return <>
-    {slot && createPortal(
-      <a className={`Item ct-free-settings-item${open ? " selected" : ""}`} href={menuHash}
+    {slot && createPortal(<>
+      <a className={`Item ct-free-settings-item${settingsSelected ? " selected" : ""}`} href={toolUrl(hostUrl, menuRoute)}
         aria-label="Configuración (ChuchoTriz)" title="Configuración · ChuchoTriz"
-        aria-controls="ct-free-settings-panel" aria-expanded={open} aria-current={open ? "page" : undefined}
+        aria-controls="ct-free-settings-panel" aria-expanded={settingsSelected} aria-current={settingsSelected ? "page" : undefined}
         onClick={event => {
-          if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          if (!sameTabClick(event)) return;
           event.preventDefault();
           const trigger = event.currentTarget;
-          openPanel("ratios", () => trigger);
+          openPanel(menuRoute, () => trigger);
+          navigateToTool(menuRoute);
         }}>
         <img src={chuchotrizIcon} width="20" height="20" alt="" />
-      </a>, slot)}
+      </a>
+      {splitNavigation && shortcutTabs.map(tool => {
+        const selected = open && tab === tool.id;
+        return <a key={tool.id} href={toolUrl(hostUrl, tool.id)}
+          className={`ct-free-tool-shortcut${selected ? " selected" : ""}`}
+          aria-label={tool.label} title={tool.label} aria-controls="ct-free-settings-panel"
+          aria-expanded={selected} aria-current={selected ? "page" : undefined}
+          onClick={event => {
+            if (!sameTabClick(event)) return;
+            event.preventDefault();
+            const trigger = event.currentTarget;
+            openPanel(tool.id, () => trigger);
+            navigateToTool(tool.id);
+          }}>
+          <ToolbarIcon name={tool.icon} />
+        </a>;
+      })}
+    </>, slot)}
     {visited && <section ref={panel} id="ct-free-settings-panel" className="ct-free-settings-panel" style={position}
       data-color-scheme={colorScheme}
-      aria-label="Configuración de ChuchoTriz" hidden={!open}
+      aria-label={activeShortcut ? `ChuchoTriz · ${activeShortcut.label}` : "Configuración de ChuchoTriz"} hidden={!open}
       onKeyDownCapture={event => {
         if (event.key !== "Escape") return;
         const popover = typeof HTMLElement.prototype.hidePopover === "function"
@@ -190,7 +384,23 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
         if (event.target instanceof HTMLInputElement && event.target.getAttribute("role") === "searchbox" && event.target.value) return;
         event.preventDefault(); event.stopPropagation(); close();
       }}>
-      <ChuchoTrizTools tab={tab} onTabChange={setTab} embedded active={open} presetRequest={presetRequest} headerAction={
+      <ChuchoTrizTools tab={tab} onTabChange={tool => { setTab(tool); navigateToTool(tool); }} embedded
+        active={open && (selectedTool !== "menu" || navigationReady)}
+        tabHref={tool => toolUrl(hostUrl, tool)}
+        splitNavigation={splitNavigation} presetRequest={presetRequest} presetSettings={
+          <div className="ct-sidebar-preference">
+            <label>
+              <input type="checkbox" checked={sidebar.enabled === true} disabled={!navigationReady}
+                aria-disabled={sidebar.saving || undefined}
+                onChange={event => {
+                  if (sidebar.saving) return;
+                  void sidebar.save(event.currentTarget.checked);
+                }} />
+              Mostrar herramientas en la barra izquierda
+            </label>
+            {sidebar.error && <span role="alert">{sidebar.error}</span>}
+          </div>
+        } headerAction={
         <button ref={closeButton} type="button" aria-label="Volver a Matriz" onClick={close}>×</button>
       } />
     </section>}

@@ -68,6 +68,7 @@ let stopQuoteFocus: (() => void) | undefined;
 new Function(readFileSync("public/mini-order-draft.js", "utf8"))();
 
 beforeEach(() => {
+  history.replaceState(null, "", "/");
   vi.resetModules();
   vi.stubGlobal("mainStore", { uiStore: { newOrderMiniPanel: {
     isQuantity: true, displayQty: undefined, setDisplayQuantity() {},
@@ -466,7 +467,7 @@ it("opens Ratios through the menu's direct link as a fresh page", async () => {
     await boot();
     const panel = document.querySelector<HTMLElement>("#ct-free-settings-panel");
     expect(panel?.hidden).toBe(false);
-    expect(panel?.querySelector(".ct-tools-tabs button[aria-pressed=true]")?.textContent).toBe("Ratios");
+    expect(panel?.querySelector(".ct-tools-tabs .ct-tool-icon-button[aria-pressed=true]")?.textContent).toBe("Ratios");
     await act(async () => { panel!.querySelector<HTMLButtonElement>('[aria-label="Volver a Matriz"]')!.click(); });
     expect(panel!.hidden).toBe(true);
     expect(location.pathname + location.search + location.hash).toBe("/byma/lider?view=compact");
@@ -476,6 +477,7 @@ it("opens Ratios through the menu's direct link as a fresh page", async () => {
 });
 
 it("mounts Configuración in the left menu even before the order form exists", async () => {
+  history.replaceState(null, "", "/byma");
   document.body.innerHTML = `
     <header class="HeaderDMA"><a class="NavItem selected" href="/byma" aria-current="page"><span>BYMA</span></a></header>
     <nav class="DirectAccessBar"><a class="Item" href="#favoritos">Favoritos</a></nav>
@@ -488,7 +490,7 @@ it("mounts Configuración in the left menu even before the order form exists", a
   await boot();
   const item = document.querySelector<HTMLAnchorElement>('.DirectAccessBar [aria-label="Configuración (ChuchoTriz)"]');
   expect(item, "Configuration must be reachable from Matriz's left menu").not.toBeNull();
-  expect(new URL(item!.href).hash).toBe("#chuchotriz");
+  expect(new URL(item!.href).searchParams.get("chuchotriz")).toBe("ratios");
   for (const activate of [{ type: "auxclick", button: 1 }, { type: "click", button: 0, ctrlKey: true }]) {
     // jsdom follows modified links in the current document. Inspect React's
     // handling after it bubbles, then stop jsdom from following the link.
@@ -507,7 +509,7 @@ it("mounts Configuración in the left menu even before the order form exists", a
   const panel = document.querySelector<HTMLElement>('[aria-label="Configuración de ChuchoTriz"]');
   expect(panel).not.toBeNull();
   expect(panel!.hidden).toBe(false);
-  expect(panel!.querySelector(".ct-tools-tabs button[aria-pressed=true]")?.textContent).toBe("Ratios");
+  expect(panel!.querySelector(".ct-tools-tabs .ct-tool-icon-button[aria-pressed=true]")?.textContent).toBe("Ratios");
   expect(panel!.dataset.colorScheme).toBe("light");
   hostBackground = "rgb(33, 41, 54)";
   await act(async () => {
@@ -536,7 +538,7 @@ it("mounts Configuración in the left menu even before the order form exists", a
   await act(async () => { drawer.className = "ToolContent slideOut"; await settleLayout(); });
   expect(panel!.style.right).toBe("40px");
   await act(async () => {
-    Array.from(panel!.querySelectorAll<HTMLButtonElement>(".ct-tools-tabs button"))
+    Array.from(panel!.querySelectorAll<HTMLElement>(".ct-tools-tabs .ct-tool-icon-button"))
       .find(button => button.textContent === "Cantidades rápidas")!.click();
   });
   expect(panel!.querySelector('[aria-label="Buscar instrumento por ticker"]')).not.toBeNull();
@@ -551,7 +553,7 @@ it("mounts Configuración in the left menu even before the order form exists", a
   expect(computedStyle, "Hidden settings must not keep sampling market DOM updates").not.toHaveBeenCalled();
   await act(async () => { item!.click(); });
   expect(panel!.dataset.colorScheme).toBe("dark");
-  expect(panel!.querySelector(".ct-tools-tabs button[aria-pressed=true]")?.textContent).toBe("Ratios");
+  expect(panel!.querySelector(".ct-tools-tabs .ct-tool-icon-button[aria-pressed=true]")?.textContent).toBe("Ratios");
   await act(async () => { panel!.querySelector<HTMLButtonElement>('[aria-label="Volver a Matriz"]')!.click(); });
 
   const byma = document.querySelector<HTMLAnchorElement>('.HeaderDMA a[href="/byma"]')!;
@@ -562,7 +564,7 @@ it("mounts Configuración in the left menu even before the order form exists", a
   byma.addEventListener("click", nativeNavigation);
   for (const label of ["Simulador de opciones", "Cantidades rápidas"]) {
     await act(async () => { item!.click(); });
-    const tab = Array.from(panel!.querySelectorAll<HTMLButtonElement>(".ct-tools-tabs button"))
+    const tab = Array.from(panel!.querySelectorAll<HTMLElement>(".ct-tools-tabs .ct-tool-icon-button"))
       .find(button => button.textContent === label)!;
     await act(async () => { tab.click(); });
     expect(tab.getAttribute("aria-pressed")).toBe("true");
