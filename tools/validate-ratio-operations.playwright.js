@@ -1094,8 +1094,8 @@ async page => {
   await label('Fecha/hora de apertura · Argentina').fill('2026-01-02T11:00');
   await label('Registrar C como tercera pata').check();
   await choose('Instrumento A', 'BMA');
-  assert(await label('Sentido C').isVisible() && await label('Sentido C').inputValue() === '',
-    'Two peso legs require an explicit C side');
+  await label('Sentido C').waitFor({ state: 'visible' });
+  assert(await label('Sentido C').inputValue() === '', 'Two peso legs require an explicit C side');
   await choose('Instrumento A', 'AL30D');
   await click(button('Long AL30 / Short AL30D'));
   await label('Precio de entrada A').fill('50'); await label('Precio de entrada B').fill('80000');

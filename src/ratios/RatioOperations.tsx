@@ -675,7 +675,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
               onChange={e => changeReference({ future: e.target.checked })} />Registrar C como tercera pata</label>
             {ref.future && <>
               {inferredSideC === undefined
-                ? <label>Sentido C<select value={ref.manualSide ?? ""} required disabled={!available || partiallyClosed}
+                ? <label>Sentido C<select aria-label="Sentido C" value={ref.manualSide ?? ""} required disabled={!available || partiallyClosed}
                   onChange={e => changeReference({ manualSide: e.target.value === "" ? undefined : e.target.value === "1" ? 1 : -1 })}>
                   <option value="">Elegí el sentido</option><option value={1}>Long C</option><option value={-1}>Short C</option>
                 </select></label>
