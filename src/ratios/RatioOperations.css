@@ -207,6 +207,11 @@
 .ro-entry-grid-with-reference>.ro-entry-costs>small{margin-top:-4px}
 .ro-entry-reference .ro-close-fields{align-items:end}
 .ro-reference-side{display:flex;align-items:center;gap:6px}
+.ct-ratio-ops .ro-entry-reference select{
+  width:100%;min-width:0;font:inherit;color:var(--ro-text);background:var(--ro-input);
+  border:1px solid var(--ro-line);border-radius:4px;padding:6px;color-scheme:dark;
+}
+.ct-free-settings-panel[data-color-scheme=light] .ro-entry-reference select{color-scheme:light}
 .ro-reference-spread{
   margin:0;padding:6px;border-radius:4px;background:var(--ro-input);
 }

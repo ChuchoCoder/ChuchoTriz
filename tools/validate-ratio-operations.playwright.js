@@ -954,6 +954,8 @@ async page => {
   assert(await label('Objetivo de brecha para el desarme (%)').inputValue() === '1' && await label('Ratio objetivo').count() === 0,
     'Editing a legacy operation preserves its spread goal as the only input');
   assert((await spreadCondition.innerText()).includes('Condición guardada · Brecha ≥ objetivo'), 'An older contrary target is shown as saved');
+  await label('Objetivo de brecha para el desarme (%)').fill('1.0');
+  assert((await spreadCondition.innerText()).includes('Condición guardada · Brecha ≥ objetivo'), 'Changing only the numeric spelling preserves an older condition');
   await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
   const unchangedSpot = (await book()).operations.find(o => o.id === spotOp.id);
   assert(unchangedSpot.targetRatio === null && unchangedSpot.reference.goal.comparison === 'above', 'Saving without changing the spread goal keeps its explicitly stored condition');
@@ -1079,6 +1081,41 @@ async page => {
   assert((await reviewRecord(future.id)).legs[2].side === 1, 'Editing costs preserves an older executed C side');
   await reviewWaitHistory(future.id, [[50, 10, 10], [50, 10, 10], [1, 1]]);
   checks.push('A historical future derives its side from A/B, preserves C/100 and partial exits, and preserves legacy sides in unrelated edits');
+
+  await click(button('1 · Monitor'));
+  await choose('Instrumento A', 'AL30D'); await choose('Instrumento B', 'AL30');
+  await label('Agregar referencia C').check();
+  await choose('Referencia C · ej. DLR/SPOT', 'DLR/DIC26');
+  await label('Dividir Referencia C por 100').check();
+  await click(button('Agregar par'));
+  const reversedMonitor = page.locator('.ro-monitor-table tr').filter({ hasText: 'AL30D/AL30 vs (DLR/DIC26 ÷ 100)' });
+  await reversedMonitor.getByText(/brecha \(B\/A/).waitFor();
+  await click(reversedMonitor.getByRole('button', { name: 'Abrir operación', exact: true }));
+  await label('Fecha/hora de apertura · Argentina').fill('2026-01-02T11:00');
+  await label('Registrar C como tercera pata').check();
+  await choose('Instrumento A', 'BMA');
+  assert(await label('Sentido C').isVisible() && await label('Sentido C').inputValue() === '',
+    'Two peso legs require an explicit C side');
+  await choose('Instrumento A', 'AL30D');
+  await click(button('Long AL30 / Short AL30D'));
+  await label('Precio de entrada A').fill('50'); await label('Precio de entrada B').fill('80000');
+  await label('Precio C al abrir').fill('160000');
+  await label('Contratos C').fill('2'); await label('Factor monetario C').fill('10'); await label('DDMM C (%)').fill('0');
+  await label('Objetivo de brecha para el desarme (%)').fill('0.5');
+  assert((await referenceSide.innerText()).includes('Short C') &&
+    (await spreadCondition.innerText()).includes('Brecha ≥ objetivo') &&
+    (await referencePanel.locator('output').innerText()) === '0,00%', 'A reversed DLR pair keeps the same economic spread, goal and C side');
+  await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
+  const reversed = (await book()).operations.at(-1);
+  assert(reversed.legs[0].instrument.symbol === 'AL30D' && reversed.legs[2].side === -1 &&
+    reversed.reference.invertPair === true && reversed.reference.goal.comparison === 'above',
+    'The order of A and B persists with the normalized spread orientation');
+  await label('Fecha/hora del cierre · Argentina').fill('2026-01-05T11:00');
+  await label('Precio cierre A').fill('50'); await label('Precio cierre B').fill('82000'); await label('Precio cierre C').fill('160000');
+  await click(button('Cerrar todo'));
+  await history.getByText('Brecha de cierre · 2,50%', { exact: true }).waitFor();
+  assert((await page.locator('.ro-detail-ratio').innerText()).includes('0,00% → 2,50%'), 'The reversed spread remains normalized in closed history and detail');
+  checks.push('The inverse DLR pair preserves A/B order and uses the peso numerator across monitor, entry, goal and exit');
 
   return { checks, count: checks.length, productionBundle: true, syntheticOnly: true };
 }

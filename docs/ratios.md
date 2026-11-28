@@ -83,8 +83,9 @@ cotización como no disponible; no completa datos con el cierre anterior.
 En el Monitor los futuros se eligen como referencia. El gráfico nativo muestra
 el contrato en el panel de Referencia C, entre las velas de A y el indicador
 A/B. Al abrir desde una fila con C futuro, **Registrar C como tercera pata**
-permite incluir la posición localmente. **Long A / Short B** deduce **Short C**
-y **Short A / Long B** deduce **Long C**. Al editar una posición anterior,
+permite incluir la posición localmente. Para un futuro DLR y un par en
+pesos y dólares, comprar la pata en pesos deduce **Short C** y venderla deduce
+**Long C**. Para otros futuros o pares, elegí el sentido de C. Al editar una posición anterior,
 se conserva el sentido registrado de C mientras se mantenga el sentido A/B.
 Ingresá los contratos, el lote, el factor monetario y los DDMM. El factor
 multiplica el resultado en la moneda del contrato. En el cierre podés marcar
@@ -158,13 +159,14 @@ de apertura o cierre, se cargan los precios manualmente. Escribí siempre
 el precio original de C. La brecha de entrada usa los precios A y B registrados
 y el precio de C ingresado. Si hay referencia C, el único objetivo opcional es
 la **brecha para el desarme (%)**. En nuevas operaciones y al cambiar el objetivo
-o el sentido,
-**Long A / Short B** usa **mayor o igual (≥)** y **Short A / Long B** usa
-**menor o igual (≤)**. La comparación se aplica a la brecha calculada con A, B
-y C. El objetivo de las operaciones sin C usa la misma regla sobre A/B.
+o el sentido, el lado Long del numerador usa **mayor o igual (≥)** y el lado
+Short usa **menor o igual (≤)**. Para el futuro DLR, la brecha del Monitor y de
+nuevas operaciones mantiene la pata en pesos como numerador, incluso si se
+cargó como B. Los registros anteriores conservan su fórmula. El objetivo de
+las operaciones sin C aplica la regla al ratio A/B.
 
 En **Operaciones abiertas**, la grilla y el detalle comparan la brecha de
-entrada con la actual y muestran el estado del objetivo de brecha. Si falta
+entrada con la indicativa calculada con los últimos precios y muestran el estado del objetivo de brecha. Si falta
 una cotización válida, el objetivo figura **sin cotización**. Al quedar
 cerrada, se muestra la brecha del último cierre con ambas patas A/B registradas
 juntas, calculada con el C de ese cierre si está disponible. En operaciones
