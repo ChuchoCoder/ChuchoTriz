@@ -55,7 +55,7 @@ test('offers A3 futures without settlement as price-only references and never sc
   assert.equal((await f.quotes([future.id])).result.instruments[future.id].last, 1610);
 });
 
-function fixture(version = '4.24.4') {
+function fixture(version = '4.24.4', clock = Date) {
   let receive, id = 0;
   const replies = [], subscriptions = [];
   const s = (id, cfiCode, currency = 'ARS', factor = 1) => ({ id, symbolStr: id, currency, cfiCode, marketId: 'bm', settlementType: '2',
@@ -67,7 +67,7 @@ function fixture(version = '4.24.4') {
   const window = { mainStore: ms, addEventListener: (_, fn) => { receive = fn; }, postMessage: data => replies.push(structuredClone(data)) };
   const document = { currentScript: { dataset: { channel: 'test' } }, body: { innerText: `Versión: ${version}` } };
   const timers = new Set();
-  runInNewContext(source, { window, document, location: { origin: 'https://matriz.cocos.xoms.com.ar' }, crypto: webcrypto, TextEncoder,
+  runInNewContext(source, { window, document, location: { origin: 'https://matriz.cocos.xoms.com.ar' }, crypto: webcrypto, TextEncoder, Date: clock,
     setTimeout: fn => { timers.add(fn); return fn; }, clearTimeout: fn => timers.delete(fn) });
   const message = data => receive({ source: window, data: { channel: 'test', ...data } });
   const request = async (method, params = {}) => { const key = 'r' + (++id); await message({ id: key, kind: 'request', method, params }); return replies.find(r => r.id === key); };
@@ -166,4 +166,130 @@ test('accepts the verified 4.24.5 catalog contract without inventing pre-open pr
   assert.equal(quoted.last, 110); assert.deepEqual(quoted.bid, { price: 109, size: 10 });
   f.ms.profileStore.activeAccount = 'opaque-test-B';
   assert.match((await f.request('ratioQuotes', { contextId: c.contextId, ids: ['BMA'] })).error, /cuenta|conexión/);
+});
+
+test('reads closed daily bars by exact catalog ID without a dashboard, follows nextTime and reuses history', async () => {
+  const day = 86400000, to = Date.UTC(2026, 10, 26), from = to - 10 * day;
+  const f = fixture('4.24.4', class extends Date { static now() { return to + day + 9 * 3600000; } });
+  const requested = [];
+  f.ms.seriesStore = { async getDailySeries(id, start, end) {
+    requested.push({ id, start, end });
+    if (end < to / 1000) return { series: [{ date: new Date(to - 4 * day).toISOString(), close: 100 }] };
+    return { nextTime: id === 'AL30' ? (to - 4 * day) / 1000 : new Date(to - 4 * day).toISOString(), series: [
+      { date: new Date(to + day).toISOString(), close: 987 },
+      { date: new Date(to + 3600000 * 12).toISOString(), close: 121 },
+      { date: new Date(to - 2 * day).toISOString(), close: 119 },
+      { date: new Date(to - 3 * day).toISOString(), close: null },
+    ] };
+  } };
+  const params = { contextId: (await f.context()).contextId, ids: ['AL30', 'AL30D'], from, to };
+  const answer = await f.request('ratioDailyHistory', params);
+  assert.equal(answer.error, undefined);
+  assert.deepEqual(Object.keys(answer.result), ['AL30', 'AL30D']);
+  assert.deepEqual(answer.result.AL30.points, [{ day: to - 4 * day, value: 100 }, { day: to - 2 * day, value: 119 }, { day: to, value: 121 }]);
+  assert.equal(requested.length, 4);
+  assert.equal(requested[0].start, (from - 90 * day) / 1000);
+  assert.equal(requested[0].end, (to + day) / 1000 - 1);
+  assert.equal(requested[2].end, (to - 3 * day) / 1000 - 1);
+  await f.request('ratioDailyHistory', { ...params, ids: ['AL30', 'BMA'] });
+  assert.deepEqual(requested.slice(4).map(call => call.id), ['BMA', 'BMA']);
+  for (const invalid of [{ to: to + day }, { from: to - 367 * day }, { from: from + 1 },
+    { ids: ['AL30'] }, { ids: ['AL30', 'AL30'] }, { ids: ['AL30', 'AL30D', 'BMA', 'SPY'] }]) {
+    assert.ok((await f.request('ratioDailyHistory', { ...params, ...invalid })).error);
+  }
+  const unknown = (await f.request('ratioDailyHistory', { ...params, ids: ['AL30', 'missing'] })).result;
+  assert.equal(unknown.missing.issue, 'Instrumento no disponible en el catálogo');
+  assert.equal(requested.length, 6);
+  await f.request('ratioDailyHistory', { ...params, older: true });
+  assert.deepEqual(requested.slice(6), ['AL30', 'AL30D'].map(id => ({
+    id, start: (from - 365 * day) / 1000, end: (from - 90 * day) / 1000 - 1,
+  })));
+});
+
+test('rejects a daily result across account changes and reloads after reconnecting', async () => {
+  const day = 86400000, to = Date.UTC(2026, 10, 26), from = to - 7 * day;
+  const f = fixture('4.24.4', class extends Date { static now() { return to + 2 * day; } });
+  const calls = [];
+  let switched = false, fail = true;
+  f.ms.seriesStore = { async getDailySeries(id) {
+    calls.push(id);
+    if (id === 'AL30' && !switched) {
+      switched = true;
+      f.ms.profileStore.activeAccount = 'other';
+    }
+    if (id === 'AL30D' && fail) throw { response: { status: 401 } };
+    return { series: [{ date: new Date(to).toISOString(), close: 42 }] };
+  } };
+  const params = { contextId: (await f.context()).contextId, ids: ['AL30', 'AL30D'], from, to };
+  assert.match((await f.request('ratioDailyHistory', params)).error, /Cambió la cuenta/);
+  assert.match((await f.request('ratioDailyHistory', params)).error, /Cambió la cuenta/);
+  assert.deepEqual(calls, ['AL30'], 'A stale account context cannot resolve market data');
+  params.contextId = (await f.context()).contextId;
+  assert.equal((await f.request('ratioDailyHistory', params)).result.AL30D.issue, 'Histórico diario no disponible (HTTP 401)');
+  assert.deepEqual(calls, ['AL30', 'AL30', 'AL30D'], 'The second leg is suppressed when the context changes');
+  fail = false;
+  f.ms.dmaWebSocket = { addSubscription() {} };
+  params.contextId = (await f.context()).contextId;
+  assert.equal((await f.request('ratioDailyHistory', params)).result.AL30D.points[0].value, 42);
+  assert.deepEqual(calls, ['AL30', 'AL30', 'AL30D', 'AL30', 'AL30D'], 'A new connection does not reuse a cached authentication error');
+});
+
+test('pauses daily pagination while hidden and does not cache the interrupted window', async () => {
+  const day = 86400000, to = Date.UTC(2026, 10, 26), from = to - 7 * day;
+  const f = fixture('4.24.4', class extends Date { static now() { return to + 2 * day; } });
+  let calls = 0, resume;
+  const held = new Promise(resolve => { resume = resolve; });
+  f.ms.seriesStore = { async getDailySeries(id, start, end) {
+    if (++calls <= 2) await held;
+    if (end < to / 1000) return { series: [{ date: new Date(to - day).toISOString(), close: 40 }] };
+    return { nextTime: (to - day) / 1000, series: [{ date: new Date(to).toISOString(), close: 42 }] };
+  } };
+  const params = { contextId: (await f.context()).contextId, ids: ['AL30', 'AL30D'], from, to };
+  const request = f.request('ratioDailyHistory', params);
+  assert.equal(calls, 2);
+  f.document.hidden = true;
+  resume();
+  assert.match((await request).result.AL30.issue, /pausada/);
+  assert.equal(calls, 2);
+  f.document.hidden = false;
+  const recovered = await f.request('ratioDailyHistory', params);
+  assert.deepEqual(recovered.result.AL30D.points.map(point => point.value), [40, 42]);
+  assert.equal(calls, 6);
+});
+
+test('daily pagination continues for a shared active request and stops after the last request retires', async () => {
+  const day = 86400000, to = Date.UTC(2026, 10, 26), from = to - 7 * day;
+  const f = fixture('4.24.4', class extends Date { static now() { return to + 2 * day; } });
+  let calls = 0, resume, held;
+  const hold = () => { held = new Promise(resolve => { resume = resolve; }); };
+  f.ms.seriesStore = { async getDailySeries(id, start, end) {
+    calls++;
+    if (end < to / 1000) return { series: [{ date: new Date(to - day).toISOString(), close: 40 }] };
+    await held;
+    return { nextTime: (to - day) / 1000, series: [{ date: new Date(to).toISOString(), close: 42 }] };
+  } };
+  const params = { contextId: (await f.context()).contextId, ids: ['AL30', 'AL30D'], from, to };
+  const read = id => f.message({ id, kind: 'request', method: 'ratioDailyHistory', params });
+  const retire = id => f.message({ id, kind: 'retire' });
+  hold();
+  const first = read('first'), second = read('second');
+  assert.equal(calls, 2);
+  await retire('first');
+  resume();
+  await Promise.all([first, second]);
+  assert.equal(calls, 4);
+  assert.equal(f.replies.find(reply => reply.id === 'first'), undefined);
+  assert.equal(f.replies.find(reply => reply.id === 'second').result.AL30.points.length, 2);
+  hold();
+  params.refresh = true;
+  const closed = read('closed');
+  assert.equal(calls, 6);
+  await retire('closed');
+  resume();
+  await closed;
+  assert.equal(calls, 6);
+  assert.equal(f.replies.find(reply => reply.id === 'closed'), undefined);
+  params.refresh = false;
+  assert.equal((await f.request('ratioDailyHistory', params)).result.AL30.points.length, 2);
+  assert.equal(calls, 10);
 });

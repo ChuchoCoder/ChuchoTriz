@@ -5,6 +5,10 @@
   if (window.__chuchotrizRatioOperations) { window.__chuchotrizRatioOperations.attach(channel); return; }
   const channels = new Set([channel]), retired = new Set(), subscribed = new Set(), sequences = new Map();
   let identity, contextId, reading = false;
+  const DAY = 86400000, DAILY_LOOKBACK = 90 * DAY, DAILY_MAX_LOOKBACK = 365 * DAY, DAILY_MAX_RANGE = 366 * DAY;
+  const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
+  const dailyHistory = new Map();
+  let dailyScope;
   const finite = n => typeof n === "number" && Number.isFinite(n);
   const positive = n => finite(n) && n > 0;
   const text = (s, max = 240) => typeof s === "string" && s.length > 0 && s.length <= max && !/[\u0000-\u001f\u007f]/.test(s);
@@ -41,8 +45,102 @@
     return { id: s.id, symbol: s.symbolStr || s.symbol, market: s.marketId, currency: s.currency, settlement: rate ? "TNA" : s.settlementType,
       cfi, amountFactor: positive(amountFactor) ? amountFactor : undefined, quantityStep, quantityUnit: derivative ? "contratos" : spot ? "nominales" : "unidades" };
   }
+  const active = op => channels.has(op.channel) && !retired.has(op.id) && Date.now() <= op.deadline;
   function current(op) {
-    check(channels.has(op.channel) && !retired.has(op.id) && Date.now() <= op.deadline && context().contextId === op.contextId, "Cambió la cuenta, conexión o lectura de ratios. Volvé a intentarlo.");
+    check(active(op) && context().contextId === op.contextId, "Cambió la cuenta, conexión o lectura de ratios. Volvé a intentarlo.");
+  }
+  function dailyDate(raw) {
+    const at = typeof raw === "number" && Number.isSafeInteger(raw) ? (raw < 100000000000 ? raw * 1000 : raw)
+      : raw instanceof Date ? raw.getTime() : typeof raw === "string" ? Date.parse(raw) : NaN;
+    if (!finite(at) || at < 0 || at > Date.now()) return;
+    // Matriz's daily bars are labeled at UTC midnight. Other timestamps
+    // identify the Argentina market day in which the trade took place.
+    return at % DAY === 0 ? at : Date.parse(marketDate.format(at));
+  }
+  function dailyMarket(c) {
+    const today = Date.parse(marketDate.format(Date.now()));
+    const store = c.ms.seriesStore;
+    const scope = [c.contextId, store, today];
+    if (!dailyScope || scope.some((value, i) => value !== dailyScope[i])) {
+      dailyScope = scope;
+      dailyHistory.clear();
+    }
+    return { store, today, scope: dailyScope };
+  }
+  function readDailySeries({ store, scope }, id, from, to, refresh, op) {
+    const key = JSON.stringify([id, from, to]);
+    const cached = dailyHistory.get(key);
+    if (cached?.readers.size) {
+      cached.readers.add(op);
+      return cached.result;
+    }
+    if (cached && !refresh && cached.until > Date.now()) return cached.result;
+    const entry = { readers: new Set([op]), until: 0 };
+    const found = new Map();
+    let timer, expired = false, paused = false;
+    const query = async () => {
+      if (typeof store?.getDailySeries !== "function") return "Matriz no ofrece cierres diarios";
+      let end = to;
+      for (let page = 0; page < 4; page++) {
+        if (document.hidden || ![...entry.readers].some(active) || dailyMarket(context()).scope !== scope) {
+          paused = true;
+          return "Lectura de cierres diarios pausada";
+        }
+        const response = await store.getDailySeries(id, from / 1000, (end + DAY) / 1000 - 1);
+        if (expired) return;
+        if (!Array.isArray(response?.series)) return "Respuesta de cierres diarios inválida";
+        let earliest;
+        for (const point of response.series) {
+          const day = dailyDate(point?.date);
+          if (day === undefined || day < from || day > end) continue;
+          earliest = Math.min(day, earliest ?? day);
+          if (finite(point.close) && !found.has(day)) found.set(day, point.close);
+        }
+        const next = dailyDate(response.nextTime);
+        if (next === undefined || next < from || next > end) return;
+        end = Math.min(next, (earliest ?? end) - DAY);
+        if (end < from) return;
+      }
+      return "Matriz devolvió un histórico diario incompleto";
+    };
+    const timeout = new Promise(resolve => {
+      timer = setTimeout(() => { expired = true; resolve("Matriz no respondió a tiempo al pedir los cierres diarios"); }, 17000);
+    });
+    entry.result = Promise.race([query(), timeout]).catch(error => {
+      const status = error?.response?.status ?? error?.status;
+      return Number.isInteger(status) ? `Histórico diario no disponible (HTTP ${status})` : "No se pudo cargar el histórico diario";
+    }).then(issue => {
+      const points = [...found].sort((a, b) => a[0] - b[0]).map(([day, value]) => ({ day, value }));
+      entry.until = paused ? 0 : Date.now() + (issue || !points.length ? 30000 : 300000);
+      return { points, ...(issue ? { issue } : {}) };
+    }).finally(() => { clearTimeout(timer); entry.readers.clear(); });
+    if (dailyScope === scope) {
+      if (dailyHistory.size >= 120) dailyHistory.delete(dailyHistory.keys().next().value);
+      dailyHistory.set(key, entry);
+    }
+    return entry.result;
+  }
+  async function ratioDailyHistory(c, params, op) {
+    const { ids, from, to } = params;
+    if (!Array.isArray(ids) || ids.length < 2 || ids.length > 3 || !ids.every(id => text(id)) || new Set(ids).size !== ids.length) {
+      throw new ReadError("Instrumentos de Ratios inválidos.");
+    }
+    const market = dailyMarket(c);
+    const { today, scope } = market;
+    if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from % DAY || to % DAY ||
+      from < DAILY_LOOKBACK || to >= today || from > to || to - from > DAILY_MAX_RANGE) throw new ReadError("Rango de cierres diarios inválido.");
+    const older = params.older === true;
+    const start = older ? Math.max(0, from - DAILY_MAX_LOOKBACK) : from - DAILY_LOOKBACK;
+    const end = older ? from - DAILY_LOOKBACK - DAY : to;
+    if (end < start) return Object.fromEntries(ids.map(id => [id, { points: [] }]));
+    const entries = await Promise.all(ids.map(id => c.ss.securities.some(s => s?.id === id && descriptor(s))
+      ? readDailySeries(market, id, start, end, params.refresh === true, op)
+      : { points: [], issue: "Instrumento no disponible en el catálogo" }));
+    current(op);
+    if (dailyMarket(context()).scope !== scope) {
+      throw new ReadError("Cambió el contexto de mercado. Volvé a cargar el histórico.");
+    }
+    return Object.fromEntries(ids.map((id, index) => [id, entries[index]]));
   }
   function quote(s) {
     const md = s.md || {}, book = s.book || {};
@@ -80,8 +178,9 @@
     const reply = payload => { if (channels.has(m.channel) && !retired.has(m.id)) window.postMessage({ channel: m.channel, kind: "response", id: m.id, ...payload }, location.origin); };
     let ownsRead = false;
     try {
-      check(["ratioContext", "ratioSearch", "ratioQuotes"].includes(m.method), "Método no permitido por el lector de ratios.");
-      const c = context(), p = m.params || {}, op = { channel: m.channel, id: m.id, contextId: c.contextId, deadline: Date.now() + 14000 };
+      const daily = m.method === "ratioDailyHistory";
+      check(daily || ["ratioContext", "ratioSearch", "ratioQuotes"].includes(m.method), "Método no permitido por el lector de ratios.");
+      const c = context(), p = m.params || {}, op = { channel: m.channel, id: m.id, contextId: c.contextId, deadline: Date.now() + (daily ? 20000 : 14000) };
       if (m.method === "ratioContext") {
         check(typeof p.storageSalt === "string" && /^[a-f0-9]{64}$/.test(p.storageSalt), "Guardado local de ratios no disponible.");
         const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([p.storageSalt, location.origin, c.ms.profileStore.activeAccount])));
@@ -89,6 +188,7 @@
         reply({ result: { contextId: c.contextId, storageScope: Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join(""), connected: c.connected } }); return;
       }
       check(p.contextId === c.contextId, "Cambió la cuenta o conexión. Esperá la actualización de ratios.");
+      if (daily) { reply({ result: await ratioDailyHistory(c, p, op) }); return; }
       if (m.method === "ratioSearch") {
         check(typeof p.query === "string" && p.query.length <= 60, "Búsqueda de instrumento inválida.");
         const query = key(p.query).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
