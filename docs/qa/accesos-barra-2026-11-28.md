@@ -57,3 +57,17 @@ o tras actualizar una cotización en vivo. La comparación de latencia entre
 `86a3e3b` y el cambio `3f537ab` sobre esa base, con CPU 4×, caché desactivada
 y cinco muestras por variante, fue inconclusa. Los rangos se superpusieron y
 otra corrida de QA empezó durante la medición en el perfil compartido.
+
+### Selección por fila y gráfico por rueda
+
+En `d02f281` pasaron 29 controles de histórico en cada tema y siete pruebas
+unitarias. El fixture verifica que un clic en la fila abra o cambie el gráfico,
+que el control de reordenar conserve su acción y que la línea espacie de forma
+uniforme los cierres coincidentes, con las fechas originales.
+
+Se compararon `a29bd31` y `d02f281` con CPU 4×, caché desactivada, cuatro
+corridas alternadas y 48 movimientos del cursor sobre MEP AL30 por corrida.
+El tiempo mediano de JavaScript pasó de 265 a 251 ms, con rangos de 231–303
+y 236–261 ms. El tiempo mediano de tareas pasó de 845 a 848 ms, con rangos de
+746–960 y 784–864 ms. En todas las corridas hubo dos consultas al abrir y cero
+antes de seleccionar la fila o al mover el cursor.
