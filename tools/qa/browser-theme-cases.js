@@ -88,7 +88,7 @@ async (page, group) => {
     if (await preference.isChecked() || await shortcuts.count() !== 0) throw Error('Un error de guardado debe conservar el modo actual');
     await preference.check();
     await panel.getByRole('heading', { name: 'ChuchoTriz · Configuración', exact: true }).waitFor();
-    const tabs = panel.locator('.ct-tools-tabs button');
+    const tabs = panel.locator('.ct-tools-tabs .ct-tool-icon-button');
     const presetsTab = panel.getByRole('button', { name: 'Cantidades rápidas', exact: true, pressed: true });
     await contrast('TH-30', 'Pestaña Cantidades rápidas seleccionada en Configuración', presetsTab);
     const controls = await presetsTab.getAttribute('aria-controls');

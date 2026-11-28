@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import ChuchoTrizTools, { toolTabs, type ChuchoTrizTool } from "./ChuchoTrizTools";
+import ChuchoTrizTools, { sameTabClick, toolTabs, type ChuchoTrizTool } from "./ChuchoTrizTools";
 import type { PresetEditorRequest } from "./InstrumentPresetsOptions";
 import { containsChangedElements, observePageStructure } from "./pageStructure";
 import ToolbarIcon from "./ToolbarIcon";
@@ -36,10 +36,11 @@ function nativeSearch(url: URL) {
     .filter(segment => !new URLSearchParams(segment).has(routeParameter)).join("&");
 }
 
-function matrizUrl(url: URL) {
+function matrizUrl(address: string | URL) {
+  const url = new URL(address);
   if (pathTools.has(url.searchParams.get(routeParameter) ?? "")) url.search = nativeSearch(url);
   if (url.hash === legacyMenuHash) url.hash = "";
-  return url.href;
+  return url;
 }
 
 function toolUrl(href: string, tool: MenuRoute) {
@@ -48,10 +49,6 @@ function toolUrl(href: string, tool: MenuRoute) {
   url.search = `${original ? original + "&" : ""}${routeParameter}=${toolPaths[tool]}`;
   if (url.hash === legacyMenuHash) url.hash = "";
   return url.href;
-}
-
-function sameTabClick(event: Pick<MouseEvent, "button" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey" | "defaultPrevented">) {
-  return !event.defaultPrevented && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
 }
 
 function bounds() {
@@ -116,9 +113,9 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
   const [open, setOpen] = useState(false);
   const [visited, setVisited] = useState(false);
   const [selectedTool, setTab] = useState<MenuRoute>("menu");
-  const [hostUrl, setHostUrl] = useState(() => matrizUrl(new URL(location.href)));
+  const [hostUrl, setHostUrl] = useState(() => matrizUrl(location.href).href);
   const observedUrl = useRef("");
-  const restoredHost = useRef<string | undefined>(undefined);
+  const restoringToolUrl = useRef(false);
   const [position, setPosition] = useState(bounds);
   const closeButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<PresetSettingsRequest["returnFocus"] | null>(null);
@@ -142,12 +139,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
   }
 
   function navigateToTool(tool: MenuRoute) {
-    const href = toolUrl(location.href, tool);
-    observedUrl.current = href;
-    if (href !== location.href) {
-      restoredHost.current = undefined;
-      history.pushState(history.state, "", href);
-    }
+    updateUrl(toolUrl(location.href, tool), "pushState");
   }
 
   function focusLauncher() {
@@ -169,30 +161,39 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
       const address = new URL(location.href);
       const requested = requestedTool(address);
       const native = matrizUrl(address);
-      setHostUrl(native);
+      setHostUrl(native.href);
       const navigationType = (event as (Event & { navigationType?: string }) | undefined)?.navigationType;
       const previousTool = previous && requestedTool(previous);
-      if (navigationType === "push" && requested && previous && previousTool === requested && matrizUrl(previous) !== native) {
+      const previousNative = previous && matrizUrl(previous);
+      const chartCanonicalization = navigationType === "replace" && native.pathname.startsWith("/security/")
+        && previousNative?.pathname === native.pathname && previousNative.hash === native.hash
+        && native.searchParams.has("interval");
+      if ((navigationType === "push" || navigationType === "replace")
+        && requested && previousTool === requested && previousNative?.href !== native.href && !chartCanonicalization) {
         // A native navigation copied our query to a different screen. Only clear the new entry.
-        replaceUrl(native);
+        updateUrl(native.href, "replaceState");
         closeFromNavigation();
         return;
       }
-      if (navigationType === "replace" && !requested && previousTool && previous && restoredHost.current !== native) {
-        matrizUrl(previous);
-        if (previous.pathname === address.pathname && previous.hash === address.hash) {
-          // The chart screen canonicalizes its own query during startup.
-          restoredHost.current = native;
-          replaceUrl(toolUrl(native, previousTool));
-          return;
+      if (chartCanonicalization && !requested && previousTool) {
+        // Matriz can drop extra parameters while initializing the chart interval.
+        if (restoringToolUrl.current) observedUrl.current = native.href;
+        else {
+          restoringToolUrl.current = true;
+          try {
+            updateUrl(toolUrl(native.href, previousTool), "replaceState");
+          } finally {
+            restoringToolUrl.current = false;
+          }
         }
+        return;
       }
       observedUrl.current = location.href;
       if (!requested) {
         closeFromNavigation();
         return;
       }
-      openPanel(requested);
+      if (requested !== previousTool) openPanel(requested);
     };
     openFromUrl();
     const navigation = (window as Window & { navigation?: EventTarget }).navigation;
@@ -309,7 +310,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
       if (sameTabClick(event) && event.target instanceof Element) {
         const item = event.target.closest<HTMLAnchorElement>(`${barSelector} a.Item, ${headerSelector} a.NavItem`);
         if (item && (!item.target || item.target === "_self") && !item.closest(".ct-free-settings-slot")
-          && matrizUrl(new URL(item.href)) === matrizUrl(new URL(location.href))) hidePanel();
+          && matrizUrl(item.href).href === matrizUrl(location.href).href) hidePanel();
       }
     };
     document.addEventListener("click", navigate, true);
@@ -321,15 +322,15 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
     };
   }, [open]);
 
-  function replaceUrl(href: string) {
+  function updateUrl(href: string, method: "pushState" | "replaceState") {
     observedUrl.current = href;
-    if (href !== location.href) history.replaceState(history.state, "", href);
+    if (href !== location.href) history[method](history.state, "", href);
   }
 
   function hidePanel() {
     setOpen(false);
-    const href = matrizUrl(new URL(location.href));
-    replaceUrl(href);
+    const href = matrizUrl(location.href).href;
+    updateUrl(href, "pushState");
     setHostUrl(href);
   }
 
@@ -389,6 +390,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
       }}>
       <ChuchoTrizTools tab={tab} onTabChange={tool => { navigateToTool(tool); setTab(tool); }} embedded
         active={open && (selectedTool !== "menu" || navigationReady)}
+        tabHref={tool => toolUrl(hostUrl, tool)}
         splitNavigation={splitNavigation} presetRequest={presetRequest} presetSettings={
           <div className="ct-sidebar-preference">
             <label>

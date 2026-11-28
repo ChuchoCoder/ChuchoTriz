@@ -154,7 +154,7 @@ con sus propios botones. El icono de ChuchoTriz abre **Configuración** con la
 pestaña **Cantidades rápidas**, desde donde podés volver al menú agrupado. La preferencia
 se guarda automáticamente y se conserva al recargar Matriz.
 
-Podés copiar cada enlace de la barra izquierda o abrirlo en otra pestaña. La
+Podés copiar cada enlace de la barra izquierda o del menú agrupado y abrirlo en otra pestaña. La
 URL de Matriz conserva su pantalla y agrega `chuchotriz=configuracion`,
 `chuchotriz=ratios`, `chuchotriz=simulador` o `chuchotriz=operaciones`.
 También podés cambiar de herramienta con Atrás y Adelante del navegador.

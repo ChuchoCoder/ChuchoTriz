@@ -71,7 +71,7 @@ async (sharedPage, { before, after }) => {
       startObserving();
       document.addEventListener('click', event => {
         if (!event.isTrusted || !(event.target instanceof Element)) return;
-        const tab = event.target.closest('.ct-tools-tabs button');
+        const tab = event.target.closest('.ct-tools-tabs .ct-tool-icon-button');
         const tool = Object.entries(tools).find(([, target]) => target.trigger
           ? event.target.closest(target.trigger)
           : tab?.textContent.trim() === target.label);

@@ -57,21 +57,39 @@ export const toolTabs = [
 
 export type ChuchoTrizTool = typeof toolTabs[number]["id"];
 
+export function sameTabClick(event: Pick<MouseEvent, "button" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey" | "defaultPrevented">) {
+  return !event.defaultPrevented && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
+}
+
 export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, active = true, headerAction,
-  splitNavigation = false, presetSettings, presetRequest }: {
+  splitNavigation = false, presetSettings, presetRequest, tabHref }: {
   tab: ChuchoTrizTool; onTabChange: (tab: ChuchoTrizTool) => void;
   embedded?: boolean; active?: boolean; headerAction?: ReactNode; splitNavigation?: boolean;
   presetSettings?: ReactNode; presetRequest?: PresetEditorRequest;
+  tabHref?: (tool: ChuchoTrizTool) => string;
 }) {
   const id = useId();
   const title = !splitNavigation ? "ChuchoTriz" : tab === "presets" ? "ChuchoTriz · Configuración" : toolTabs.find(tool => tool.id === tab)?.label;
   const visibleTabs = splitNavigation ? (tab === "presets" ? [presetsTab] : []) : toolTabs;
   const navigation = visibleTabs.length > 0 && <nav className="ct-tools-tabs"
     aria-label={splitNavigation ? "Pestañas de configuración" : "Herramientas de ChuchoTriz"}>
-    {visibleTabs.map(tool => <button key={tool.id} type="button" className="ct-tool-icon-button"
-      aria-pressed={tab === tool.id} aria-controls={`${id}-${tool.id}`} onClick={() => onTabChange(tool.id)}>
-      <ToolbarIcon name={tool.icon} />{tool.label}
-    </button>)}
+    {visibleTabs.map(tool => {
+      const control = { className: "ct-tool-icon-button", "aria-pressed": tab === tool.id, "aria-controls": `${id}-${tool.id}` };
+      const label = <><ToolbarIcon name={tool.icon} />{tool.label}</>;
+      return tabHref ? <a key={tool.id} {...control} href={tabHref(tool.id)} role="button"
+        onClick={event => {
+          if (!sameTabClick(event)) return;
+          event.preventDefault();
+          onTabChange(tool.id);
+        }}
+        onKeyDown={event => {
+          if (event.key !== " " || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          event.preventDefault();
+          if (!event.repeat) onTabChange(tool.id);
+        }}>{label}</a> : <button key={tool.id} {...control} type="button" onClick={() => onTabChange(tool.id)}>
+        {label}
+      </button>;
+    })}
   </nav>;
   return <div className={`ct-tools${embedded ? " ct-tools-embedded" : ""}`}>
     {embedded ? <header className="ct-free-settings-header"><h1>{title}</h1>{navigation}{headerAction}</header> : navigation}

@@ -1,6 +1,7 @@
 // Called by run.mjs through the shared Playwright MCP. Only the owned local fixture.
 async (page, group) => {
   if (!/^http:\/\/127\.0\.0\.1:\d+\/fixture\?scenario=regression$/.test(page.url())) throw Error('Local regression fixture required');
+  const fixtureUrl = page.url();
   const cases = [];
   const b = name => page.getByRole('button', { name, exact: true });
   const label = name => ['Cantidad', 'Cantidad a mostrar', 'Precio', 'Instrumento'].includes(name)
@@ -25,7 +26,7 @@ async (page, group) => {
     await value('Cantidad posición CALL 100', '+2');
   };
   const reset = async () => {
-    await page.goto(page.url());
+    await page.goto(fixtureUrl);
     await page.evaluate(() => localStorage.clear());
     await page.reload();
     await page.getByRole('link', { name: /Configuración/ }).waitFor();
@@ -107,7 +108,8 @@ async (page, group) => {
 
     await open();
     await page.waitForURL(route('ratios'));
-    await b('Simulador de opciones').click();
+    equal(await b('Simulador de opciones').getAttribute('href'), route('simulador'), 'Grouped tools have copyable links');
+    await b('Simulador de opciones').press('Space');
     await page.waitForURL(route('simulador'));
     await b('Cantidades rápidas').click();
     await page.waitForURL(route('configuracion'));
@@ -153,15 +155,20 @@ async (page, group) => {
     await page.locator('#ct-free-settings-panel').waitFor({ state: 'hidden' });
     pass('SM-01c', 'Each sidebar link opens its tool directly and native hash navigation preserves the previous tool entry');
 
-    await page.goto(route('simulador'));
+    const chart = new URL(source);
+    chart.pathname = '/security/fixture';
+    await page.evaluate(href => history.pushState({ native: 'chart' }, '', href), chart.href);
     const simulatorLink = sidebar.getByRole('link', { name: 'Simulador de opciones', exact: true });
+    await simulatorLink.click();
     await simulatorLink.and(page.locator('[aria-current=page]')).waitFor();
-    const cleanChart = new URL(source);
-    cleanChart.search = '?scenario=regression&interval=5';
-    await page.evaluate(href => history.replaceState({ native: 'chart' }, '', href), cleanChart.href);
+    const cleanChart = new URL(chart.href);
+    cleanChart.search = '?interval=5';
     const routedChart = new URL(cleanChart.href);
     routedChart.search += '&chuchotriz=simulador';
-    await page.waitForURL(routedChart.href);
+    for (let i = 0; i < 2; i++) {
+      await page.evaluate(href => history.replaceState({ native: 'chart' }, '', href), cleanChart.href);
+      await page.waitForURL(routedChart.href);
+    }
     await sidebar.getByRole('link', { name: 'Operaciones de opciones', exact: true }).and(
       page.locator('a[href="' + routedChart.href.replace('chuchotriz=simulador', 'chuchotriz=operaciones') + '"]'),
     ).waitFor();
@@ -169,7 +176,30 @@ async (page, group) => {
     await page.waitForURL(cleanChart.href);
     assert(await simulatorLink.evaluate(link => link === document.activeElement), 'Closing a direct tool link restores its own sidebar link');
     equal(await page.evaluate(() => history.state), { native: 'chart' }, 'Canonical native state survives route restoration');
-    pass('SM-01d', 'The tool survives native query canonicalization and Escape restores focus to its own link');
+    await page.goBack();
+    await page.waitForURL(routedChart.href);
+    await simulatorLink.and(page.locator('[aria-current=page]')).waitFor();
+    await page.goForward();
+    await page.waitForURL(cleanChart.href);
+    await page.locator('#ct-free-settings-panel').waitFor({ state: 'hidden' });
+    pass('SM-01d', 'The tool survives repeated chart query canonicalization and Escape is reversible in browser history');
+
+    await page.goBack();
+    await simulatorLink.and(page.locator('[aria-current=page]')).waitFor();
+    const nativeScreen = new URL(routedChart.href);
+    nativeScreen.pathname = '/fixture';
+    nativeScreen.search = '?scenario=regression&vista=cartera&chuchotriz=simulador';
+    await page.evaluate(href => history.replaceState({ native: 'portfolio' }, '', href), nativeScreen.href);
+    nativeScreen.search = '?scenario=regression&vista=cartera';
+    await page.waitForURL(nativeScreen.href);
+    await page.locator('#ct-free-settings-panel').waitFor({ state: 'hidden' });
+    await simulatorLink.click();
+    await simulatorLink.and(page.locator('[aria-current=page]')).waitFor();
+    nativeScreen.search = '?scenario=regression&vista=ordenes';
+    await page.evaluate(href => history.replaceState({ native: 'orders' }, '', href), nativeScreen.href);
+    await page.waitForURL(nativeScreen.href);
+    await page.locator('#ct-free-settings-panel').waitFor({ state: 'hidden' });
+    pass('SM-01e', 'Native replace navigation on a different screen closes the tool and preserves the host URL');
   } else if (group === 'presets') {
     // This suite explicitly exercises opt-in autocomplete; new installations default to off.
     await page.evaluate(() => chrome.storage.local.set({ 'AutocompleteInstrument:AL30': true, 'AutocompleteInstrument:GD30': true }));
