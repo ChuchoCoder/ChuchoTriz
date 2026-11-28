@@ -41,3 +41,19 @@ del PR. Se conservó el almacenamiento del perfil. Las correcciones de la
 revisión se validaron con el paquete final en el fixture. Las pruebas usaron
 puntero, teclado y eventos DOM. No se enviaron, modificaron ni cancelaron
 órdenes.
+
+## Histórico diario en el Monitor
+
+Sobre el código de `eb67e4c71b6f3ba568dc7bc7ae87bab79352bd94` pasaron 26
+controles de histórico por tema y siete de navegación por tema. El fixture
+verifica el acceso desde Ratios, el foco, la ausencia del histórico en el widget,
+los rangos, las bandas y el cálculo B/A con el divisor de referencia C.
+El ZIP Free de esta compilación tiene SHA-256
+`db225ebc3a9bba6edd5986b0820bbed18b5a8b028c91edca4309544d4e02f5d0`.
+
+En el fixture, el gráfico MEP AL30 consultó dos series al abrirse. Se registraron
+cero consultas antes de seleccionarlo y cero adicionales durante 1,4 s de reposo
+o tras actualizar una cotización en vivo. La comparación de latencia entre
+`86a3e3b` y el cambio `3f537ab` sobre esa base, con CPU 4×, caché desactivada
+y cinco muestras por variante, fue inconclusa. Los rangos se superpusieron y
+otra corrida de QA empezó durante la medición en el perfil compartido.
