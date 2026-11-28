@@ -4,6 +4,7 @@ import { formatOptionInput } from "../optionsSimulator/format";
 export interface TradingInstrument extends RatioInstrument {
   cfi: string;
   amountFactor?: number;
+  contractMultiplier?: number;
   quantityStep?: number;
   quantityUnit: "nominales" | "contratos" | "unidades";
 }
@@ -56,15 +57,34 @@ export const isRateInstrument = (i: Pick<TradingInstrument, "cfi">) => i.cfi ===
 export const isMonitorOnly = (i: TradingInstrument) => isRateInstrument(i) || i.monitorOnly === true || i.id === "rx_DDF_DLR_SPOT";
 const isTradableReferenceFuture = (i: TradingInstrument) => i.market === "rx" && i.settlement === "Futuro" &&
   i.quantityUnit === "contratos" && (i.cfi === "FXXXSX" || i.cfi === "FXXXXX") && i.id !== "rx_DDF_DLR_SPOT";
+const isTradableReferenceLetter = (i: TradingInstrument) => !isMonitorOnly(i) && i.market === "bm" && i.currency === "ARS" &&
+  i.cfi === "DYXTXR" && i.quantityUnit === "nominales" && /^[12]$/.test(i.settlement) &&
+  /^D(?:29|15)E7(?: CI)?$/.test(tickerKey(i.symbol));
 export function canTradeReference(i: TradingInstrument) {
-  return isTradableReferenceFuture(i) || (!isMonitorOnly(i) && i.market === "bm" && i.currency === "ARS" &&
-    i.cfi === "DYXTXR" && i.quantityUnit === "nominales" && /^[12]$/.test(i.settlement) &&
-    /^D(?:29|15)E7(?: CI)?$/.test(tickerKey(i.symbol)));
+  return isTradableReferenceFuture(i) || isTradableReferenceLetter(i);
+}
+function pesoLegInDollarPair(a?: TradingInstrument, b?: TradingInstrument): 0 | 1 | undefined {
+  if (a?.currency === "ARS" && (b?.currency === "USD" || b?.currency === "EXT")) return 0;
+  if (b?.currency === "ARS" && (a?.currency === "USD" || a?.currency === "EXT")) return 1;
 }
 export function dollarFuturePesoLeg(a?: TradingInstrument, b?: TradingInstrument, c?: TradingInstrument): 0 | 1 | undefined {
   if (!c || !isTradableReferenceFuture(c) || c.currency !== "ARS" || !/^DLR\//i.test(c.symbol)) return;
-  if (a?.currency === "ARS" && (b?.currency === "USD" || b?.currency === "EXT")) return 0;
-  if (b?.currency === "ARS" && (a?.currency === "USD" || a?.currency === "EXT")) return 1;
+  return pesoLegInDollarPair(a, b);
+}
+type SizingLeg = Pick<TradingLeg, "quantity" | "entry" | "factor"> & { instrument?: TradingInstrument };
+export function suggestedReferenceQuantity(a: SizingLeg, b: SizingLeg, c?: TradingInstrument, lot?: number) {
+  if (!c || !quantity(lot)) return;
+  const pesoLeg = pesoLegInDollarPair(a.instrument, b.instrument);
+  if (pesoLeg === undefined) return;
+  // The two supported letters are denominated in USD with USD 1 face value per nominal.
+  const usdPerUnit = isTradableReferenceLetter(c) ? 1 : dollarFuturePesoLeg(a.instrument, b.instrument, c) === undefined ? undefined : c.contractMultiplier;
+  const usdLeg = pesoLeg === 0 ? b : a;
+  if (!positive(usdPerUnit) || !quantity(usdLeg.quantity) || !positive(usdLeg.entry) || !positive(usdLeg.factor)) return;
+  const usd = usdLeg.quantity * usdLeg.entry * usdLeg.factor;
+  const lots = usd / (usdPerUnit * lot);
+  const units = Math.floor(lots + Number.EPSILON * lots) * lot;
+  if (!finite(usd) || units !== 0 && !quantity(units)) return;
+  return { usd, quantity: units, remainder: Math.max(0, usd - units * usdPerUnit) };
 }
 export async function resolveDefaultWatch(search: (query: string) => Promise<TradingInstrument[]>) {
   const symbols = [...new Set(DEFAULT_WATCH_PAIRS.flat())], instruments = new Map<string, TradingInstrument>();
@@ -422,7 +442,9 @@ export function validInstrument(value: unknown): value is TradingInstrument {
   if (!value || typeof value !== "object") return false;
   const i = value as TradingInstrument;
   return text(i.id) && text(i.symbol) && text(i.market) && text(i.currency) && text(i.settlement) && typeof i.cfi === "string" && i.cfi.length <= 12 &&
-    (i.monitorOnly === undefined || typeof i.monitorOnly === "boolean") && (i.amountFactor === undefined || positive(i.amountFactor)) && (i.quantityStep === undefined || quantity(i.quantityStep)) && ["nominales", "contratos", "unidades"].includes(i.quantityUnit);
+    (i.monitorOnly === undefined || typeof i.monitorOnly === "boolean") && (i.amountFactor === undefined || positive(i.amountFactor)) &&
+    (i.contractMultiplier === undefined || positive(i.contractMultiplier)) && (i.quantityStep === undefined || quantity(i.quantityStep)) &&
+    ["nominales", "contratos", "unidades"].includes(i.quantityUnit);
 }
 export function validateBook(value: unknown): TradingBook {
   if (!value || typeof value !== "object") throw Error("Registro de ratios inválido; no se reemplazó el guardado.");

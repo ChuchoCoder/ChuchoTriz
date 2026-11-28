@@ -29,7 +29,9 @@ async page => {
         ...['ALUA', 'TXAR', 'TGSU2', 'TGNO4'].map(id => make(id, 'ESXXXX', 'ARS', 100)),
         ...[1, 7].map(days => ({ ...make(`bm_MERV_PESOS_${days}D`, 'RPXXXX', 'ARS', days === 1 ? 18.8 : 20.5), symbolStr: `PESOS - ${days}D`, settlementType: null }))];
       instruments.push({ ...make('rx_DDF_DLR_SPOT', 'MRIXXX', 'ARS', 1572.5), marketId: 'rx', settlementType: null });
-      instruments.push({ ...make('rx_DDF_DLR_DIC26', 'FXXXXX', 'ARS', 160000), symbolStr: 'DLR/DIC26', marketId: 'rx', settlementType: null });
+      const future = make('rx_DDF_DLR_DIC26', 'FXXXXX', 'ARS', 160000, .01);
+      instruments.push({ ...future, symbolStr: 'DLR/DIC26', marketId: 'rx', settlementType: null,
+        refData: { ...future.refData, contractMultiplier: 1000 } });
       instruments.push(make('D29E7', 'DYXTXR', 'ARS', 158000, .01), make('D15E7', 'DYXTXR', 'ARS', 157500, .01));
       next.securityStore.securities = instruments;
       const original = next.securityStore.getSecurity;
@@ -998,6 +1000,14 @@ async page => {
   await label('Dividir Referencia C por 100').check();
   await click(button('Agregar par'));
   const futureComparison = page.locator('.ro-monitor-table tr').filter({ hasText: 'MEP AL30 vs (DLR/DIC26 ÷ 100)' });
+  await futureComparison.waitFor();
+  await page.evaluate(async () => {
+    const values = await chrome.storage.local.get(null);
+    const [key, value] = Object.entries(values).find(([, value]) => value?.watch?.some(pair => pair.c?.symbol === 'DLR/DIC26'));
+    const c = value.watch.find(pair => pair.c?.symbol === 'DLR/DIC26').c;
+    delete c.amountFactor; delete c.contractMultiplier; delete c.quantityStep;
+    await chrome.storage.local.set({ [key]: { ...value, revision: crypto.randomUUID() } });
+  });
   await click(futureComparison.getByRole('button', { name: 'Abrir operación', exact: true }));
   await label('Fecha/hora de apertura · Argentina').fill('2026-01-02T11:00');
   await label('Precio de entrada A').fill('80000'); await label('Precio de entrada B').fill('50');
@@ -1008,8 +1018,16 @@ async page => {
   assert((await referenceSide.innerText()).includes('Short C') && await referenceSide.evaluate(el => el.classList.contains('sell')) &&
     (await label('Registrar C como tercera pata').boundingBox()).y < (await label('Precio C al abrir').boundingBox()).y &&
     await label('Sentido C').count() === 0, 'The opening header shows a red Short C badge and the toggle above the inputs');
+  await referencePanel.getByText(/Factor monetario 10 · Lote mínimo 1 · Multiplicador/).waitFor();
+  assert(await label('Contratos C').inputValue() === '' && await label('Factor monetario C').count() === 0 && await label('Lote mínimo C').count() === 0,
+    'A saved future recovers its native units and starts blank below one lot');
+  await label('Cantidad A').fill('2150');
+  assert(await label('Contratos C').inputValue() === '1' && await referencePanel.getByText(/Remanente estimado USD 75,00/).isVisible(),
+    'USD 1,075 suggests one USD 1,000 contract and shows the residual');
   await label('Contratos C').fill('2');
-  await label('Factor monetario C').fill('10'); await label('DDMM C (%)').fill('0');
+  await label('Cantidad A').fill('100');
+  assert(await label('Contratos C').inputValue() === '2', 'Changing A/B leaves a manually recorded quantity alone');
+  await label('DDMM C (%)').fill('0');
   await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
   const future = (await book()).operations.at(-1);
   assert(future.legs.length === 3 && future.legs[2].side === -1 && future.legs[2].entry === 160000 && future.reference.divisor === 100 && future.reference.goal.comparison === 'above' &&
@@ -1117,7 +1135,7 @@ async page => {
   await click(button('Long AL30 / Short AL30D'));
   await label('Precio de entrada A').fill('50'); await label('Precio de entrada B').fill('80000');
   await label('Precio C al abrir').fill('160000');
-  await label('Contratos C').fill('2'); await label('Factor monetario C').fill('10'); await label('DDMM C (%)').fill('0');
+  await label('Contratos C').fill('2'); await label('DDMM C (%)').fill('0');
   await label('Objetivo de brecha para el desarme (%)').fill('0.5');
   assert((await referenceSide.innerText()).includes('Short C') &&
     (await spreadCondition.innerText()).includes('Brecha ≥ objetivo') &&
@@ -1149,9 +1167,11 @@ async page => {
     await label('Fecha/hora de apertura · Argentina').fill('2026-01-02T11:00');
     await label('Precio de entrada A').fill('80000'); await label('Precio de entrada B').fill('50');
     await label('Registrar C como tercera pata').check();
-    assert(await label('Sentido C').inputValue() === '' && await label('Factor monetario C').inputValue() === '0.01' &&
-      await label('Lote mínimo C').inputValue() === '1' && await label('DDMM C (%)').inputValue() === '0.001',
+    assert(await label('Sentido C').inputValue() === '' && await label('Factor monetario C').count() === 0 &&
+      await label('Lote mínimo C').count() === 0 && await label('DDMM C (%)').inputValue() === '0.001' &&
+      await referencePanel.getByText('Factor monetario 0,01 · Lote mínimo 1', { exact: true }).isVisible(),
       'The letter starts with native nominal units and an explicit side selection');
+    assert(await label('Nominales C').inputValue() === '50', 'USD 50 of the dollar leg suggests 50 USD-linked nominals');
     await label('Sentido C').selectOption(value);
     await label('Nominales C').fill(nominal);
     await label('Precio ejecutado C').fill(price);

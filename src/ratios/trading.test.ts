@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { applyDefaultWatch, bestBookPrice, DEFAULT_WATCH_PAIRS, resolveDefaultWatch, closeOperation, closeOperationByQuantity, partialCloseQuantities, correctOperation, counterpart, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, goalReached, invertWatchPair, isClosed, operationPnl, pairRatioLabel, parseGoal, validateBook, validateOperation, type RatioOperation, type TradingInstrument } from "./trading";
 import { calculateRatio, instrumentDetail, pairLabel } from "./model";
-import { canTradeReference, closeMetrics, closeOperationIndependently, currentSpread, dollarFuturePesoLeg, isMonitorOnly, parseSpreadGoal, recordedCloses, remaining, reviseRecordedClose, spreadAt, spreadGoalReached, tradingBookSchema } from "./trading";
+import { canTradeReference, closeMetrics, closeOperationIndependently, currentSpread, dollarFuturePesoLeg, isMonitorOnly, parseSpreadGoal, recordedCloses, remaining, reviseRecordedClose, spreadAt, spreadGoalReached, suggestedReferenceQuantity, tradingBookSchema } from "./trading";
 
 const instrument = (id: string, currency = "ARS"): TradingInstrument => ({ id, symbol: id, market: "bm", currency, settlement: "2", cfi: "ESXXXX", amountFactor: 1, quantityStep: 1, quantityUnit: "nominales" });
 const defaultInstrument = (symbol: string): TradingInstrument => symbol === "DLR/SPOT" ? { ...instrument("rx_DDF_DLR_SPOT"), symbol, market: "rx", settlement: "Referencia", cfi: "MRIXXX", monitorOnly: true } : instrument(symbol, symbol === "AL30D" ? "USD" : symbol === "AL30C" ? "EXT" : "ARS");
@@ -369,6 +369,20 @@ it("identifies the peso leg for DLR and keeps reversed spreads in pesos per doll
   expect(currentSpread(o, quotes)).toBe(1);
   expect(currentSpread(o, { ...quotes, B: { last: 80_000, issue: "Desconectado" } })).toBeUndefined();
   expect(closeMetrics(o, recordedCloses(closeOperation(o, .25, [50, 82000], exitAt, 160000))[0]).spread).toBe(1.025);
+});
+
+it("sizes C from the dollar leg, respecting its own lot and dollar notional", () => {
+  const a = { instrument: instrument("AL30"), quantity: 100, entry: 80000, factor: .01 };
+  const b = { instrument: instrument("AL30D", "USD"), quantity: 4501, entry: 50, factor: .01 };
+  const letter = { ...instrument("D29E7"), cfi: "DYXTXR", amountFactor: .01 };
+  const future: TradingInstrument = { ...instrument("DLR/DIC26"), market: "rx", settlement: "Futuro", cfi: "FXXXXX",
+    quantityUnit: "contratos", contractMultiplier: 1000, amountFactor: 10 };
+  expect(suggestedReferenceQuantity(a, b, letter, 1)).toEqual({ usd: 2250.5, quantity: 2250, remainder: .5 });
+  expect(suggestedReferenceQuantity(b, a, future, 2)).toEqual({ usd: 2250.5, quantity: 2, remainder: 250.5 });
+  expect(suggestedReferenceQuantity(a, { ...b, quantity: 10 }, future, 1)).toEqual({ usd: 5, quantity: 0, remainder: 5 });
+  expect(suggestedReferenceQuantity(a, b, { ...future, contractMultiplier: undefined }, 1)).toBeUndefined();
+  expect(suggestedReferenceQuantity(a, b, { ...future, symbol: "RFX20/DIC26" }, 1)).toBeUndefined();
+  expect(suggestedReferenceQuantity(a, { ...b, instrument: a.instrument }, letter, 1)).toBeUndefined();
 });
 
 it("calculates a plain closing ratio from recorded prices rather than market prices", () => {
