@@ -50,6 +50,22 @@ const dateInput = (iso = new Date().toISOString()) => new Date(iso).toLocaleStri
 const emptyDraft = (): Draft => ({ pa: "", pb: "", qa: "100", fa: "", fb: "", sa: "1", sb: "1", ddmma: "", ddmmb: "", commission: "0", target: "", at: dateInput(), direction: 1, sourceA: "last", sourceB: "last" });
 const input = (n?: number) => n === undefined ? "" : formatOptionInput(n);
 const comparisonSymbol = (comparison: ReturnType<typeof goalComparison>) => comparison === "above" ? "≥" : "≤";
+const sideLabel = (side: TradingLeg["side"]) => side === 1 ? "Long" : "Short";
+const sideClass = (side: TradingLeg["side"]) => side === 1 ? "buy" : "sell";
+const positionChip = (leg: TradingLeg) => <span className={`ro-chip ${sideClass(leg.side)}`}><strong>{leg.instrument.symbol}</strong><span>{sideLabel(leg.side)}</span></span>;
+
+function OperationLegs({ operation }: { operation: RatioOperation }) {
+  const [a, b, c] = operation.legs;
+  const reference = operation.reference;
+  return <span className="ro-position-summary">
+    <span className="ro-pair-chips" aria-label={`Par ${a.instrument.symbol}/${b.instrument.symbol}`}>{positionChip(a)}{positionChip(b)}</span>
+    {reference && <span className="ro-reference-position" title="Referencia C">
+      <span>vs</span>
+      {c ? positionChip(c) : <span>{reference.instrument.symbol}</span>}
+      {reference.divisor && <span>÷ {reference.divisor}</span>}
+    </span>}
+  </span>;
+}
 function withMarketEntry(previous: Draft, change: Partial<Draft>, copiedC = false): Draft {
   const next = { ...previous, ...change };
   if (!next.reference || previous.explicitDate || !(change.pa || change.pb || copiedC)) return next;
@@ -318,6 +334,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const mixed = draft.a && draft.b && !sameCurrency(draft.a, draft.b);
   const qb = mixed && draft.preservedB !== undefined ? draft.preservedB : draft.a && draft.b ? counterpart(qa, pa, pb, fa, fb, sb, draft.a, draft.b) : NaN;
   const ref = draft.reference;
+  const tradableReference = ref && canTradeReference(ref.instrument);
   const sideB = draft.direction === 1 ? -1 : 1;
   const sameEditedPair = !!edited && edited.legs[0].instrument.id === draft.a?.id && edited.legs[1].instrument.id === draft.b?.id;
   const pesoLeg = dollarFuturePesoLeg(draft.a, draft.b, ref?.instrument);
@@ -681,7 +698,12 @@ export default function RatioOperations({ active }: { active: boolean }) {
         <button type="button" aria-pressed={draft.direction === -1} disabled={!available || partiallyClosed} onClick={() => selectDirection(-1)}>Long {draft.b?.symbol || "B"} / Short {draft.a?.symbol || "A"}</button></div>
         {leg("a")}{leg("b")}
         {ref && <section className="ro-entry-reference" aria-labelledby="ro-reference-title">
-          <h4 id="ro-reference-title">Referencia C · {ref.instrument.symbol}{ref.divisor ? " ÷ 100" : ""}</h4>
+          <h4 id="ro-reference-title">
+            <span>Referencia C · {ref.instrument.symbol}{ref.divisor ? " ÷ 100" : ""}</span>
+            {ref.future && sideC !== undefined && <strong className={`ro-reference-side ro-chip ${sideClass(sideC)}`}>{sideLabel(sideC)} C</strong>}
+          </h4>
+          {tradableReference && <label className="ro-compare"><input type="checkbox" checked={ref.future} disabled={!available || partiallyClosed}
+            onChange={e => changeReference({ future: e.target.checked })} />Registrar C como tercera pata</label>}
           <div className="ro-close-fields">
             <label>Precio C al abrir<input type="number" step="any" min={Number.MIN_VALUE} required value={ref.price} disabled={!available}
               onChange={e => changeReference({ price: e.target.value, copiedPrice: false })} /></label>
@@ -695,28 +717,24 @@ export default function RatioOperations({ active }: { active: boolean }) {
           <label>Objetivo de brecha para el desarme (%)<input type="number" step="any" value={ref.goal} disabled={!available} aria-describedby="ro-spread-goal-condition"
             onChange={e => changeReference({ goal: e.target.value })} /></label>
           <small id="ro-spread-goal-condition">{spreadComparison !== directionComparison ? "Condición guardada" : "Según el sentido A/B"} · Brecha {comparisonSymbol(spreadComparison)} objetivo</small>
-          {canTradeReference(ref.instrument) && <div className="ro-close-leg">
-            <label className="ro-compare"><input type="checkbox" checked={ref.future} disabled={!available || partiallyClosed}
-              onChange={e => changeReference({ future: e.target.checked })} />Registrar C como tercera pata</label>
-            {ref.future && <>
-              {inferredSideC === undefined
-                ? <label>Sentido C<select aria-label="Sentido C" value={ref.manualSide ?? ""} required disabled={!available || partiallyClosed}
-                  onChange={e => changeReference({ manualSide: e.target.value === "" ? undefined : e.target.value === "1" ? 1 : -1 })}>
-                  <option value="">Elegí el sentido</option><option value={1}>Long C</option><option value={-1}>Short C</option>
-                </select></label>
-                : <p className="ro-reference-side"><small>{sideC === inferredSideC ? "Sentido de C" : "Sentido de C guardado"}</small><strong className={sideC === 1 ? "ro-chip buy" : "ro-chip sell"}>{sideC === 1 ? "Long" : "Short"} C</strong></p>}
-              <div className="ro-close-fields">
-                <label>Contratos C<input type="number" step="1" min="1" value={ref.quantity} required disabled={!available}
-                  onChange={e => changeReference({ quantity: e.target.value })} /></label>
-                <label>Factor monetario C<input type="number" step="any" min={Number.MIN_VALUE} value={ref.factor} required disabled={!available || partiallyClosed}
-                  onChange={e => changeReference({ factor: e.target.value })} /></label>
-                <label>Lote mínimo C<input type="number" step="1" min="1" value={ref.step} required disabled={!available || partiallyClosed}
-                  onChange={e => changeReference({ step: e.target.value })} /></label>
-                <label>DDMM C (%)<input type="number" step="any" min="0" max="100" value={ref.ddmm} required disabled={!available}
-                  onChange={e => changeReference({ ddmm: e.target.value })} /></label>
-              </div>
-              <small>Resultado bruto del futuro = contratos × variación de precio × factor monetario, según el sentido.</small>
-            </>}
+          {tradableReference && ref.future && <div className="ro-close-leg">
+            {inferredSideC === undefined
+              ? <label>Sentido C<select aria-label="Sentido C" value={ref.manualSide ?? ""} required disabled={!available || partiallyClosed}
+                onChange={e => changeReference({ manualSide: e.target.value === "" ? undefined : e.target.value === "1" ? 1 : -1 })}>
+                <option value="">Elegí el sentido</option><option value={1}>Long C</option><option value={-1}>Short C</option>
+              </select></label>
+              : sideC !== inferredSideC && <small>Sentido de C guardado</small>}
+            <div className="ro-close-fields">
+              <label>Contratos C<input type="number" step="1" min="1" value={ref.quantity} required disabled={!available}
+                onChange={e => changeReference({ quantity: e.target.value })} /></label>
+              <label>Factor monetario C<input type="number" step="any" min={Number.MIN_VALUE} value={ref.factor} required disabled={!available || partiallyClosed}
+                onChange={e => changeReference({ factor: e.target.value })} /></label>
+              <label>Lote mínimo C<input type="number" step="1" min="1" value={ref.step} required disabled={!available || partiallyClosed}
+                onChange={e => changeReference({ step: e.target.value })} /></label>
+              <label>DDMM C (%)<input type="number" step="any" min="0" max="100" value={ref.ddmm} required disabled={!available}
+                onChange={e => changeReference({ ddmm: e.target.value })} /></label>
+            </div>
+            <small>Resultado bruto del futuro = contratos × variación de precio × factor monetario, según el sentido.</small>
           </div>}
         </section>}
         <aside className="ro-entry-costs" aria-labelledby={ref ? "ro-entry-data-title" : undefined}>
@@ -740,7 +758,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
         <div className="ro-table-wrap ro-grid-wrap"><table className="ro-operations-table"><thead><tr>{operationsHeader("Par / sentido", "pair")}{operationsHeader("Estado", "status")}{operationColumns.map(([column, label]) => showOperation(column) && <GridSortHeader key={column} label={label} column={column} sort={operationsSort} disabled={!ready} description={column === "quantity" ? "Ordenar por la cantidad abierta de A" : ["realized", "pending", "net"].includes(column) ? `Ordenar importes en ${currencyLabel(sortCurrency)}; sin valor al final` : undefined} onSort={key => changeGridSort("operations", key)} />)}<th scope="col">Acciones</th></tr></thead><tbody>{ready && operationsRows.map(o => {
           const updatedAt = showOperation("updated") ? operationQuoteTime(o, quotes) : undefined;
           return <tr key={o.id} data-row-id={o.id} {...rowDrop("operations", o.id)} onClick={event => { if (!(event.target as Element).closest("button,input,select,a")) setSelected(o.id); }} className={[selected === o.id ? "ro-selected" : "", dropTarget === `operations:${o.id}` ? "ro-drop-target" : gridDrag?.from === o.id ? "ro-dragging" : ""].filter(Boolean).join(" ")}>
-          <td><div className="ro-pair-cell">{rowHandle("operations", o.id, `operación ${o.legs[0].instrument.symbol}/${o.legs[1].instrument.symbol}`, operationsRowIds)}<div><div className="ro-pair-chips" aria-label={`Par ${o.legs[0].instrument.symbol}/${o.legs[1].instrument.symbol}`}>{o.legs.map(l => <span key={l.instrument.id} className={`ro-chip ${l.side === 1 ? "buy" : "sell"}`}><strong>{l.instrument.symbol}</strong><span>{l.side === 1 ? "Long" : "Short"}</span></span>)}</div>{o.reference && <small>vs {o.reference.instrument.symbol}{o.reference.divisor ? " ÷ 100" : ""}</small>}</div></div></td><td className="ro-state">{operationStatus(o)}</td>{showOperation("quantity") && <td>{o.legs.map(l => numberLabel(remaining(l))).join(" / ")}</td>}
+          <td><div className="ro-pair-cell">{rowHandle("operations", o.id, `operación ${o.legs[0].instrument.symbol}/${o.legs[1].instrument.symbol}`, operationsRowIds)}<OperationLegs operation={o} /></div></td><td className="ro-state">{operationStatus(o)}</td>{showOperation("quantity") && <td>{o.legs.map(l => numberLabel(remaining(l))).join(" / ")}</td>}
           {showOperation("ratio") && <td>{operationSummary(o, true)}</td>}
           {(["realized", "pending", "net"] as const).map(field => showOperation(field) && <td key={field}>{pnlLines(o, field)}</td>)}{showOperation("updated") && <td className="ro-updated" title={`Hora de mercado del ratio: ${tradeLabel(updatedAt)}`}>{ratioTimeLabel(updatedAt)}</td>}<td><div className="ro-actions"><RatioChartLink pair={operationPair(o)} />{o.reference && <IntradayChartButton pair={operationPair(o)} />}<button type="button" className="ro-action-icon" aria-label="Detalle" title="Ver detalle" onClick={() => { setSelected(o.id); setIssue(""); }}><GridActionIcon action="detail" /></button>{!isClosed(o) && <button type="button" className="ro-action-icon" aria-label="Editar" title="Editar operación" disabled={!available} onClick={() => beginEdit(o)}><GridActionIcon action="edit" /></button>}<button type="button" className="ro-action-icon ro-danger" aria-label="Eliminar" title="Eliminar operación" disabled={!available} onClick={() => void remove(o)}><GridActionIcon action="delete" /></button></div></td>
         </tr>; })}</tbody></table></div>
@@ -748,7 +766,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
       </div>
       {op && <aside className="ro-detail">
         <header className="ro-detail-heading">
-          <h3>{op.reference ? pairLabel(operationPair(op)) : `${op.legs[0].instrument.symbol}/${op.legs[1].instrument.symbol}`}</h3>
+          <h3 className={op.reference ? "ro-detail-position" : undefined}>{op.reference ? <OperationLegs operation={op} /> : `${op.legs[0].instrument.symbol}/${op.legs[1].instrument.symbol}`}</h3>
           <small>{new Date(op.openedAt).toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hourCycle: "h23" })}</small>
           <div className="ro-detail-ratio" aria-label={op.reference ? "Brecha de la operación" : "Ratio de la operación"}>{operationSummary(op)}</div>
           {op.reference && <small>C de entrada · {numberLabel(op.reference.entry)}{op.reference.divisor ? " (precio antes de dividir por 100)" : ""}</small>}

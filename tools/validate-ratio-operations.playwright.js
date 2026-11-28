@@ -78,9 +78,9 @@ async page => {
   const bounds = await page.evaluate(() => {
     const rect = selector => document.querySelector(selector).getBoundingClientRect();
     const center = selector => { const box = rect(selector); return box.y + box.height / 2; };
-    return { table: rect('.ro-monitor-table').width, row: rect('.ro-monitor-table tbody tr').height, a: center('.ro-monitor-controls input'), add: center('.ro-monitor-controls button'), defaults: center('.ro-defaults') };
+    return { table: rect('.ro-monitor-table').width, panel: rect('.ct-ratio-ops').width, row: rect('.ro-monitor-table tbody tr').height, a: center('.ro-monitor-controls input'), add: center('.ro-monitor-controls button'), defaults: center('.ro-defaults') };
   });
-  assert(bounds.table < 1000 && bounds.row < 48, 'Compact content-sized columns and rows');
+  assert(bounds.table < bounds.panel && bounds.row < 48, 'Compact content-sized columns and rows');
   assert(Math.abs(bounds.a - bounds.add) < 2 && Math.abs(bounds.a - bounds.defaults) < 2, 'Inputs and actions share one row');
   for (const width of [1024, 420, 1440]) {
     await page.setViewportSize({ width, height: 1000 }); await finishAnimations();
@@ -929,6 +929,8 @@ async page => {
     spotOp.openedAt === '2026-01-02T13:00:00.000Z' && (await book()).schema === 4, 'Manual historical spot and its only goal persist in a two-leg operation');
   const spotRow = page.locator(`.ro-operations-table tr[data-row-id="${spotOp.id}"]`);
   const spotDetail = page.locator('.ro-detail');
+  assert((await spotRow.locator('.ro-reference-position').innerText()).includes('DLR/SPOT') &&
+    await spotRow.locator('.ro-reference-position .ro-chip').count() === 0, 'A benchmark is inline with A/B and has no position chip');
   const spreadGoalStatus = async text => {
     await spotRow.getByText(text, { exact: true }).waitFor();
     await spotDetail.getByText(text, { exact: true }).waitFor();
@@ -1001,8 +1003,10 @@ async page => {
   await label('Precio C al abrir').fill('160000');
   await label('Objetivo de brecha para el desarme (%)').fill('0.5');
   await label('Registrar C como tercera pata').check();
-  const referenceSide = referencePanel.locator('.ro-reference-side');
-  assert((await referenceSide.innerText()).includes('Short C') && await label('Sentido C').count() === 0, 'Long A derives a read-only Short C');
+  const referenceSide = referencePanel.getByRole('heading').locator('.ro-reference-side');
+  assert((await referenceSide.innerText()).includes('Short C') && await referenceSide.evaluate(el => el.classList.contains('sell')) &&
+    (await label('Registrar C como tercera pata').boundingBox()).y < (await label('Precio C al abrir').boundingBox()).y &&
+    await label('Sentido C').count() === 0, 'The opening header shows a red Short C badge and the toggle above the inputs');
   await label('Contratos C').fill('2');
   await label('Factor monetario C').fill('10'); await label('DDMM C (%)').fill('0');
   await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
@@ -1010,14 +1014,26 @@ async page => {
   assert(future.legs.length === 3 && future.legs[2].side === -1 && future.legs[2].entry === 160000 && future.reference.divisor === 100 && future.reference.goal.comparison === 'above' &&
     (await page.locator('.ro-detail-ratio').innerText()).includes('0,00%'), 'Third leg retains its raw entry price and the divisor applies to the spread only');
   const futureRow = page.locator(`.ro-operations-table tr[data-row-id="${future.id}"]`);
+  const futureReference = futureRow.locator('.ro-reference-position');
+  for (const summary of [futureRow.locator('.ro-position-summary'), spotDetail.locator('.ro-position-summary')]) {
+    assert(await summary.evaluate(el => {
+      const [a,b,c] = [...el.querySelectorAll('.ro-chip')];
+      if (!a || !b || !c || !c.textContent.includes('DLR/DIC26') || !c.textContent.includes('Short') || !c.classList.contains('sell')) return false;
+      const boxes = [a,b,c].map(chip => chip.getBoundingClientRect());
+      return boxes[0].right < boxes[1].left && boxes[1].right < boxes[2].left &&
+        boxes.every(box => Math.abs(box.top - boxes[0].top) < 2);
+    }), 'The operations list and detail show A Long, B Short and C Short on the same line');
+  }
   const futureEdit = futureRow.getByRole('button', { name: 'Editar', exact: true });
   await click(futureEdit);
   await click(button('Long AL30D / Short AL30'));
-  assert((await referenceSide.innerText()).includes('Long C'), 'Short A derives a read-only Long C');
+  assert((await referenceSide.innerText()).includes('Long C') && await referenceSide.evaluate(el => el.classList.contains('buy')),
+    'Reversing A/B updates the opening header to a green Long C badge');
   await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
   const reversedFuture = await reviewRecord(future.id);
   assert(reversedFuture.legs[2].side === 1 && reversedFuture.reference.goal.comparison === 'below',
     'Reversing A/B saves the inferred C side and the new exit goal condition');
+  await futureReference.locator('.ro-chip.buy').getByText('Long', { exact: true }).waitFor();
   await click(futureEdit);
   await click(button('Long AL30 / Short AL30D'));
   await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
@@ -1072,9 +1088,9 @@ async page => {
       await chrome.storage.local.set({ [key]: { ...value, revision: crypto.randomUUID() } });
     }
   }, future.id);
-  await futureRow.locator('.ro-pair-chips .ro-chip').last().getByText('Long', { exact: true }).waitFor();
+  await futureReference.locator('.ro-chip.buy').getByText('Long', { exact: true }).waitFor();
   await click(futureEdit);
-  assert((await referenceSide.innerText()).includes('Sentido de C guardado') && (await referenceSide.innerText()).includes('Long C'),
+  assert(await referencePanel.getByText('Sentido de C guardado', { exact: true }).isVisible() && (await referenceSide.innerText()).includes('Long C'),
     'Older non-inferred sides are identified in the editor');
   await label('Comisión %').fill('0.1');
   await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
@@ -1116,6 +1132,17 @@ async page => {
   await history.getByText('Brecha de cierre · 2,50%', { exact: true }).waitFor();
   assert((await page.locator('.ro-detail-ratio').innerText()).includes('0,00% → 2,50%'), 'The reversed spread remains normalized in closed history and detail');
   checks.push('The inverse DLR pair preserves A/B order and uses the peso numerator across monitor, entry, goal and exit');
+
+  await futureRow.getByRole('button', { name: 'Detalle', exact: true }).click();
+  await page.setViewportSize({ width: 320, height: 950 });
+  const detailHeading = spotDetail.locator('.ro-detail-position');
+  assert(await detailHeading.evaluate(el => el.scrollWidth > el.clientWidth), 'At narrow width the detail heading scrolls without wrapping the chips');
+  await page.locator('.ro-operations-table tbody tr').last().getByRole('button', { name: 'Eliminar', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  assert(await detailHeading.evaluate(el => document.activeElement === el && el.matches(':focus-visible')), 'The narrow heading is reachable with Tab');
+  await page.keyboard.press('ArrowRight');
+  await wait(() => document.querySelector('.ro-detail-position').scrollLeft > 0);
+  checks.push('At 320 px the operation chips stay on one line and C is reachable by scrolling the detail header with the keyboard');
 
   return { checks, count: checks.length, productionBundle: true, syntheticOnly: true };
 }
