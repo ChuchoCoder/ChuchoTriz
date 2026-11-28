@@ -11,6 +11,8 @@ async (page, group) => {
       void style.getPropertyValue(property);
       await Promise.allSettled(element.getAnimations().map(animation => animation.finished));
       const rgb = value => {
+        const srgb = value.match(/^color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)$/);
+        if (srgb) return [...srgb.slice(1, 4).map(channel => Number(channel) * 255), Number(srgb[4] ?? 1)];
         const parts = value.match(/^rgba?\(([^)]+)\)$/)?.[1].split(',').map(Number);
         if (!parts || parts.length < 3 || parts.some(x => !Number.isFinite(x))) throw Error('Unsupported computed color ' + value);
         return [parts[0], parts[1], parts[2], parts[3] ?? 1];
@@ -57,6 +59,90 @@ async (page, group) => {
     await contrast('TH-07', 'Encabezado de una ejecución', panel.locator('.ct-operations-group h3').first());
     await panel.getByRole('button', { name: 'Ratios', exact: true }).click();
     await contrast('TH-08', 'Texto auxiliar del registro de Ratios', panel.locator('.ro-heading small'));
+    const pairEditor = panel.locator('.ro-monitor-controls');
+    await contrast('TH-31', 'Agregar referencia C en el formulario debajo de la grilla', pairEditor.locator('.ro-compare'));
+    const belowGrid = await pairEditor.evaluate(form => {
+      const grid = form.parentElement.querySelector('.ro-monitor-wrap');
+      return !!grid && Boolean(grid.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING)
+        && form.getBoundingClientRect().top >= grid.getBoundingClientRect().bottom;
+    });
+    if (!belowGrid) throw Error('El formulario para agregar pares debe quedar debajo de la grilla y después en el orden del DOM');
+
+    const menu = page.getByRole('link', { name: 'Configuración (ChuchoTriz)' });
+    const preference = panel.getByRole('checkbox', { name: 'Mostrar herramientas en la barra izquierda' });
+    const rail = page.locator('.DirectAccessBar');
+    const shortcuts = rail.locator('.ct-free-tool-shortcut');
+    await panel.getByRole('button', { name: 'Cantidades rápidas' }).click();
+    await contrast('TH-25', 'Preferencia de la barra izquierda', panel.locator('.ct-sidebar-preference label'));
+    if (await preference.isChecked() || await shortcuts.count() !== 0) throw Error('El modo inicial debe agrupar las herramientas');
+    await page.evaluate(() => {
+      const save = chrome.storage.local.set;
+      chrome.storage.local.set = async () => {
+        chrome.storage.local.set = save;
+        throw Error('Simulated storage failure');
+      };
+    });
+    await preference.click();
+    const error = panel.getByRole('alert').filter({ hasText: 'No se pudo guardar la preferencia' });
+    await contrast('TH-26', 'Error al guardar la preferencia', error);
+    if (await preference.isChecked() || await shortcuts.count() !== 0) throw Error('Un error de guardado debe conservar el modo actual');
+    await preference.check();
+    await panel.getByRole('heading', { name: 'ChuchoTriz · Configuración', exact: true }).waitFor();
+    const tabs = panel.locator('.ct-tools-tabs button');
+    const presetsTab = panel.getByRole('button', { name: 'Cantidades rápidas', exact: true, pressed: true });
+    await contrast('TH-30', 'Pestaña Cantidades rápidas seleccionada en Configuración', presetsTab);
+    const controls = await presetsTab.getAttribute('aria-controls');
+    if (await tabs.count() !== 1 || await shortcuts.count() !== 3
+        || !await panel.locator(`[id="${controls}"]`).isVisible()) {
+      throw Error('Configuración debe conservar la pestaña Cantidades rápidas y mostrar tres accesos independientes');
+    }
+    await contrast('TH-27', 'Icono de Ratios en la barra izquierda', shortcuts.first().locator('svg'), { foreground: 'stroke', minimum: 3 });
+    const targets = [
+      ['Ratios', '.ro-heading small'],
+      ['Simulador de opciones', '.ct-sim th'],
+      ['Operaciones de opciones', '.ct-operations-group h3'],
+    ];
+    for (const [name, selector] of targets) {
+      const button = rail.getByRole('link', { name, exact: true });
+      await button.click();
+      await panel.getByRole('heading', { name, exact: true }).waitFor();
+      await panel.locator(selector).first().waitFor();
+      if (await button.getAttribute('aria-expanded') !== 'true' || await menu.getAttribute('aria-expanded') !== 'false' || await tabs.count() !== 0) {
+        throw Error(`La barra debe marcar únicamente el acceso activo de ${name}`);
+      }
+    }
+    const executions = rail.getByRole('link', { name: 'Operaciones de opciones', exact: true });
+    await page.mouse.move(2, 2);
+    await contrast('TH-28', 'Icono activo de Operaciones de opciones', executions.locator('svg'), { foreground: 'stroke', minimum: 3 });
+    await panel.getByRole('button', { name: 'Volver a Matriz' }).press('Escape');
+    if (!await executions.evaluate(button => button === document.activeElement)) throw Error('Escape debe devolver el foco al acceso abierto');
+    await page.reload();
+    await executions.waitFor();
+    await menu.click();
+    await panel.getByRole('heading', { name: 'ChuchoTriz · Configuración', exact: true }).waitFor();
+    await presetsTab.waitFor();
+    if (!await preference.isChecked()) throw Error('La preferencia debe conservarse al recargar');
+    await panel.getByRole('button', { name: 'Volver a Matriz' }).click();
+    await page.goto(new URL('#chuchotriz', page.url()).href);
+    await panel.getByRole('heading', { name: 'ChuchoTriz · Configuración', exact: true }).waitFor();
+    await preference.focus();
+    await page.evaluate(() => chrome.storage.local.set({ ChuchoTrizSidebarShortcuts: false }));
+    await panel.getByRole('button', { name: 'Cantidades rápidas', pressed: true }).waitFor();
+    if (!await preference.evaluate(checkbox => checkbox === document.activeElement)) {
+      throw Error('Un cambio recibido desde almacenamiento debe mantener el foco en el editor');
+    }
+    await preference.check();
+    await executions.waitFor();
+    await rail.evaluate(element => { element.style.display = 'none'; });
+    await panel.getByRole('button', { name: 'Ratios', exact: true }).waitFor();
+    await presetsTab.waitFor();
+    await rail.evaluate(element => element.style.removeProperty('display'));
+    await executions.waitFor();
+    await panel.getByRole('heading', { name: 'ChuchoTriz · Configuración', exact: true }).waitFor();
+    await preference.uncheck();
+    await panel.getByRole('button', { name: 'Cantidades rápidas', pressed: true }).waitFor();
+    if (await shortcuts.count() !== 0) throw Error('Desactivar debe devolver las herramientas al menú');
+    cases.push({ id: 'TH-29', status: 'PASS', detail: 'Tres accesos, foco, persistencia, editor y regreso al menú agrupado' });
 
     await page.addInitScript(() => {
       window.chrome = { storage: {

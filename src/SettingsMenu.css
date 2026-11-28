@@ -1,7 +1,11 @@
-.DirectAccessBar .ct-free-settings-slot { width: 40px; min-height: 40px; }
+.DirectAccessBar .ct-free-settings-slot { display: flex; flex: none; flex-direction: column; width: 40px; min-height: 40px; }
 .DirectAccessBar .ct-free-settings-item { display: flex; align-items: center; justify-content: center; width: 40px; min-height: 40px; color: #fff; }
 .DirectAccessBar .ct-free-settings-item:hover, .DirectAccessBar .ct-free-settings-item.selected { background: var(--base-icon, #267bb5); }
 .DirectAccessBar .ct-free-settings-item:focus-visible { outline: 2px solid #4bb9ec; outline-offset: -2px; }
+.DirectAccessBar .ct-free-tool-shortcut { display: grid; flex: none; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; background: transparent; color: var(--icons, var(--text-color, #fff)); cursor: pointer; }
+.DirectAccessBar .ct-free-tool-shortcut:hover, .DirectAccessBar .ct-free-tool-shortcut.selected { background: color-mix(in srgb, currentColor 14%, transparent); }
+.DirectAccessBar .ct-free-tool-shortcut.selected { box-shadow: inset 3px 0 currentColor; }
+.DirectAccessBar .ct-free-tool-shortcut:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 /* Matriz's fixed toolbars and order form use layers 98–100. */
 .ct-free-settings-panel { position: fixed; z-index: 97; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel-body-background, #212936); color: var(--text-color, #fff); font: 13px/1.4 var(--app-font-family, "Lato", sans-serif); container-type: inline-size; }
 .ct-free-settings-panel[hidden] { display: none; }
@@ -11,9 +15,15 @@ body:has(.MobileFooterDma) .ct-free-settings-panel { z-index: 101; }
 .ct-free-settings-panel[data-color-scheme="light"] { --settings-header: #e9edf3; --settings-text: #202837; --settings-border: #7b8494; }
 .ct-free-settings-header { box-sizing: border-box; display: flex; flex-shrink: 0; align-items: center; min-height: 36px; padding: 3px 10px; border-bottom: 1px solid var(--settings-border); gap: 8px; background: var(--settings-header); color: var(--settings-text); font: 400 14px/1.5 var(--app-font-family, "Lato", sans-serif); }
 .ct-free-settings-header h1 { margin: 0; color: inherit; font: inherit; }
-.ct-free-settings-header > button { flex-shrink: 0; min-width: 28px; min-height: 28px; padding: 0; border: 1px solid transparent; background: transparent; color: inherit; font: inherit; font-size: 22px; line-height: 1; cursor: pointer; }
+.ct-free-settings-header > button { flex-shrink: 0; min-width: 28px; min-height: 28px; margin-left: auto; padding: 0; border: 1px solid transparent; background: transparent; color: inherit; font: inherit; font-size: 22px; line-height: 1; cursor: pointer; }
 .ct-free-settings-header > button:hover { border-color: var(--settings-border); }
 .ct-free-settings-header > button:focus-visible { outline: 2px solid currentColor; }
+.ct-sidebar-preference { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px 20px; padding: 8px 16px; border-bottom: 1px solid var(--settings-border); background: var(--settings-header); color: var(--settings-text); }
+.ct-sidebar-preference label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.ct-sidebar-preference input { margin: 0; accent-color: #7149a9; }
+.ct-tools .ct-sidebar-preference input:focus-visible { outline: 2px solid currentColor; }
+.ct-sidebar-preference [role="alert"] { flex-basis: 100%; color: #ffb1ba; }
+.ct-free-settings-panel[data-color-scheme="light"] .ct-sidebar-preference [role="alert"] { color: #a3212d; }
 /* Keep complete, tested color pairs instead of mixing host colors with dark-only text. */
 .ct-free-settings-panel .options-embedded { display: flex; flex-direction: column; flex: 1; min-height: 0; margin: 0; font: inherit; color-scheme: dark; --options-background: #212936; --options-panel: #2b3648; --options-field: #19222e; --options-text: #ededed; --options-muted: #b2b6bc; --options-border: #8190a5; --options-accent: #4bb9ec; --options-selected: #173a4a; }
 .ct-free-settings-panel[data-color-scheme="light"] .options-embedded { color-scheme: light; --options-background: #f5f6fa; --options-panel: #e9edf3; --options-field: #ffffff; --options-text: #202837; --options-muted: #505c70; --options-border: #7b8494; --options-accent: #28136e; --options-selected: #e5e0f4; --options-error: #b42332; --options-on-accent: #ffffff; --options-accent-hover: #3b248b; }

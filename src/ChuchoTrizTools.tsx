@@ -46,25 +46,35 @@ function DeferredTool<Props extends object>({ active, keepMounted = false, load,
   return <ToolBoundary><Tool {...toolProps} /></ToolBoundary>;
 }
 
-export type ChuchoTrizTool = "ratios" | "simulator" | "executions" | "presets";
+const presetsTab = { id: "presets", label: "Cantidades rápidas", icon: "presets" } as const;
 
-export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, active = true, headerAction, presetRequest }: {
+export const toolTabs = [
+  { id: "ratios", label: "Ratios", icon: "quotes" },
+  { id: "simulator", label: "Simulador de opciones", icon: "simulator" },
+  { id: "executions", label: "Operaciones de opciones", icon: "operations" },
+  presetsTab,
+] as const;
+
+export type ChuchoTrizTool = typeof toolTabs[number]["id"];
+
+export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, active = true, headerAction,
+  splitNavigation = false, presetSettings, presetRequest }: {
   tab: ChuchoTrizTool; onTabChange: (tab: ChuchoTrizTool) => void;
-  embedded?: boolean; active?: boolean; headerAction?: ReactNode; presetRequest?: PresetEditorRequest;
+  embedded?: boolean; active?: boolean; headerAction?: ReactNode; splitNavigation?: boolean;
+  presetSettings?: ReactNode; presetRequest?: PresetEditorRequest;
 }) {
   const id = useId();
-  const navigation = <nav className="ct-tools-tabs" aria-label="Herramientas de ChuchoTriz">
-    <button type="button" className="ct-tool-icon-button" aria-pressed={tab === "ratios"} aria-controls={`${id}-ratios`}
-      onClick={() => onTabChange("ratios")}><ToolbarIcon name="quotes" />Ratios</button>
-    <button type="button" className="ct-tool-icon-button" aria-pressed={tab === "simulator"} aria-controls={`${id}-simulator`}
-      onClick={() => onTabChange("simulator")}><ToolbarIcon name="simulator" />Simulador de opciones</button>
-    <button type="button" className="ct-tool-icon-button" aria-pressed={tab === "executions"} aria-controls={`${id}-executions`}
-      onClick={() => onTabChange("executions")}><ToolbarIcon name="operations" />Operaciones de opciones</button>
-    <button type="button" className="ct-tool-icon-button" aria-pressed={tab === "presets"} aria-controls={`${id}-presets`}
-      onClick={() => onTabChange("presets")}><ToolbarIcon name="presets" />Cantidades rápidas</button>
+  const title = !splitNavigation ? "ChuchoTriz" : tab === "presets" ? "ChuchoTriz · Configuración" : toolTabs.find(tool => tool.id === tab)?.label;
+  const visibleTabs = splitNavigation ? (tab === "presets" ? [presetsTab] : []) : toolTabs;
+  const navigation = visibleTabs.length > 0 && <nav className="ct-tools-tabs"
+    aria-label={splitNavigation ? "Pestañas de configuración" : "Herramientas de ChuchoTriz"}>
+    {visibleTabs.map(tool => <button key={tool.id} type="button" className="ct-tool-icon-button"
+      aria-pressed={tab === tool.id} aria-controls={`${id}-${tool.id}`} onClick={() => onTabChange(tool.id)}>
+      <ToolbarIcon name={tool.icon} />{tool.label}
+    </button>)}
   </nav>;
   return <div className={`ct-tools${embedded ? " ct-tools-embedded" : ""}`}>
-    {embedded ? <header className="ct-free-settings-header"><h1>ChuchoTriz</h1>{navigation}{headerAction}</header> : navigation}
+    {embedded ? <header className="ct-free-settings-header"><h1>{title}</h1>{navigation}{headerAction}</header> : navigation}
     <div id={`${id}-ratios`} className="ct-tools-content" hidden={tab !== "ratios"}>
       <DeferredTool active={active && tab === "ratios"} keepMounted load={loadRatioOperations}
         toolProps={{ active: active && tab === "ratios" }} />
@@ -77,6 +87,7 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
       <DeferredTool active={active && tab === "executions"} load={loadOptionsOperations} toolProps={{ embedded }} />
     </div>
     <div id={`${id}-presets`} className="ct-tools-content" hidden={tab !== "presets"}>
+      {presetSettings}
       <InstrumentPresetsOptions embedded={embedded} active={active && tab === "presets"} presetRequest={presetRequest} />
     </div>
   </div>;

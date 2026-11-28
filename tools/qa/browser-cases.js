@@ -33,10 +33,20 @@ async (page, group) => {
   await reset();
   if (group === 'opening') {
     const menu = page.getByRole('link', { name: 'Configuración (ChuchoTriz)' });
+    const host = new URL(page.url());
+    host.search += '&vista=a%20b&bandera&firma=%7e';
+    host.hash = '/pane/quotes/rentals';
+    await page.evaluate(href => history.replaceState({ native: 'host' }, '', href), host.href);
     const source = page.url();
     const origin = new URL(source).origin;
-    const destination = source + '#chuchotriz';
-    equal(await menu.evaluate(link => link.href), destination, 'The menu links to ChuchoTriz on the current Matriz URL');
+    const route = name => {
+      const url = new URL(source);
+      url.search += '&chuchotriz=' + name;
+      return url.href;
+    };
+    const destination = route('ratios');
+    await menu.and(page.locator(`a[href="${destination}"]`)).waitFor();
+    equal(await menu.evaluate(link => link.href), destination, 'The menu keeps Matriz path, query and hash');
     const context = page.context();
     const initialTabs = new Set(context.pages());
     let openedSession;
@@ -94,6 +104,72 @@ async (page, group) => {
       assert(await menu.evaluate(link => link === document.activeElement), 'Closing returns focus to the ChuchoTriz menu');
     }
     pass('SM-01', 'Keyboard and mouse entry select Ratios, tools coexist and closing restores focus');
+
+    await open();
+    await page.waitForURL(route('ratios'));
+    await b('Simulador de opciones').click();
+    await page.waitForURL(route('simulador'));
+    await b('Cantidades rápidas').click();
+    await page.waitForURL(route('configuracion'));
+    const pressed = name => page.getByRole('button', { name, exact: true, pressed: true });
+    await page.goBack();
+    await pressed('Simulador de opciones').waitFor();
+    await page.waitForURL(route('simulador'));
+    await page.goBack();
+    await pressed('Ratios').waitFor();
+    await page.waitForURL(route('ratios'));
+    await page.goBack();
+    await page.locator('#ct-free-settings-panel').waitFor({ state: 'hidden' });
+    await page.waitForURL(source);
+    await page.goForward();
+    await pressed('Ratios').waitFor();
+    equal(await page.evaluate(() => history.state), { native: 'host' }, 'ChuchoTriz preserves native history state');
+    pass('SM-01b', 'Browser history restores the selected tool or returns to Matriz');
+
+    await page.evaluate(() => chrome.storage.local.set({ ChuchoTrizSidebarShortcuts: true }));
+    const sidebar = page.locator('.DirectAccessBar');
+    for (const [name, slug, heading] of [
+      ['Ratios', 'ratios', 'Ratios'],
+      ['Simulador de opciones', 'simulador', 'Simulador de opciones'],
+      ['Operaciones de opciones', 'operaciones', 'Operaciones de opciones'],
+      ['Configuración (ChuchoTriz)', 'configuracion', 'ChuchoTriz · Configuración'],
+    ]) {
+      const link = sidebar.getByRole('link', { name, exact: true });
+      const href = route(slug);
+      await link.and(page.locator(`a[href="${href}"]`)).waitFor();
+      await page.goto(href);
+      const header = page.locator('.ct-free-settings-header');
+      await header.getByRole('heading', { name: heading, exact: true }).waitFor();
+      await link.and(page.locator('[aria-current=page]')).waitFor();
+    }
+    await sidebar.locator('a.Item[href="#favoritos"]').click();
+    await page.waitForURL(new URL('#favoritos', source).href);
+    await page.locator('#ct-free-settings-panel').waitFor({ state: 'hidden' });
+    await page.goBack();
+    await page.waitForURL(route('configuracion'));
+    await page.locator('.ct-free-settings-header').getByRole('heading', { name: 'ChuchoTriz · Configuración', exact: true }).waitFor();
+    await page.goForward();
+    await page.waitForURL(new URL('#favoritos', source).href);
+    await page.locator('#ct-free-settings-panel').waitFor({ state: 'hidden' });
+    pass('SM-01c', 'Each sidebar link opens its tool directly and native hash navigation preserves the previous tool entry');
+
+    await page.goto(route('simulador'));
+    const simulatorLink = sidebar.getByRole('link', { name: 'Simulador de opciones', exact: true });
+    await simulatorLink.and(page.locator('[aria-current=page]')).waitFor();
+    const cleanChart = new URL(source);
+    cleanChart.search = '?scenario=regression&interval=5';
+    await page.evaluate(href => history.replaceState({ native: 'chart' }, '', href), cleanChart.href);
+    const routedChart = new URL(cleanChart.href);
+    routedChart.search += '&chuchotriz=simulador';
+    await page.waitForURL(routedChart.href);
+    await sidebar.getByRole('link', { name: 'Operaciones de opciones', exact: true }).and(
+      page.locator('a[href="' + routedChart.href.replace('chuchotriz=simulador', 'chuchotriz=operaciones') + '"]'),
+    ).waitFor();
+    await b('Volver a Matriz').press('Escape');
+    await page.waitForURL(cleanChart.href);
+    assert(await simulatorLink.evaluate(link => link === document.activeElement), 'Closing a direct tool link restores its own sidebar link');
+    equal(await page.evaluate(() => history.state), { native: 'chart' }, 'Canonical native state survives route restoration');
+    pass('SM-01d', 'The tool survives native query canonicalization and Escape restores focus to its own link');
   } else if (group === 'presets') {
     // This suite explicitly exercises opt-in autocomplete; new installations default to off.
     await page.evaluate(() => chrome.storage.local.set({ 'AutocompleteInstrument:AL30': true, 'AutocompleteInstrument:GD30': true }));

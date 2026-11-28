@@ -68,6 +68,7 @@ let stopQuoteFocus: (() => void) | undefined;
 new Function(readFileSync("public/mini-order-draft.js", "utf8"))();
 
 beforeEach(() => {
+  history.replaceState(null, "", "/");
   vi.resetModules();
   vi.stubGlobal("mainStore", { uiStore: { newOrderMiniPanel: {
     isQuantity: true, displayQty: undefined, setDisplayQuantity() {},
@@ -476,6 +477,7 @@ it("opens Ratios through the menu's direct link as a fresh page", async () => {
 });
 
 it("mounts Configuración in the left menu even before the order form exists", async () => {
+  history.replaceState(null, "", "/byma");
   document.body.innerHTML = `
     <header class="HeaderDMA"><a class="NavItem selected" href="/byma" aria-current="page"><span>BYMA</span></a></header>
     <nav class="DirectAccessBar"><a class="Item" href="#favoritos">Favoritos</a></nav>
@@ -488,7 +490,7 @@ it("mounts Configuración in the left menu even before the order form exists", a
   await boot();
   const item = document.querySelector<HTMLAnchorElement>('.DirectAccessBar [aria-label="Configuración (ChuchoTriz)"]');
   expect(item, "Configuration must be reachable from Matriz's left menu").not.toBeNull();
-  expect(new URL(item!.href).hash).toBe("#chuchotriz");
+  expect(new URL(item!.href).searchParams.get("chuchotriz")).toBe("ratios");
   for (const activate of [{ type: "auxclick", button: 1 }, { type: "click", button: 0, ctrlKey: true }]) {
     // jsdom follows modified links in the current document. Inspect React's
     // handling after it bubbles, then stop jsdom from following the link.
