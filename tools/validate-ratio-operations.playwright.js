@@ -13,7 +13,7 @@ async page => {
   });
   const click = async locator => { await finishAnimations(); await locator.click({ force: true }); };
   const wait = async (fn, arg = null) => page.waitForFunction(fn, arg, { polling: 100, timeout: 10000 });
-  const book = () => page.evaluate(async () => Object.values(await chrome.storage.local.get(null)).find(v => [1, 2, 3, 4].includes(v?.schema) && Array.isArray(v.operations)));
+  const book = () => page.evaluate(async () => Object.values(await chrome.storage.local.get(null)).find(v => [1, 2, 3, 4, 5].includes(v?.schema) && Array.isArray(v.operations)));
   async function choose(name, value) {
     const control = label(name); await control.fill(value); await control.blur();
     await control.locator('..').locator('small[title]').waitFor({ state: 'visible', timeout: 10000 });
@@ -321,7 +321,7 @@ async page => {
   const mixedId = saved.operations[1].id;
   await page.evaluate(async id => {
     const values = await chrome.storage.local.get(null);
-    for (const [key, value] of Object.entries(values)) if ([1, 2, 3, 4].includes(value?.schema) && value.operations.some(o => o.id === id)) {
+    for (const [key, value] of Object.entries(values)) if ([1, 2, 3, 4, 5].includes(value?.schema) && value.operations.some(o => o.id === id)) {
       const old = value.operations.find(o => o.id === id); old.legs[1].quantity = 80; old.fx = 1600; value.revision = crypto.randomUUID(); await chrome.storage.local.set({ [key]: value });
     }
   }, mixedId);
@@ -1108,7 +1108,7 @@ async page => {
   await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
   const reversed = (await book()).operations.at(-1);
   assert(reversed.legs[0].instrument.symbol === 'AL30D' && reversed.legs[2].side === -1 &&
-    reversed.reference.invertPair === true && reversed.reference.goal.comparison === 'above',
+    reversed.reference.invertPair === true && reversed.reference.goal.comparison === 'above' && (await book()).schema === 5,
     'The order of A and B persists with the normalized spread orientation');
   await label('Fecha/hora del cierre · Argentina').fill('2026-01-05T11:00');
   await label('Precio cierre A').fill('50'); await label('Precio cierre B').fill('82000'); await label('Precio cierre C').fill('160000');

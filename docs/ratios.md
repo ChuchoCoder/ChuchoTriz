@@ -179,8 +179,10 @@ En el Monitor, **Invertir A/B** queda desactivado en las filas con C. Para
 elegir otra comparación, editá el widget o quitá y agregá la fila del Monitor.
 Cada operación guarda su referencia aunque después quites la fila.
 
-Los guardados con una operación que incluye C usan el esquema 4. Los
-esquemas 1 a 3 siguen siendo compatibles para leer registros anteriores.
+Los guardados con una operación que incluye C usan el esquema 4. Si incluyen
+una operación cuya brecha usa B/A, usan el esquema 5. La extensión lee los
+esquemas anteriores. Para abrir un registro que usa el esquema 5 hace falta
+una versión de la extensión compatible con ese esquema.
 Después de actualizar la extensión, recargá las pestañas de Matriz.
 
 ## Pares del monitor

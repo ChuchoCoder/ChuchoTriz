@@ -90,8 +90,11 @@ function lastPairedCloseMetrics(o: RatioOperation) {
   const last = closes.findLast(close => close.at === latest.at && close.entries.some(e => e.leg === 0) && close.entries.some(e => e.leg === 1)) ?? latest;
   return { at: last.at, ...closeMetrics(o, last) };
 }
-const operationQuoteTime = (o: RatioOperation, quotes: Record<string, TradingQuote>) =>
-  isClosed(o) ? undefined : ratioUpdatedAt(quotes[o.legs[0].instrument.id], quotes[o.legs[1].instrument.id], referenceCQuote(quotes, operationPair(o)));
+const operationQuoteTime = (o: RatioOperation, quotes: Record<string, TradingQuote>) => {
+  if (isClosed(o)) return;
+  const pair = operationPair(o);
+  return ratioUpdatedAt(quotes[pair.a.id], quotes[pair.b.id], referenceCQuote(quotes, pair));
+};
 const operationStatus = (o: RatioOperation) => isClosed(o) ? "Cerrada" : o.legs.some(l => l.exits.length) ? "Parcial" : "Abierta";
 const dailyLabel = (n: number) => n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" }) + "%";
 

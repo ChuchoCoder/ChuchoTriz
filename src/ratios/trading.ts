@@ -34,8 +34,9 @@ export interface RatioOperation {
   fx: number; // Retained for compatibility with historical records; sizing no longer converts currencies.
   targetRatio: number | null; legs: TradingLegs; reference?: OperationReference;
 }
-export interface TradingBook { schema: 1 | 2 | 3 | 4; revision: string; watchDefaults?: 1; watch: TradingPair[]; operations: RatioOperation[] }
+export interface TradingBook { schema: 1 | 2 | 3 | 4 | 5; revision: string; watchDefaults?: 1; watch: TradingPair[]; operations: RatioOperation[] }
 export function tradingBookSchema(watch: readonly TradingPair[], operations: readonly RatioOperation[] = []): TradingBook["schema"] {
+  if (operations.some(o => o.reference?.invertPair)) return 5;
   if (operations.some(o => o.reference)) return 4;
   return watch.some(p => p.cDivisor) ? 3 : watch.some(p => p.c) ? 2 : 1;
 }
@@ -421,7 +422,7 @@ export function validInstrument(value: unknown): value is TradingInstrument {
 export function validateBook(value: unknown): TradingBook {
   if (!value || typeof value !== "object") throw Error("Registro de ratios inválido; no se reemplazó el guardado.");
   const b = value as TradingBook;
-  if (![1, 2, 3, 4].includes(b.schema) || b.watchDefaults !== undefined && b.watchDefaults !== 1 || typeof b.revision !== "string" || b.revision.length > 80 || !Array.isArray(b.watch) || b.watch.length > MAX_WATCH ||
+  if (![1, 2, 3, 4, 5].includes(b.schema) || b.watchDefaults !== undefined && b.watchDefaults !== 1 || typeof b.revision !== "string" || b.revision.length > 80 || !Array.isArray(b.watch) || b.watch.length > MAX_WATCH ||
     !Array.isArray(b.operations) || b.operations.length > MAX_OPERATIONS || new Set(b.operations.map(o => o?.id)).size !== b.operations.length ||
     new Set(b.watch.map(p => p?.id)).size !== b.watch.length ||
     b.watch.some(p => !text(p?.id) || !validInstrument(p.a) || !validInstrument(p.b) || p.a.id === p.b.id ||
@@ -429,5 +430,6 @@ export function validateBook(value: unknown): TradingBook {
       p.cDivisor !== undefined && (b.schema < 3 || !p.c || p.cDivisor !== 100)) ||
     new Set(b.watch.map(pairKey)).size !== b.watch.length) throw Error("Registro de ratios inválido; no se reemplazó el guardado.");
   if (b.schema < 4 && b.operations.some(o => o?.reference !== undefined)) throw Error("El registro de ratios con referencia C necesita el esquema 4.");
+  if (b.schema < 5 && b.operations.some(o => o?.reference?.invertPair !== undefined)) throw Error("El registro con brecha B/A necesita el esquema 5.");
   b.operations.forEach(validateOperation); return b;
 }
