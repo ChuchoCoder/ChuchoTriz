@@ -233,8 +233,8 @@ movimiento reducido se usa una marca estática breve.
   El precio manual sigue disponible.
 - La apertura empieza con las dos direcciones identificadas por ticker
   (por ejemplo, Long BMA / Short GGAL y Long GGAL / Short BMA). Entre ambas
-  se muestra el ratio de mercado A/B con los últimos precios, igual que en el
-  Monitor. Al editar una operación, se muestra el ratio de sus precios de entrada.
+  se muestra la brecha de mercado si hay referencia C. Para un ratio simple
+  se muestra el ratio de mercado A/B al abrir y el ratio de entrada al editar.
   Pulsar una dirección carga y resalta la mejor Ask para la pata long y la
   mejor Bid para la short, incluso al pulsar otra vez la dirección activa.
   Esos precios actualizan el dimensionamiento B y conservan la cantidad A.
@@ -244,10 +244,10 @@ movimiento reducido se usa una marca estática breve.
 - La comisión es un solo porcentaje, inicialmente 0%, para cada compra/venta
   de entrada y salida. Los DDMM de cada pata son editables y aparecen antes
   de su Monto A/B, en la misma fila del resumen debajo de los books.
-- Si las monedas coinciden, ratio y objetivo son `(A/B − 1) × 100`; en monedas
-  distintas se usa A/B. El objetivo se guarda siempre como cociente positivo;
-  0% equivale a 1. El objetivo se alcanza al alza para Long A o a la baja para
-  Short A. Es independiente del P&L monetario.
+- En un ratio simple, el ratio y su objetivo se expresan como `(A/B − 1) × 100`
+  si las monedas coinciden y como A/B si son distintas. El objetivo se guarda
+  como cociente positivo, donde 0% equivale a 1. Se alcanza al alza para Long A
+  o a la baja para Short A. Es independiente del P&L monetario.
 - No se pide tipo de cambio para dimensionar cantidades. El P&L se muestra
   separado por moneda; no suma ARS, USD y USD C. Al editar un registro anterior
   con distinta cantidad B se conserva esa cantidad hasta cambiar A o los
