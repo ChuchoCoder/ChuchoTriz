@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
 import { InstrumentPicker } from "./RatiosDashboard";
 import RatioOrderBook from "./RatioOrderBook";
 import RatioCloseHistory from "./RatioCloseHistory";
 import { RatioChartLink } from "./RatioChart";
+import { RatioHistory } from "./RatioHistory";
 import { IntradayChartButton } from "./IntradayChart";
 import { GridActionIcon, GridColumnPicker, GridRowHandle, GridSortHeader, monitorColumns, operationColumns, useGridColumns, nextGridSort, reorderGridRows, sortGridRows, type GridSort, type GridValue } from "./RatioGrid";
-import { calculateRatio, currencyLabel, numberLabel, pairKey, pairLabel, ratioLabel, ratioTimeLabel, ratioUpdatedAt, referenceCFormula, referenceCQuote, tradeLabel } from "./model";
+import { calculateRatio, currencyLabel, defaultRatioFormat, numberLabel, pairKey, pairLabel, ratioLabel, ratioTimeLabel, ratioUpdatedAt, referenceCFormula, referenceCQuote, tradeLabel } from "./model";
 import { formatOptionInput } from "../optionsSimulator/format";
 import { OptionQuoteValue } from "../optionsSimulator/OptionQuoteValue";
 import { numeric } from "../optionsSimulator/model";
@@ -83,6 +84,9 @@ const operationPair = (o: RatioOperation) => {
   const [a, b] = o.reference?.invertPair ? [o.legs[1], o.legs[0]] : o.legs;
   return { a: a.instrument, b: b.instrument, c: o.reference?.instrument, cDivisor: o.reference?.divisor };
 };
+const monitorChartPair = (pair: TradingPair) => dollarFuturePesoLeg(pair.a, pair.b, pair.c) === 1
+  ? { ...pair, a: pair.b, b: pair.a }
+  : pair;
 function lastPairedCloseMetrics(o: RatioOperation) {
   const closes = recordedCloses(o), latest = closes.find(close => close.entries.some(e => e.leg === 0) && close.entries.some(e => e.leg === 1));
   if (!latest) return undefined;
@@ -114,6 +118,9 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const [pickerSession, setPickerSession] = useState(0);
   const [loadingDefaults, setLoadingDefaults] = useState(false), defaultsAttempt = useRef<string | undefined>(undefined), defaultsGeneration = useRef(0);
   const [monitorSort, setMonitorSort] = useState<GridSort>(), [operationsSort, setOperationsSort] = useState<GridSort>();
+  const [historyPairId, setHistoryPairId] = useState<string>();
+  const historyButton = useRef<HTMLButtonElement>(null);
+  const historyPanelId = useId();
   const gridSortVersion = useRef({ watch: 0, operations: 0 });
   const [pnlCurrency, setPnlCurrency] = useState("ARS");
   const [gridDrag, setGridDrag] = useState<GridDrag>(), gridDragRef = useRef<GridDrag | undefined>(undefined);
@@ -127,6 +134,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const marketRef = useRef(market); marketRef.current = market;
   const ready = active && !!scope && session?.scope === scope && !session.error;
   const available = ready && !busy && !loadingDefaults;
+  const historyPair = ready && view === "monitor" && book.watch.find(pair => pair.id === historyPairId);
+  const historyContext = market.context?.contextId;
   const priceSearch = useCallback(async (query: string) => (await market.search(query)).filter(i => !isMonitorOnly(i)), [market.search]);
   const op = ready ? book.operations.find(o => o.id === selected) : undefined;
   const edited = ready && edit ? book.operations.find(o => o.id === edit.id) : undefined;
@@ -160,7 +169,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
     setMonitorSort(undefined); setOperationsSort(undefined); setPnlCurrency("ARS"); clearGridDrag();
     setSession(undefined); setSelected(undefined); setEdit(undefined); setDeleted(undefined); setDraft(emptyDraft()); setWatchA(undefined); setWatchB(undefined); setWatchC(undefined); setCompare(false); setFocusReference(false); setDivideCBy100(false);
     defaultsGeneration.current++; defaultsAttempt.current = undefined; setLoadingDefaults(false);
-    setView("monitor"); setIssue(""); setNotice(""); setPickerSession(n => n + 1);
+    setView("monitor"); setHistoryPairId(undefined); setIssue(""); setNotice(""); setPickerSession(n => n + 1);
     if (!active || !scope) return;
     let closed = false;
     const key = tradingStorageKey(scope);
@@ -599,19 +608,24 @@ export default function RatioOperations({ active }: { active: boolean }) {
     {currentIssue && <p className="ro-issue" role="alert">{currentIssue}</p>}
     {!ready && !market.issue && !session?.error && <p role="status">Cargando el registro de la cuenta activa…</p>}
     {notice && <div className="ro-notice" role="status">{notice}{deleted?.scope === scope && <button type="button" disabled={!available} onClick={() => void undo()}>Deshacer eliminación</button>}</div>}
-    {view === "monitor" && <div>
+    {view === "monitor" && <div className="ro-monitor">
       <div className="ro-grid-tools"><GridColumnPicker label="Monitor" columns={monitorColumns} preferences={monitorPreferences} /><small>Arrastrá ⠿ para mover · con foco, usá ↑/↓</small><button type="button" className="ro-manual-order" disabled={!monitorSort} onClick={() => changeGridSort("watch")}>Orden manual</button></div>
+      <div className={historyPair ? "ro-monitor-content--history" : undefined}>
+      <div>
       <div className="ro-table-wrap ro-grid-wrap ro-monitor-wrap"><table className="ro-monitor-table"><thead><tr>{monitorHeader("Par A/B", "pair")}{monitorColumns.map(([column, label]) => showMonitor(column) && (column !== "c" || hasReference) && <GridSortHeader key={column} label={label} column={column} sort={monitorSort} disabled={!ready} onSort={key => changeGridSort("watch", key)} />)}<th scope="col">Acciones</th></tr></thead><tbody>{ready && monitorRows.map(p => {
         const label = pairLabel(p);
         const rate = isRateInstrument(p.a) || isRateInstrument(p.b);
         const monitorOnly = isMonitorOnly(p.a) || isMonitorOnly(p.b);
         const a = quotes[p.a.id], b = quotes[p.b.id], c = referenceCQuote(quotes, p);
-        const reverse = dollarFuturePesoLeg(p.a, p.b, p.c) === 1;
+        const chartPair = monitorChartPair(p);
+        const reverse = chartPair !== p;
         const [ratioA, ratioB] = reverse ? [b, a] : [a, b];
         const formula = reverse ? "B/A" : "A/B";
-        const chartPair = reverse ? { ...p, a: p.b, b: p.a } : p;
         const result = calculateRatio(ratioA, ratioB, c), reference = referenceCFormula(p.cDivisor), updatedAt = ratioUpdatedAt(ratioA, ratioB, c);
-        return <tr key={p.id} data-row-id={p.id} {...rowDrop("watch", p.id)} className={dropTarget === `watch:${p.id}` ? "ro-drop-target" : gridDrag?.from === p.id ? "ro-dragging" : undefined}><td><div className="ro-pair-cell">{rowHandle("watch", p.id, `par ${label}`, monitorRowIds)}<div><strong title={`${p.a.symbol}/${p.b.symbol}`}>{label}</strong><small>{currencyLabel(p.a.currency)} / {currencyLabel(p.b.currency)}{p.c ? ` · brecha (${formula} ÷ ${reference} − 1) × 100` : rate ? " · tasas TNA" : ""}</small></div></div></td>
+        const selectedHistory = historyPair === p;
+        return <tr key={p.id} data-row-id={p.id} {...rowDrop("watch", p.id)} onClick={event => {
+          if (!(event.target as Element).closest("button,input,select,a")) setHistoryPairId(p.id);
+        }} className={dropTarget === `watch:${p.id}` ? "ro-drop-target" : gridDrag?.from === p.id ? "ro-dragging" : selectedHistory ? "ro-selected" : undefined}><td><div className="ro-pair-cell">{rowHandle("watch", p.id, `par ${label}`, monitorRowIds)}<div><strong title={`${p.a.symbol}/${p.b.symbol}`}>{label}</strong><small>{currencyLabel(p.a.currency)} / {currencyLabel(p.b.currency)}{p.c ? ` · brecha (${formula} ÷ ${reference} − 1) × 100` : rate ? " · tasas TNA" : ""}</small></div></div></td>
           {showMonitor("a") && <td title={`Última operación A: ${tradeLabel(a?.tradedAt)}`}><OptionQuoteValue key={p.a.id} value={a?.issue ? undefined : a?.last} formatValue={n => numberLabel(n) + (isRateInstrument(p.a) ? "% TNA" : "")} /></td>}
           {showMonitor("b") && <td title={`Última operación B: ${tradeLabel(b?.tradedAt)}`}><OptionQuoteValue key={p.b.id} value={b?.issue ? undefined : b?.last} formatValue={n => numberLabel(n) + (isRateInstrument(p.b) ? "% TNA" : "")} /></td>}
           {showMonitor("c") && hasReference && <td title={p.c ? `${p.c.symbol}${p.cDivisor ? ` ÷ ${p.cDivisor}` : ""} · ${tradeLabel(c?.tradedAt)}` : undefined}>{p.c ? <OptionQuoteValue key={p.c.id} value={c?.issue ? undefined : c?.last} formatValue={numberLabel} /> : "—"}</td>}
@@ -621,6 +635,9 @@ export default function RatioOperations({ active }: { active: boolean }) {
           <td><div className="ro-actions">
             <RatioChartLink pair={chartPair} />
             {p.c && <IntradayChartButton pair={chartPair} />}
+            <button type="button" ref={selectedHistory ? historyButton : undefined} aria-pressed={selectedHistory}
+              aria-controls={selectedHistory ? historyPanelId : undefined}
+              aria-label={`Histórico diario de ${label}`} onClick={() => setHistoryPairId(selectedHistory ? undefined : p.id)}>Histórico</button>
             <button type="button" className="ro-monitor-operation" disabled={!available || monitorOnly} title={monitorOnly ? "A y B deben admitir el registro de una posición." : undefined} onClick={() => begin(p)}>{monitorOnly ? "Sólo monitor" : "Abrir operación"}</button>
             <button type="button" disabled={!available || !!p.c} aria-label={`Invertir ${label}`} title={p.c ? "Comparación (A/B)/C; agregá otra fórmula para cambiar el sentido" : "Invertir A/B"} onClick={() => void commit(base => invertWatchPair(base, p.id))}>⇄</button>
             <button type="button" disabled={!available} aria-label={`Quitar par ${label}`} onClick={() => void commit(base => ({ ...base, watch: base.watch.filter(x => x.id !== p.id) }))}>×</button>
@@ -645,6 +662,14 @@ export default function RatioOperations({ active }: { active: boolean }) {
           return { ...base, watch: [...base.watch, pair] };
         }).then(saved => { if (saved) setDivideCBy100(false); })}>Agregar par</button>
         <button type="button" className="ro-defaults" disabled={!available} onClick={() => void loadDefaults(true)}>{loadingDefaults ? "Cargando pares…" : "Agregar pares predeterminados"}</button>
+      </div>
+      </div>
+      {historyPair && historyContext && <RatioHistory id={historyPanelId}
+        pair={{ ...monitorChartPair(historyPair), format: historyPair.c ? "percent" : defaultRatioFormat(historyPair.a, historyPair.b) }}
+        label={pairLabel(historyPair)} contextId={historyContext} read={market.readHistory} onClose={() => {
+          historyButton.current?.focus();
+          setHistoryPairId(undefined);
+        }} />}
       </div>
     </div>}
     {view === "opening" && <form aria-label={edit ? "Editar operación de ratio" : "Abrir operación de ratio"} onSubmit={e => { e.preventDefault(); void saveEntry(); }}>
