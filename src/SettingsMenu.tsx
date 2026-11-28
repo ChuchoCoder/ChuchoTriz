@@ -205,8 +205,8 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
 
   useEffect(() => {
     if (!presetRequest) return;
-    navigateToTool("presets");
     openPanel("presets", presetRequest.returnFocus);
+    navigateToTool("presets");
   }, [presetRequest]);
 
   useEffect(() => {
@@ -347,8 +347,8 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
           if (!sameTabClick(event)) return;
           event.preventDefault();
           const trigger = event.currentTarget;
-          navigateToTool(menuRoute);
           openPanel(menuRoute, () => trigger);
+          navigateToTool(menuRoute);
         }}>
         <img src={chuchotrizIcon} width="20" height="20" alt="" />
       </a>
@@ -362,8 +362,8 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
             if (!sameTabClick(event)) return;
             event.preventDefault();
             const trigger = event.currentTarget;
-            navigateToTool(tool.id);
             openPanel(tool.id, () => trigger);
+            navigateToTool(tool.id);
           }}>
           <ToolbarIcon name={tool.icon} />
         </a>;
@@ -384,7 +384,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
         if (event.target instanceof HTMLInputElement && event.target.getAttribute("role") === "searchbox" && event.target.value) return;
         event.preventDefault(); event.stopPropagation(); close();
       }}>
-      <ChuchoTrizTools tab={tab} onTabChange={tool => { navigateToTool(tool); setTab(tool); }} embedded
+      <ChuchoTrizTools tab={tab} onTabChange={tool => { setTab(tool); navigateToTool(tool); }} embedded
         active={open && (selectedTool !== "menu" || navigationReady)}
         tabHref={tool => toolUrl(hostUrl, tool)}
         splitNavigation={splitNavigation} presetRequest={presetRequest} presetSettings={

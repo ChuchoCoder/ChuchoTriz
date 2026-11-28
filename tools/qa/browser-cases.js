@@ -228,7 +228,26 @@ async (page, group) => {
     equal(removals, 3, 'Chart URL recovery stops after two attempts');
     await page.waitForURL(cleanChart.href);
     await page.locator('#ct-free-settings-panel').waitFor({ state: 'hidden' });
-    pass('SM-01f', 'Repeated asynchronous chart rewrites converge to Matriz without an endless history update');
+
+    const removalsOnClick = await simulatorLink.evaluate((link, { clean, routed }) => {
+      let count = 0;
+      const rejectRoute = () => {
+        if (location.href !== routed || count >= 4) return;
+        count++;
+        history.replaceState(history.state, '', clean);
+      };
+      navigation.addEventListener('currententrychange', rejectRoute);
+      try {
+        link.click();
+        return count;
+      } finally {
+        navigation.removeEventListener('currententrychange', rejectRoute);
+      }
+    }, { clean: cleanChart.href, routed: routedChart.href });
+    equal(removalsOnClick, 3, 'Chart URL recovery also stops when the site responds synchronously');
+    await page.waitForURL(cleanChart.href);
+    await page.locator('#ct-free-settings-panel').waitFor({ state: 'hidden' });
+    pass('SM-01f', 'Synchronous and asynchronous chart rewrites converge to Matriz without endless history updates');
   } else if (group === 'presets') {
     // This suite explicitly exercises opt-in autocomplete; new installations default to off.
     await page.evaluate(() => chrome.storage.local.set({ 'AutocompleteInstrument:AL30': true, 'AutocompleteInstrument:GD30': true }));
