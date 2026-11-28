@@ -372,9 +372,9 @@ se ejecuta con Playwright MCP compartido. Ver `docs/manual-regression.md`.
 
 En **Ratios → Monitor**, hacé clic en la fila del par o pulsá **Histórico** con el teclado.
 El gráfico aparece a la derecha de la tabla o debajo si el Monitor es angosto.
-El selector **Rango** abre en **3 meses** y admite **1, 6, 12 meses** o
-un intervalo de fechas de hasta 12 meses. Al pasar a otra fila se mantienen
-el rango y el tipo de bandas mientras el panel está abierto.
+**Rango** abre en **3 meses**. Los botones permiten elegir **1, 6 o 12 meses**
+o abrir **Fechas** para aplicar un intervalo de hasta 12 meses. El rango
+y el tipo de bandas activos quedan resaltados al pasar a otra fila.
 
 - **Estáticas** usa la media y el desvío estándar de los cierres coincidentes
   del rango visible. **Móviles** usa los 20 cierres coincidentes anteriores a

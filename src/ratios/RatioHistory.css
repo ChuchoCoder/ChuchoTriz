@@ -46,8 +46,20 @@
   gap: 4px 8px;
   font-size: 11px;
 }
+.ct-ratio-history-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.ct-ratio-history-toggles > span { color: var(--ro-muted); }
+.ct-ratio-ops .ct-ratio-history-toggles button {
+  min-height: 24px;
+  padding: 2px 6px;
+}
+.ct-ratio-ops .ct-ratio-history-toggles button[aria-pressed=false]:hover { background: var(--ro-grid-hover); }
 .ct-ratio-ops .ct-ratio-history-controls label, .ct-ratio-history-legend span { display: inline-flex; align-items: center; gap: 4px; }
-.ct-ratio-history-controls :is(select, input, button), .ct-ratio-history-retry {
+.ct-ratio-history-controls :is(input, button), .ct-ratio-history-retry {
   padding: 2px 4px;
   color: inherit;
   background: var(--ratio-bg);

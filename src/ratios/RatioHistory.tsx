@@ -128,7 +128,8 @@ const HistoryPlot = memo(function HistoryPlot({ points, percent, label }: { poin
 export function RatioHistory({ id, pair, label, contextId, read, onClose }: {
   id: string; pair: RatioPair; label: string; contextId: string; read: ReadDailyHistory; onClose(): void;
 }) {
-  const titleId = useId();
+  const titleId = useId(), dateFormId = useId();
+  const datesButton = useRef<HTMLButtonElement>(null);
   const [preset, setPreset] = useState("3");
   const [custom, setCustom] = useState<DailyRange>();
   const [editing, setEditing] = useState(false);
@@ -198,6 +199,11 @@ export function RatioHistory({ id, pair, label, contextId, read, onClose }: {
   const olderIssue = needsOlder && (older?.error || Object.values(older?.history ?? {}).some(series => series.issue) &&
     "Matriz no devolvió todos los cierres previos para las bandas móviles.");
   const status = error || (issues.length ? [...new Set(issues)].join(" · ") : olderIssue || "");
+  function closeDates() {
+    setEditing(false);
+    setDateIssue("");
+    datesButton.current?.focus();
+  }
   function applyDates(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
@@ -206,7 +212,7 @@ export function RatioHistory({ id, pair, label, contextId, read, onClose }: {
       setDateIssue("Elegí un rango válido de hasta 12 meses con ruedas cerradas.");
       return;
     }
-    setCustom({ from, to }); setPreset("custom"); setEditing(false); setDateIssue("");
+    setCustom({ from, to }); setPreset("custom"); closeDates();
   }
   return <section id={id} className="ct-ratio-history" aria-labelledby={titleId}>
     <header>
@@ -214,25 +220,26 @@ export function RatioHistory({ id, pair, label, contextId, read, onClose }: {
       <button type="button" className="ct-ratio-history-close" aria-label="Cerrar histórico de Ratios" onClick={onClose}>×</button>
     </header>
     <div className="ct-ratio-history-controls">
-      <label>Rango <select aria-label="Rango histórico" value={editing ? "custom" : preset} onChange={event => {
-        const next = event.target.value;
-        setDateIssue("");
-        setEditing(next === "custom");
-        if (next !== "custom") setPreset(next);
-      }}>
-        {rangePresets.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        <option value="custom">Desde / hasta</option>
-      </select></label>
-      <label>Bandas <select aria-label="Tipo de bandas" value={mode} onChange={event => setMode(event.target.value === "moving" ? "moving" : "static")}>
-        <option value="static">Estáticas</option><option value="moving">Móviles</option>
-      </select></label>
-      {preset === "custom" && !editing && <button type="button" onClick={() => setEditing(true)}>Editar fechas</button>}
+      <div className="ct-ratio-history-toggles" role="group" aria-label="Rango histórico">
+        <span>Rango</span>
+        {rangePresets.map(([value, caption]) => <button key={value} type="button" aria-pressed={preset === value} onClick={() => {
+          setPreset(value); setEditing(false); setDateIssue("");
+        }}>{caption}</button>)}
+        <button ref={datesButton} type="button" aria-pressed={preset === "custom"} aria-expanded={editing}
+          aria-controls={editing ? dateFormId : undefined}
+          onClick={() => { setEditing(open => !open); setDateIssue(""); }}>Fechas</button>
+      </div>
+      <div className="ct-ratio-history-toggles" role="group" aria-label="Tipo de bandas">
+        <span>Bandas</span>
+        <button type="button" aria-pressed={mode === "static"} onClick={() => setMode("static")}>Estáticas</button>
+        <button type="button" aria-pressed={mode === "moving"} onClick={() => setMode("moving")}>Móviles</button>
+      </div>
     </div>
-    {editing && <form className="ct-ratio-history-controls" onSubmit={applyDates}>
+    {editing && <form id={dateFormId} className="ct-ratio-history-controls" onSubmit={applyDates}>
       <label>Desde <input type="date" name="from" required min="1971-01-01" max={fieldDate(end)} defaultValue={fieldDate(from)} /></label>
       <label>Hasta <input type="date" name="to" required min="1971-01-01" max={fieldDate(end)} defaultValue={fieldDate(to)} /></label>
       <button type="submit">Aplicar</button>
-      <button type="button" onClick={() => { setEditing(false); setDateIssue(""); }}>Cancelar</button>
+      <button type="button" onClick={closeDates}>Cancelar</button>
       {dateIssue && <span role="alert">{dateIssue}</span>}
     </form>}
     {!history && !error && <p className="ct-ratio-history-status" role="status">Cargando cierres diarios…</p>}
