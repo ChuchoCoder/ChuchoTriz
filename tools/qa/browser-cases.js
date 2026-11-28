@@ -200,6 +200,35 @@ async (page, group) => {
     await page.waitForURL(nativeScreen.href);
     await page.locator('#ct-free-settings-panel').waitFor({ state: 'hidden' });
     pass('SM-01e', 'Native replace navigation on a different screen closes the tool and preserves the host URL');
+
+    await page.evaluate(href => history.pushState({ native: 'chart' }, '', href), chart.href);
+    await simulatorLink.click();
+    await simulatorLink.and(page.locator('[aria-current=page]')).waitFor();
+    const removals = await page.evaluate(async ({ clean, routed }) => {
+      let count = 0;
+      const strip = () => {
+        if (count >= 4) return;
+        count++;
+        history.replaceState(history.state, '', clean);
+      };
+      const reactToRestoration = () => {
+        if (location.href === routed) queueMicrotask(() => {
+          if (location.href === routed) strip();
+        });
+      };
+      navigation.addEventListener('currententrychange', reactToRestoration);
+      try {
+        strip();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        return count;
+      } finally {
+        navigation.removeEventListener('currententrychange', reactToRestoration);
+      }
+    }, { clean: cleanChart.href, routed: routedChart.href });
+    equal(removals, 3, 'Chart URL recovery stops after two attempts');
+    await page.waitForURL(cleanChart.href);
+    await page.locator('#ct-free-settings-panel').waitFor({ state: 'hidden' });
+    pass('SM-01f', 'Repeated asynchronous chart rewrites converge to Matriz without an endless history update');
   } else if (group === 'presets') {
     // This suite explicitly exercises opt-in autocomplete; new installations default to off.
     await page.evaluate(() => chrome.storage.local.set({ 'AutocompleteInstrument:AL30': true, 'AutocompleteInstrument:GD30': true }));

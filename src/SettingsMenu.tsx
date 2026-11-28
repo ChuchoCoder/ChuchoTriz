@@ -115,7 +115,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
   const [selectedTool, setTab] = useState<MenuRoute>("menu");
   const [hostUrl, setHostUrl] = useState(() => matrizUrl(location.href).href);
   const observedUrl = useRef("");
-  const restoringToolUrl = useRef(false);
+  const chartUrlRepairs = useRef(0);
   const [position, setPosition] = useState(bounds);
   const closeButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<PresetSettingsRequest["returnFocus"] | null>(null);
@@ -163,6 +163,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
       const native = matrizUrl(address);
       setHostUrl(native.href);
       const navigationType = (event as (Event & { navigationType?: string }) | undefined)?.navigationType;
+      if (navigationType !== "replace") chartUrlRepairs.current = 0;
       const previousTool = previous && requestedTool(previous);
       const previousNative = previous && matrizUrl(previous);
       const chartCanonicalization = navigationType === "replace" && native.pathname.startsWith("/security/")
@@ -175,17 +176,10 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
         closeFromNavigation();
         return;
       }
-      if (chartCanonicalization && !requested && previousTool) {
-        // Matriz can drop extra parameters while initializing the chart interval.
-        if (restoringToolUrl.current) observedUrl.current = native.href;
-        else {
-          restoringToolUrl.current = true;
-          try {
-            updateUrl(toolUrl(native.href, previousTool), "replaceState");
-          } finally {
-            restoringToolUrl.current = false;
-          }
-        }
+      if (chartCanonicalization && !requested && previousTool && chartUrlRepairs.current < 2) {
+        // Allow the chart's startup rewrites without fighting a site that keeps removing the route.
+        chartUrlRepairs.current++;
+        updateUrl(toolUrl(native.href, previousTool), "replaceState");
         return;
       }
       observedUrl.current = location.href;
@@ -324,7 +318,9 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
 
   function updateUrl(href: string, method: "pushState" | "replaceState") {
     observedUrl.current = href;
-    if (href !== location.href) history[method](history.state, "", href);
+    if (href === location.href) return;
+    if (method === "pushState") chartUrlRepairs.current = 0;
+    history[method](history.state, "", href);
   }
 
   function hidePanel() {
