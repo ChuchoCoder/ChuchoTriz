@@ -1,4 +1,4 @@
-import { calculateRatio, type RatioFormat } from "./model";
+import { calculateRatio, referencePrice, type RatioFormat } from "./model";
 
 export const dayMilliseconds = 86400000;
 export const movingCloseCount = 20;
@@ -11,7 +11,7 @@ export interface DailyHistoryRequest extends DailyRange {
   contextId: string; ids: string[]; refresh: boolean; older?: true;
 }
 export type ReadDailyHistory = (request: DailyHistoryRequest, signal: AbortSignal) => Promise<DailyHistory>;
-export interface HistoryPair { a: string; b: string; c?: string; cDivisor?: 100; format?: RatioFormat }
+export interface HistoryPair { a: string; b: string; c?: string; priceFactor?: number; format?: RatioFormat }
 export type BandMode = "static" | "moving";
 export interface DailyPoint { day: number; value?: number }
 export interface Deviation { mean: number; sigma: number }
@@ -36,7 +36,7 @@ export function dailyRatioPoints(pair: HistoryPair, history: DailyHistory): Dail
   return days.map(day => {
     const reference = c?.get(day);
     const ratio = calculateRatio({ last: a.get(day) }, { last: b.get(day) },
-      c ? { last: reference === undefined ? undefined : reference / (pair.cDivisor ?? 1) } : undefined).ratio;
+      c ? { last: referencePrice(reference, pair.priceFactor) } : undefined).ratio;
     const shown = ratio !== undefined && pair.format === "percent" ? (ratio - 1) * 100 : ratio;
     return { day, value: shown !== undefined && Number.isFinite(shown) ? shown : undefined };
   });

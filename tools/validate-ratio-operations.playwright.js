@@ -23,13 +23,13 @@ async page => {
     Object.defineProperty(window, 'mainStore', { configurable: true, get: () => store, set: next => {
       store = next;
       const make = (id, cfiCode, currency, last, factor = 1) => ({ id, symbolStr: id, marketId: 'bm', currency, settlementType: '2', cfiCode,
-        refData: { totalAmountFactor: factor, contractMultiplier: 1, roundLot: 1 }, md: { lst: last, refp: last, refdStr: new Date(Date.now() - 86400000).toISOString().slice(0, 10), seq: 10, bid: last - .1, bsz: 120, ask: last + .1, asz: 150, lstdStr: new Date().toISOString() },
+        refData: { factor, totalAmountFactor: factor, contractMultiplier: 1, roundLot: 1 }, md: { lst: last, refp: last, refdStr: new Date(Date.now() - 86400000).toISOString().slice(0, 10), seq: 10, bid: last - .1, bsz: 120, ask: last + .1, asz: 150, lstdStr: new Date().toISOString() },
         book: Object.fromEntries(Array.from({ length: 4 }, (_, i) => i + 1).flatMap(i => [[`bidBook${i}`, last - (i + 1) / 10], [`bszBook${i}`, 1000 + i], [`askBook${i}`, last + (i + 1) / 10], [`aszBook${i}`, 2000 + i]])) });
       const instruments = [make('BMA', 'ESXXXX', 'ARS', 100), make('GGAL', 'ESXXXX', 'ARS', 50), make('AL30', 'DBXXXX', 'ARS', 80000, .01), make('AL30D', 'DBXXXX', 'USD', 50, .01), make('AL30C', 'DBXXXX', 'EXT', 48, .01), make('GD30', 'DBXXXX', 'ARS', 90000, .01), make('SPY', 'EMXXXX', 'ARS', 100), make('LETRA', 'DYXTXR', 'ARS', 100), make('ON', 'DBXXFR', 'ARS', 100),
         ...['ALUA', 'TXAR', 'TGSU2', 'TGNO4'].map(id => make(id, 'ESXXXX', 'ARS', 100)),
         ...[1, 7].map(days => ({ ...make(`bm_MERV_PESOS_${days}D`, 'RPXXXX', 'ARS', days === 1 ? 18.8 : 20.5), symbolStr: `PESOS - ${days}D`, settlementType: null }))];
       instruments.push({ ...make('rx_DDF_DLR_SPOT', 'MRIXXX', 'ARS', 1572.5), marketId: 'rx', settlementType: null });
-      const future = make('rx_DDF_DLR_DIC26', 'FXXXXX', 'ARS', 160000, .01);
+      const future = make('rx_DDF_DLR_DIC26', 'FXXXXX', 'ARS', 1600);
       instruments.push({ ...future, symbolStr: 'DLR/DIC26', marketId: 'rx', settlementType: null,
         refData: { ...future.refData, contractMultiplier: 1000 } });
       instruments.push(make('D29E7', 'DYXTXR', 'ARS', 158000, .01), make('D15E7', 'DYXTXR', 'ARS', 157500, .01));
@@ -997,29 +997,30 @@ async page => {
   await choose('Instrumento A', 'AL30'); await choose('Instrumento B', 'AL30D');
   await label('Agregar referencia C').check();
   await choose('Referencia C · ej. DLR/SPOT', 'DLR/DIC26');
-  await label('Dividir Referencia C por 100').check();
   await click(button('Agregar par'));
-  const futureComparison = page.locator('.ro-monitor-table tr').filter({ hasText: 'MEP AL30 vs (DLR/DIC26 ÷ 100)' });
+  const futureComparison = page.locator('.ro-monitor-table tr').filter({ hasText: 'MEP AL30 vs DLR/DIC26' });
   await futureComparison.waitFor();
   await page.evaluate(async () => {
     const values = await chrome.storage.local.get(null);
     const [key, value] = Object.entries(values).find(([, value]) => value?.watch?.some(pair => pair.c?.symbol === 'DLR/DIC26'));
-    const c = value.watch.find(pair => pair.c?.symbol === 'DLR/DIC26').c;
-    delete c.amountFactor; delete c.contractMultiplier; delete c.quantityStep;
-    await chrome.storage.local.set({ [key]: { ...value, revision: crypto.randomUUID() } });
+    const pair = value.watch.find(pair => pair.c?.symbol === 'DLR/DIC26');
+    delete pair.c.amountFactor; delete pair.c.contractMultiplier; delete pair.c.quantityStep; delete pair.c.priceFactor;
+    pair.cDivisor = 100;
+    await chrome.storage.local.set({ [key]: { ...value, schema: Math.max(value.schema, 3), revision: crypto.randomUUID() } });
   });
   await click(futureComparison.getByRole('button', { name: 'Abrir operación', exact: true }));
   await label('Fecha/hora de apertura · Argentina').fill('2026-01-02T11:00');
   await label('Precio de entrada A').fill('80000'); await label('Precio de entrada B').fill('50');
-  await label('Precio C al abrir').fill('160000');
+  await label('Precio C al abrir').fill('1600');
   await label('Objetivo de brecha para el desarme (%)').fill('0.5');
   await label('Registrar C como tercera pata').check();
   const referenceSide = referencePanel.getByRole('heading').locator('.ro-reference-side');
   assert((await referenceSide.innerText()).includes('Short C') && await referenceSide.evaluate(el => el.classList.contains('sell')) &&
     (await label('Registrar C como tercera pata').boundingBox()).y < (await label('Precio C al abrir').boundingBox()).y &&
     await label('Sentido C').count() === 0, 'The opening header shows a red Short C badge and the toggle above the inputs');
-  await referencePanel.getByText(/Factor monetario 10 · Lote mínimo 1 · Multiplicador/).waitFor();
-  assert(await label('Contratos C').inputValue() === '' && await label('Factor monetario C').count() === 0 && await label('Lote mínimo C').count() === 0,
+  await referencePanel.getByText(/Factor monetario 1000 · Lote mínimo 1 · Multiplicador/).waitFor();
+  assert(await label('Contratos C').inputValue() === '' && await label('Factor monetario C').count() === 0 && await label('Lote mínimo C').count() === 0 &&
+    await referencePanel.getByText(/Por debajo del lote mínimo de C · Remanente estimado USD 50,00/).isVisible(),
     'A saved future recovers its native units and starts blank below one lot');
   await label('Cantidad A').fill('2150');
   assert(await label('Contratos C').inputValue() === '1' && await referencePanel.getByText(/Remanente estimado USD 75,00/).isVisible(),
@@ -1030,8 +1031,8 @@ async page => {
   await label('DDMM C (%)').fill('0');
   await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
   const future = (await book()).operations.at(-1);
-  assert(future.legs.length === 3 && future.legs[2].side === -1 && future.legs[2].entry === 160000 && future.reference.divisor === 100 && future.reference.goal.comparison === 'above' &&
-    (await page.locator('.ro-detail-ratio').innerText()).includes('0,00%'), 'Third leg retains its raw entry price and the divisor applies to the spread only');
+  assert(future.legs.length === 3 && future.legs[2].side === -1 && future.legs[2].entry === 1600 && future.reference.instrument.priceFactor === 1 && future.reference.goal.comparison === 'above' &&
+    (await page.locator('.ro-detail-ratio').innerText()).includes('0,00%'), 'Third leg retains its raw entry price and the catalog conversion factor applies to the spread only');
   const futureRow = page.locator(`.ro-operations-table tr[data-row-id="${future.id}"]`);
   const futureReference = futureRow.locator('.ro-reference-position');
   await page.evaluate(async id => {
@@ -1075,21 +1076,21 @@ async page => {
   await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
   assert((await reviewRecord(future.id)).legs[2].side === -1, 'Changing back to Long A saves Short C again');
   await label('Fecha/hora del cierre · Argentina').fill('2026-01-05T11:00');
-  await label('Precio cierre A').fill('80000'); await label('Precio cierre B').fill('50'); await label('Precio cierre C').fill('158000');
+  await label('Precio cierre A').fill('80000'); await label('Precio cierre B').fill('50'); await label('Precio cierre C').fill('1580');
   await label('Cantidad cierre C').fill('1');
   assert(await label('Cantidad cierre A').inputValue() === '50' && await label('Cantidad cierre B').inputValue() === '50', 'A/B close in proportion to the manually selected number of contracts');
   await click(button('Registrar cierre')); await history.getByText('Brecha de cierre · 1,27%', { exact: true }).waitFor();
   assert((await book()).operations.at(-1).legs[2].exits[0].quantity === 1, 'Partial closing quantities include C');
   await label('Ingresar cantidades por pata').check();
   await label('Fecha/hora del cierre · Argentina').fill('2026-01-05T12:00');
-  await label('Precio cierre C').fill('159000');
+  await label('Precio cierre C').fill('1590');
   await label('Cantidad cierre C').fill('1');
   assert(await label('Cantidad cierre A').inputValue() === '' && await label('Cantidad cierre B').inputValue() === '',
     'Independent mode leaves A and B amounts blank when only C closes');
   await click(button('Registrar cierre'));
   await reviewWaitHistory(future.id, [[50], [50], [1, 1]]);
   const separateClose = (await book()).operations.at(-1);
-  assert(separateClose.legs[2].exits[1].price === 159000 && separateClose.legs[2].exits[1].at === '2026-01-05T15:00:00.000Z',
+  assert(separateClose.legs[2].exits[1].price === 1590 && separateClose.legs[2].exits[1].at === '2026-01-05T15:00:00.000Z',
     'Independent C close records its own execution and timestamp');
   await label('Ingresar cantidades por pata').check();
   await label('Fecha/hora del cierre · Argentina').fill('2026-01-05T13:00');
@@ -1098,17 +1099,17 @@ async page => {
   assert(await button('Registrar cierre').isDisabled(), 'A and B remain paired when each has an open balance');
   await label('Cantidad cierre B').fill('10');
   assert(await button('Registrar cierre').isDisabled(), 'The paired exit requires a benchmark when C is already flat');
-  await label('Precio C al cerrar').fill('160000');
+  await label('Precio C al cerrar').fill('1600');
   await click(button('Registrar cierre'));
   await reviewWaitHistory(future.id, [[50, 10], [50, 10], [1, 1]]);
   await history.getByText('Brecha de cierre · 0,00%', { exact: true }).waitFor();
   await label('Precio cierre A').fill('80000'); await label('Precio cierre B').fill('50');
-  await label('Precio C al cerrar').fill('160000');
+  await label('Precio C al cerrar').fill('1600');
   assert(await button('Cerrar 25%').isEnabled(), 'Percentage shortcuts stay available for A/B after the C contract is closed');
   await click(button('Cerrar 25%'));
   await reviewWaitHistory(future.id, [[50, 10, 10], [50, 10, 10], [1, 1]]);
   checks.push('Four opening cards align on desktop, reflow with keyboard focus and support independent future closes');
-  await click(button('1 · Monitor')); await click(button('Quitar par MEP AL30 vs (DLR/DIC26 ÷ 100)'));
+  await click(button('1 · Monitor')); await click(button('Quitar par MEP AL30 vs DLR/DIC26'));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('link', { name: 'Configuración' }).click(); await click(button('Ratios'));
   await click(page.getByRole('button', { name: /^3 · Operaciones abiertas \([1-9]\d*\)$/ }));
@@ -1132,15 +1133,14 @@ async page => {
   await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
   assert((await reviewRecord(future.id)).legs[2].side === 1, 'Editing costs preserves an older executed C side');
   await reviewWaitHistory(future.id, [[50, 10, 10], [50, 10, 10], [1, 1]]);
-  checks.push('A historical future derives its side from A/B, preserves C/100 and partial exits, and preserves legacy sides in unrelated edits');
+  checks.push('A historical future derives its side from A/B, preserves the conversion factor and partial exits, and preserves legacy sides in unrelated edits');
 
   await click(button('1 · Monitor'));
   await choose('Instrumento A', 'AL30D'); await choose('Instrumento B', 'AL30');
   await label('Agregar referencia C').check();
   await choose('Referencia C · ej. DLR/SPOT', 'DLR/DIC26');
-  await label('Dividir Referencia C por 100').check();
   await click(button('Agregar par'));
-  const reversedMonitor = page.locator('.ro-monitor-table tr').filter({ hasText: 'AL30D/AL30 vs (DLR/DIC26 ÷ 100)' });
+  const reversedMonitor = page.locator('.ro-monitor-table tr').filter({ hasText: 'AL30D/AL30 vs DLR/DIC26' });
   await reversedMonitor.getByText(/brecha \(B\/A/).waitFor();
   await click(reversedMonitor.getByRole('button', { name: 'Abrir operación', exact: true }));
   await label('Fecha/hora de apertura · Argentina').fill('2026-01-02T11:00');
@@ -1151,7 +1151,7 @@ async page => {
   await choose('Instrumento A', 'AL30D');
   await click(button('Long AL30 / Short AL30D'));
   await label('Precio de entrada A').fill('50'); await label('Precio de entrada B').fill('80000');
-  await label('Precio C al abrir').fill('160000');
+  await label('Precio C al abrir').fill('1600');
   await label('Contratos C').fill('2'); await label('DDMM C (%)').fill('0');
   await label('Objetivo de brecha para el desarme (%)').fill('0.5');
   assert((await referenceSide.innerText()).includes('Short C') &&
@@ -1163,7 +1163,7 @@ async page => {
     reversed.reference.invertPair === true && reversed.reference.goal.comparison === 'above' && (await book()).schema === 5,
     'The order of A and B persists with the normalized spread orientation');
   await label('Fecha/hora del cierre · Argentina').fill('2026-01-05T11:00');
-  await label('Precio cierre A').fill('50'); await label('Precio cierre B').fill('82000'); await label('Precio cierre C').fill('160000');
+  await label('Precio cierre A').fill('50'); await label('Precio cierre B').fill('82000'); await label('Precio cierre C').fill('1600');
   await click(button('Cerrar todo'));
   await history.getByText('Brecha de cierre · 2,50%', { exact: true }).waitFor();
   assert((await page.locator('.ro-detail-ratio').innerText()).includes('0,00% → 2,50%'), 'The reversed spread remains normalized in closed history and detail');
@@ -1177,9 +1177,9 @@ async page => {
     await choose('Instrumento A', 'AL30'); await choose('Instrumento B', 'AL30D');
     await label('Agregar referencia C').check();
     await choose('Referencia C · ej. DLR/SPOT', ticker);
-    await label('Dividir Referencia C por 100').check();
+    assert(await page.getByRole('checkbox', { name: /dividir/i }).count() === 0, 'The C conversion requires no checkbox');
     await click(button('Agregar par'));
-    const monitor = page.locator('.ro-monitor-table tr').filter({ hasText: `MEP AL30 vs (${ticker} ÷ 100)` });
+    const monitor = page.locator('.ro-monitor-table tr').filter({ hasText: `MEP AL30 vs ${ticker}` });
     await click(monitor.getByRole('button', { name: 'Abrir operación', exact: true }));
     await label('Fecha/hora de apertura · Argentina').fill('2026-01-02T11:00');
     await label('Precio de entrada A').fill('80000'); await label('Precio de entrada B').fill('50');
@@ -1191,14 +1191,30 @@ async page => {
     assert(await label('Nominales C').inputValue() === '50', 'USD 50 of the dollar leg suggests 50 USD-linked nominals');
     await label('Sentido C').selectOption(value);
     await label('Nominales C').fill(nominal);
+    if (ticker === 'D29E7') {
+      await page.setViewportSize({ width: 420, height: 950 });
+      await page.keyboard.press('Tab');
+      const fields = [label('Sentido C'), label('Nominales C'), button('Usar cantidad sugerida')];
+      for (const field of fields) {
+        await field.focus();
+        assert(await field.evaluate(el => {
+          const { left, right } = el.getBoundingClientRect();
+          return left >= 0 && right <= window.innerWidth && document.activeElement === el && el.matches(':focus-visible');
+        }), 'Each changed third-leg field fits and has keyboard focus at 420 px');
+      }
+      await page.setViewportSize({ width: 1440, height: 1000 });
+    }
     await label('Precio ejecutado C').fill(price);
+    const expected = ((1600 / (Number(price) * .01) - 1) * 100).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
+    assert(await referencePanel.locator('output').innerText() === expected, 'Opening spread converts the raw letter price once');
     assert(await referenceSide.innerText() === `${side} C`, 'The chosen side is reflected in the opening header');
     await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
     const letter = (await book()).operations.at(-1);
     assert(letter.legs[2].instrument.symbol === ticker && letter.legs[2].side === Number(value) &&
       letter.legs[2].instrument.quantityUnit === 'nominales' && letter.legs[2].quantity === Number(nominal) &&
       letter.legs[2].entry === Number(price) && letter.reference.entry === Number(price) &&
-      letter.legs[2].factor === .01 && letter.reference.divisor === 100, 'The same executed price feeds the position and the scaled reference');
+      letter.legs[2].factor === .01 && letter.reference.instrument.priceFactor === .01 && !Object.hasOwn(letter.reference, 'divisor'),
+      'The raw execution and catalogue conversion factor are stored separately');
     const row = page.locator(`.ro-operations-table tr[data-row-id="${letter.id}"]`);
     const chip = row.locator(`.ro-reference-position .ro-chip.${color}`);
     await chip.getByText(ticker, { exact: true }).waitFor();

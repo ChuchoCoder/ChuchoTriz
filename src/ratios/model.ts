@@ -1,12 +1,12 @@
 export interface RatioInstrument {
   id: string; symbol: string; market: string; currency: string; settlement: string;
-  monitorOnly?: boolean;
+  monitorOnly?: boolean; priceFactor?: number;
 }
 export type RatioFormat = "number" | "percent";
 export function defaultRatioFormat(a?: RatioInstrument, b?: RatioInstrument): RatioFormat {
   return a?.currency && a.currency === b?.currency ? "percent" : "number";
 }
-export interface RatioReference { c?: RatioInstrument; cDivisor?: 100 }
+export interface RatioReference { c?: RatioInstrument }
 export interface RatioPair extends RatioReference { id: string; a: RatioInstrument; b: RatioInstrument; format?: RatioFormat }
 export interface RatioConfig { schema: 1 | 2 | 3; id: string; revision: number; pairs: RatioPair[] }
 export interface RatioQuote {
@@ -28,18 +28,29 @@ export interface RatiosState {
 }
 export const emptyState: RatiosState = { context: 0, canAdd: false, connected: false, widgets: [], quotes: {} };
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
-export function referenceCQuote(quotes: Record<string, RatioQuote>, { c, cDivisor }: RatioReference): RatioQuote | undefined {
+export const missingPriceFactor = "Matriz no informó el factor de conversión de la referencia C.";
+const priceFactorFormat = new Intl.NumberFormat("es-AR", { maximumSignificantDigits: 12 });
+export const validPriceFactor = (factor: unknown): factor is number => finite(factor) && factor > 0;
+export function referencePrice(price?: number, factor?: number) {
+  if (!finite(price) || price <= 0 || !validPriceFactor(factor)) return undefined;
+  const converted = price * factor;
+  return finite(converted) && converted > 0 ? converted : undefined;
+}
+export function referenceCQuote(quotes: Record<string, RatioQuote>, { c }: RatioReference): RatioQuote | undefined {
   if (!c) return undefined;
   const quote = quotes[c.id] ?? {};
-  if (!cDivisor) return quote;
+  if (quote.issue) return quote;
+  if (!validPriceFactor(c.priceFactor)) return { issue: missingPriceFactor };
+  if (c.priceFactor === 1) return quote;
   return {
     ...quote,
-    last: quote.last === undefined ? undefined : quote.last / cDivisor,
-    reference: quote.reference === undefined ? undefined : quote.reference / cDivisor,
+    last: referencePrice(quote.last, c.priceFactor),
+    reference: referencePrice(quote.reference, c.priceFactor),
   };
 }
-export function referenceCFormula(divisor?: RatioReference["cDivisor"]) {
-  return divisor ? `(C ÷ ${divisor})` : "C";
+export function referenceCFormula(c?: RatioInstrument) {
+  if (!validPriceFactor(c?.priceFactor)) return "(C × factor de Matriz)";
+  return c.priceFactor === 1 ? "C" : `(C × ${priceFactorFormat.format(c.priceFactor)})`;
 }
 export interface RatioResult { ratio?: number; absoluteDifference?: number; change?: number; issue?: string; referenceIssue?: string }
 export function calculateRatio(a?: RatioQuote, b?: RatioQuote, c?: RatioQuote): RatioResult {
@@ -82,14 +93,13 @@ function financialDollarLabel(a: RatioInstrument, b: RatioInstrument) {
   if (a.currency === "ARS" && numerator === base) return `CCL ${instrument}`;
   if (a.currency === "USD" && numerator === base + "D") return `CANJE ${instrument}`;
 }
-export function pairLabel({ a, b, c, cDivisor }: Pick<RatioPair, "a" | "b"> & RatioReference) {
+export function pairLabel({ a, b, c }: Pick<RatioPair, "a" | "b"> & RatioReference) {
   const label = financialDollarLabel(a, b) ?? `${a.symbol}/${b.symbol}`;
   if (!c) return label;
-  const reference = cDivisor ? `(${c.symbol} ÷ ${cDivisor})` : c.symbol;
-  return `${label} vs ${reference}`;
+  return `${label} vs ${c.symbol}`;
 }
-export function pairKey(p: { a: { id: string }; b: { id: string }; c?: { id: string }; cDivisor?: 100 }) {
-  return JSON.stringify([p.a.id, p.b.id, p.c?.id ?? null, p.cDivisor ?? 1]);
+export function pairKey(p: { a: { id: string }; b: { id: string }; c?: { id: string } }) {
+  return JSON.stringify([p.a.id, p.b.id, p.c?.id ?? null]);
 }
 export function marketLabel(value: string) { return ({ bm: "BYMA", rx: "A3" } as Record<string, string>)[value] || value || "S/D"; }
 export function currencyLabel(value: string) { return value === "EXT" ? "USD C" : value || "S/D"; }

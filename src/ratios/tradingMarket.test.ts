@@ -6,7 +6,10 @@ import { MarketReader } from "../optionsSimulator/market";
 import { useRatioMarket } from "./tradingMarket";
 vi.mock("../optionsSimulator/positionStorage", () => ({ positionStorageSalt: async () => "a".repeat(64) }));
 let root: Root, node: HTMLDivElement, state: ReturnType<typeof useRatioMarket>, scope: string, fail: boolean, contextFail: boolean;
-function Probe() { state = useRatioMarket(true, ["BMA"], "a".repeat(64)); return null; }
+function Probe({ references }: { references?: string[] }) {
+  state = useRatioMarket(true, ["BMA"], "a".repeat(64), references);
+  return null;
+}
 beforeEach(() => {
   vi.useFakeTimers(); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("location", { hostname: "matriz.cocos.xoms.com.ar", origin: "https://matriz.cocos.xoms.com.ar" });
@@ -29,4 +32,24 @@ it("preserves verified account scope on quote-only failure and recovers without 
 it("clears old quotes and withholds old account IDs after a verified account switch", async () => {
   await act(async () => root.render(createElement(Probe))); await tick(); scope = "b".repeat(64); await tick();
   expect(state.context?.storageScope).toBe(scope); expect(state.quotes).toEqual({}); await tick(); expect(state.quotes).toEqual({});
+});
+it("retries unresolved saved C factors and clears them on an account switch", async () => {
+  const calls: string[][] = [];
+  vi.mocked(MarketReader.prototype.call).mockImplementation(async (method, params) => {
+    if (method === "ratioContext") return { contextId: scope, storageScope: scope, connected: true };
+    if (method === "ratioReferenceFactors") {
+      const { ids } = params as { ids: string[] };
+      calls.push(ids);
+      return calls.length === 1 ? { D29E7: .01 } : { D15E7: .01 };
+    }
+    return { contextId: scope, instruments: {} };
+  });
+  await act(async () => root.render(createElement(Probe, { references: ["D29E7", "D15E7"] })));
+  expect(state.referenceFactors).toEqual({ D29E7: .01 });
+  await act(async () => vi.advanceTimersByTimeAsync(2200));
+  expect(calls).toEqual([["D15E7", "D29E7"], ["D15E7"]]);
+  expect(state.referenceFactors).toEqual({ D29E7: .01, D15E7: .01 });
+  scope = "b".repeat(64);
+  await tick();
+  expect(state.referenceFactors).toEqual({});
 });

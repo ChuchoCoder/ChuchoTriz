@@ -33,19 +33,17 @@ plazo, y su posición en el dashboard. Los widgets guardados con la configuraci�
 anterior conservan su par. Si ese par no está disponible, elegí A y B en el editor.
 Arrastrá la esquina inferior derecha o enfocala y usá las flechas para cambiar
 el tamaño. El gráfico se adapta al espacio y el dashboard conserva las dimensiones.
-Desde **+ Referencia C** se puede elegir una especie y activar **Dividir C por
-100**. El widget guarda esa referencia y dibuja A/B en el eje derecho y
-la brecha porcentual a la izquierda. **Sólo brecha** oculta la línea A/B
+Desde **+ Referencia C** se puede elegir una especie. El widget guarda esa
+referencia y dibuja A/B en el eje derecho y la brecha porcentual a la izquierda. **Sólo brecha** oculta la línea A/B
 en el widget actual y conserva la rueda seleccionada.
 
 En una fila con Referencia C del widget Ratios o del Monitor, el botón de
 gráfico marcado **C** abre dos vistas. **Comparación** muestra A/B y la
 referencia en una escala numérica común. **Brecha %** muestra
-`((A/B) / C − 1) × 100`. El eje porcentual usa el mínimo y máximo de la brecha
-visible más un margen. La línea de igualdad se muestra si el cero queda
-dentro del eje. Ambas vistas
-usan `C/100` si la fila tiene activado ese divisor. El ícono de gráfico nativo
-continúa abriendo el gráfico de Matriz.
+`((A/B) / (precio C × factor C) − 1) × 100`. El eje porcentual usa el mínimo y
+máximo de la brecha visible más un margen. La línea de igualdad se muestra si
+el cero queda dentro del eje. El ícono de gráfico nativo abre el gráfico de
+Matriz con la cotización original de C.
 
 Las vistas leen las series intradiarias de los últimos siete días calendario
 y los últimos precios recibidos en vivo con su hora de mercado argentina.
@@ -98,17 +96,21 @@ en el catálogo. En el cierre podés marcar
 para registrar las cantidades ejecutadas y cerrar C por separado si corresponde.
 Si A y B tenían saldo en la fecha elegida, se registran juntas para conservar
 el ratio de cierre. Después de cerrar los contratos de C, los accesos de
-25% y 50% siguen disponibles para A y B. La opción **Dividir Referencia C por 100** se aplica
-exclusivamente a la brecha.
+25% y 50% siguen disponibles para A y B.
 
-## Referencias cotizadas por 100 nominales
+## Factor de conversión de Referencia C
 
-Si usás un instrumento como **D30N6** en Referencia C, marcá **Dividir
-Referencia C por 100** al agregar la fila en el widget o el Monitor. En el
-widget también podés activar la opción al editar una fila existente. La
-columna Referencia C muestra el precio por nominal y la brecha usa
-`((A/B) / (C/100) − 1) × 100`. La diferencia absoluta y la variación diaria
-usan la misma escala. La opción se guarda por fila y viene desmarcada.
+El precio de Referencia C se multiplica por el factor de conversión del
+instrumento en Matriz (`PriceConvertionFactor`, disponible como
+`refData.factor` en el catálogo web). Por ejemplo, D29E7 y D15E7 tienen factor `0,01` en CI y
+a 24 h, y DLR/SPOT tiene factor `1`. La brecha usa
+`((A/B) / (precio C × factor C) − 1) × 100`. La columna Referencia C, la
+diferencia absoluta, la variación diaria y los gráficos de brecha diarios e
+intradiarios usan esa misma conversión. Si no hay factor disponible, la brecha queda sin valor.
+
+Los precios de apertura y cierre se ingresan tal como cotizan y se guardan en
+esa unidad. El factor de conversión de C es independiente del factor monetario
+que usa el registro para calcular el resultado de una pata operada.
 
 **D29E7** y **D15E7**, en contado inmediato o 24 h, también se pueden
 registrar como **tercera pata**. Al abrir la operación, activá esa opción y

@@ -114,11 +114,10 @@ function WidgetResizeHandle({ root, width, height, label, busy, fitDashboard = f
     }}>◢</button>;
 }
 
-export function InstrumentPicker({ label, value, onChange, search, disabled, autoFocus = false, onAutoFocus, acceptSuggestionOnTab = false, divisor, describe = instrumentDetail }: {
+export function InstrumentPicker({ label, value, onChange, search, disabled, autoFocus = false, onAutoFocus, acceptSuggestionOnTab = false, describe = instrumentDetail }: {
   label: string; value?: RatioInstrument; onChange(value?: RatioInstrument): void; search: Search; disabled: boolean; autoFocus?: boolean;
   onAutoFocus?(): void;
   acceptSuggestionOnTab?: boolean;
-  divisor?: { checked: boolean; onChange(checked: boolean): void; label?: string; disabled?: boolean };
   describe?(instrument: RatioInstrument): string;
 }) {
   const id = useId(), [query, setQuery] = useState(value?.symbol || ""), [options, setOptions] = useState<RatioInstrument[]>([]);
@@ -166,7 +165,7 @@ export function InstrumentPicker({ label, value, onChange, search, disabled, aut
     } catch (error) { if (request === generation.current) setIssue(error instanceof Error ? error.message : "No se pudo buscar el instrumento."); }
     finally { if (request === generation.current) setResolving(false); }
   };
-  return <div className={divisor ? "ct-ratio-picker ct-ratio-picker-with-divisor" : "ct-ratio-picker"}>
+  return <div className="ct-ratio-picker">
     <label htmlFor={id}>{label}</label>
     <input ref={input} id={id} role="combobox" aria-expanded={open} aria-controls={`${id}-options`} aria-autocomplete="list"
       aria-activedescendant={open && options[active] ? `${id}-option-${active}` : undefined}
@@ -179,10 +178,6 @@ export function InstrumentPicker({ label, value, onChange, search, disabled, aut
         if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setOpen(true); setActive(n => Math.max(0, Math.min(options.length - 1, n + (event.key === "ArrowDown" ? 1 : -1)))); }
         if (event.key === "Enter" && open && options[active]) { event.preventDefault(); choose(options[active]); }
       }} />
-    {divisor && <label className="ct-ratio-divisor">
-      <input type="checkbox" checked={divisor.checked} disabled={disabled || divisor.disabled}
-        onChange={event => divisor.onChange(event.target.checked)} />{divisor.label ?? "Dividir Referencia C por 100"}
-    </label>}
     <small title={value?.id} role="status">{value ? describe(value) : resolving ? "Buscando ticker…" : issue || "Ingresá el ticker o elegí un instrumento"}</small>
     {open && query.trim() && <ul id={`${id}-options`} role="listbox" aria-label={`Resultados de ${label}`}>
       {options.map((item, index) => <li key={item.id} id={`${id}-option-${index}`} role="option" aria-selected={active === index}
@@ -234,16 +229,15 @@ function RatiosWidget({ widget, snapshot, command, search, busy }: {
   const [a, setA] = useState<RatioInstrument>(), [b, setB] = useState<RatioInstrument>(), [c, setC] = useState<RatioInstrument>();
   const [compare, setCompare] = useState(false);
   const [focusReference, setFocusReference] = useState(false);
-  const [divideCBy100, setDivideCBy100] = useState(false);
   const [formatOverride, setFormatOverride] = useState<RatioFormat>(), [editorSession, setEditorSession] = useState(0);
   const format = formatOverride ?? (compare ? "percent" : defaultRatioFormat(a, b));
-  const referenceFormula = referenceCFormula(divideCBy100 ? 100 : undefined);
+  const referenceFormula = referenceCFormula(c);
   const [issue, setIssue] = useState("");
   const root = useRef<HTMLElement>(null);
   const revision = useRef(cfg.revision);
   useEffect(() => { if (!editing) revision.current = cfg.revision; }, [cfg.revision, editing]);
   const begin = (pair?: RatioPair) => {
-    setA(pair?.a); setB(pair?.b); setC(pair?.c); setCompare(!!pair?.c); setFocusReference(false); setDivideCBy100(pair?.cDivisor === 100);
+    setA(pair?.a); setB(pair?.b); setC(pair?.c); setCompare(!!pair?.c); setFocusReference(false);
     setFormatOverride(pair ? pair.format || "number" : undefined); setEditorSession(n => n + 1);
     setEditing(pair?.id || "new"); revision.current = cfg.revision; setIssue("");
   };
@@ -254,7 +248,7 @@ function RatiosWidget({ widget, snapshot, command, search, busy }: {
   };
   const savePairs = (pairs: RatioPair[], expectedRevision = cfg.revision) => run("ratiosEdit", {
     schema: 3, revision: expectedRevision, pairs: pairs.map(p => ({
-      id: p.id, a: p.a.id, b: p.b.id, ...(p.c ? { c: p.c.id, cDivisor: p.cDivisor } : {}), format: p.format || "number",
+      id: p.id, a: p.a.id, b: p.b.id, ...(p.c ? { c: p.c.id } : {}), format: p.format || "number",
     })),
   });
   return <section className="ct-ratios ct-ratios-widget" ref={root} aria-label="Ratios de instrumentos">
@@ -267,7 +261,7 @@ function RatiosWidget({ widget, snapshot, command, search, busy }: {
         event.preventDefault();
         if (!a || !b || compare && !c) { setIssue("Seleccioná los instrumentos y la referencia de la lista."); return; }
         if (a.id === b.id) { setIssue("Elegí instrumentos diferentes para A y B."); return; }
-        const pair: RatioPair = { id: editing === "new" ? crypto.randomUUID() : editing, a, b, ...(compare && c ? { c, cDivisor: divideCBy100 ? 100 : undefined } : {}), format };
+        const pair: RatioPair = { id: editing === "new" ? crypto.randomUUID() : editing, a, b, ...(compare && c ? { c } : {}), format };
         const pairs = editing === "new" ? [...cfg.pairs, pair] : cfg.pairs.map(p => p.id === editing ? pair : p);
         void savePairs(pairs, revision.current).then(saved => { if (saved) setEditing(null); });
       }}>
@@ -277,10 +271,9 @@ function RatiosWidget({ widget, snapshot, command, search, busy }: {
           <InstrumentPicker key={`${editorSession}-b`} label="B · Denominador" value={b} onChange={setB} search={search} disabled={busy} />
         </div>
         {compare && <InstrumentPicker key={`${editorSession}-c`} label="Referencia C · ej. Dólar oficial" value={c} onChange={setC} search={search} disabled={busy}
-          autoFocus={focusReference} onAutoFocus={() => setFocusReference(false)}
-          divisor={{ checked: divideCBy100, onChange: setDivideCBy100 }} />}
+          autoFocus={focusReference} onAutoFocus={() => setFocusReference(false)} />}
         <label className="ct-ratios-compare"><input type="checkbox" checked={compare} disabled={busy} onChange={e => {
-          setCompare(e.target.checked); setFocusReference(e.target.checked); setC(undefined); setDivideCBy100(false); setFormatOverride(undefined);
+          setCompare(e.target.checked); setFocusReference(e.target.checked); setC(undefined); setFormatOverride(undefined);
         }} />Comparar A/B con una referencia</label>
         <div className="ct-ratios-editor-actions"><label className="ct-ratios-format">Mostrar <select aria-label="Formato del ratio" value={format} disabled={busy} onChange={event => setFormatOverride(event.target.value as RatioFormat)}><option value="number">Número</option><option value="percent">Porcentaje (%)</option></select></label>
           <span>{compare ? format === "percent" ? `((A ÷ B) ÷ ${referenceFormula} − 1) × 100` : `(A ÷ B) ÷ ${referenceFormula}` : format === "percent" ? "(Último A ÷ último B − 1) × 100" : "Último A ÷ último B · sin conversiones"}</span>
@@ -294,7 +287,7 @@ function RatiosWidget({ widget, snapshot, command, search, busy }: {
         <tbody>{cfg.pairs.map(pair => {
           const label = pairLabel(pair);
           const qa = snapshot.quotes[pair.a.id], qb = snapshot.quotes[pair.b.id], qc = referenceCQuote(snapshot.quotes, pair);
-          const result = calculateRatio(qa, qb, qc), reference = referenceCFormula(pair.cDivisor);
+          const result = calculateRatio(qa, qb, qc), reference = referenceCFormula(pair.c);
           const { change } = result;
           const changeClass = change === undefined ? undefined : change > 0 ? "ct-ratios-up" : change < 0 ? "ct-ratios-down" : "ct-ratios-flat";
           const age = Math.max(qa?.tradedAt === undefined ? 0 : Date.now() - qa.tradedAt, qb?.tradedAt === undefined ? 0 : Date.now() - qb.tradedAt, qc?.tradedAt === undefined ? 0 : Date.now() - qc.tradedAt);
@@ -305,7 +298,7 @@ function RatiosWidget({ widget, snapshot, command, search, busy }: {
             </td>
             {columns.lastA && <td className={qa?.last === undefined ? undefined : "ct-ratios-quote"} title={`Última operación A: ${tradeLabel(qa?.tradedAt)}`}>{numberLabel(qa?.last)}</td>}
             {columns.lastB && <td className={qb?.last === undefined ? undefined : "ct-ratios-quote"} title={`Última operación B: ${tradeLabel(qb?.tradedAt)}`}>{numberLabel(qb?.last)}</td>}
-            {showReference && <td className={qc?.last === undefined ? undefined : "ct-ratios-quote"} title={pair.c ? `${pair.c.symbol}${pair.cDivisor ? ` ÷ ${pair.cDivisor}` : ""} · ${tradeLabel(qc?.tradedAt)}` : undefined}>{numberLabel(qc?.last)}</td>}
+            {showReference && <td className={qc?.last === undefined ? undefined : "ct-ratios-quote"} title={pair.c ? `${pair.c.symbol} · ${reference} · ${tradeLabel(qc?.tradedAt)}` : undefined}>{numberLabel(qc?.last)}</td>}
             <td className="ct-ratios-value" title={result.issue || (pair.c ? `(A/B) ÷ ${reference}. Porcentaje = ((A/B) ÷ ${reference} − 1) × 100. Diferencia absoluta |A/B − ${reference}| entre paréntesis.` : undefined) || (pair.format === "percent" ? "(Último A ÷ último B − 1) × 100" : "Último A ÷ último B")} aria-label={result.issue}>{ratioLabel(result.ratio, pair.format, result.absoluteDifference)}</td>
             <td className={changeClass} title={result.referenceIssue || "(Ratio actual / ratio de referencia diaria − 1) × 100"} aria-label={result.referenceIssue}>
               {change === undefined ? "—" : change.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" }) + "%"}
@@ -351,7 +344,7 @@ function DollarWidget({ widget, command, search, busy, visible }: { widget: Doll
     }
   };
   const label = pair ? pairLabel({ a: pair.a, b: pair.b }) : undefined;
-  const referenceLabel = config.c && `C · ${config.c.symbol}${config.cDivisor ? ` ÷ ${config.cDivisor}` : ""}`;
+  const referenceLabel = config.c && `C · ${config.c.symbol}`;
   const sameInstrument = !!legs?.a && legs.a.id === legs.b?.id;
   return <section className="ct-ratios ct-intraday-widget" ref={root} aria-label={label ? `Dólar intradiario · ${label}` : "Dólar intradiario"}>
     <header className="ct-ratios-title"><strong title={label}>{label ?? "Dólar intradiario"}</strong><div className="ct-ratios-header-actions NoDraggable">
@@ -371,7 +364,7 @@ function DollarWidget({ widget, command, search, busy, visible }: { widget: Doll
         title={referenceLabel}
         onClick={() => {
           setLegs(undefined);
-          setReference(value => value ? undefined : { c: config.c, cDivisor: config.cDivisor, revision: config.revision });
+          setReference(value => value ? undefined : { c: config.c, revision: config.revision });
         }}>
         {referenceLabel ?? "+ Referencia C"}
       </button>
@@ -382,7 +375,7 @@ function DollarWidget({ widget, command, search, busy, visible }: { widget: Doll
       onMouseDown={event => event.stopPropagation()} onSubmit={event => {
         event.preventDefault();
         if (legs.a && legs.b && !sameInstrument) void run("dollarEdit", {
-          a: legs.a.id, b: legs.b.id, c: config.c?.id, cDivisor: config.cDivisor, revision: legs.revision,
+          a: legs.a.id, b: legs.b.id, c: config.c?.id, revision: legs.revision,
         })
           .then(saved => { if (saved) setLegs(undefined); });
       }}>
@@ -400,13 +393,11 @@ function DollarWidget({ widget, command, search, busy, visible }: { widget: Doll
     {reference && <form className="ct-intraday-editor ct-ratios-editor NoDraggable" aria-label="Referencia del dólar intradiario"
       onMouseDown={event => event.stopPropagation()} onSubmit={event => {
         event.preventDefault();
-        if (reference.c) void run("dollarEdit", { c: reference.c.id, cDivisor: reference.cDivisor, revision: reference.revision })
+        if (reference.c) void run("dollarEdit", { c: reference.c.id, revision: reference.revision })
           .then(saved => { if (saved) setReference(undefined); });
       }}>
       <InstrumentPicker label="Referencia C" value={reference.c} search={search} disabled={busy} autoFocus
-        onChange={c => setReference(previous => previous && { ...previous, c, cDivisor: c && c.id === previous.c?.id ? previous.cDivisor : undefined })}
-        divisor={{ checked: reference.cDivisor === 100, disabled: !reference.c, label: "Dividir C por 100",
-          onChange: checked => setReference({ ...reference, cDivisor: checked ? 100 : undefined }) }} />
+        onChange={c => setReference(previous => previous && { ...previous, c })} />
       <div className="ct-ratios-editor-actions">
         {config.c && <button type="button" disabled={busy} onClick={() => void run("dollarEdit", { revision: reference.revision })
           .then(saved => { if (saved) setReference(undefined); })}>Quitar C</button>}

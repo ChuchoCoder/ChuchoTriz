@@ -1,6 +1,6 @@
 import { memo, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { installToolStyles } from "../toolStyles";
-import type { RatioPair } from "./model";
+import { missingPriceFactor, type RatioPair } from "./model";
 import {
   dailyRatioPoints, dayMilliseconds, historicalBands, lastClosedDay, maxHistoryDays, monthRange, movingCloseCount,
   type BandMode, type DailyHistory, type DailyRange, type ReadDailyHistory,
@@ -152,7 +152,7 @@ export function RatioHistory({ id, pair, label, contextId, read, onClose }: {
   const { from, to } = range;
   const pairId = pair.id, a = pair.a.id, b = pair.b.id, c = pair.c?.id;
   useEffect(() => { title.current?.focus(); }, [pairId]);
-  const cDivisor = pair.cDivisor, format = pair.format, percent = format === "percent";
+  const priceFactor = pair.c?.priceFactor, format = pair.format, percent = format === "percent";
   const ids = useMemo(() => [...new Set(c ? [a, b, c] : [a, b])], [a, b, c]);
   const key = JSON.stringify([contextId, pairId, ids, from, to]);
   const attempt = retry?.key === key ? retry.attempt : 0;
@@ -170,8 +170,8 @@ export function RatioHistory({ id, pair, label, contextId, read, onClose }: {
     );
     return () => controller.abort();
   }, [visible, contextId, ids, from, to, response?.key, requestKey, attempt, read]);
-  const aligned = useMemo(() => history ? dailyRatioPoints({ a, b, c, cDivisor, format }, history) : [],
-    [history, a, b, c, cDivisor, format]);
+  const aligned = useMemo(() => history ? dailyRatioPoints({ a, b, c, priceFactor, format }, history) : [],
+    [history, a, b, c, priceFactor, format]);
   const needsOlder = useMemo(() => mode === "moving" && aligned.some(point => point.day >= from && point.value !== undefined) &&
     aligned.filter(point => point.day < from && point.value !== undefined).length < movingCloseCount, [mode, aligned, from]);
   const older = olderResponse?.key === requestKey ? olderResponse : undefined;
@@ -187,15 +187,16 @@ export function RatioHistory({ id, pair, label, contextId, read, onClose }: {
     return () => controller.abort();
   }, [visible, needsOlder, older, contextId, ids, from, to, requestKey, attempt, read]);
   const { matched, observed, lastBand, hasBands } = useMemo(() => {
-    const prefix = mode === "moving" && older?.history ? dailyRatioPoints({ a, b, c, cDivisor, format }, older.history) : [];
+    const prefix = mode === "moving" && older?.history ? dailyRatioPoints({ a, b, c, priceFactor, format }, older.history) : [];
     const points = historicalBands([...prefix, ...aligned], range, mode);
     const matched = points.filter((point): point is MatchedPoint => point.value !== undefined);
     return { matched, observed: points.length, lastBand: matched.at(-1)?.band, hasBands: matched.some(point => point.band) };
-  }, [aligned, range, mode, older?.history, a, b, c, cDivisor, format]);
+  }, [aligned, range, mode, older?.history, a, b, c, priceFactor, format]);
   const count = matched.length;
 
   const issues = [pair.a, pair.b, ...(pair.c ? [pair.c] : [])].flatMap(({ id, symbol }) =>
     history?.[id]?.issue ? [`${symbol}: ${history[id].issue}`] : []);
+  if (c && priceFactor === undefined) issues.push(missingPriceFactor);
   const olderIssue = needsOlder && (older?.error || Object.values(older?.history ?? {}).some(series => series.issue) &&
     "Matriz no devolvió todos los cierres previos para las bandas móviles.");
   const status = error || (issues.length ? [...new Set(issues)].join(" · ") : olderIssue || "");

@@ -171,22 +171,26 @@ test('finds older native intraday bars when the today endpoint is empty', async 
   assert.deepEqual(rangeCalls.map(([id, from, , resolution]) => [id, from, resolution]), ['a', 'b', 'c'].map(id => [id, today / 1000 - 6 * 86400, '1']));
 });
 
-test('stores an independent reference and divisor on an existing dollar widget', async () => {
+test('stores an independent catalog reference and its price factor on an existing dollar widget', async () => {
   const f = fixture();
   const { config } = (await f.request('dollarAdd', await f.args())).result.dollarWidgets[0];
   const selection = { ...await f.args(), widgetId: config.id, ...config };
-  assert.match((await f.request('dollarEdit', { ...selection, cDivisor: 100 })).error, /Divisor inválido/);
+  f.securities.find(s => s.id === 'c').refData = { factor: .01 };
   assert.match((await f.request('dollarEdit', { ...selection, c: 'unknown' })).error, /catálogo/);
-  const reference = (await f.request('dollarEdit', { ...selection, c: 'c', cDivisor: 100 })).result.dollarWidgets[0];
+  const reference = (await f.request('dollarEdit', { ...selection, c: 'c' })).result.dollarWidgets[0];
   assert.equal(reference.config.schema, 2);
   assert.equal(reference.pair.c.id, 'c');
-  assert.equal(reference.pair.cDivisor, 100);
+  assert.equal(reference.pair.c.priceFactor, .01);
   const saved = (await f.ds.getDashboard()).layout.find(w => w.settings?.chuchotrizIntradayDollar).settings.chuchotrizIntradayDollar;
   assert.deepEqual(saved, reference.config);
+  delete f.securities.find(s => s.id === 'c').refData;
+  const temporarilyMissing = (await f.request('dollarEdit', { ...selection, revision: 1, c: 'c' })).result.dollarWidgets[0];
+  assert.equal(temporarilyMissing.pair.c.priceFactor, .01);
   f.securities.splice(f.securities.findIndex(s => s.id === 'c'), 1);
-  const changed = (await f.request('dollarEdit', { ...selection, revision: 1, c: 'c', cDivisor: 100 })).result.dollarWidgets[0];
+  const changed = (await f.request('dollarEdit', { ...selection, revision: 2, c: 'c' })).result.dollarWidgets[0];
   assert.equal(changed.config.c.id, 'c', 'a saved reference can survive changes to other settings if it expires');
-  const cleared = (await f.request('dollarEdit', { ...selection, revision: 2 })).result.dollarWidgets[0];
+  assert.equal(changed.config.c.priceFactor, .01);
+  const cleared = (await f.request('dollarEdit', { ...selection, revision: 3 })).result.dollarWidgets[0];
   assert.equal(cleared.config.schema, 1);
   assert.equal(cleared.pair.c, undefined);
 });
@@ -195,13 +199,14 @@ test('allows a custom intraday pair with exact IDs and carries over the saved re
   const f = fixture();
   const { config } = (await f.request('dollarAdd', await f.args())).result.dollarWidgets[0];
   const args = { ...await f.args(), widgetId: config.id, revision: 0 };
-  const reference = (await f.request('dollarEdit', { ...args, c: 'c', cDivisor: 100 })).result.dollarWidgets[0];
+  f.securities.find(s => s.id === 'c').refData = { factor: .025 };
+  const reference = (await f.request('dollarEdit', { ...args, c: 'c' })).result.dollarWidgets[0];
   assert.equal(reference.config.schema, 2);
   const edit = { ...args, revision: 1, a: 'ci', b: 'a' };
   assert.match((await f.request('dollarEdit', { ...edit, b: 'ci' })).error, /diferentes/);
   assert.match((await f.request('dollarEdit', { ...edit, b: 'portfolio' })).error, /catálogo/);
   const custom = (await f.request('dollarEdit', edit)).result.dollarWidgets[0];
-  assert.deepEqual([custom.pair.a.id, custom.pair.b.id, custom.pair.c.id, custom.pair.cDivisor], ['ci', 'a', 'c', 100]);
+  assert.deepEqual([custom.pair.a.id, custom.pair.b.id, custom.pair.c.id, custom.pair.c.priceFactor], ['ci', 'a', 'c', .025]);
   assert.equal(custom.config.schema, 3);
   const saved = (await f.ds.getDashboard()).layout.find(w => w.settings?.chuchotrizIntradayDollar).settings.chuchotrizIntradayDollar;
   assert.deepEqual(saved, custom.config);
@@ -268,25 +273,28 @@ test('persists a three-price MEP comparison and subscribes to the official dolla
   const invalid = await f.request('ratiosEdit', { ...params, revision: 1, pairs: [{ ...params.pairs[1], c: null }] });
   assert.match(invalid.error, /inválido/);
 });
-test('round-trips a divisor by row and protects scaled comparisons from legacy edits', async () => {
+test('reads legacy widget rows with the catalog factor and allows removing duplicates', async () => {
   const f = fixture(); await f.add();
-  const { id: widgetId } = (await f.state()).widgets[0].config;
-  const base = { ...await f.args(), widgetId, schema: 3 };
-  const raw = { id: 'raw', a: 'a', b: 'b', c: 'c', format: 'percent' };
-  const scaled = { ...raw, id: 'scaled', cDivisor: 100 };
-  const saved = await f.request('ratiosEdit', { ...base, revision: 0, pairs: [raw, scaled] });
+  f.securities.find(s => s.id === 'c').refData = { factor: .01 };
+  const widget = f.d.layout.find(w => w.component === 'ChuchoTrizRatiosWidget');
+  const config = widget.settings.chuchotrizRatios;
+  const { a, b } = config.pairs[0];
+  const c = { ...b, id: 'c', symbol: 'AL30C' };
+  const raw = { id: 'raw', a, b, c, format: 'percent' };
+  config.schema = 3;
+  config.pairs = [raw, { ...raw, id: 'scaled', cDivisor: 100 }];
+  const state = (await f.state()).widgets[0].config;
+  assert.deepEqual(state.pairs.map(p => [p.id, p.c.priceFactor, p.cDivisor]), [['raw', .01, undefined], ['scaled', .01, undefined]]);
+  const base = { ...await f.args(), widgetId: config.id, schema: 3, revision: 0 };
+  const row = { ...raw, a: a.id, b: b.id, c: c.id };
+  assert.match((await f.request('ratiosEdit', { ...base, pairs: [row, { ...row, id: 'dup' }] })).error, /ya está agregado/);
+  const saved = await f.request('ratiosEdit', { ...base, pairs: [row, { ...row, id: 'scaled' }] });
   assert.equal(saved.error, undefined);
-  assert.equal(saved.result.widgets[0].config.schema, 3);
-  assert.deepEqual((await f.state()).widgets[0].config.pairs.map(p => p.cDivisor), [undefined, 100]);
-  const native = (await f.ds.getDashboard()).layout.find(w => w.component === 'ChuchoTrizRatiosWidget');
-  assert.equal(native.settings.chuchotrizRatios.pairs[1].cDivisor, 100);
-  assert.match((await f.request('ratiosEdit', { ...base, schema: 2, revision: 1, pairs: [raw] })).error, /versión actual/);
-  for (const invalid of [{ ...scaled, c: undefined }, { ...scaled, cDivisor: '100' }, { ...scaled, cDivisor: 10 }]) {
-    assert.match((await f.request('ratiosEdit', { ...base, revision: 1, pairs: [invalid] })).error, /Divisor inválido/);
-  }
-  assert.match((await f.request('ratiosEdit', { ...base, revision: 1, pairs: [scaled, { ...scaled, id: 'dup' }] })).error, /ya está agregado/);
-  const cleared = await f.request('ratiosEdit', { ...base, revision: 1, pairs: [raw] });
-  assert.equal(cleared.result.widgets[0].config.schema, 2);
+  assert.equal(saved.result.widgets[0].config.schema, 2);
+  const native = (await f.ds.getDashboard()).layout.find(w => w.component === 'ChuchoTrizRatiosWidget').settings.chuchotrizRatios;
+  assert.deepEqual(native.pairs.map(p => [p.id, p.c.priceFactor, p.cDivisor]), [['raw', .01, undefined], ['scaled', .01, undefined]]);
+  const cleared = await f.request('ratiosEdit', { ...base, revision: 1, pairs: [row] });
+  assert.equal(cleared.result.widgets[0].config.pairs.length, 1);
 });
 test('persists an exact A3 future reference with null settlement and uses its native quote', async () => {
   const f = fixture();
@@ -508,7 +516,7 @@ test('preserves native pixel sizes when Matriz round-trips unchanged dimensions'
 test('resizes a dollar widget without changing its instruments or other widget sizes', async () => {
   const f = fixture(); await f.add();
   const { config } = (await f.request('dollarAdd', await f.args())).result.dollarWidgets[0];
-  const edit = await f.request('dollarEdit', { ...await f.args(), widgetId: config.id, revision: 0, a: 'a', b: 'b', c: 'c', cDivisor: 100 });
+  const edit = await f.request('dollarEdit', { ...await f.args(), widgetId: config.id, revision: 0, a: 'a', b: 'b', c: 'c' });
   const before = edit.result.dollarWidgets[0];
   const otherSizes = () => Array.from(f.d.layout.slice(0, -1), w => [w.w, w.h]);
   const beforeSizes = otherSizes();

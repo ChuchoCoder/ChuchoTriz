@@ -8,7 +8,6 @@
 .ct-ratio-ops h2,.ct-ratio-ops h3,.ct-ratio-ops h4{color:var(--ro-text)}
 .ro-monitor-controls{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;margin-top:10px}
 .ro-monitor-controls>.ct-ratio-picker{width:clamp(125px,16%,220px);max-width:100%}
-.ro-monitor-controls>.ct-ratio-picker-with-divisor{width:clamp(245px,27%,340px)}
 .ro-monitor-controls>button{margin-top:20px}
 .ct-ratio-ops .ro-compare{display:flex;align-items:center;gap:6px;margin-top:24px;font-size:11px}
 .ro-compare input{width:auto;min-height:0}

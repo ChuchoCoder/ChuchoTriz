@@ -182,10 +182,8 @@ async page => {
   await selectInstrument('Instrumento B', 'AL30', 'AL30-2');
   await monitor.getByLabel('Agregar referencia C').check();
   await selectInstrument('Referencia C · ej. DLR/SPOT', 'DLR/DIC26', 'rx_DDF_DLR_DIC26');
-  const divisor = monitor.getByRole('checkbox', { name: /dividir.*100/i });
-  await divisor.check();
   await monitor.getByRole('button', { name: 'Agregar par', exact: true }).click();
-  const future = 'AL30D/AL30 vs (DLR/DIC26 ÷ 100)';
+  const future = 'AL30D/AL30 vs DLR/DIC26';
   await rowButton(future).click();
   await graph(future).waitFor();
   const displayedDay = await point.getAttribute('datetime');
@@ -194,10 +192,11 @@ async page => {
     const start = Date.parse(day) / 1000;
     const [pesos, dollars, reference] = await Promise.all(['AL30-2', 'AL30D-2', 'rx_DDF_DLR_DIC26'].map(async id =>
       (await store.getDailySeries(id, start, start + 86399)).series[0].close));
-    return ((pesos / dollars) / (reference / 100) - 1) * 100;
+    const factor = window.mainStore.securityStore.securities.find(s => s.id === 'rx_DDF_DLR_DIC26').refData.factor;
+    return ((pesos / dollars) / (reference * factor) - 1) * 100;
   }, displayedDay);
   const text = (await panel.locator('.ct-ratio-history-point').innerText()).split(' · ').at(-1);
   const shown = Number(text.replaceAll('.', '').replace(',', '.').replace('%', ''));
-  assert(Math.abs(shown - expected) <= .000001, 'The chart follows the Monitor B/A formula and divides reference C by 100');
+  assert(Math.abs(shown - expected) <= .000001, 'The chart follows the Monitor B/A formula with the published reference factor of 1');
   return { count: checks.length, checks };
 };
