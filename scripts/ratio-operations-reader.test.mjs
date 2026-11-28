@@ -51,7 +51,7 @@ test('projects A3 future contract units without scaling the native quote', async
   assert.deepEqual([december.amountFactor, december.contractMultiplier, december.quantityStep], [10, 1000, 2]);
   const quotes = (await f.quotes(result.map(s => s.id))).result.instruments;
   assert.equal(quotes[future.id].last, 1600); assert.equal(quotes[future.id].reference, 1590);
-  assert.equal(quotes[future.id].amountFactor, 1000);
+  assert.equal(quotes[future.id].amountFactor, undefined, 'catalogue monetary units do not invalidate a historical factor');
   assert.equal(quotes.rx_DDF_DLR_DIC26.last, undefined);
   assert.deepEqual(f.subscriptions, [['md', result.map(s => 'md.' + s.id)]]);
   future.md = { lst: 1610, refp: 1590, seq: 2 };

@@ -152,7 +152,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const ready = active && !!scope && session?.scope === scope && !session.error;
   const available = ready && !busy && !loadingDefaults;
   const historyPair = ready && view === "monitor" && book.watch.find(pair => pair.id === historyPairId);
-  const historyContext = market.context?.contextId;
+  const marketContextId = market.context?.contextId;
   const priceSearch = useCallback(async (query: string) => (await market.search(query)).filter(i => !isMonitorOnly(i)), [market.search]);
   const op = ready ? book.operations.find(o => o.id === selected) : undefined;
   const edited = ready && edit ? book.operations.find(o => o.id === edit.id) : undefined;
@@ -345,7 +345,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const searchReference = market.search;
   useEffect(() => {
     // Recover missing units for saved references from the current catalogue.
-    if (!ready || view !== "opening" || !referenceNeedsUnits || !referenceId || !referenceSymbol) return;
+    if (!ready || view !== "opening" || !marketContextId || !referenceNeedsUnits || !referenceId || !referenceSymbol) return;
     let closed = false;
     void searchReference(referenceSymbol).then(matches => {
       const instrument = matches.find(match => match.id === referenceId);
@@ -362,7 +362,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
       });
     }).catch(() => { /* The missing fields remain editable. */ });
     return () => { closed = true; };
-  }, [ready, view, scope, referenceNeedsUnits, referenceId, referenceSymbol, searchReference]);
+  }, [ready, view, scope, marketContextId, referenceNeedsUnits, referenceId, referenceSymbol, searchReference]);
   const referenceFactor = ref?.factor ?? (referenceInstrument?.amountFactor === undefined ? "" : formatOptionInput(referenceInstrument.amountFactor, 21));
   const referenceStep = ref?.step ?? input(referenceInstrument?.quantityStep);
   const factorFromCatalog = !!referenceInstrument?.amountFactor && Number(referenceFactor) === referenceInstrument.amountFactor;
@@ -718,9 +718,9 @@ export default function RatioOperations({ active }: { active: boolean }) {
         <button type="button" className="ro-defaults" disabled={!available} onClick={() => void loadDefaults(true)}>{loadingDefaults ? "Cargando pares…" : "Agregar pares predeterminados"}</button>
       </div>
       </div>
-      {historyPair && historyContext && <RatioHistory id={historyPanelId}
+      {historyPair && marketContextId && <RatioHistory id={historyPanelId}
         pair={{ ...monitorChartPair(historyPair), format: historyPair.c ? "percent" : defaultRatioFormat(historyPair.a, historyPair.b) }}
-        label={pairLabel(historyPair)} contextId={historyContext} read={market.readHistory} onClose={() => {
+        label={pairLabel(historyPair)} contextId={marketContextId} read={market.readHistory} onClose={() => {
           historyButton.current?.focus();
           setHistoryPairId(undefined);
         }} />}

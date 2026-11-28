@@ -91,7 +91,8 @@ Para DLR y un par en pesos y dólares, Ratios sugiere la cantidad de contratos
 a partir del monto de la pata en dólares y el multiplicador del futuro. Usa
 el factor monetario y el lote publicados por Matriz, redondea hacia abajo al
 lote y muestra el remanente estimado. Podés corregir la cantidad para
-registrar lo ejecutado. El formulario pide los DDMM y los datos que falten
+registrar lo ejecutado. Para otros futuros o pares, ingresá la cantidad
+ejecutada. El formulario pide los DDMM y los datos que falten
 en el catálogo. En el cierre podés marcar
 **Ingresar cantidades por pata**
 para registrar las cantidades ejecutadas y cerrar C por separado si corresponde.

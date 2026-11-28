@@ -1034,6 +1034,23 @@ async page => {
     (await page.locator('.ro-detail-ratio').innerText()).includes('0,00%'), 'Third leg retains its raw entry price and the divisor applies to the spread only');
   const futureRow = page.locator(`.ro-operations-table tr[data-row-id="${future.id}"]`);
   const futureReference = futureRow.locator('.ro-reference-position');
+  await page.evaluate(async id => {
+    const values = await chrome.storage.local.get(null);
+    const [key, value] = Object.entries(values).find(([, value]) => value?.operations?.some(o => o.id === id));
+    const operation = value.operations.find(o => o.id === id);
+    const leg = operation.legs[2];
+    leg.factor = 5;
+    leg.ddmm = .003;
+    for (const instrument of [leg.instrument, operation.reference.instrument]) {
+      delete instrument.amountFactor;
+      delete instrument.contractMultiplier;
+      delete instrument.quantityStep;
+    }
+    await chrome.storage.local.set({ [key]: { ...value, revision: crypto.randomUUID() } });
+  }, future.id);
+  await spotDetail.getByText('DDMM 0.003%', { exact: true }).waitFor();
+  await wait(() => document.querySelector('[aria-label^="Usar Último para el cierre C:"]')?.disabled === false);
+  assert(!(await factorPnl.innerText()).includes('—'), 'An older manual C factor still produces a pending P&L with live quotes');
   for (const summary of [futureRow.locator('.ro-position-summary'), spotDetail.locator('.ro-position-summary')]) {
     assert(await summary.evaluate(el => {
       const [a,b,c] = [...el.querySelectorAll('.ro-chip')];
@@ -1050,8 +1067,8 @@ async page => {
     'Reversing A/B updates the opening header to a green Long C badge');
   await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
   const reversedFuture = await reviewRecord(future.id);
-  assert(reversedFuture.legs[2].side === 1 && reversedFuture.reference.goal.comparison === 'below',
-    'Reversing A/B saves the inferred C side and the new exit goal condition');
+  assert(reversedFuture.legs[2].side === 1 && reversedFuture.reference.goal.comparison === 'below' && reversedFuture.legs[2].factor === 5,
+    'Reversing A/B saves the inferred C side and exit goal condition while preserving the legacy monetary factor');
   await futureReference.locator('.ro-chip.buy').getByText('Long', { exact: true }).waitFor();
   await click(futureEdit);
   await click(button('Long AL30 / Short AL30D'));

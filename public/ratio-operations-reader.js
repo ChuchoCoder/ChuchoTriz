@@ -29,27 +29,31 @@
         cfi: "MRIXXX", quantityUnit: "unidades", monitorOnly: true };
     }
     if (!s || s.isProduct || s.isPortfolio || !text(s.id) || !text(s.symbolStr || s.symbol, 100) || !text(s.marketId) || !text(s.currency)) return;
-    const ref = s.refData || {};
-    // A3 quotes stay in their native price units. The multiplier applies to one contract's monetary amount.
     if (s.marketId === "rx" && ["FXXXSX", "FXXXXX"].includes(s.cfiCode)) {
-      const multiplier = [ref.contractMultiplier, ref.ContractMultiplier].find(positive);
-      const priceFactor = [ref.totalAmountFactor, ref.priceConvertionFactor, ref.PriceConvertionFactor, ref.factor].find(positive);
-      const amountFactor = multiplier * priceFactor;
-      const quantityStep = [ref.roundLot, ref.minLotSize].find(lot => Number.isSafeInteger(lot) && lot > 0);
       return { id: s.id, symbol: s.symbolStr || s.symbol, market: "rx", currency: s.currency, settlement: "Futuro",
-        cfi: s.cfiCode, quantityUnit: "contratos", monitorOnly: true, contractMultiplier: multiplier, quantityStep,
-        amountFactor: positive(amountFactor) ? amountFactor : undefined };
+        cfi: s.cfiCode, quantityUnit: "contratos", monitorOnly: true };
     }
     const rate = s.cfiCode === "RPXXXX";
     if (rate ? s.marketId !== "bm" || s.currency !== "ARS" || !/^bm_MERV_PESOS_[1-9]\d{0,2}D$/.test(s.id) ||
       s.symbolStr !== `PESOS - ${s.id.slice("bm_MERV_PESOS_".length)}` : !text(s.settlementType)) return;
-    const cfi = typeof s.cfiCode === "string" && s.cfiCode.length <= 12 ? s.cfiCode : "";
+    const ref = s.refData || {}, cfi = typeof s.cfiCode === "string" && s.cfiCode.length <= 12 ? s.cfiCode : "";
     const derivative = /^(?:O[CP]|FXXXSX)/.test(cfi), spot = ["ESXXXX", "EMXXXX", "DBXXXX", "DBXXFR", "DYXTXR"].includes(cfi);
     const amountFactor = positive(ref.totalAmountFactor) && positive(ref.contractMultiplier) && (spot || derivative && positive(ref.roundLot))
       ? ref.totalAmountFactor * ref.contractMultiplier * (derivative ? ref.roundLot : 1) : undefined;
     const quantityStep = derivative ? 1 : spot && Number.isSafeInteger(ref.roundLot) && ref.roundLot > 0 ? ref.roundLot : undefined;
     return { id: s.id, symbol: s.symbolStr || s.symbol, market: s.marketId, currency: s.currency, settlement: rate ? "TNA" : s.settlementType,
       cfi, amountFactor: positive(amountFactor) ? amountFactor : undefined, quantityStep, quantityUnit: derivative ? "contratos" : spot ? "nominales" : "unidades" };
+  }
+  function searchableInstrument(s) {
+    const instrument = descriptor(s);
+    // Catalogue units seed new positions. Raw quotes keep the saved monetary factor usable for historical positions.
+    if (instrument?.market !== "rx" || instrument.settlement !== "Futuro") return instrument;
+    const ref = s.refData || {};
+    const contractMultiplier = [ref.contractMultiplier, ref.ContractMultiplier].find(positive);
+    const priceFactor = [ref.totalAmountFactor, ref.priceConvertionFactor, ref.PriceConvertionFactor, ref.factor].find(positive);
+    const amountFactor = contractMultiplier * priceFactor;
+    const quantityStep = [ref.roundLot, ref.minLotSize].find(lot => Number.isSafeInteger(lot) && lot > 0);
+    return { ...instrument, contractMultiplier, quantityStep, amountFactor: positive(amountFactor) ? amountFactor : undefined };
   }
   const active = op => channels.has(op.channel) && !retired.has(op.id) && Date.now() <= op.deadline;
   function current(op) {
@@ -148,7 +152,7 @@
     }
     return Object.fromEntries(ids.map((id, index) => [id, entries[index]]));
   }
-  function quote(s, amountFactor) {
+  function quote(s) {
     const md = s.md || {}, book = s.book || {};
     if (finite(md.seq) && md.seq < (sequences.get(s.id) ?? -Infinity)) return { issue: "Esperando una secuencia de mercado actual." };
     if (finite(md.seq)) sequences.set(s.id, md.seq);
@@ -165,7 +169,7 @@
     return { last: positive(md.lst) ? md.lst : undefined, bid: depth[0].bid, ask: depth[0].ask, depth,
       reference: positive(md.refp) ? md.refp : undefined,
       referenceDate: finite(referenceAt) && referenceAt <= Date.now() ? new Date(referenceAt).toISOString().slice(0, 10) : undefined,
-      tradedAt: finite(at) && at <= Date.now() ? at : undefined, amountFactor };
+      tradedAt: finite(at) && at <= Date.now() ? at : undefined, amountFactor: descriptor(s)?.amountFactor };
   }
   async function lookup(ss, id) {
     let timer;
@@ -198,7 +202,7 @@
       if (m.method === "ratioSearch") {
         check(typeof p.query === "string" && p.query.length <= 60, "Búsqueda de instrumento inválida.");
         const query = key(p.query).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-        const result = query ? c.ss.securities.map(descriptor).filter(s => s && (key(s.symbol).normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(query) || s.id === "rx_DDF_DLR_SPOT" && "DOLAR OFICIAL DOLAR USA DLR/SPOT".includes(query)))
+        const result = query ? c.ss.securities.map(searchableInstrument).filter(s => s && (key(s.symbol).normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(query) || s.id === "rx_DDF_DLR_SPOT" && "DOLAR OFICIAL DOLAR USA DLR/SPOT".includes(query)))
           .sort((a, b) => Number(key(b.symbol) === query) - Number(key(a.symbol) === query) || a.symbol.localeCompare(b.symbol) || a.id.localeCompare(b.id)).slice(0, 60) : [];
         current(op); reply({ result }); return;
       }
@@ -221,8 +225,7 @@
           current(op);
           if (!descriptor(catalog.get(id))) { instruments[id] = { issue: "Instrumento no disponible en el catálogo." }; continue; }
           const s = await lookup(c.ss, id); current(op);
-          const instrument = s?.id === id && descriptor(s);
-          instruments[id] = instrument ? quote(s, instrument.amountFactor) : { issue: "Instrumento no disponible en el catálogo." };
+          instruments[id] = s?.id === id && descriptor(s) ? quote(s) : { issue: "Instrumento no disponible en el catálogo." };
         }
       }
       current(op); reply({ result: { contextId: c.contextId, instruments } });
