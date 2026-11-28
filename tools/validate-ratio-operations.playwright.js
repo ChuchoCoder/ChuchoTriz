@@ -530,6 +530,7 @@ async page => {
   await click(operationPicker.locator('summary'));
   await operationPicker.getByLabel('Realizado',{exact:true}).uncheck();
   await wait(()=>!document.querySelector('.ro-operations-table [aria-label="Ordenar por Realizado"]'));
+  await wait(()=>document.querySelector('.ro-column-options button')?.disabled===false);
   await click(operationPicker.locator('summary'));
   await page.reload({waitUntil:'domcontentloaded'}); await page.getByRole('link',{name:'Configuración'}).click();await click(button('Ratios'));
   await wait(()=>!!document.querySelector('.ro-row-handle')&&document.querySelector('.ro-row-handle').getAttribute('aria-disabled')==='false');
@@ -807,7 +808,7 @@ async page => {
   assert((await correctionRow.innerText()).includes('80,00 / 160,00'), 'Deleting the latest close restores exactly its quantities');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('link', { name: 'Configuración' }).click(); await click(button('Ratios'));
-  await click(page.getByRole('button', { name: /^3 · Operaciones abiertas/ }));
+  await click(page.getByRole('button', { name: /^3 · Operaciones abiertas \([1-9]\d*\)$/ }));
   await click(correctionRow.getByRole('button', { name: 'Detalle', exact: true }));
   assert(await closeRows.count() === 1 && (await closeRows.first().innerText()).includes('112,00'), 'Edited prices and deleted closes persist after reload');
   checks.push('Recorded closes group both legs and support cancellation, validated edits and confirmed deletion with persisted balances and P&L');
@@ -894,7 +895,7 @@ async page => {
   });
   const desktop = await placement();
   assert(desktop.four && desktop.inlineControls, 'A, B, C and data align in four columns with costs and submission inside their cards');
-  assert(desktop.directionsAligned, 'Long/Short buttons span A and B with the ratio centered at desktop width');
+  assert(desktop.directionsAligned, 'Long/Short buttons span A and B with the market spread centered at desktop width');
   await page.setViewportSize({ width: 1024, height: 950 });
   const intermediate = await placement();
   assert(intermediate.two && intermediate.directionsAligned, 'At intermediate widths the cards form two rows and Long/Short spans A and B');
@@ -911,18 +912,50 @@ async page => {
       field.right <= innerWidth && style.color !== style.backgroundColor;
   }), 'Historical C price remains legible and fits at tablet width');
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await entryC.fill('1572.5'); await label('Ratio objetivo').fill('1800');
+  assert(await label('Ratio objetivo').count() === 0 && await label('Objetivo de brecha (%)').count() === 1 &&
+    (await label('Brecha de mercado').innerText()).endsWith('%'), 'Only the spread goal and the market spread are shown when opening with C');
+  await entryC.fill('1572.5');
   await label('Objetivo de brecha (%)').fill('1');
   assert(await referencePanel.locator('output').first().innerText() === '1,75%', 'Entry spread uses the manual C');
   await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
   const spotOp = (await book()).operations.at(-1);
-  assert(spotOp.legs.length === 2 && spotOp.reference.entry === 1572.5 && spotOp.reference.goal.comparison === 'below' &&
-    spotOp.openedAt === '2026-01-02T13:00:00.000Z' && (await book()).schema === 4, 'Manual historical spot, date and independent goals persist in a two-leg operation');
-  await page.getByText('Objetivo de brecha ≤ 1,00% · pendiente', { exact: true }).last().waitFor();
-  const pnlBeforeReferenceMove = await page.locator('.ro-detail .ro-pnl-lines').innerText();
+  assert(spotOp.legs.length === 2 && spotOp.reference.entry === 1572.5 && spotOp.reference.goal.comparison === 'below' && spotOp.targetRatio === null &&
+    spotOp.openedAt === '2026-01-02T13:00:00.000Z' && (await book()).schema === 4, 'Manual historical spot and its only goal persist in a two-leg operation');
+  const spotRow = page.locator(`.ro-operations-table tr[data-row-id="${spotOp.id}"]`);
+  const spotDetail = page.locator('.ro-detail');
+  const spreadGoalStatus = async text => {
+    await spotRow.getByText(text, { exact: true }).waitFor();
+    await spotDetail.getByText(text, { exact: true }).waitFor();
+  };
+  await spreadGoalStatus('Objetivo de brecha ≤ 1,00% · pendiente');
+  const legacySpot = (hasSpreadGoal) => page.evaluate(async ({ id, goal }) => {
+    const values = await chrome.storage.local.get(null);
+    for (const [key, value] of Object.entries(values)) {
+      const old = value?.operations?.find(o => o.id === id);
+      if (!old) continue;
+      old.targetRatio = 1;
+      if (goal) old.reference.goal = goal;
+      else delete old.reference.goal;
+      await chrome.storage.local.set({ [key]: { ...value, revision: crypto.randomUUID() } });
+    }
+  }, { id: spotOp.id, goal: hasSpreadGoal ? spotOp.reference.goal : null });
+  await legacySpot(false);
+  await spreadGoalStatus('Sin objetivo de brecha');
+  await legacySpot(true);
+  await spreadGoalStatus('Objetivo de brecha ≤ 1,00% · pendiente');
+  assert(!/Objetivo A\/B|Sin objetivo de ratio/.test(await spotRow.innerText() + await spotDetail.innerText()), 'Legacy A/B targets never surface for operations with C');
+  await click(spotRow.getByRole('button', { name: 'Editar', exact: true }));
+  assert(await label('Objetivo de brecha (%)').inputValue() === '1' && await label('Ratio objetivo').count() === 0,
+    'Editing a legacy operation preserves its spread goal as the only input');
+  await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
+  assert((await book()).operations.find(o => o.id === spotOp.id).targetRatio === null, 'Editing a C operation clears the legacy A/B target');
+  const pnlBeforeReferenceMove = await spotDetail.locator('.ro-pnl-lines').innerText();
+  await page.evaluate(() => { const spot = mainStore.securityStore.securities.find(s => s.id === 'rx_DDF_DLR_SPOT'); spot.md.lst = 0; spot.md.seq++; });
+  await spreadGoalStatus('Objetivo de brecha ≤ 1,00% · sin cotización');
+  assert((await label('Brecha de la operación').innerText()).includes('1,75% → —'), 'Without C, the current spread stays unavailable');
   await page.evaluate(() => { const spot = mainStore.securityStore.securities.find(s => s.id === 'rx_DDF_DLR_SPOT'); spot.md.lst = 1600; spot.md.seq++; });
-  await page.getByText('Objetivo de brecha ≤ 1,00% · alcanzado', { exact: true }).last().waitFor();
-  assert(await page.locator('.ro-detail .ro-pnl-lines').innerText() === pnlBeforeReferenceMove, 'A change in spot alone can reach the spread goal while leaving P&L identical');
+  await spreadGoalStatus('Objetivo de brecha ≤ 1,00% · alcanzado');
+  assert(await spotDetail.locator('.ro-pnl-lines').innerText() === pnlBeforeReferenceMove, 'A change in spot alone can reach the spread goal while leaving P&L identical');
   await lastC.click();
   await label('Fecha/hora del cierre · Argentina').fill('2026-01-05T10:00');
   assert(await lastC.isDisabled() && await closeQuote('Último', 'A').isDisabled() &&
@@ -931,12 +964,14 @@ async page => {
   assert(await button('Cerrar todo').isDisabled(), 'Missing closing C blocks saving a close');
   await label('Precio C al cerrar').fill('1580');
   await click(button('Cerrar todo')); await history.waitFor();
+  await spreadGoalStatus('Objetivo de brecha ≤ 1,00%');
+  assert((await label('Brecha de la operación').innerText()).includes('1,75% → 0,00%'), 'The closed summary uses the spread at the recorded close');
   assert((await history.innerText()).includes('Brecha de cierre · 0,00%'), 'Historical close shows the gap using its own C');
   await click(history.getByRole('button', { name: 'Editar cierre', exact: true }));
   await closeEditor.getByLabel('Precio referencia C', { exact: true }).fill('1600');
   await click(closeEditor.getByRole('button', { name: 'Guardar cierre', exact: true }));
   await history.getByText('Brecha de cierre · -1,25%', { exact: true }).waitFor();
-  checks.push('Long/Short aligns over the legs with a centered ratio at three widths. Historical C can be entered and corrected, and its live objective is independent from A/B P&L');
+  checks.push('Historical C has one spread goal in opening and monitoring, legacy goals are handled, missing C suspends the comparison, and the recorded close supplies the closing spread');
 
   await click(button('1 · Monitor'));
   await choose('Instrumento A', 'AL30'); await choose('Instrumento B', 'AL30D');
@@ -993,7 +1028,7 @@ async page => {
   await click(button('1 · Monitor')); await click(button('Quitar par MEP AL30 vs (DLR/DIC26 ÷ 100)'));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('link', { name: 'Configuración' }).click(); await click(button('Ratios'));
-  await click(page.getByRole('button', { name: /^3 · Operaciones abiertas/ }));
+  await click(page.getByRole('button', { name: /^3 · Operaciones abiertas \([1-9]\d*\)$/ }));
   const futureRow = page.locator('.ro-operations-table tr').filter({ hasText: 'DLR/DIC26' });
   await click(futureRow.getByRole('button', { name: 'Detalle', exact: true }));
   await history.getByText('Brecha de cierre · 1,27%', { exact: true }).waitFor();

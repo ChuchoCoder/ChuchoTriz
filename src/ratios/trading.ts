@@ -98,7 +98,7 @@ export function defaultMarketRights(i: Pick<TradingInstrument, "cfi" | "market">
 }
 export const sameCurrency = (a: RatioInstrument, b: RatioInstrument) => !!a.currency && a.currency === b.currency;
 export const pairRatioLabel = (raw: number | undefined, a: RatioInstrument, b: RatioInstrument) => ratioLabel(raw, sameCurrency(a, b) ? "percent" : "number");
-export const goalInput = (o: RatioOperation): string => o.targetRatio === null ? "" : String(sameCurrency(o.legs[0].instrument, o.legs[1].instrument) ? Number(((o.targetRatio - 1) * 100).toFixed(10)) : o.targetRatio);
+export const goalInput = (o: RatioOperation): string => o.reference || o.targetRatio === null ? "" : String(sameCurrency(o.legs[0].instrument, o.legs[1].instrument) ? Number(((o.targetRatio - 1) * 100).toFixed(10)) : o.targetRatio);
 export function parseGoal(value: string, a: RatioInstrument, b: RatioInstrument): number | null {
   if (value.trim() === "") return null;
   const n = Number(value.replace(",", ".")), raw = sameCurrency(a, b) ? 1 + n / 100 : n;
@@ -118,7 +118,7 @@ export function spreadGoalReached(goal: OperationReference["goal"], spread?: num
   return Math.abs(delta) <= 2 * Number.EPSILON * Math.max(spread, goal.value) ||
     (goal.comparison === "above" ? delta > 0 : delta < 0);
 }
-export const goalReached = (o: RatioOperation, raw: number | undefined) => o.targetRatio !== null && positive(raw) && (o.direction === 1 ? raw >= o.targetRatio : raw <= o.targetRatio);
+export const goalReached = (o: RatioOperation, raw: number | undefined) => !o.reference && o.targetRatio !== null && positive(raw) && (o.direction === 1 ? raw >= o.targetRatio : raw <= o.targetRatio);
 export const closedQuantity = (l: TradingLeg) => l.exits.reduce((n, e) => n + e.quantity, 0);
 export const remaining = (l: TradingLeg) => l.quantity - closedQuantity(l);
 export const isClosed = (o: RatioOperation) => o.legs.every(l => remaining(l) === 0);

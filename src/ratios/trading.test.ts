@@ -282,14 +282,17 @@ it("can finish a historical position with one already closed leg and validates e
   expect(() => closeOperationByQuantity(o, 0, 50, [110, 45], "2025-12-31T13:00:00.000Z")).toThrow(/cierres/);
 });
 
-it("tracks a manually entered reference and two independent goals with a historical partial close", () => {
+it("tracks only the spread goal for a reference operation, including legacy A/B targets", () => {
   const o = operation(), c = defaultInstrument("DLR/SPOT"), goal = parseSpreadGoal("1", "below");
   o.reference = { instrument: c, entry: 195, divisor: 100, goal };
-  o.targetRatio = 2.1;
+  o.targetRatio = 1.9;
   expect(spreadAt(100, 50, o.reference.entry, o.reference.divisor)).toBeCloseTo(2 / 1.95);
   const quotes = { A: { last: 100 }, B: { last: 50 }, [c.id]: { last: 200 } };
   expect(spreadGoalReached(goal, currentSpread(o, quotes))).toBe(true);
-  expect(goalReached(o, currentRatio(o, quotes))).toBe(false);
+  const liveRatio = currentRatio(o, quotes);
+  expect(goalReached(o, liveRatio)).toBe(false);
+  expect(goalInput(o)).toBe("");
+  expect(goalReached({ ...o, reference: undefined }, liveRatio)).toBe(true);
   expect(spreadGoalReached(goal, currentSpread(o, { ...quotes, [c.id]: { last: 197 } }))).toBe(false);
   expect(currentSpread(o, { A: quotes.A, B: quotes.B })).toBeUndefined();
   expect(() => closeOperation(o, .25, [105, 50], exitAt)).toThrow(/precio de referencia C/);
