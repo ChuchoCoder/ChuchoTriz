@@ -1024,15 +1024,6 @@ async page => {
         boxes.every(box => Math.abs(box.top - boxes[0].top) < 2);
     }), 'The operations list and detail show A Long, B Short and C Short on the same line');
   }
-  await page.setViewportSize({ width: 320, height: 950 });
-  const detailHeading = spotDetail.locator('.ro-detail-position');
-  assert(await detailHeading.evaluate(el => el.scrollWidth > el.clientWidth), 'At narrow width the detail heading scrolls without wrapping the chips');
-  await futureRow.getByRole('button', { name: 'Eliminar', exact: true }).focus();
-  await page.keyboard.press('Tab');
-  assert(await detailHeading.evaluate(el => document.activeElement === el && el.matches(':focus-visible')), 'The narrow heading is reachable with Tab');
-  await page.keyboard.press('ArrowRight');
-  await wait(() => document.querySelector('.ro-detail-position').scrollLeft > 0);
-  await page.setViewportSize({ width: 1440, height: 1000 });
   const futureEdit = futureRow.getByRole('button', { name: 'Editar', exact: true });
   await click(futureEdit);
   await click(button('Long AL30D / Short AL30'));
@@ -1141,6 +1132,17 @@ async page => {
   await history.getByText('Brecha de cierre · 2,50%', { exact: true }).waitFor();
   assert((await page.locator('.ro-detail-ratio').innerText()).includes('0,00% → 2,50%'), 'The reversed spread remains normalized in closed history and detail');
   checks.push('The inverse DLR pair preserves A/B order and uses the peso numerator across monitor, entry, goal and exit');
+
+  await futureRow.getByRole('button', { name: 'Detalle', exact: true }).click();
+  await page.setViewportSize({ width: 320, height: 950 });
+  const detailHeading = spotDetail.locator('.ro-detail-position');
+  assert(await detailHeading.evaluate(el => el.scrollWidth > el.clientWidth), 'At narrow width the detail heading scrolls without wrapping the chips');
+  await page.locator('.ro-operations-table tbody tr').last().getByRole('button', { name: 'Eliminar', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  assert(await detailHeading.evaluate(el => document.activeElement === el && el.matches(':focus-visible')), 'The narrow heading is reachable with Tab');
+  await page.keyboard.press('ArrowRight');
+  await wait(() => document.querySelector('.ro-detail-position').scrollLeft > 0);
+  checks.push('At 320 px the operation chips stay on one line and C is reachable by scrolling the detail header with the keyboard');
 
   return { checks, count: checks.length, productionBundle: true, syntheticOnly: true };
 }
