@@ -112,13 +112,14 @@ export function parseSpreadGoal(value: string, comparison: "above" | "below"): O
   return { value: raw, comparison };
 }
 export const spreadGoalInput = (goal: OperationReference["goal"]) => goal ? String(Number(((goal.value - 1) * 100).toFixed(10))) : "";
+export const goalComparison = (direction: RatioOperation["direction"]): "above" | "below" => direction === 1 ? "above" : "below";
 export function spreadGoalReached(goal: OperationReference["goal"], spread?: number) {
   if (!goal || !positive(spread)) return false;
   const delta = spread - goal.value;
   return Math.abs(delta) <= 2 * Number.EPSILON * Math.max(spread, goal.value) ||
     (goal.comparison === "above" ? delta > 0 : delta < 0);
 }
-export const goalReached = (o: RatioOperation, raw: number | undefined) => !o.reference && o.targetRatio !== null && positive(raw) && (o.direction === 1 ? raw >= o.targetRatio : raw <= o.targetRatio);
+export const goalReached = (o: RatioOperation, raw: number | undefined) => !o.reference && o.targetRatio !== null && positive(raw) && (goalComparison(o.direction) === "above" ? raw >= o.targetRatio : raw <= o.targetRatio);
 export const closedQuantity = (l: TradingLeg) => l.exits.reduce((n, e) => n + e.quantity, 0);
 export const remaining = (l: TradingLeg) => l.quantity - closedQuantity(l);
 export const isClosed = (o: RatioOperation) => o.legs.every(l => remaining(l) === 0);

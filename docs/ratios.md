@@ -154,15 +154,18 @@ volver a elegir los precios de mercado copiados antes. Al elegir una fecha
 de apertura o cierre, se cargan los precios manualmente. Escribí siempre
 el precio original de C. La brecha de entrada usa los precios A y B registrados
 y el precio de C ingresado. Si hay referencia C, el único objetivo opcional es
-la **brecha (%)**, con condición **Menor o igual** o **Mayor o igual**. El objetivo
-de ratio A/B se usa en las operaciones sin C.
+la **brecha (%)**. En nuevas operaciones y al cambiar el objetivo o el sentido,
+**Long A / Short B** usa **mayor o igual (≥)** y **Short A / Long B** usa
+**menor o igual (≤)**. La comparación se aplica a la brecha calculada con A, B
+y C. El objetivo de las operaciones sin C usa la misma regla sobre A/B.
 
 En **Operaciones abiertas**, la grilla y el detalle comparan la brecha de
 entrada con la actual y muestran el estado del objetivo de brecha. Si falta
 una cotización válida, el objetivo figura **sin cotización**. Al quedar
 cerrada, se muestra la brecha del último cierre con ambas patas A/B registradas
 juntas, calculada con el C de ese cierre si está disponible. En operaciones
-anteriores con C se sigue usando el objetivo de brecha guardado. Si sólo
+anteriores con C se conserva la condición de brecha hasta que se cambie
+el objetivo o el sentido. Si sólo
 tenían un objetivo A/B, podés editar la operación abierta para definir su
 objetivo de brecha.
 

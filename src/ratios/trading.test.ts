@@ -113,7 +113,11 @@ it("uses raw positive ratio targets and percentage minus one for equal currencie
   expect(parseGoal("1584,99", a, usd)).toBe(1584.99);
   expect(pairRatioLabel(1.065, a, b)).toMatch(/6,50/); expect(pairRatioLabel(1584.986387, a, usd)).toMatch(/1.584,99/);
   const o = operation(); o.targetRatio = 1; expect(goalInput(o)).toBe("0");
-  expect(goalReached(o, 1)).toBe(true); o.direction = -1; expect(goalReached(o, .9)).toBe(true);
+  expect(goalReached(o, 1)).toBe(true);
+  expect(goalReached(o, .9)).toBe(false);
+  o.direction = -1;
+  expect(goalReached(o, 1)).toBe(true);
+  expect(goalReached(o, 1.1)).toBe(false);
 });
 it("sizes same-currency B using entry prices, nominal factors and lots", () => {
   const a = instrument("A"), b = instrument("B");

@@ -238,6 +238,7 @@ async page => {
   await click(button('Abrir operación')); await button('Editar').waitFor();
   let saved = await book(); assert(saved.operations.length === 1 && saved.watch.length === 11, 'Record and watched pairs'); const id = saved.operations[0].id;
   assert(saved.operations[0].targetRatio === 2.05, 'Canonical goal');
+  assert((await page.locator('.ro-detail-ratio').innerText()).includes('Objetivo ≥ 105,00%'), 'Simple ratio monitoring shows the direction-derived condition');
   for (const width of [1920, 1440, 1024, 420]) {
     await page.setViewportSize({ width, height: 1000 });
     const layout = await page.locator('.ro-detail').evaluate(detail => {
@@ -914,6 +915,11 @@ async page => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   assert(await label('Ratio objetivo').count() === 0 && await label('Objetivo de brecha (%)').count() === 1 &&
     (await label('Brecha de mercado').innerText()).endsWith('%'), 'Only the spread goal and the market spread are shown when opening with C');
+  const spreadCondition = referencePanel.locator('#ro-spread-goal-condition');
+  assert(await label('Condición de brecha').count() === 0 && (await spreadCondition.innerText()).includes('Brecha ≥ objetivo'),
+    'Long A derives an inclusive upper target without a separate condition field');
+  await click(button('Long AL30D / Short AL30'));
+  assert((await spreadCondition.innerText()).includes('Brecha ≤ objetivo'), 'Short A derives an inclusive lower target');
   await entryC.fill('1572.5');
   await label('Objetivo de brecha (%)').fill('1');
   assert(await referencePanel.locator('output').first().innerText() === '1,75%', 'Entry spread uses the manual C');
@@ -928,7 +934,7 @@ async page => {
     await spotDetail.getByText(text, { exact: true }).waitFor();
   };
   await spreadGoalStatus('Objetivo de brecha ≤ 1,00% · pendiente');
-  const legacySpot = (hasSpreadGoal) => page.evaluate(async ({ id, goal }) => {
+  const legacySpot = (goal) => page.evaluate(async ({ id, goal }) => {
     const values = await chrome.storage.local.get(null);
     for (const [key, value] of Object.entries(values)) {
       const old = value?.operations?.find(o => o.id === id);
@@ -938,23 +944,30 @@ async page => {
       else delete old.reference.goal;
       await chrome.storage.local.set({ [key]: { ...value, revision: crypto.randomUUID() } });
     }
-  }, { id: spotOp.id, goal: hasSpreadGoal ? spotOp.reference.goal : null });
-  await legacySpot(false);
+  }, { id: spotOp.id, goal });
+  await legacySpot(null);
   await spreadGoalStatus('Sin objetivo de brecha');
-  await legacySpot(true);
-  await spreadGoalStatus('Objetivo de brecha ≤ 1,00% · pendiente');
+  await legacySpot({ ...spotOp.reference.goal, comparison: 'above' });
+  await spreadGoalStatus('Objetivo de brecha ≥ 1,00% · alcanzado');
   assert(!/Objetivo A\/B|Sin objetivo de ratio/.test(await spotRow.innerText() + await spotDetail.innerText()), 'Legacy A/B targets never surface for operations with C');
   await click(spotRow.getByRole('button', { name: 'Editar', exact: true }));
   assert(await label('Objetivo de brecha (%)').inputValue() === '1' && await label('Ratio objetivo').count() === 0,
     'Editing a legacy operation preserves its spread goal as the only input');
+  assert((await spreadCondition.innerText()).includes('Condición guardada · Brecha ≥ objetivo'), 'An older contrary target is shown as saved');
   await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
-  assert((await book()).operations.find(o => o.id === spotOp.id).targetRatio === null, 'Editing a C operation clears the legacy A/B target');
+  const unchangedSpot = (await book()).operations.find(o => o.id === spotOp.id);
+  assert(unchangedSpot.targetRatio === null && unchangedSpot.reference.goal.comparison === 'above', 'Saving without changing the spread goal keeps its explicitly stored condition');
+  await click(spotRow.getByRole('button', { name: 'Editar', exact: true }));
+  await label('Objetivo de brecha (%)').fill('1.1');
+  assert((await spreadCondition.innerText()).includes('Según el sentido A/B · Brecha ≤ objetivo'), 'Changing an old goal derives its condition from the position');
+  await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
+  await spreadGoalStatus('Objetivo de brecha ≤ 1,10% · pendiente');
   const pnlBeforeReferenceMove = await spotDetail.locator('.ro-pnl-lines').innerText();
   await page.evaluate(() => { const spot = mainStore.securityStore.securities.find(s => s.id === 'rx_DDF_DLR_SPOT'); spot.md.lst = 0; spot.md.seq++; });
-  await spreadGoalStatus('Objetivo de brecha ≤ 1,00% · sin cotización');
+  await spreadGoalStatus('Objetivo de brecha ≤ 1,10% · sin cotización');
   assert((await label('Brecha de la operación').innerText()).includes('1,75% → —'), 'Without C, the current spread stays unavailable');
   await page.evaluate(() => { const spot = mainStore.securityStore.securities.find(s => s.id === 'rx_DDF_DLR_SPOT'); spot.md.lst = 1600; spot.md.seq++; });
-  await spreadGoalStatus('Objetivo de brecha ≤ 1,00% · alcanzado');
+  await spreadGoalStatus('Objetivo de brecha ≤ 1,10% · alcanzado');
   assert(await spotDetail.locator('.ro-pnl-lines').innerText() === pnlBeforeReferenceMove, 'A change in spot alone can reach the spread goal while leaving P&L identical');
   await lastC.click();
   await label('Fecha/hora del cierre · Argentina').fill('2026-01-05T10:00');
@@ -964,14 +977,14 @@ async page => {
   assert(await button('Cerrar todo').isDisabled(), 'Missing closing C blocks saving a close');
   await label('Precio C al cerrar').fill('1580');
   await click(button('Cerrar todo')); await history.waitFor();
-  await spreadGoalStatus('Objetivo de brecha ≤ 1,00%');
+  await spreadGoalStatus('Objetivo de brecha ≤ 1,10%');
   assert((await label('Brecha de la operación').innerText()).includes('1,75% → 0,00%'), 'The closed summary uses the spread at the recorded close');
   assert((await history.innerText()).includes('Brecha de cierre · 0,00%'), 'Historical close shows the gap using its own C');
   await click(history.getByRole('button', { name: 'Editar cierre', exact: true }));
   await closeEditor.getByLabel('Precio referencia C', { exact: true }).fill('1600');
   await click(closeEditor.getByRole('button', { name: 'Guardar cierre', exact: true }));
   await history.getByText('Brecha de cierre · -1,25%', { exact: true }).waitFor();
-  checks.push('Historical C has one spread goal in opening and monitoring, legacy goals are handled, missing C suspends the comparison, and the recorded close supplies the closing spread');
+  checks.push('Both spread goal directions are derived at opening, legacy conditions persist until the goal changes, and live and closing spread metrics remain consistent');
 
   await click(button('1 · Monitor'));
   await choose('Instrumento A', 'AL30'); await choose('Instrumento B', 'AL30D');
@@ -984,12 +997,13 @@ async page => {
   await label('Fecha/hora de apertura · Argentina').fill('2026-01-02T11:00');
   await label('Precio de entrada A').fill('80000'); await label('Precio de entrada B').fill('50');
   await label('Precio C al abrir').fill('160000');
+  await label('Objetivo de brecha (%)').fill('0.5');
   await label('Registrar C como tercera pata').check();
   await label('Sentido C').selectOption('-1'); await label('Contratos C').fill('2');
   await label('Factor monetario C').fill('10'); await label('DDMM C (%)').fill('0');
   await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
   const future = (await book()).operations.at(-1);
-  assert(future.legs.length === 3 && future.legs[2].side === -1 && future.legs[2].entry === 160000 && future.reference.divisor === 100 &&
+  assert(future.legs.length === 3 && future.legs[2].side === -1 && future.legs[2].entry === 160000 && future.reference.divisor === 100 && future.reference.goal.comparison === 'above' &&
     (await page.locator('.ro-detail-ratio').innerText()).includes('0,00%'), 'Third leg retains its raw entry price and the divisor applies to the spread only');
   await label('Fecha/hora del cierre · Argentina').fill('2026-01-05T11:00');
   await label('Precio cierre A').fill('80000'); await label('Precio cierre B').fill('50'); await label('Precio cierre C').fill('158000');
