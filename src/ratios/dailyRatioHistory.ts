@@ -8,9 +8,9 @@ const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argenti
 export interface DailyRange { from: number; to: number }
 export type DailyHistory = Record<string, { points: { day: number; value: number }[]; issue?: string }>;
 export interface DailyHistoryRequest extends DailyRange {
-  context: number; dashboardId: string; widgetId: string; pairId: string; refresh: boolean; older?: true;
+  contextId: string; ids: string[]; refresh: boolean; older?: true;
 }
-export type ReadDailyHistory = (request: DailyHistoryRequest) => Promise<DailyHistory>;
+export type ReadDailyHistory = (request: DailyHistoryRequest, signal: AbortSignal) => Promise<DailyHistory>;
 export interface HistoryPair { a: string; b: string; c?: string; cDivisor?: 100; format?: RatioFormat }
 export type BandMode = "static" | "moving";
 export interface DailyPoint { day: number; value?: number }

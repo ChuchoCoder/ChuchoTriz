@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MarketReader } from "../optionsSimulator/market";
 import { positionStorageSalt } from "../optionsSimulator/positionStorage";
+import type { DailyHistory, ReadDailyHistory } from "./dailyRatioHistory";
 import type { TradingInstrument, TradingQuote } from "./trading";
 
 export interface RatioContext { contextId: string; storageScope: string; connected: boolean }
@@ -58,5 +59,12 @@ export function useRatioMarket(active: boolean, ids: string[], loadedScope?: str
     if (!reader.current || !context) return [];
     return reader.current.call<TradingInstrument[]>("ratioSearch", { contextId: context.contextId, query });
   }, []);
-  return { ...market, search, verify };
+  const readHistory = useCallback<ReadDailyHistory>((request, signal) => {
+    const client = reader.current;
+    if (!client) return Promise.reject(Error("Lectura de ratios cerrada."));
+    return client.call<DailyHistory>("ratioDailyHistory", request, {
+      signal, canDispatch: () => !document.hidden && current.current.context?.contextId === request.contextId,
+    });
+  }, []);
+  return { ...market, search, verify, readHistory };
 }

@@ -1,10 +1,13 @@
 import { memo, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
-import { pairLabel, type RatioPair } from "./model";
+import { installToolStyles } from "../toolStyles";
+import type { RatioPair } from "./model";
 import {
   dailyRatioPoints, dayMilliseconds, historicalBands, lastClosedDay, maxHistoryDays, monthRange, movingCloseCount,
   type BandMode, type DailyHistory, type DailyRange, type ReadDailyHistory,
 } from "./dailyRatioHistory";
-import "./RatioHistory.css";
+import styles from "./RatioHistory.css?inline";
+
+installToolStyles(styles);
 
 const shortDate = new Intl.DateTimeFormat("es-AR", { day: "2-digit", month: "2-digit", timeZone: "UTC" });
 const fullDate = new Intl.DateTimeFormat("es-AR", { dateStyle: "medium", timeZone: "UTC" });
@@ -128,9 +131,8 @@ const HistoryPlot = memo(function HistoryPlot({ points, range, percent, label }:
   </>;
 });
 
-export function RatioHistory({ pair, context, dashboardId, widgetId, visible, read, onClose }: {
-  pair: RatioPair; context: number; dashboardId?: string; widgetId: string; visible: boolean;
-  read: ReadDailyHistory; onClose(): void;
+export function RatioHistory({ id, pair, label, contextId, read, onClose }: {
+  id: string; pair: RatioPair; label: string; contextId: string; read: ReadDailyHistory; onClose(): void;
 }) {
   const titleId = useId();
   const [preset, setPreset] = useState("3");
@@ -143,43 +145,52 @@ export function RatioHistory({ pair, context, dashboardId, widgetId, visible, re
   const [retry, setRetry] = useState<{ key: string; attempt: number }>();
   const usedRetry = useRef(0);
   const usedOlderRetry = useRef(0);
+  const title = useRef<HTMLElement>(null);
+  const [visible, setVisible] = useState(() => !document.hidden);
+  useEffect(() => {
+    const syncVisibility = () => setVisible(!document.hidden);
+    document.addEventListener("visibilitychange", syncVisibility);
+    return () => document.removeEventListener("visibilitychange", syncVisibility);
+  }, []);
   const end = lastClosedDay(Date.now());
   const range = useMemo(() => preset === "custom" && custom ? custom : monthRange(end, Number(preset)), [preset, custom, end]);
   const { from, to } = range;
   const pairId = pair.id, a = pair.a.id, b = pair.b.id, c = pair.c?.id;
+  useEffect(() => { title.current?.focus(); }, [pairId]);
   const cDivisor = pair.cDivisor, format = pair.format, percent = format === "percent";
-  const key = JSON.stringify([context, dashboardId, widgetId, pairId, a, b, c, from, to]);
+  const ids = useMemo(() => [...new Set(c ? [a, b, c] : [a, b])], [a, b, c]);
+  const key = JSON.stringify([contextId, pairId, ids, from, to]);
   const attempt = retry?.key === key ? retry.attempt : 0;
   const requestKey = key + ":" + attempt;
   const history = response?.key === requestKey ? response.history : undefined;
   const error = response?.key === requestKey ? response.error : undefined;
   useEffect(() => {
-    if (!visible || document.hidden || !dashboardId || response?.key === requestKey) return;
-    let cancelled = false;
+    if (!visible || document.hidden || response?.key === requestKey) return;
+    const controller = new AbortController(), { signal } = controller;
     const refresh = attempt > usedRetry.current;
     if (refresh) usedRetry.current = attempt;
-    void read({ context, dashboardId, widgetId, pairId, from, to, refresh }).then(
-      history => { if (!cancelled && !document.hidden) setResponse({ key: requestKey, history }); },
-      error => { if (!cancelled && !document.hidden) setResponse({ key: requestKey, error: error instanceof Error ? error.message : "No se pudo cargar el histórico diario." }); },
+    void read({ contextId, ids, from, to, refresh }, signal).then(
+      history => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, history }); },
+      error => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, error: error instanceof Error ? error.message : "No se pudo cargar el histórico diario." }); },
     );
-    return () => { cancelled = true; };
-  }, [visible, pairId, context, dashboardId, widgetId, from, to, response?.key, requestKey, attempt, read]);
+    return () => controller.abort();
+  }, [visible, contextId, ids, from, to, response?.key, requestKey, attempt, read]);
   const aligned = useMemo(() => history ? dailyRatioPoints({ a, b, c, cDivisor, format }, history, range) : [],
     [history, a, b, c, cDivisor, format, range]);
   const needsOlder = useMemo(() => mode === "moving" && aligned.some(point => point.day >= from && point.value !== undefined) &&
     aligned.filter(point => point.day < from && point.value !== undefined).length < movingCloseCount, [mode, aligned, from]);
   const older = olderResponse?.key === requestKey ? olderResponse : undefined;
   useEffect(() => {
-    if (!visible || document.hidden || !dashboardId || !needsOlder || older) return;
-    let cancelled = false;
+    if (!visible || document.hidden || !needsOlder || older) return;
+    const controller = new AbortController(), { signal } = controller;
     const refresh = attempt > usedOlderRetry.current;
     if (refresh) usedOlderRetry.current = attempt;
-    void read({ context, dashboardId, widgetId, pairId, from, to, refresh, older: true }).then(
-      history => { if (!cancelled && !document.hidden) setOlderResponse({ key: requestKey, history }); },
-      () => { if (!cancelled && !document.hidden) setOlderResponse({ key: requestKey, error: "No se pudieron buscar cierres previos para las bandas móviles." }); },
+    void read({ contextId, ids, from, to, refresh, older: true }, signal).then(
+      history => { if (!signal.aborted && !document.hidden) setOlderResponse({ key: requestKey, history }); },
+      () => { if (!signal.aborted && !document.hidden) setOlderResponse({ key: requestKey, error: "No se pudieron buscar cierres previos para las bandas móviles." }); },
     );
-    return () => { cancelled = true; };
-  }, [visible, needsOlder, older, context, dashboardId, widgetId, pairId, from, to, requestKey, attempt, read]);
+    return () => controller.abort();
+  }, [visible, needsOlder, older, contextId, ids, from, to, requestKey, attempt, read]);
   const { points, count, lastBand, hasBands } = useMemo(() => {
     const prefix = mode === "moving" && older?.history ? dailyRatioPoints({ a, b, c, cDivisor, format }, older.history) : [];
     const points = historicalBands([...prefix, ...aligned], range, mode);
@@ -187,7 +198,6 @@ export function RatioHistory({ pair, context, dashboardId, widgetId, visible, re
     return { points, count: matched.length, lastBand: matched.at(-1)?.band, hasBands: points.some(point => point.band) };
   }, [aligned, range, mode, older?.history, a, b, c, cDivisor, format]);
 
-  const label = pairLabel(pair);
   const issues = [pair.a, pair.b, ...(pair.c ? [pair.c] : [])].flatMap(({ id, symbol }) =>
     history?.[id]?.issue ? [`${symbol}: ${history[id].issue}`] : []);
   const olderIssue = needsOlder && (older?.error || Object.values(older?.history ?? {}).some(series => series.issue) &&
@@ -203,9 +213,9 @@ export function RatioHistory({ pair, context, dashboardId, widgetId, visible, re
     }
     setCustom({ from, to }); setPreset("custom"); setEditing(false); setDateIssue("");
   }
-  return <section className="ct-ratio-history" aria-labelledby={titleId}>
+  return <section id={id} className="ct-ratio-history" aria-labelledby={titleId}>
     <header>
-      <div><span>Histórico diario</span><strong id={titleId}>{label}</strong></div>
+      <div><span>Histórico diario</span><strong id={titleId} ref={title} tabIndex={-1}>{label}</strong></div>
       <button type="button" className="ct-ratio-history-close" aria-label="Cerrar histórico de Ratios" onClick={onClose}>×</button>
     </header>
     <div className="ct-ratio-history-controls">

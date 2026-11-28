@@ -5,7 +5,7 @@
   --ct-sigma-two-dash: 2 4;
 }
 
-:where(.ct-free-settings-panel[data-color-scheme="light"] .ct-sim, :is(html, body)[data-theme="dma_day"] .ct-ratio-history) {
+:where(.ct-free-settings-panel[data-color-scheme="light"] :is(.ct-sim, .ct-ratio-history)) {
   --ct-sigma-one: #246346;
   --ct-sigma-two: #785b07;
 }
