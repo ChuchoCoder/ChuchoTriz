@@ -83,9 +83,12 @@ cotización como no disponible; no completa datos con el cierre anterior.
 En el Monitor los futuros se eligen como referencia. El gráfico nativo muestra
 el contrato en el panel de Referencia C, entre las velas de A y el indicador
 A/B. Al abrir desde una fila con C futuro, **Registrar C como tercera pata**
-permite incluir la posición localmente. Ingresá el sentido, los contratos, el
-lote, el factor monetario y los DDMM. El factor multiplica el resultado en la
-moneda del contrato. En el cierre podés marcar **Ingresar cantidades por pata**
+permite incluir la posición localmente. **Long A / Short B** deduce **Short C**
+y **Short A / Long B** deduce **Long C**. Al editar una posición anterior,
+se conserva el sentido registrado de C mientras se mantenga el sentido A/B.
+Ingresá los contratos, el lote, el factor monetario y los DDMM. El factor
+multiplica el resultado en la moneda del contrato. En el cierre podés marcar
+**Ingresar cantidades por pata**
 para registrar las cantidades ejecutadas y cerrar C por separado si corresponde.
 Si A y B tenían saldo en la fecha elegida, se registran juntas para conservar
 el ratio de cierre. Después de cerrar los contratos de C, los accesos de
@@ -154,7 +157,8 @@ volver a elegir los precios de mercado copiados antes. Al elegir una fecha
 de apertura o cierre, se cargan los precios manualmente. Escribí siempre
 el precio original de C. La brecha de entrada usa los precios A y B registrados
 y el precio de C ingresado. Si hay referencia C, el único objetivo opcional es
-la **brecha (%)**. En nuevas operaciones y al cambiar el objetivo o el sentido,
+la **brecha para el desarme (%)**. En nuevas operaciones y al cambiar el objetivo
+o el sentido,
 **Long A / Short B** usa **mayor o igual (≥)** y **Short A / Long B** usa
 **menor o igual (≤)**. La comparación se aplica a la brecha calculada con A, B
 y C. El objetivo de las operaciones sin C usa la misma regla sobre A/B.
