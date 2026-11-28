@@ -34,11 +34,17 @@ describe("histórico diario de Ratios", () => {
     expect(historicalBands(points, { from: date(2), to: date(2) }, "static")[0].band).toBeUndefined();
   });
 
-  it("marca como huecos los extremos y los días hábiles omitidos por todas las patas", () => {
+  it("omite las fechas sin ningún cierre publicado", () => {
     const bars = [row(2, 15), row(6, 30)];
-    expect(dailyRatioPoints({ a: "a", b: "b" }, { a: { points: bars }, b: { points: bars } }, { from: date(1), to: date(7) })).toEqual([
-      { day: date(1), value: undefined }, row(2, 1), { day: date(5), value: undefined }, row(6, 1), { day: date(7), value: undefined },
-    ]);
+    expect(dailyRatioPoints({ a: "a", b: "b" }, { a: { points: bars }, b: { points: bars } })).toEqual([row(2, 1), row(6, 1)]);
+  });
+
+  it("dibuja a la misma distancia el viernes, el lunes y la siguiente rueda", () => {
+    const points = [row(2, 1), row(5, 3), row(6, 2)].map(point => ({ ...point, band: undefined }));
+    const plot = plotGeometry(points, 320, 128, false);
+    expect(plot.x(1) - plot.x(0)).toBe(plot.x(2) - plot.x(1));
+    expect(plot.actual).toBe(`M${plot.x(0)},${plot.y(1)}L${plot.x(1)},${plot.y(3)}L${plot.x(2)},${plot.y(2)}`);
+    expect(plot.ticks.map(index => points[index].day)).toEqual([date(2), date(5), date(6)]);
   });
 
   it("usa los 20 cierres válidos previos en modo móvil, incluidos los anteriores al rango", () => {
@@ -56,7 +62,7 @@ describe("histórico diario de Ratios", () => {
     const bands = historicalBands(points, visible, "moving");
     expect(bands[0].band).toBeUndefined();
     expect(bands[1].band?.sigma).toBeGreaterThan(0);
-    const plot = plotGeometry(bands, visible, 300, 128, false);
+    const plot = plotGeometry(bands.flatMap(point => point.value === undefined ? [] : [{ ...point, value: point.value }]), 300, 128, false);
     expect(plot.bands.every(line => line.path.startsWith("M") && line.path.endsWith(`H${plot.right}`))).toBe(true);
     expect(plot.bands[0].path.startsWith(`M${plot.right - 16},`)).toBe(true);
   });

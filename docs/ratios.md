@@ -370,7 +370,7 @@ se ejecuta con Playwright MCP compartido. Ver `docs/manual-regression.md`.
 
 ### Histórico diario del Monitor
 
-En **Ratios → Monitor**, pulsá **Histórico** en la fila del par.
+En **Ratios → Monitor**, hacé clic en la fila del par o pulsá **Histórico** con el teclado.
 El gráfico aparece a la derecha de la tabla o debajo si el Monitor es angosto.
 El selector **Rango** abre en **3 meses** y admite **1, 6, 12 meses** o
 un intervalo de fechas de hasta 12 meses. Al pasar a otra fila se mantienen
@@ -384,8 +384,9 @@ el rango y el tipo de bandas mientras el panel está abierto.
 - Cada día usa los cierres de la misma rueda para los instrumentos del par,
   incluida C cuando corresponde. El cálculo respeta la fórmula, el divisor de C
   y el formato de la fila. La rueda en curso queda fuera de las estadísticas.
-  Los días hábiles sin algún cierre se muestran como huecos. La disponibilidad
-  de las series depende del broker.
+  El eje horizontal espacia por igual los cierres coincidentes. Los fines de
+  semana, los feriados y las fechas sin cierres coincidentes quedan fuera de la
+  línea. La disponibilidad de las series depende del broker.
 
 ## Widget del dashboard
 

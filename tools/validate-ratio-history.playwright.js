@@ -8,6 +8,9 @@ async page => {
   const monitor = page.getByRole('region', { name: 'Operaciones de ratios' });
   const panel = monitor.locator('.ct-ratio-history');
   const rowButton = name => monitor.getByRole('button', { name: 'Histórico diario de ' + name, exact: true });
+  const row = name => monitor.locator('.ro-monitor-table tbody tr').filter({
+    has: page.getByRole('button', { name: 'Histórico diario de ' + name, exact: true }),
+  });
   const graph = name => panel.getByRole('img', { name: 'Gráfico diario de ' + name, exact: true });
   await page.getByRole('button', { name: 'RATIOS · CHUCHOTRIZ', exact: true }).click();
   await widget.getByText('MEP AL30', { exact: true }).click();
@@ -17,7 +20,8 @@ async page => {
   await page.locator('.DirectAccessBar').getByRole('link', { name: 'Ratios', exact: true }).click();
   await page.waitForURL(url => url.searchParams.get('chuchotriz') === 'ratios');
   await rowButton('MEP AL30').waitFor();
-  assert(!await panel.count() && !(await requests()).length, 'An unselected Monitor uses no daily history');
+  await row('MEP AL30').getByRole('button', { name: 'Mover par MEP AL30', exact: true }).click();
+  assert(!await panel.count() && !(await requests()).length, 'Using the row handle does not select or fetch history');
   await rowButton('MEP AL30').press('Enter');
   const mep = graph('MEP AL30');
   await mep.waitFor();
@@ -31,6 +35,12 @@ async page => {
   assert(await range.inputValue() === '3' && await bands.inputValue() === 'static', 'The initial period is three months with static bands');
   assert(await rowButton('MEP AL30').getAttribute('aria-pressed') === 'true', 'Keyboard selection highlights the row');
   assert(JSON.stringify((await requests()).map(call => call.id)) === JSON.stringify(['AL30-2','AL30D-2']), 'Only the exact selected legs are queried');
+  const line = await mep.locator('.ct-ratio-history-line').getAttribute('d');
+  const positions = [...line.matchAll(/[ML]([^,]+),/g)].map(([, x]) => Number(x));
+  const step = positions[1] - positions[0];
+  assert(positions.length > 10 && line.split('M').length === 2 &&
+    positions.slice(1).every((x, index) => Math.abs(x - positions[index] - step) < .001),
+  'The ratio line connects all closes with equal spacing and no weekend or missing-date cuts');
   const style = await mep.locator('path[data-sigma]').evaluateAll(lines => lines.map(line => {
     const css = getComputedStyle(line);
     return { sigma: Number(line.dataset.sigma), stroke: css.stroke, dash: css.strokeDasharray, fill: css.fill };
@@ -48,8 +58,10 @@ async page => {
   const point = panel.locator('.ct-ratio-history-point time'), latestDay = await point.getAttribute('datetime');
   await mep.press('ArrowLeft');
   assert(await point.getAttribute('datetime') < latestDay, 'Keyboard cursor inspects prior closes');
-  await rowButton('CCL AL30').click();
+  await row('CCL AL30').locator('.ro-ratio').click();
   await graph('CCL AL30').waitFor();
+  assert(await rowButton('CCL AL30').getAttribute('aria-pressed') === 'true' &&
+    await rowButton('MEP AL30').getAttribute('aria-pressed') === 'false', 'Clicking a quote cell switches the chart and selected row');
   assert(await range.inputValue() === '3' && await bands.inputValue() === 'moving', 'Changing the row keeps the chosen period and band mode');
   assert(JSON.stringify((await requests()).map(call => call.id)) === JSON.stringify(['AL30-2','AL30D-2','AL30C-2']), 'The shared AL30 request is reused across rows');
   await range.selectOption('6');
@@ -59,7 +71,7 @@ async page => {
   await range.selectOption('custom');
   const until = panel.getByLabel('Hasta'), since = panel.getByLabel('Desde');
   const end = await until.getAttribute('max');
-  const start = new Date(Date.parse(end) - 24 * 86400000).toISOString().slice(0, 10);
+  const start = new Date(Date.parse(end) - 20 * 86400000).toISOString().slice(0, 10);
   await since.fill(start); await until.fill(end);
   await panel.getByRole('button', { name: 'Aplicar', exact: true }).click();
   await graph('CCL AL30').waitFor();
@@ -124,8 +136,9 @@ async page => {
   await panel.getByRole('button', { name: 'Cerrar histórico de Ratios' }).click();
   assert(!await panel.count() && await rowButton('PESOS - 7D/PESOS - 1D').evaluate(node => document.activeElement === node),
     'Closing history restores table width and focus to the selected row');
-  await rowButton('MEP AL30').click();
+  await row('MEP AL30').getByText('MEP AL30', { exact: true }).click();
   await graph('MEP AL30').waitFor();
+  assert(await rowButton('MEP AL30').getAttribute('aria-pressed') === 'true', 'Clicking a row opens the chart from the closed state');
   await monitor.getByRole('button', { name: /^3 · Operaciones abiertas/ }).click();
   assert(!await panel.count(), 'The daily chart exists only in the Monitor step');
   await monitor.getByRole('button', { name: '1 · Monitor', exact: true }).click();
