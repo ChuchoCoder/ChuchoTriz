@@ -6,11 +6,11 @@ async page => {
   await page.getByRole('button', { name: 'RATIOS · CHUCHOTRIZ', exact: true }).click();
   await page.locator('.ct-ratios tbody tr').first().waitFor();
   const checks = [], assert = (ok, message) => { if (!ok) throw Error(message); checks.push(message); };
-  const original = page.url();
   const theme = await page.locator('html').getAttribute('data-theme');
   const config = () => page.evaluate(() => JSON.stringify(window.mainStore.dashboardStore.currentDashboard.layout.map(w => w.settings)));
   const before = await config();
   const open = async (link, comparison, hasC = false) => {
+    const original = page.url();
     const href = await link.getAttribute('href');
     const target = new URL(href, original);
     assert(target.origin === new URL(original).origin && target.pathname.startsWith('/security/'), 'Chart link stays on the loopback security fixture');
