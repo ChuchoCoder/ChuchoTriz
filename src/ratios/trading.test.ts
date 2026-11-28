@@ -319,7 +319,7 @@ it("allows a future only as the optional C leg and values and closes it in contr
   o.legs = [o.legs[0], o.legs[1], { instrument: c, side: -1, quantity: 4, entry: 2, factor: 1000, step: 1, ddmm: 0, exits: [] }];
   const quotes = { A: { last: 100 }, B: { last: 50 }, [c.id]: { last: 1.9 } };
   expect(operationPnl(o, quotes)[0].gross).toBeCloseTo(400);
-  expect(() => validateOperation({ ...o, reference: { ...o.reference!, entry: 2.1 } })).toThrow(/contrato/);
+  expect(() => validateOperation({ ...o, reference: { ...o.reference!, entry: 2.1 } })).toThrow(/instrumento de la pata C/);
   expect(() => partialCloseQuantities(o, 0, 2)).toThrow(/lote/);
   expect(partialCloseQuantities(o, 2, 1)).toEqual([25, 50, 1]);
   const partial = closeOperationByQuantity(o, 2, 1, [100, 50, 1.9], exitAt), close = recordedCloses(partial)[0];
@@ -330,6 +330,26 @@ it("allows a future only as the optional C leg and values and closes it in contr
   expect(isClosed(full)).toBe(true);
   expect(operationPnl(full, {})[0].gross).toBeCloseTo(250);
   expect(reviseRecordedClose(full, recordedCloses(full)[0].key, null)).toEqual(partial);
+});
+
+it("records the two supported dollar-linked letters as nominal C legs", () => {
+  for (const [symbol, settlement, side] of [["D29E7", "2", 1], ["D15E7 (CI)", "1", -1]] as const) {
+    const c = { ...instrument(symbol), settlement, cfi: "DYXTXR", amountFactor: .01 };
+    expect(canTradeReference(c)).toBe(true);
+    expect(canTradeReference({ ...c, symbol: "D31M7" })).toBe(false);
+    expect(canTradeReference({ ...c, monitorOnly: true })).toBe(false);
+    expect(dollarFuturePesoLeg(instrument("A"), instrument("B", "USD"), c)).toBeUndefined();
+    const o = operation();
+    o.reference = { instrument: c, entry: 160000, divisor: 100 };
+    o.legs = [o.legs[0], o.legs[1], { instrument: c, side, quantity: 200, entry: 160000, factor: .01, step: 1, ddmm: 0, exits: [] }];
+    validateOperation(o);
+
+    const partial = closeOperationIndependently(o, [0, 0, 100], [0, 0, 162000], exitAt);
+    expect(remaining(partial.legs[2]!)).toBe(100);
+    expect(closeMetrics(partial, recordedCloses(partial)[0]).priceC).toBe(162000);
+    expect(operationPnl(partial, { A: { last: 100 }, B: { last: 50 }, [c.id]: { last: 162000, amountFactor: .01 } })[0].gross)
+      .toBeCloseTo(side * 4000);
+  }
 });
 
 it("identifies the peso leg for DLR and keeps reversed spreads in pesos per dollar", () => {

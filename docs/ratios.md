@@ -105,6 +105,14 @@ columna Referencia C muestra el precio por nominal y la brecha usa
 `((A/B) / (C/100) − 1) × 100`. La diferencia absoluta y la variación diaria
 usan la misma escala. La opción se guarda por fila y viene desmarcada.
 
+**D29E7** y **D15E7**, en contado inmediato o 24 h, también se pueden
+registrar como **tercera pata**. Al abrir la operación, activá esa opción,
+elegí **Long C** o **Short C** e ingresá los nominales y el precio ejecutado.
+El factor monetario, el lote y los DDMM se completan con los datos del catálogo
+y los valores predeterminados de Ratios cuando están disponibles. La brecha
+aplica el divisor guardado al precio ingresado. El resultado monetario de C
+usa el precio original, los nominales y el factor monetario.
+
 ## Dólar oficial y brecha contra MEP
 
 El selector encuentra **DLR/SPOT** al buscar **Dólar oficial**, **Dólar USA** o

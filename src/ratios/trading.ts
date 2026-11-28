@@ -54,10 +54,15 @@ export const DEFAULT_WATCH_PAIRS = [ ["AL30", "AL30D"], ["AL30", "AL30C"], ["AL3
   ["AL30", "AL30D", "DLR/SPOT"], ["AL30", "AL30C", "DLR/SPOT"] ] as const;
 export const isRateInstrument = (i: Pick<TradingInstrument, "cfi">) => i.cfi === "RPXXXX";
 export const isMonitorOnly = (i: TradingInstrument) => isRateInstrument(i) || i.monitorOnly === true || i.id === "rx_DDF_DLR_SPOT";
-export const canTradeReference = (i: TradingInstrument) => i.market === "rx" && i.settlement === "Futuro" &&
+const isTradableReferenceFuture = (i: TradingInstrument) => i.market === "rx" && i.settlement === "Futuro" &&
   i.quantityUnit === "contratos" && (i.cfi === "FXXXSX" || i.cfi === "FXXXXX") && i.id !== "rx_DDF_DLR_SPOT";
+export function canTradeReference(i: TradingInstrument) {
+  return isTradableReferenceFuture(i) || (!isMonitorOnly(i) && i.market === "bm" && i.currency === "ARS" &&
+    i.cfi === "DYXTXR" && i.quantityUnit === "nominales" && /^[12]$/.test(i.settlement) &&
+    /^D(?:29|15)E7(?: CI)?$/.test(tickerKey(i.symbol)));
+}
 export function dollarFuturePesoLeg(a?: TradingInstrument, b?: TradingInstrument, c?: TradingInstrument): 0 | 1 | undefined {
-  if (!c || !canTradeReference(c) || c.currency !== "ARS" || !/^DLR\//i.test(c.symbol)) return;
+  if (!c || !isTradableReferenceFuture(c) || c.currency !== "ARS" || !/^DLR\//i.test(c.symbol)) return;
   if (a?.currency === "ARS" && (b?.currency === "USD" || b?.currency === "EXT")) return 0;
   if (b?.currency === "ARS" && (a?.currency === "USD" || a?.currency === "EXT")) return 1;
 }
@@ -140,19 +145,19 @@ export function validateOperation(o: RatioOperation): void {
   if (!text(o?.id) || !date(o.openedAt) || Date.parse(o.openedAt) > Date.now() || ![1, -1].includes(o.direction) || !rate(o.commission) || !positive(o.fx) ||
     o.targetRatio !== null && !positive(o.targetRatio) || !Array.isArray(o.legs) || ![2, 3].includes(o.legs.length) ||
     new Set(o.legs.map(l => l?.instrument?.id)).size !== o.legs.length) throw Error("Operación de ratio inválida.");
-  const reference = o.reference, future = o.legs[2];
+  const reference = o.reference, legC = o.legs[2];
   if (reference !== undefined && (!validInstrument(reference?.instrument) || !positive(reference.entry) ||
     reference.divisor !== undefined && reference.divisor !== 100 ||
     reference.invertPair !== undefined && reference.invertPair !== true ||
     reference.goal !== undefined && (!positive(reference.goal?.value) || !["above", "below"].includes(reference.goal.comparison)))) {
     throw Error("Revisá el precio y el objetivo de la referencia C.");
   }
-  if (o.legs.length === 3 && (!validInstrument(future?.instrument) || !canTradeReference(future.instrument) ||
-    future.instrument.id !== reference?.instrument.id || future.entry !== reference.entry ||
-    future.instrument.currency !== reference.instrument.currency)) throw Error("Revisá el contrato de la pata C.");
+  if (o.legs.length === 3 && (!validInstrument(legC?.instrument) || !canTradeReference(legC.instrument) ||
+    legC.instrument.id !== reference?.instrument.id || legC.entry !== reference.entry ||
+    legC.instrument.currency !== reference.instrument.currency)) throw Error("Revisá el instrumento de la pata C.");
   const closeTimes = new Map<string, string>();
   const closeReferences = new Set<string>();
-  const contractCloses = new Set<string>();
+  const tradedReferenceCloses = new Set<string>();
   o.legs.forEach((l, index) => {
     if (validInstrument(l?.instrument) && index < 2 && isMonitorOnly(l.instrument)) throw Error("Las tasas TNA y referencias sólo se monitorean en A y B.");
     if (!validInstrument(l?.instrument) || (index === 2 ? ![1, -1].includes(l.side) : l.side !== (index === 0 ? o.direction : -o.direction)) || !quantity(l.quantity) || !quantity(l.step) || l.quantity % l.step !== 0 ||
@@ -165,7 +170,7 @@ export function validateOperation(o: RatioOperation): void {
         if (!text(e.closeId) || closeIds.has(e.closeId) || (closeTimes.get(e.closeId) ?? e.at) !== e.at) throw Error("Los cierres registrados son inválidos.");
         closeIds.add(e.closeId);
         closeTimes.set(e.closeId, e.at);
-        if (index === 2) contractCloses.add(e.closeId);
+        if (index === 2) tradedReferenceCloses.add(e.closeId);
       }
       if (e.referencePrice !== undefined) {
         if (!reference || index === 2 || !e.closeId || closeReferences.has(e.closeId) || !positive(e.referencePrice)) {
@@ -177,7 +182,7 @@ export function validateOperation(o: RatioOperation): void {
     }
     if (closedQuantity(l) > l.quantity) throw Error("La cantidad total no puede ser menor que la cantidad ya cerrada.");
   });
-  if ([...closeReferences].some(id => contractCloses.has(id))) throw Error("El cierre tiene dos precios para C.");
+  if ([...closeReferences].some(id => tradedReferenceCloses.has(id))) throw Error("El cierre tiene dos precios para C.");
 }
 export function correctOperation(previous: RatioOperation, next: RatioOperation): RatioOperation {
   if (isClosed(previous) || next.id !== previous.id) throw Error("Sólo se puede editar una operación abierta.");
@@ -190,7 +195,7 @@ export function correctOperation(previous: RatioOperation, next: RatioOperation)
   }
   const result: RatioOperation = { ...next, legs: next.legs.map((l, i) => ({ ...l, exits: structuredClone(previous.legs[i]?.exits ?? []) })) as TradingLegs };
   validateOperation(result);
-  preservePairedFutureCloses(previous, result);
+  preservePairedCloses(previous, result);
   return result;
 }
 export function closeOperation(o: RatioOperation, fraction: number, prices: number[], at: string, referencePrice?: number): RatioOperation {
@@ -253,7 +258,7 @@ function recordClose(o: RatioOperation, quantities: number[], prices: number[], 
   }) as TradingLegs;
   const result = { ...o, legs };
   validateOperation(result);
-  preservePairedFutureCloses(o, result);
+  preservePairedCloses(o, result);
   return result;
 }
 
@@ -283,7 +288,7 @@ export function recordedCloses(o: RatioOperation): RecordedClose[] {
   });
 }
 
-function unpairedFutureCloses(o: RatioOperation) {
+function unpairedClosesWithThirdLeg(o: RatioOperation) {
   const invalid: string[] = [];
   if (!o.legs[2]) return invalid;
   let openA = o.legs[0].quantity, openB = o.legs[1].quantity;
@@ -298,10 +303,10 @@ function unpairedFutureCloses(o: RatioOperation) {
   return invalid;
 }
 
-function preservePairedFutureCloses(previous: RatioOperation, next: RatioOperation) {
-  const invalid = unpairedFutureCloses(next);
+function preservePairedCloses(previous: RatioOperation, next: RatioOperation) {
+  const invalid = unpairedClosesWithThirdLeg(next);
   if (!invalid.length) return;
-  const existing = new Set(unpairedFutureCloses(previous));
+  const existing = new Set(unpairedClosesWithThirdLeg(previous));
   if (invalid.some(key => !existing.has(key))) {
     throw Error("Registrá A y B juntas si ambas tenían saldo en la fecha del cierre. Revisá los cierres posteriores.");
   }
@@ -344,7 +349,7 @@ export function reviseRecordedClose(o: RatioOperation, key: string, corrections:
   }
   const result = { ...o, legs };
   validateOperation(result);
-  preservePairedFutureCloses(o, result);
+  preservePairedCloses(o, result);
   return result;
 }
 

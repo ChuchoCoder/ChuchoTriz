@@ -30,6 +30,7 @@ async page => {
         ...[1, 7].map(days => ({ ...make(`bm_MERV_PESOS_${days}D`, 'RPXXXX', 'ARS', days === 1 ? 18.8 : 20.5), symbolStr: `PESOS - ${days}D`, settlementType: null }))];
       instruments.push({ ...make('rx_DDF_DLR_SPOT', 'MRIXXX', 'ARS', 1572.5), marketId: 'rx', settlementType: null });
       instruments.push({ ...make('rx_DDF_DLR_DIC26', 'FXXXXX', 'ARS', 160000), symbolStr: 'DLR/DIC26', marketId: 'rx', settlementType: null });
+      instruments.push(make('D29E7', 'DYXTXR', 'ARS', 158000, .01), make('D15E7', 'DYXTXR', 'ARS', 157500, .01));
       next.securityStore.securities = instruments;
       const original = next.securityStore.getSecurity;
       next.securityStore.getSecurity = async id => instruments.find(i => i.id === id) || original(id);
@@ -1132,6 +1133,42 @@ async page => {
   await history.getByText('Brecha de cierre · 2,50%', { exact: true }).waitFor();
   assert((await page.locator('.ro-detail-ratio').innerText()).includes('0,00% → 2,50%'), 'The reversed spread remains normalized in closed history and detail');
   checks.push('The inverse DLR pair preserves A/B order and uses the peso numerator across monitor, entry, goal and exit');
+
+  for (const [ticker, side, value, color, nominal, price] of [
+    ['D29E7', 'Long', '1', 'buy', '120', '158100'],
+    ['D15E7', 'Short', '-1', 'sell', '350', '157550'],
+  ]) {
+    await click(button('1 · Monitor'));
+    await choose('Instrumento A', 'AL30'); await choose('Instrumento B', 'AL30D');
+    await label('Agregar referencia C').check();
+    await choose('Referencia C · ej. DLR/SPOT', ticker);
+    await label('Dividir Referencia C por 100').check();
+    await click(button('Agregar par'));
+    const monitor = page.locator('.ro-monitor-table tr').filter({ hasText: `MEP AL30 vs (${ticker} ÷ 100)` });
+    await click(monitor.getByRole('button', { name: 'Abrir operación', exact: true }));
+    await label('Fecha/hora de apertura · Argentina').fill('2026-01-02T11:00');
+    await label('Precio de entrada A').fill('80000'); await label('Precio de entrada B').fill('50');
+    await label('Registrar C como tercera pata').check();
+    assert(await label('Sentido C').inputValue() === '' && await label('Factor monetario C').inputValue() === '0.01' &&
+      await label('Lote mínimo C').inputValue() === '1' && await label('DDMM C (%)').inputValue() === '0.001',
+      'The letter starts with native nominal units and an explicit side selection');
+    await label('Sentido C').selectOption(value);
+    await label('Nominales C').fill(nominal);
+    await label('Precio ejecutado C').fill(price);
+    assert(await referenceSide.innerText() === `${side} C`, 'The chosen side is reflected in the opening header');
+    await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
+    const letter = (await book()).operations.at(-1);
+    assert(letter.legs[2].instrument.symbol === ticker && letter.legs[2].side === Number(value) &&
+      letter.legs[2].instrument.quantityUnit === 'nominales' && letter.legs[2].quantity === Number(nominal) &&
+      letter.legs[2].entry === Number(price) && letter.reference.entry === Number(price) &&
+      letter.legs[2].factor === .01 && letter.reference.divisor === 100, 'The same executed price feeds the position and the scaled reference');
+    const row = page.locator(`.ro-operations-table tr[data-row-id="${letter.id}"]`);
+    const chip = row.locator(`.ro-reference-position .ro-chip.${color}`);
+    await chip.getByText(ticker, { exact: true }).waitFor();
+    await chip.getByText(side, { exact: true }).waitFor();
+    await spotDetail.locator(`.ro-reference-position .ro-chip.${color}`).getByText(ticker, { exact: true }).waitFor();
+  }
+  checks.push('D29E7 and D15E7 record manually chosen Long and Short positions in nominal units and show their chips next to A and B');
 
   await futureRow.getByRole('button', { name: 'Detalle', exact: true }).click();
   await page.setViewportSize({ width: 320, height: 950 });
