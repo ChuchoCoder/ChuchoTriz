@@ -48,6 +48,7 @@ function referenceDraft(instrument: TradingInstrument, saved?: OperationReferenc
   };
 }
 const dateInput = (iso = new Date().toISOString()) => new Date(iso).toLocaleString("sv-SE", { timeZone: "America/Argentina/Buenos_Aires" }).slice(0, 16).replace(" ", "T");
+const openedAtLabel = (iso: string) => new Date(iso).toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hourCycle: "h23" });
 const emptyDraft = (): Draft => ({ pa: "", pb: "", qa: "100", fa: "", fb: "", sa: "1", sb: "1", ddmma: "", ddmmb: "", commission: "0", target: "", at: dateInput(), direction: 1, sourceA: "last", sourceB: "last" });
 const input = (n?: number) => n === undefined ? "" : formatOptionInput(n);
 const comparisonSymbol = (comparison: ReturnType<typeof goalComparison>) => comparison === "above" ? "≥" : "≤";
@@ -140,7 +141,10 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const [edit, setEdit] = useState<{ id: string; snapshot: string }>();
   const [deleted, setDeleted] = useState<{ scope: string; op: RatioOperation; index: number }>();
   const [removeRequest, setRemoveRequest] = useState<{ scope: string; operation: RatioOperation }>();
+  const [removalFocus, setRemovalFocus] = useState<{ scope: string; target: "undo" | "issue" }>();
   const removeDialog = useRef<HTMLDialogElement>(null);
+  const undoRemovalButton = useRef<HTMLButtonElement>(null);
+  const issueMessage = useRef<HTMLParagraphElement>(null);
   const removeDialogTitle = useId();
   const [closePriceDraft, setClosePriceDraft] = useState<ClosePriceDraft>();
   const [closeDraft, setCloseDraft] = useState<CloseDraft>();
@@ -203,6 +207,14 @@ export default function RatioOperations({ active }: { active: boolean }) {
     if (operationToRemove && dialog && !dialog.open) dialog.showModal();
   }, [operationToRemove]);
   useEffect(() => {
+    if (!removalFocus) return;
+    if (ready && view === "operations" && removalFocus.scope === scope) {
+      const control = removalFocus.target === "undo" ? undoRemovalButton.current : issueMessage.current;
+      control?.focus();
+    }
+    setRemovalFocus(undefined);
+  }, [ready, removalFocus, scope, view]);
+  useEffect(() => {
     if (monitorSort && monitorSort.column !== "pair" && !showMonitor(monitorSort.column)) changeGridSort("watch");
     if (operationsSort && !["pair", "status"].includes(operationsSort.column) && !showOperation(operationsSort.column)) changeGridSort("operations");
   });
@@ -210,7 +222,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   useEffect(() => {
     gridSortVersion.current.watch++; gridSortVersion.current.operations++;
     setMonitorSort(undefined); setOperationsSort(undefined); setPnlCurrency("ARS"); clearGridDrag();
-    setSession(undefined); setSelected(undefined); setEdit(undefined); setDeleted(undefined); setRemoveRequest(undefined); setDraft(emptyDraft()); setWatchA(undefined); setWatchB(undefined); setWatchC(undefined); setCompare(false); setFocusReference(false);
+    setSession(undefined); setSelected(undefined); setEdit(undefined); setDeleted(undefined); setRemoveRequest(undefined); setRemovalFocus(undefined); setDraft(emptyDraft()); setWatchA(undefined); setWatchB(undefined); setWatchC(undefined); setCompare(false); setFocusReference(false);
     defaultsGeneration.current++; defaultsAttempt.current = undefined; setLoadingDefaults(false);
     setView("monitor"); setHistoryPairId(undefined); setIssue(""); setNotice(""); setPickerSession(n => n + 1);
     if (!active || !scope) return;
@@ -501,6 +513,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
       return { ...base, operations: base.operations.filter(p => p.id !== o.id) };
     });
     if (ok && scope) { setDeleted({ scope, op: o, index }); if (selected === o.id) setSelected(undefined); if (edit?.id === o.id) { setEdit(undefined); setDraft(emptyDraft()); } setNotice("Registro eliminado. Podés deshacer la eliminación."); }
+    return ok;
   }
   function requestRemoval(operation: RatioOperation) {
     if (!available || !scope) return;
@@ -510,6 +523,14 @@ export default function RatioOperations({ active }: { active: boolean }) {
   function dismissRemoval() {
     removeDialog.current?.close();
     setRemoveRequest(undefined);
+  }
+  async function confirmRemoval(operation: RatioOperation) {
+    if (!available || !scope) return;
+    dismissRemoval();
+    const removed = await remove(operation);
+    if (current.current.active && marketRef.current.context?.storageScope === scope) {
+      setRemovalFocus({ scope, target: removed ? "undo" : "issue" });
+    }
   }
   async function undo() {
     const d = deleted;
@@ -698,9 +719,9 @@ export default function RatioOperations({ active }: { active: boolean }) {
     <header className="ro-heading"><h2>Ratios · Long / Short</h2><small>Registro manual local por cuenta y sitio. No envía órdenes.</small></header>
     <nav className="ro-steps" aria-label="Pasos de ratios">{([["monitor", "Monitor"], ["opening", "Abrir operación de ratio"], ["operations", "Operaciones abiertas"]] as const).map(([key, label], i) =>
       <button key={key} type="button" aria-pressed={view === key} disabled={busy} onClick={() => { setView(key); setIssue(""); if (key === "operations" && !selected) setSelected(book.operations.find(o => all || !isClosed(o))?.id); }}>{i + 1} · {label}{key === "operations" ? ` (${ready ? book.operations.filter(o => !isClosed(o)).length : 0})` : ""}</button>)}</nav>
-    {currentIssue && <p className="ro-issue" role="alert">{currentIssue}</p>}
+    {currentIssue && <p ref={issueMessage} className="ro-issue" role="alert" tabIndex={-1}>{currentIssue}</p>}
     {!ready && !market.issue && !session?.error && <p role="status">Cargando el registro de la cuenta activa…</p>}
-    {notice && <div className="ro-notice" role="status">{notice}{deleted?.scope === scope && <button type="button" disabled={!available} onClick={() => void undo()}>Deshacer eliminación</button>}</div>}
+    {notice && <div className="ro-notice" role="status">{notice}{deleted?.scope === scope && <button ref={undoRemovalButton} type="button" disabled={!available} onClick={() => void undo()}>Deshacer eliminación</button>}</div>}
     {view === "monitor" && <div className="ro-monitor">
       <div className="ro-grid-tools"><GridColumnPicker label="Monitor" columns={monitorColumns} preferences={monitorPreferences} /><small>Arrastrá ⠿ para mover · con foco, usá ↑/↓</small><button type="button" className="ro-manual-order" disabled={!monitorSort} onClick={() => changeGridSort("watch")}>Orden manual</button></div>
       <div className={historyPair ? "ro-monitor-content--history" : undefined}>
@@ -851,7 +872,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
       {op && <aside className="ro-detail">
         <header className="ro-detail-heading">
           <h3 className={op.reference ? "ro-detail-position" : undefined}>{op.reference ? <OperationLegs operation={op} /> : `${op.legs[0].instrument.symbol}/${op.legs[1].instrument.symbol}`}</h3>
-          <small>{new Date(op.openedAt).toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hourCycle: "h23" })}</small>
+          <small>{openedAtLabel(op.openedAt)}</small>
           <div className="ro-detail-ratio" aria-label={op.reference ? "Brecha de la operación" : "Ratio de la operación"}>{operationSummary(op)}</div>
           {op.reference && <small>C de entrada · {numberLabel(op.reference.entry)}</small>}
         </header>
@@ -932,13 +953,12 @@ export default function RatioOperations({ active }: { active: boolean }) {
       aria-labelledby={removeDialogTitle} aria-describedby={`${removeDialogTitle}-description`}
       onCancel={event => { event.preventDefault(); dismissRemoval(); }}>
       <h3 id={removeDialogTitle}>¿Eliminar la operación abierta?</h3>
-      <p id={`${removeDialogTitle}-description`}>Se eliminará el registro local de {pairLabel(operationPair(operationToRemove))}. Podés deshacer la eliminación.</p>
+      <p id={`${removeDialogTitle}-description`}>
+        Se eliminará el registro local de {pairLabel(operationPair(operationToRemove))} del <time dateTime={operationToRemove.openedAt}>{openedAtLabel(operationToRemove.openedAt)}</time>. Podés deshacer la eliminación.
+      </p>
       <div className="ro-actions">
         <button type="button" onClick={dismissRemoval}>Cancelar</button>
-        <button type="button" className="ro-danger" disabled={!available} onClick={() => {
-          dismissRemoval();
-          void remove(operationToRemove);
-        }}>Eliminar operación</button>
+        <button type="button" className="ro-danger" disabled={!available} onClick={() => void confirmRemoval(operationToRemove)}>Eliminar operación</button>
       </div>
     </dialog>}
   </section>;

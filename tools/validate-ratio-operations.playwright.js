@@ -321,6 +321,7 @@ async page => {
   await removeOpen.press('Enter');
   await removeDialog.waitFor();
   assert(await focusIs(cancelRemove) && JSON.stringify(await book()) === JSON.stringify(saved), 'Open operation waits for confirmation with focus on Cancelar');
+  assert(await removeDialog.locator('time').getAttribute('datetime') === saved.operations[0].openedAt, 'Confirmation identifies the opening time of the selected record');
   await checkButtonColor(cancelRemove, 'focus');
   await checkButtonColor(confirmRemove);
   await page.keyboard.press('Escape');
@@ -331,10 +332,11 @@ async page => {
   await removeDialog.waitFor({ state: 'hidden' });
   assert(JSON.stringify(await book()) === JSON.stringify(saved), 'Cancelar leaves the saved record unchanged');
   await click(removeOpen);
-  await click(confirmRemove);
-  await button('Deshacer eliminación').waitFor();
+  await confirmRemove.press('Enter');
+  const undoRemoval = button('Deshacer eliminación');
+  await undoRemoval.and(page.locator(':focus')).waitFor();
   assert((await book()).operations.length === 0, 'Confirmed deletion');
-  await click(button('Deshacer eliminación')); await button('Editar').waitFor();
+  await undoRemoval.press('Enter'); await button('Editar').waitFor();
   assert((await book()).operations[0].id === id, 'Undo');
   const original = JSON.stringify((await book()).operations);
   await page.reload({ waitUntil: 'domcontentloaded' }); await page.getByRole('link', { name: 'Configuración' }).click(); await click(button('Ratios'));
@@ -1355,7 +1357,8 @@ async page => {
     await chrome.storage.local.set({ [key]: { ...value, revision: crypto.randomUUID() } });
   }, referenceOnly.id);
   await click(confirmRemove);
-  await page.getByText('La operación cambió. Revisala antes de eliminarla.', { exact: true }).waitFor();
+  await page.getByRole('alert').filter({ hasText: /^La operación cambió\. Revisala antes de eliminarla\.$/ })
+    .and(page.locator(':focus')).waitFor();
   assert((await book()).operations.find(o => o.id === referenceOnly.id)?.commission === .1,
     'Confirmation cannot delete an open record changed after the dialog appeared');
   checks.push('Confirmation rejects changes to a record made in another tab before deletion');
