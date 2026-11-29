@@ -60,8 +60,7 @@ export function useRatioMarket(active: boolean, ids: string[], loadedScope: stri
     const client = reader.current;
     if (!active || !client || !contextId || !loadedScope || current.current.context?.storageScope !== loadedScope || referenceKey === "[]") return;
     const ids: string[] = JSON.parse(referenceKey);
-    const cache = cachedFactors.current?.contextId === contextId ? cachedFactors.current.factors : noFactors;
-    let factors = Object.fromEntries(ids.filter(id => Object.hasOwn(cache, id)).map(id => [id, cache[id]]));
+    let factors = cachedFactors.current?.contextId === contextId ? cachedFactors.current.factors : noFactors;
     let pending = ids.filter(id => !Object.hasOwn(factors, id));
     if (!pending.length) return;
     const controller = new AbortController();

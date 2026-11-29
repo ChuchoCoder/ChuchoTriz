@@ -107,6 +107,8 @@ a 24 h, y DLR/SPOT tiene factor `1`. La brecha usa
 `((A/B) / (precio C × factor C) − 1) × 100`. La columna Referencia C, la
 diferencia absoluta, la variación diaria y los gráficos de brecha diarios e
 intradiarios usan esa misma conversión. Si no hay factor disponible, la brecha queda sin valor.
+Las filas anteriores recuperan el factor por ID de instrumento. Los registros de
+operaciones incorporan el factor recuperado en el siguiente guardado del registro.
 
 Los precios de apertura y cierre se ingresan tal como cotizan y se guardan en
 esa unidad. El factor de conversión de C es independiente del factor monetario

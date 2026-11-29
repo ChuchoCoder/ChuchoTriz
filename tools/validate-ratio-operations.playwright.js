@@ -1180,10 +1180,10 @@ async page => {
     assert(await page.getByRole('checkbox', { name: /dividir/i }).count() === 0, 'The C conversion requires no checkbox');
     await click(button('Agregar par'));
     const monitor = page.locator('.ro-monitor-table tr').filter({ hasText: `MEP AL30 vs ${ticker}` });
+    const setFactor = factor => page.evaluate(({ ticker, factor }) => {
+      window.mainStore.securityStore.securities.find(security => security.id === ticker).refData.factor = factor;
+    }, { ticker, factor });
     if (ticker === 'D29E7') {
-      const setFactor = factor => page.evaluate(factor => {
-        window.mainStore.securityStore.securities.find(security => security.id === 'D29E7').refData.factor = factor;
-      }, factor);
       await monitor.getByRole('cell', { name: '1.580,00', exact: true }).waitFor();
       await setFactor(.02);
       await monitor.getByRole('cell', { name: '3.160,00', exact: true }).waitFor();
@@ -1218,14 +1218,22 @@ async page => {
     await label('Precio ejecutado C').fill(price);
     const expected = ((1600 / (Number(price) * .01) - 1) * 100).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
     assert(await referencePanel.locator('output').innerText() === expected, 'Opening spread converts the raw letter price once');
+    const savedPriceFactor = ticker === 'D29E7' ? .02 : .01;
+    if (ticker === 'D29E7') {
+      await setFactor(savedPriceFactor);
+      const corrected = ((1600 / (Number(price) * savedPriceFactor) - 1) * 100).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
+      await wait(text => document.querySelector('.ro-entry-reference output')?.textContent === text, corrected);
+      checks.push('A catalog correction reaches the new opening without altering executed price');
+    }
     assert(await referenceSide.innerText() === `${side} C`, 'The chosen side is reflected in the opening header');
     await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
     const letter = (await book()).operations.at(-1);
     assert(letter.legs[2].instrument.symbol === ticker && letter.legs[2].side === Number(value) &&
       letter.legs[2].instrument.quantityUnit === 'nominales' && letter.legs[2].quantity === Number(nominal) &&
       letter.legs[2].entry === Number(price) && letter.reference.entry === Number(price) &&
-      letter.legs[2].factor === .01 && letter.reference.instrument.priceFactor === .01 && !Object.hasOwn(letter.reference, 'divisor'),
+      letter.legs[2].factor === .01 && letter.reference.instrument.priceFactor === savedPriceFactor && !Object.hasOwn(letter.reference, 'divisor'),
       'The raw execution and catalogue conversion factor are stored separately');
+    if (ticker === 'D29E7') await setFactor(.01);
     const row = page.locator(`.ro-operations-table tr[data-row-id="${letter.id}"]`);
     const chip = row.locator(`.ro-reference-position .ro-chip.${color}`);
     await chip.getByText(ticker, { exact: true }).waitFor();

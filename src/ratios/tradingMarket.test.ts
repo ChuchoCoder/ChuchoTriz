@@ -60,7 +60,9 @@ it("keeps factors already recovered when the selection changes and Matriz return
     if (method === "ratioContext") return { contextId: scope, storageScope: scope, connected: true };
     if (method === "ratioReferenceFactors") {
       calls.push((params as { ids: string[] }).ids);
-      return calls.length === 1 ? { D29E7: .01 } : { D15E7: .02 };
+      if (calls.length === 1) return { D29E7: .01 };
+      if (calls.length === 2) return { D15E7: .02 };
+      return { DLR: 1 };
     }
     return { contextId: scope, instruments: {} };
   });
@@ -68,6 +70,10 @@ it("keeps factors already recovered when the selection changes and Matriz return
   await act(async () => root.render(createElement(Probe, { references: ["D29E7", "D15E7"] })));
   expect(calls).toEqual([["D29E7"], ["D15E7"]]);
   expect(state.referenceFactors).toEqual({ D29E7: .01, D15E7: .02 });
+  await act(async () => root.render(createElement(Probe, { references: ["D15E7", "DLR"] })));
+  await act(async () => root.render(createElement(Probe, { references: ["D15E7", "D29E7", "DLR"] })));
+  expect(calls).toEqual([["D29E7"], ["D15E7"], ["DLR"]]);
+  expect(state.referenceFactors).toEqual({ D29E7: .01, D15E7: .02, DLR: 1 });
 });
 
 it("pauses unresolved factor retries while hidden and refreshes immediately on return", async () => {
