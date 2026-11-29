@@ -14,6 +14,26 @@ async page => {
   const click = async locator => { await finishAnimations(); await locator.click({ force: true }); };
   const wait = async (fn, arg = null) => page.waitForFunction(fn, arg, { polling: 100, timeout: 10000 });
   const book = () => page.evaluate(async () => Object.values(await chrome.storage.local.get(null)).find(v => [1, 2, 3, 4, 5].includes(v?.schema) && Array.isArray(v.operations)));
+  async function checkButtonColor(control, tone) {
+    const matches = await control.evaluate((element, expected) => {
+      const style = getComputedStyle(element);
+      const rgb = value => value.match(/\d+/g).slice(0, 3).map(Number);
+      const hue = ([r, g, b]) => expected === 'neutral' ? Math.max(r, g, b) - Math.min(r, g, b) < 40
+        : expected === 'green' ? g > r + 12 && g > b : r > g + 12 && r > b;
+      const luminance = channels => channels.map(value => value / 255).reduce((sum, value, i) =>
+        sum + [.2126, .7152, .0722][i] * (value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4), 0);
+      const contrast = (color1, color2) => {
+        const lightness = [luminance(rgb(color1)), luminance(rgb(color2))];
+        return (Math.max(...lightness) + .05) / (Math.min(...lightness) + .05);
+      };
+      if (expected === 'focus') return element.matches(':focus-visible') &&
+        contrast(style.outlineColor, getComputedStyle(element.closest('dialog')).backgroundColor) >= 3;
+      const background = rgb(style.backgroundColor), border = rgb(style.borderTopColor);
+      return contrast(style.backgroundColor, style.color) >= 4.5 &&
+        (!expected || element.getAttribute('aria-pressed') === 'true' && hue(background) && hue(border));
+    }, tone);
+    assert(matches, `The ${await control.innerText()} button has the expected ${tone || 'text'} color and contrast`);
+  }
   async function choose(name, value) {
     const control = label(name); await control.fill(value); await control.blur();
     await control.locator('..').locator('small[title]').waitFor({ state: 'visible', timeout: 10000 });
@@ -294,11 +314,34 @@ async page => {
   await button('Editar').waitFor();
   saved = await book(); assert(saved.operations.length === 1 && saved.operations[0].id === id && saved.operations[0].legs[0].exits.length === 1 && saved.operations[0].commission === .5, 'Edit keeps identity and close');
   checks.push('Open, partial close and edit same operation with retained history');
-  await click(button('Eliminar')); await button('Deshacer eliminación').waitFor(); assert((await book()).operations.length === 0, 'Delete'); await click(button('Deshacer eliminación')); await button('Editar').waitFor(); assert((await book()).operations[0].id === id, 'Undo');
+  const removeOpen = button('Eliminar');
+  const removeDialog = page.getByRole('alertdialog', { name: '¿Eliminar la operación abierta?', exact: true });
+  const cancelRemove = removeDialog.getByRole('button', { name: 'Cancelar', exact: true });
+  const confirmRemove = removeDialog.getByRole('button', { name: 'Eliminar operación', exact: true });
+  await removeOpen.press('Enter');
+  await removeDialog.waitFor();
+  assert(await focusIs(cancelRemove) && JSON.stringify(await book()) === JSON.stringify(saved), 'Open operation waits for confirmation with focus on Cancelar');
+  assert(await removeDialog.locator('time').getAttribute('datetime') === saved.operations[0].openedAt, 'Confirmation identifies the opening time of the selected record');
+  await checkButtonColor(cancelRemove, 'focus');
+  await checkButtonColor(confirmRemove);
+  await page.keyboard.press('Escape');
+  await removeDialog.waitFor({ state: 'hidden' });
+  assert(await focusIs(removeOpen) && JSON.stringify(await book()) === JSON.stringify(saved), 'Escape keeps the record and restores focus to Eliminar');
+  await click(removeOpen);
+  await click(cancelRemove);
+  await removeDialog.waitFor({ state: 'hidden' });
+  assert(JSON.stringify(await book()) === JSON.stringify(saved), 'Cancelar leaves the saved record unchanged');
+  await click(removeOpen);
+  await confirmRemove.press('Enter');
+  const undoRemoval = button('Deshacer eliminación');
+  await undoRemoval.and(page.locator(':focus')).waitFor();
+  assert((await book()).operations.length === 0, 'Confirmed deletion');
+  await undoRemoval.press('Enter'); await button('Editar').waitFor();
+  assert((await book()).operations[0].id === id, 'Undo');
   const original = JSON.stringify((await book()).operations);
   await page.reload({ waitUntil: 'domcontentloaded' }); await page.getByRole('link', { name: 'Configuración' }).click(); await click(button('Ratios'));
   await button('Abrir operación').first().waitFor(); assert(JSON.stringify((await book()).operations) === original, 'Reload preserves records');
-  checks.push('Delete/undo and reload persistence');
+  checks.push('An open operation confirms deletion, handles Escape and Cancelar, and the undone record survives reload');
   await page.evaluate(() => { mainStore.profileStore.activeAccount = 'OTHER-DEMO'; });
   await wait(() => document.querySelectorAll('.ro-table-wrap tbody tr').length === 10);
   assert(await page.locator('.ro-table-wrap tr').filter({ hasText: 'SPY/GGAL' }).count() === 0, 'Account isolation');
@@ -359,6 +402,7 @@ async page => {
   const lotRow = page.locator('.ro-operations-table tr').filter({ has:page.getByLabel('Par LOT10/GGAL',{exact:true}) }); await lotRow.waitFor();
   assert((await book()).operations.find(o=>o.legs[0].instrument.symbol==='LOT10')?.legs[0].quantity === 110, 'Native lot multiple submits and persists');
   await click(lotRow.getByRole('button',{name:'Eliminar',exact:true}));
+  await click(confirmRemove);
   await lotRow.waitFor({ state: 'hidden' });
   checks.push('Native lots greater than one accept and save valid multiples while rejecting nonmultiples');
   await button('1 · Monitor').click();
@@ -1017,15 +1061,19 @@ async page => {
   const referenceDirection = page.getByRole('group', { name: 'Posición de la pata C' });
   const cDirection = name => referenceDirection.getByRole('button', { name, exact: true });
   const selectedC = name => cDirection(name).getAttribute('aria-pressed');
+  await checkButtonColor(button('Long AL30 / Short AL30D'), 'green');
+  await checkButtonColor(cDirection('Sin pata C'), 'neutral');
   assert(await selectedC('Sin pata C') === 'true' && await label('Contratos C').count() === 0 &&
     (await referenceDirection.boundingBox()).y < (await referencePanel.boundingBox()).y,
     'C is initially a reference and its three position buttons are above the price');
   await click(cDirection('Long C'));
+  await checkButtonColor(cDirection('Long C'), 'green');
   assert(await selectedC('Long C') === 'true' && await selectedC('Sin pata C') === 'false', 'Long C selects the position in one action');
   await click(cDirection('Sin pata C'));
   assert(await selectedC('Sin pata C') === 'true' && await label('Contratos C').count() === 0 &&
     await label('Precio C al abrir').inputValue() === '1600', 'Returning to reference-only keeps its price');
   await click(cDirection('Short C'));
+  await checkButtonColor(cDirection('Short C'), 'red');
   assert(await selectedC('Short C') === 'true' && await selectedC('Long C') === 'false', 'Short C selects the opposite position');
   checks.push('Three exclusive C position buttons sit above the price and keep the reference quote when deselected');
   await referencePanel.getByText(/Factor monetario 1000 · Lote mínimo 1 · Multiplicador/).waitFor();
@@ -1074,6 +1122,8 @@ async page => {
   const futureEdit = futureRow.getByRole('button', { name: 'Editar', exact: true });
   await click(futureEdit);
   await click(button('Long AL30D / Short AL30'));
+  await checkButtonColor(button('Long AL30D / Short AL30'), 'red');
+  checks.push('Selected A/B and C buttons use green for long, red for short and neutral gray for benchmark-only, with readable text');
   assert(await selectedC('Short C') === 'true', 'Reversing A/B keeps the saved C direction selected');
   await click(cDirection('Long C'));
   await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
@@ -1297,6 +1347,23 @@ async page => {
   assert(referenceOnly.legs.length === 2 && referenceOnly.reference.instrument.symbol === 'D29E7' && referenceOnly.reference.entry === 158000,
     'Saving Sin pata C records the benchmark with two operated legs');
   checks.push('Sin pata C saves only A/B legs and retains the original reference price');
+  const referenceOnlyRow = page.locator(`.ro-operations-table tr[data-row-id="${referenceOnly.id}"]`);
+  await click(referenceOnlyRow.getByRole('button', { name: 'Eliminar', exact: true }));
+  await removeDialog.waitFor();
+  await page.evaluate(async id => {
+    const values = await chrome.storage.local.get(null);
+    const [key, value] = Object.entries(values).find(([, stored]) => stored?.operations?.some(o => o.id === id));
+    value.operations.find(o => o.id === id).commission = .1;
+    await chrome.storage.local.set({ [key]: { ...value, revision: crypto.randomUUID() } });
+  }, referenceOnly.id);
+  await click(confirmRemove);
+  await page.getByRole('alert').filter({
+    hasText: /^(La operación cambió\. Revisala antes de eliminarla\.|Otra pestaña actualizó este registro\. Revisá los datos actualizados antes de repetir el cambio\.)$/,
+  })
+    .and(page.locator(':focus')).waitFor();
+  assert((await book()).operations.find(o => o.id === referenceOnly.id)?.commission === .1,
+    'Confirmation cannot delete an open record changed after the dialog appeared');
+  checks.push('Confirmation rejects changes to a record made in another tab before deletion');
 
   return { checks, count: checks.length, productionBundle: true, syntheticOnly: true };
 }
