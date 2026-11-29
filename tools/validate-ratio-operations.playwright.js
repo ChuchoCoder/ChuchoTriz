@@ -29,7 +29,10 @@ async page => {
         ...['ALUA', 'TXAR', 'TGSU2', 'TGNO4'].map(id => make(id, 'ESXXXX', 'ARS', 100)),
         ...[1, 7].map(days => ({ ...make(`bm_MERV_PESOS_${days}D`, 'RPXXXX', 'ARS', days === 1 ? 18.8 : 20.5), symbolStr: `PESOS - ${days}D`, settlementType: null }))];
       instruments.push({ ...make('rx_DDF_DLR_SPOT', 'MRIXXX', 'ARS', 1572.5), marketId: 'rx', settlementType: null });
-      instruments.push({ ...make('rx_DDF_DLR_DIC26', 'FXXXXX', 'ARS', 160000), symbolStr: 'DLR/DIC26', marketId: 'rx', settlementType: null });
+      const future = make('rx_DDF_DLR_DIC26', 'FXXXXX', 'ARS', 160000, .01);
+      instruments.push({ ...future, symbolStr: 'DLR/DIC26', marketId: 'rx', settlementType: null,
+        refData: { ...future.refData, contractMultiplier: 1000 } });
+      instruments.push(make('D29E7', 'DYXTXR', 'ARS', 158000, .01), make('D15E7', 'DYXTXR', 'ARS', 157500, .01));
       next.securityStore.securities = instruments;
       const original = next.securityStore.getSecurity;
       next.securityStore.getSecurity = async id => instruments.find(i => i.id === id) || original(id);
@@ -997,6 +1000,14 @@ async page => {
   await label('Dividir Referencia C por 100').check();
   await click(button('Agregar par'));
   const futureComparison = page.locator('.ro-monitor-table tr').filter({ hasText: 'MEP AL30 vs (DLR/DIC26 ÷ 100)' });
+  await futureComparison.waitFor();
+  await page.evaluate(async () => {
+    const values = await chrome.storage.local.get(null);
+    const [key, value] = Object.entries(values).find(([, value]) => value?.watch?.some(pair => pair.c?.symbol === 'DLR/DIC26'));
+    const c = value.watch.find(pair => pair.c?.symbol === 'DLR/DIC26').c;
+    delete c.amountFactor; delete c.contractMultiplier; delete c.quantityStep;
+    await chrome.storage.local.set({ [key]: { ...value, revision: crypto.randomUUID() } });
+  });
   await click(futureComparison.getByRole('button', { name: 'Abrir operación', exact: true }));
   await label('Fecha/hora de apertura · Argentina').fill('2026-01-02T11:00');
   await label('Precio de entrada A').fill('80000'); await label('Precio de entrada B').fill('50');
@@ -1007,14 +1018,39 @@ async page => {
   assert((await referenceSide.innerText()).includes('Short C') && await referenceSide.evaluate(el => el.classList.contains('sell')) &&
     (await label('Registrar C como tercera pata').boundingBox()).y < (await label('Precio C al abrir').boundingBox()).y &&
     await label('Sentido C').count() === 0, 'The opening header shows a red Short C badge and the toggle above the inputs');
+  await referencePanel.getByText(/Factor monetario 10 · Lote mínimo 1 · Multiplicador/).waitFor();
+  assert(await label('Contratos C').inputValue() === '' && await label('Factor monetario C').count() === 0 && await label('Lote mínimo C').count() === 0,
+    'A saved future recovers its native units and starts blank below one lot');
+  await label('Cantidad A').fill('2150');
+  assert(await label('Contratos C').inputValue() === '1' && await referencePanel.getByText(/Remanente estimado USD 75,00/).isVisible(),
+    'USD 1,075 suggests one USD 1,000 contract and shows the residual');
   await label('Contratos C').fill('2');
-  await label('Factor monetario C').fill('10'); await label('DDMM C (%)').fill('0');
+  await label('Cantidad A').fill('100');
+  assert(await label('Contratos C').inputValue() === '2', 'Changing A/B leaves a manually recorded quantity alone');
+  await label('DDMM C (%)').fill('0');
   await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
   const future = (await book()).operations.at(-1);
   assert(future.legs.length === 3 && future.legs[2].side === -1 && future.legs[2].entry === 160000 && future.reference.divisor === 100 && future.reference.goal.comparison === 'above' &&
     (await page.locator('.ro-detail-ratio').innerText()).includes('0,00%'), 'Third leg retains its raw entry price and the divisor applies to the spread only');
   const futureRow = page.locator(`.ro-operations-table tr[data-row-id="${future.id}"]`);
   const futureReference = futureRow.locator('.ro-reference-position');
+  await page.evaluate(async id => {
+    const values = await chrome.storage.local.get(null);
+    const [key, value] = Object.entries(values).find(([, value]) => value?.operations?.some(o => o.id === id));
+    const operation = value.operations.find(o => o.id === id);
+    const leg = operation.legs[2];
+    leg.factor = 5;
+    leg.ddmm = .003;
+    for (const instrument of [leg.instrument, operation.reference.instrument]) {
+      delete instrument.amountFactor;
+      delete instrument.contractMultiplier;
+      delete instrument.quantityStep;
+    }
+    await chrome.storage.local.set({ [key]: { ...value, revision: crypto.randomUUID() } });
+  }, future.id);
+  await spotDetail.getByText('DDMM 0.003%', { exact: true }).waitFor();
+  await wait(() => document.querySelector('[aria-label^="Usar Último para el cierre C:"]')?.disabled === false);
+  assert(!(await factorPnl.innerText()).includes('—'), 'An older manual C factor still produces a pending P&L with live quotes');
   for (const summary of [futureRow.locator('.ro-position-summary'), spotDetail.locator('.ro-position-summary')]) {
     assert(await summary.evaluate(el => {
       const [a,b,c] = [...el.querySelectorAll('.ro-chip')];
@@ -1031,8 +1067,8 @@ async page => {
     'Reversing A/B updates the opening header to a green Long C badge');
   await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
   const reversedFuture = await reviewRecord(future.id);
-  assert(reversedFuture.legs[2].side === 1 && reversedFuture.reference.goal.comparison === 'below',
-    'Reversing A/B saves the inferred C side and the new exit goal condition');
+  assert(reversedFuture.legs[2].side === 1 && reversedFuture.reference.goal.comparison === 'below' && reversedFuture.legs[2].factor === 5,
+    'Reversing A/B saves the inferred C side and exit goal condition while preserving the legacy monetary factor');
   await futureReference.locator('.ro-chip.buy').getByText('Long', { exact: true }).waitFor();
   await click(futureEdit);
   await click(button('Long AL30 / Short AL30D'));
@@ -1116,7 +1152,7 @@ async page => {
   await click(button('Long AL30 / Short AL30D'));
   await label('Precio de entrada A').fill('50'); await label('Precio de entrada B').fill('80000');
   await label('Precio C al abrir').fill('160000');
-  await label('Contratos C').fill('2'); await label('Factor monetario C').fill('10'); await label('DDMM C (%)').fill('0');
+  await label('Contratos C').fill('2'); await label('DDMM C (%)').fill('0');
   await label('Objetivo de brecha para el desarme (%)').fill('0.5');
   assert((await referenceSide.innerText()).includes('Short C') &&
     (await spreadCondition.innerText()).includes('Brecha ≥ objetivo') &&
@@ -1132,6 +1168,44 @@ async page => {
   await history.getByText('Brecha de cierre · 2,50%', { exact: true }).waitFor();
   assert((await page.locator('.ro-detail-ratio').innerText()).includes('0,00% → 2,50%'), 'The reversed spread remains normalized in closed history and detail');
   checks.push('The inverse DLR pair preserves A/B order and uses the peso numerator across monitor, entry, goal and exit');
+
+  for (const [ticker, side, value, color, nominal, price] of [
+    ['D29E7', 'Long', '1', 'buy', '120', '158100'],
+    ['D15E7', 'Short', '-1', 'sell', '350', '157550'],
+  ]) {
+    await click(button('1 · Monitor'));
+    await choose('Instrumento A', 'AL30'); await choose('Instrumento B', 'AL30D');
+    await label('Agregar referencia C').check();
+    await choose('Referencia C · ej. DLR/SPOT', ticker);
+    await label('Dividir Referencia C por 100').check();
+    await click(button('Agregar par'));
+    const monitor = page.locator('.ro-monitor-table tr').filter({ hasText: `MEP AL30 vs (${ticker} ÷ 100)` });
+    await click(monitor.getByRole('button', { name: 'Abrir operación', exact: true }));
+    await label('Fecha/hora de apertura · Argentina').fill('2026-01-02T11:00');
+    await label('Precio de entrada A').fill('80000'); await label('Precio de entrada B').fill('50');
+    await label('Registrar C como tercera pata').check();
+    assert(await label('Sentido C').inputValue() === '' && await label('Factor monetario C').count() === 0 &&
+      await label('Lote mínimo C').count() === 0 && await label('DDMM C (%)').inputValue() === '0.001' &&
+      await referencePanel.getByText('Factor monetario 0,01 · Lote mínimo 1', { exact: true }).isVisible(),
+      'The letter starts with native nominal units and an explicit side selection');
+    assert(await label('Nominales C').inputValue() === '50', 'USD 50 of the dollar leg suggests 50 USD-linked nominals');
+    await label('Sentido C').selectOption(value);
+    await label('Nominales C').fill(nominal);
+    await label('Precio ejecutado C').fill(price);
+    assert(await referenceSide.innerText() === `${side} C`, 'The chosen side is reflected in the opening header');
+    await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
+    const letter = (await book()).operations.at(-1);
+    assert(letter.legs[2].instrument.symbol === ticker && letter.legs[2].side === Number(value) &&
+      letter.legs[2].instrument.quantityUnit === 'nominales' && letter.legs[2].quantity === Number(nominal) &&
+      letter.legs[2].entry === Number(price) && letter.reference.entry === Number(price) &&
+      letter.legs[2].factor === .01 && letter.reference.divisor === 100, 'The same executed price feeds the position and the scaled reference');
+    const row = page.locator(`.ro-operations-table tr[data-row-id="${letter.id}"]`);
+    const chip = row.locator(`.ro-reference-position .ro-chip.${color}`);
+    await chip.getByText(ticker, { exact: true }).waitFor();
+    await chip.getByText(side, { exact: true }).waitFor();
+    await spotDetail.locator(`.ro-reference-position .ro-chip.${color}`).getByText(ticker, { exact: true }).waitFor();
+  }
+  checks.push('D29E7 and D15E7 record manually chosen Long and Short positions in nominal units and show their chips next to A and B');
 
   await futureRow.getByRole('button', { name: 'Detalle', exact: true }).click();
   await page.setViewportSize({ width: 320, height: 950 });

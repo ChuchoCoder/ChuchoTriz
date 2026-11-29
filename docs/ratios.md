@@ -87,8 +87,13 @@ permite incluir la posición localmente. Para un futuro DLR y un par en
 pesos y dólares, comprar la pata en pesos deduce **Short C** y venderla deduce
 **Long C**. Para otros futuros o pares, elegí el sentido de C. Al editar una posición anterior,
 se conserva el sentido registrado de C mientras se mantenga el sentido A/B.
-Ingresá los contratos, el lote, el factor monetario y los DDMM. El factor
-multiplica el resultado en la moneda del contrato. En el cierre podés marcar
+Para DLR y un par en pesos y dólares, Ratios sugiere la cantidad de contratos
+a partir del monto de la pata en dólares y el multiplicador del futuro. Usa
+el factor monetario y el lote publicados por Matriz, redondea hacia abajo al
+lote y muestra el remanente estimado. Podés corregir la cantidad para
+registrar lo ejecutado. Para otros futuros o pares, ingresá la cantidad
+ejecutada. El formulario pide los DDMM y los datos que falten
+en el catálogo. En el cierre podés marcar
 **Ingresar cantidades por pata**
 para registrar las cantidades ejecutadas y cerrar C por separado si corresponde.
 Si A y B tenían saldo en la fecha elegida, se registran juntas para conservar
@@ -104,6 +109,16 @@ widget también podés activar la opción al editar una fila existente. La
 columna Referencia C muestra el precio por nominal y la brecha usa
 `((A/B) / (C/100) − 1) × 100`. La diferencia absoluta y la variación diaria
 usan la misma escala. La opción se guarda por fila y viene desmarcada.
+
+**D29E7** y **D15E7**, en contado inmediato o 24 h, también se pueden
+registrar como **tercera pata**. Al abrir la operación, activá esa opción y
+elegí **Long C** o **Short C**. Con un par en pesos y dólares, se sugieren los
+nominales según el monto de la pata en dólares, a USD 1 de valor nominal
+por unidad y redondeado al lote. Podés editar esa cantidad. Ingresá el precio ejecutado.
+El factor monetario, el lote y los DDMM se completan con los datos del catálogo
+y los valores predeterminados de Ratios cuando están disponibles. La brecha
+aplica el divisor guardado al precio ingresado. El resultado monetario de C
+usa el precio original, los nominales y el factor monetario.
 
 ## Dólar oficial y brecha contra MEP
 

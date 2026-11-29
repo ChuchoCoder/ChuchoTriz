@@ -29,7 +29,6 @@
         cfi: "MRIXXX", quantityUnit: "unidades", monitorOnly: true };
     }
     if (!s || s.isProduct || s.isPortfolio || !text(s.id) || !text(s.symbolStr || s.symbol, 100) || !text(s.marketId) || !text(s.currency)) return;
-    // A3 futures have no settlementType. References use the quoted price, not contract notional.
     if (s.marketId === "rx" && ["FXXXSX", "FXXXXX"].includes(s.cfiCode)) {
       return { id: s.id, symbol: s.symbolStr || s.symbol, market: "rx", currency: s.currency, settlement: "Futuro",
         cfi: s.cfiCode, quantityUnit: "contratos", monitorOnly: true };
@@ -44,6 +43,17 @@
     const quantityStep = derivative ? 1 : spot && Number.isSafeInteger(ref.roundLot) && ref.roundLot > 0 ? ref.roundLot : undefined;
     return { id: s.id, symbol: s.symbolStr || s.symbol, market: s.marketId, currency: s.currency, settlement: rate ? "TNA" : s.settlementType,
       cfi, amountFactor: positive(amountFactor) ? amountFactor : undefined, quantityStep, quantityUnit: derivative ? "contratos" : spot ? "nominales" : "unidades" };
+  }
+  function searchableInstrument(s) {
+    const instrument = descriptor(s);
+    // Catalogue units seed new positions. Raw quotes keep the saved monetary factor usable for historical positions.
+    if (instrument?.market !== "rx" || instrument.settlement !== "Futuro") return instrument;
+    const ref = s.refData || {};
+    const contractMultiplier = [ref.contractMultiplier, ref.ContractMultiplier].find(positive);
+    const priceFactor = [ref.totalAmountFactor, ref.priceConvertionFactor, ref.PriceConvertionFactor, ref.factor].find(positive);
+    const amountFactor = contractMultiplier * priceFactor;
+    const quantityStep = [ref.roundLot, ref.minLotSize].find(lot => Number.isSafeInteger(lot) && lot > 0);
+    return { ...instrument, contractMultiplier, quantityStep, amountFactor: positive(amountFactor) ? amountFactor : undefined };
   }
   const active = op => channels.has(op.channel) && !retired.has(op.id) && Date.now() <= op.deadline;
   function current(op) {
@@ -192,7 +202,7 @@
       if (m.method === "ratioSearch") {
         check(typeof p.query === "string" && p.query.length <= 60, "Búsqueda de instrumento inválida.");
         const query = key(p.query).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-        const result = query ? c.ss.securities.map(descriptor).filter(s => s && (key(s.symbol).normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(query) || s.id === "rx_DDF_DLR_SPOT" && "DOLAR OFICIAL DOLAR USA DLR/SPOT".includes(query)))
+        const result = query ? c.ss.securities.map(searchableInstrument).filter(s => s && (key(s.symbol).normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(query) || s.id === "rx_DDF_DLR_SPOT" && "DOLAR OFICIAL DOLAR USA DLR/SPOT".includes(query)))
           .sort((a, b) => Number(key(b.symbol) === query) - Number(key(a.symbol) === query) || a.symbol.localeCompare(b.symbol) || a.id.localeCompare(b.id)).slice(0, 60) : [];
         current(op); reply({ result }); return;
       }
