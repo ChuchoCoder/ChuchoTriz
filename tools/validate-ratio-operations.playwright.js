@@ -869,7 +869,8 @@ async page => {
     'Historical dates prevent prefilling or copying present-market prices');
   await label('Precio de entrada A').fill('80000'); await label('Precio de entrada B').fill('50');
   const entryC = label('Precio C al abrir');
-  assert(await entryC.inputValue() === '' && await label('Registrar C como tercera pata').count() === 0, 'Spot C requires an explicit quote and is a benchmark');
+  assert(await entryC.inputValue() === '' && await page.getByRole('group', { name: 'Posición de la pata C' }).count() === 0,
+    'Spot C requires an explicit quote and is a benchmark');
   await click(button('Abrir operación'));
   assert(await entryC.isVisible(), 'Entry with a missing C is blocked');
   const referencePanel = page.getByRole('region', { name: /^Referencia C/ });
@@ -1013,11 +1014,20 @@ async page => {
   await label('Precio de entrada A').fill('80000'); await label('Precio de entrada B').fill('50');
   await label('Precio C al abrir').fill('1600');
   await label('Objetivo de brecha para el desarme (%)').fill('0.5');
-  await label('Registrar C como tercera pata').check();
-  const referenceSide = referencePanel.getByRole('heading').locator('.ro-reference-side');
-  assert((await referenceSide.innerText()).includes('Short C') && await referenceSide.evaluate(el => el.classList.contains('sell')) &&
-    (await label('Registrar C como tercera pata').boundingBox()).y < (await label('Precio C al abrir').boundingBox()).y &&
-    await label('Sentido C').count() === 0, 'The opening header shows a red Short C badge and the toggle above the inputs');
+  const referenceDirection = page.getByRole('group', { name: 'Posición de la pata C' });
+  const cDirection = name => referenceDirection.getByRole('button', { name, exact: true });
+  const selectedC = name => cDirection(name).getAttribute('aria-pressed');
+  assert(await selectedC('Sin pata C') === 'true' && await label('Contratos C').count() === 0 &&
+    (await referenceDirection.boundingBox()).y < (await referencePanel.boundingBox()).y,
+    'C is initially a reference and its three position buttons are above the price');
+  await click(cDirection('Long C'));
+  assert(await selectedC('Long C') === 'true' && await selectedC('Sin pata C') === 'false', 'Long C selects the position in one action');
+  await click(cDirection('Sin pata C'));
+  assert(await selectedC('Sin pata C') === 'true' && await label('Contratos C').count() === 0 &&
+    await label('Precio C al abrir').inputValue() === '1600', 'Returning to reference-only keeps its price');
+  await click(cDirection('Short C'));
+  assert(await selectedC('Short C') === 'true' && await selectedC('Long C') === 'false', 'Short C selects the opposite position');
+  checks.push('Three exclusive C position buttons sit above the price and keep the reference quote when deselected');
   await referencePanel.getByText(/Factor monetario 1000 · Lote mínimo 1 · Multiplicador/).waitFor();
   assert(await label('Contratos C').inputValue() === '' && await label('Factor monetario C').count() === 0 && await label('Lote mínimo C').count() === 0 &&
     await referencePanel.getByText(/Por debajo del lote mínimo de C · Remanente estimado USD 50,00/).isVisible(),
@@ -1064,17 +1074,19 @@ async page => {
   const futureEdit = futureRow.getByRole('button', { name: 'Editar', exact: true });
   await click(futureEdit);
   await click(button('Long AL30D / Short AL30'));
-  assert((await referenceSide.innerText()).includes('Long C') && await referenceSide.evaluate(el => el.classList.contains('buy')),
-    'Reversing A/B updates the opening header to a green Long C badge');
+  assert(await selectedC('Short C') === 'true', 'Reversing A/B keeps the saved C direction selected');
+  await click(cDirection('Long C'));
   await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
   const reversedFuture = await reviewRecord(future.id);
   assert(reversedFuture.legs[2].side === 1 && reversedFuture.reference.goal.comparison === 'below' && reversedFuture.legs[2].factor === 5,
-    'Reversing A/B saves the inferred C side and exit goal condition while preserving the legacy monetary factor');
+    'An explicit C direction is saved with the A/B exit goal and the legacy monetary factor');
   await futureReference.locator('.ro-chip.buy').getByText('Long', { exact: true }).waitFor();
   await click(futureEdit);
   await click(button('Long AL30 / Short AL30D'));
+  assert(await selectedC('Long C') === 'true', 'Changing A/B again leaves the explicit Long C selected');
+  await click(cDirection('Short C'));
   await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
-  assert((await reviewRecord(future.id)).legs[2].side === -1, 'Changing back to Long A saves Short C again');
+  assert((await reviewRecord(future.id)).legs[2].side === -1, 'An explicit edit saves Short C again');
   await label('Fecha/hora del cierre · Argentina').fill('2026-01-05T11:00');
   await label('Precio cierre A').fill('80000'); await label('Precio cierre B').fill('50'); await label('Precio cierre C').fill('1580');
   await label('Cantidad cierre C').fill('1');
@@ -1127,13 +1139,14 @@ async page => {
   }, future.id);
   await futureReference.locator('.ro-chip.buy').getByText('Long', { exact: true }).waitFor();
   await click(futureEdit);
-  assert(await referencePanel.getByText('Sentido de C guardado', { exact: true }).isVisible() && (await referenceSide.innerText()).includes('Long C'),
-    'Older non-inferred sides are identified in the editor');
+  assert(await selectedC('Long C') === 'true' &&
+    (await Promise.all(['Long C', 'Sin pata C', 'Short C'].map(name => cDirection(name).isDisabled()))).every(Boolean),
+    'The recorded C direction is selected and locked when editing a partially closed operation');
   await label('Comisión %').fill('0.1');
   await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
   assert((await reviewRecord(future.id)).legs[2].side === 1, 'Editing costs preserves an older executed C side');
   await reviewWaitHistory(future.id, [[50, 10, 10], [50, 10, 10], [1, 1]]);
-  checks.push('A historical future derives its side from A/B, preserves the conversion factor and partial exits, and preserves legacy sides in unrelated edits');
+  checks.push('A historical future preserves its selected C direction, conversion factor and partial exits during unrelated edits');
 
   await click(button('1 · Monitor'));
   await choose('Instrumento A', 'AL30D'); await choose('Instrumento B', 'AL30');
@@ -1144,17 +1157,16 @@ async page => {
   await reversedMonitor.getByText(/brecha \(B\/A/).waitFor();
   await click(reversedMonitor.getByRole('button', { name: 'Abrir operación', exact: true }));
   await label('Fecha/hora de apertura · Argentina').fill('2026-01-02T11:00');
-  await label('Registrar C como tercera pata').check();
+  await click(cDirection('Short C'));
   await choose('Instrumento A', 'BMA');
-  await label('Sentido C').waitFor({ state: 'visible' });
-  assert(await label('Sentido C').inputValue() === '', 'Two peso legs require an explicit C side');
+  assert(await selectedC('Short C') === 'true', 'Changing A to a peso instrument keeps the selected C direction');
   await choose('Instrumento A', 'AL30D');
   await click(button('Long AL30 / Short AL30D'));
   await label('Precio de entrada A').fill('50'); await label('Precio de entrada B').fill('80000');
   await label('Precio C al abrir').fill('1600');
   await label('Contratos C').fill('2'); await label('DDMM C (%)').fill('0');
   await label('Objetivo de brecha para el desarme (%)').fill('0.5');
-  assert((await referenceSide.innerText()).includes('Short C') &&
+  assert(await selectedC('Short C') === 'true' &&
     (await spreadCondition.innerText()).includes('Brecha ≥ objetivo') &&
     (await referencePanel.locator('output').innerText()) === '0,00%', 'A reversed DLR pair keeps the same economic spread, goal and C side');
   await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
@@ -1194,18 +1206,34 @@ async page => {
     await click(monitor.getByRole('button', { name: 'Abrir operación', exact: true }));
     await label('Fecha/hora de apertura · Argentina').fill('2026-01-02T11:00');
     await label('Precio de entrada A').fill('80000'); await label('Precio de entrada B').fill('50');
-    await label('Registrar C como tercera pata').check();
-    assert(await label('Sentido C').inputValue() === '' && await label('Factor monetario C').count() === 0 &&
+    assert(await selectedC('Sin pata C') === 'true' && await label('Nominales C').count() === 0, 'Letters start as reference-only');
+    await click(cDirection(`${side} C`));
+    assert(await selectedC(`${side} C`) === 'true' && await label('Factor monetario C').count() === 0 &&
       await label('Lote mínimo C').count() === 0 && await label('DDMM C (%)').inputValue() === '0.001' &&
       await referencePanel.getByText('Factor monetario 0,01 · Lote mínimo 1', { exact: true }).isVisible(),
       'The letter starts with native nominal units and an explicit side selection');
     assert(await label('Nominales C').inputValue() === '50', 'USD 50 of the dollar leg suggests 50 USD-linked nominals');
-    await label('Sentido C').selectOption(value);
-    await label('Nominales C').fill(nominal);
+    const nominalControl = label('Nominales C'), priceControl = label('Precio ejecutado C');
+    const quantityBelowPrice = async () => {
+      const [priceBox, nominalBox] = await Promise.all([priceControl.boundingBox(), nominalControl.boundingBox()]);
+      return nominalBox.y >= priceBox.y + priceBox.height && Math.abs(nominalBox.x - priceBox.x) < 1;
+    };
+    assert(await quantityBelowPrice(), 'Nominal quantity is directly under the price at desktop width');
+    await nominalControl.fill(nominal);
     if (ticker === 'D29E7') {
+      await page.setViewportSize({ width: 1024, height: 950 });
+      const [directionBox, cardBox, costsBox] = await Promise.all([
+        referenceDirection.boundingBox(), referencePanel.boundingBox(), page.locator('.ro-entry-costs').boundingBox(),
+      ]);
+      assert(directionBox.y + directionBox.height <= cardBox.y && Math.abs(directionBox.x - cardBox.x) < 1 &&
+        Math.abs(costsBox.y - cardBox.y) < 1 && await quantityBelowPrice(),
+        'The button group stays above the reference and the cards align at 1024 px');
       await page.setViewportSize({ width: 420, height: 950 });
       await page.keyboard.press('Tab');
-      const fields = [label('Sentido C'), label('Nominales C'), button('Usar cantidad sugerida')];
+      assert((await referenceDirection.boundingBox()).y < (await referencePanel.boundingBox()).y,
+        'The position buttons stay above the C card at 420 px');
+      assert(await quantityBelowPrice(), 'Nominal quantity is directly under the price at 420 px');
+      const fields = [cDirection('Long C'), cDirection('Sin pata C'), cDirection('Short C'), priceControl, nominalControl, button('Usar cantidad sugerida')];
       for (const field of fields) {
         await field.focus();
         assert(await field.evaluate(el => {
@@ -1215,7 +1243,7 @@ async page => {
       }
       await page.setViewportSize({ width: 1440, height: 1000 });
     }
-    await label('Precio ejecutado C').fill(price);
+    await priceControl.fill(price);
     const expected = ((1600 / (Number(price) * .01) - 1) * 100).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
     assert(await referencePanel.locator('output').innerText() === expected, 'Opening spread converts the raw letter price once');
     const savedPriceFactor = ticker === 'D29E7' ? .02 : .01;
@@ -1225,7 +1253,7 @@ async page => {
       await wait(text => document.querySelector('.ro-entry-reference output')?.textContent === text, corrected);
       checks.push('A catalog correction reaches the new opening without altering executed price');
     }
-    assert(await referenceSide.innerText() === `${side} C`, 'The chosen side is reflected in the opening header');
+    assert(await selectedC(`${side} C`) === 'true', 'The chosen side stays selected through price and quantity edits');
     await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
     const letter = (await book()).operations.at(-1);
     assert(letter.legs[2].instrument.symbol === ticker && letter.legs[2].side === Number(value) &&
@@ -1252,6 +1280,23 @@ async page => {
   await page.keyboard.press('ArrowRight');
   await wait(() => document.querySelector('.ro-detail-position').scrollLeft > 0);
   checks.push('At 320 px the operation chips stay on one line and C is reachable by scrolling the detail header with the keyboard');
+
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await click(button('1 · Monitor'));
+  const letterComparison = page.locator('.ro-monitor-table tr').filter({ hasText: 'MEP AL30 vs D29E7' });
+  await click(letterComparison.getByRole('button', { name: 'Abrir operación', exact: true }));
+  await label('Fecha/hora de apertura · Argentina').fill('2026-01-02T11:00');
+  await label('Precio de entrada A').fill('80000'); await label('Precio de entrada B').fill('50');
+  await click(cDirection('Long C'));
+  await label('Precio ejecutado C').fill('158000');
+  await click(cDirection('Sin pata C'));
+  assert(await selectedC('Sin pata C') === 'true' && await label('Nominales C').count() === 0 &&
+    await label('Precio C al abrir').inputValue() === '158000', 'Removing the position leaves the letter reference available');
+  await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
+  const referenceOnly = (await book()).operations.at(-1);
+  assert(referenceOnly.legs.length === 2 && referenceOnly.reference.instrument.symbol === 'D29E7' && referenceOnly.reference.entry === 158000,
+    'Saving Sin pata C records the benchmark with two operated legs');
+  checks.push('Sin pata C saves only A/B legs and retains the original reference price');
 
   return { checks, count: checks.length, productionBundle: true, syntheticOnly: true };
 }
