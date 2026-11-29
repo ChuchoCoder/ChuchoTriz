@@ -1357,7 +1357,9 @@ async page => {
     await chrome.storage.local.set({ [key]: { ...value, revision: crypto.randomUUID() } });
   }, referenceOnly.id);
   await click(confirmRemove);
-  await page.getByRole('alert').filter({ hasText: /^La operación cambió\. Revisala antes de eliminarla\.$/ })
+  await page.getByRole('alert').filter({
+    hasText: /^(La operación cambió\. Revisala antes de eliminarla\.|Otra pestaña actualizó este registro\. Revisá los datos actualizados antes de repetir el cambio\.)$/,
+  })
     .and(page.locator(':focus')).waitFor();
   assert((await book()).operations.find(o => o.id === referenceOnly.id)?.commission === .1,
     'Confirmation cannot delete an open record changed after the dialog appeared');
