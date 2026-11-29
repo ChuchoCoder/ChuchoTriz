@@ -91,6 +91,10 @@ test('reads saved C factors by exact catalog ID without subscribing to prices', 
   const search = (await f.request('ratioSearch', { contextId, query: 'D29E7' })).result[0];
   assert.equal(search.priceFactor, .01);
   assert.equal(search.amountFactor, 1);
+  const quote = (await f.quotes([d29.id])).result.instruments[d29.id];
+  assert.equal(quote.priceFactor, .01);
+  assert.equal(quote.amountFactor, 1);
+  assert.equal(quote.last, 100);
 
   const future = { ...note, id: 'DLR', symbolStr: 'DLR/DIC26', cfiCode: 'FXXXXX', marketId: 'rx', settlementType: null,
     refData: { factor: 1, priceConvertionFactor: .01, contractMultiplier: 1000, roundLot: 1 } };

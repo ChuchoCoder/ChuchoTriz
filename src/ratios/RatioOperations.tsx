@@ -6,7 +6,7 @@ import { RatioChartLink } from "./RatioChart";
 import { RatioHistory } from "./RatioHistory";
 import { IntradayChartButton } from "./IntradayChart";
 import { GridActionIcon, GridColumnPicker, GridRowHandle, GridSortHeader, monitorColumns, operationColumns, useGridColumns, nextGridSort, reorderGridRows, sortGridRows, type GridSort, type GridValue } from "./RatioGrid";
-import { calculateRatio, currencyLabel, defaultRatioFormat, numberLabel, pairKey, pairLabel, ratioLabel, missingPriceFactor, ratioTimeLabel, ratioUpdatedAt, referenceCFormula, referenceCQuote, tradeLabel } from "./model";
+import { calculateRatio, currencyLabel, currentPriceFactor, defaultRatioFormat, missingPriceFactor, numberLabel, pairKey, pairLabel, ratioLabel, ratioTimeLabel, ratioUpdatedAt, referenceCFormula, referenceCQuote, tradeLabel } from "./model";
 import { formatOptionInput } from "../optionsSimulator/format";
 import { OptionQuoteValue } from "../optionsSimulator/OptionQuoteValue";
 import { numeric } from "../optionsSimulator/model";
@@ -96,9 +96,10 @@ const positiveInput = (value: string) => {
   const number = Number(value);
   return number > 0 && Number.isFinite(number);
 };
-function resolveReferenceFactor<T extends TradingInstrument | undefined>(instrument: T, factors: Record<string, number>): T {
-  const factor = instrument && Object.hasOwn(factors, instrument.id) ? factors[instrument.id] : undefined;
-  return instrument && instrument.priceFactor === undefined && factor !== undefined ? { ...instrument, priceFactor: factor } : instrument;
+function resolveReferenceFactor<T extends TradingInstrument | undefined>(instrument: T, factors: Record<string, number>, quote?: TradingQuote): T {
+  if (!instrument) return instrument;
+  const factor = currentPriceFactor(instrument, quote) ?? (Object.hasOwn(factors, instrument.id) ? factors[instrument.id] : undefined);
+  return factor === instrument.priceFactor ? instrument : { ...instrument, priceFactor: factor };
 }
 function resolveOperationFactor(operation: RatioOperation, factors: Record<string, number>): RatioOperation {
   const reference = operation.reference;
@@ -154,14 +155,16 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const book = session?.book ?? emptyBook();
   const ids = [...book.watch.flatMap(p => [p.a.id, p.b.id, ...(p.c ? [p.c.id] : [])]), ...book.operations.filter(o => !isClosed(o)).flatMap(o => [...o.legs.map(l => l.instrument.id), ...(o.reference && !o.legs[2] ? [o.reference.instrument.id] : [])]),
     ...(draft.a ? [draft.a.id] : []), ...(draft.b ? [draft.b.id] : []), ...(draft.reference ? [draft.reference.instrument.id] : [])];
-  const legacyReferenceIds = [...book.watch.map(pair => pair.c), ...book.operations.map(operation => operation.reference?.instrument)]
-    .flatMap(instrument => instrument && instrument.priceFactor === undefined ? [instrument.id] : []);
+  const legacyReferenceIds = useMemo(() =>
+    [...book.watch.map(pair => pair.c), ...book.operations.map(operation => operation.reference?.instrument)]
+      .flatMap(instrument => instrument && instrument.priceFactor === undefined ? [instrument.id] : []),
+    [book.watch, book.operations]);
   const market = useRatioMarket(active, ids, session?.scope, legacyReferenceIds), scope = market.context?.storageScope;
-  const factors = market.referenceFactors;
+  const factors = market.referenceFactors, quotes = market.quotes;
   const watch = useMemo(() => book.watch.map(pair => {
-    const c = resolveReferenceFactor(pair.c, factors);
+    const c = resolveReferenceFactor(pair.c, factors, pair.c && quotes[pair.c.id]);
     return c === pair.c ? pair : { ...pair, c };
-  }), [book.watch, factors]);
+  }), [book.watch, factors, quotes]);
   const resolvedOperations = useMemo(() => new Map(book.operations.map(operation => [operation.id, resolveOperationFactor(operation, factors)])), [book.operations, factors]);
   const closedMetrics = useMemo(() => new Map([...resolvedOperations.values()].filter(isClosed).map(o => [o.id, lastPairedCloseMetrics(o)])), [resolvedOperations]);
   const marketRef = useRef(market); marketRef.current = market;
@@ -173,7 +176,6 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const op = ready ? book.operations.find(o => o.id === selected) : undefined;
   const edited = ready && edit ? book.operations.find(o => o.id === edit.id) : undefined;
   const partiallyClosed = !!edited?.legs.some(l => l.exits.length);
-  const quotes = market.quotes;
   const closePriceKey = useMemo(() => {
     if (!op) return "";
     return JSON.stringify(op.reference ? [scope, op] : [scope, op.id, op.direction, op.legs.map(leg => [leg.instrument.id, leg.factor])]);

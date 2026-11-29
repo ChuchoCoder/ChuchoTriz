@@ -119,8 +119,8 @@ nominales según el monto de la pata en dólares, a USD 1 de valor nominal
 por unidad y redondeado al lote. Podés editar esa cantidad. Ingresá el precio ejecutado.
 El factor monetario, el lote y los DDMM se completan con los datos del catálogo
 y los valores predeterminados de Ratios cuando están disponibles. La brecha
-aplica el divisor guardado al precio ingresado. El resultado monetario de C
-usa el precio original, los nominales y el factor monetario.
+multiplica el precio ingresado por el factor de conversión de Matriz. El resultado
+monetario de C usa el precio original, los nominales y el factor monetario.
 
 ## Dólar oficial y brecha contra MEP
 
@@ -150,7 +150,7 @@ ficticios, MEP de 1.600 y oficial de 1.572,50 da **1,75%**; si ambos son 1.600,
 da **0,00%**. En el widget, **Número** muestra `(A / B) / C`.
 
 En las filas con Referencia C, el ratio agrega la diferencia absoluta
-`|A / B − C|` entre paréntesis, en la unidad de cotización de C y con dos
+`|A / B − C convertido|` entre paréntesis, en la unidad del precio convertido y con dos
 decimales. El porcentaje conserva su signo: por ejemplo **+6,50% (104,45)**
 o **-6,50% (104,45)**; el número entre paréntesis nunca lleva signo. En el
 widget se respeta el formato elegido: **Número** puede mostrar
@@ -167,14 +167,15 @@ sólo esa variación. Los datos se actualizan con las cotizaciones de Matriz y l
 selección queda guardada al recargar.
 
 Desde **Configuración → Ratios → Monitor**, pulsá **Abrir operación** en la fila
-con C. La apertura conserva los instrumentos y el divisor seleccionados.
+con C. La apertura conserva los instrumentos seleccionados y usa el factor de
+conversión de la referencia.
 Ingresá **Precio C al abrir** con la cotización de la fecha y hora de apertura.
 Para una operación del momento, podés copiar **Usar último C**. Al copiar una
 cotización en un minuto posterior, la apertura toma la hora nueva y pide
 volver a elegir los precios de mercado copiados antes. Al elegir una fecha
 de apertura o cierre, se cargan los precios manualmente. Escribí siempre
 el precio original de C. La brecha de entrada usa los precios A y B registrados
-y el precio de C ingresado. Si hay referencia C, el único objetivo opcional es
+y el precio de C convertido con el factor de Matriz. Si hay referencia C, el único objetivo opcional es
 la **brecha para el desarme (%)**. En nuevas operaciones y al cambiar el objetivo
 o el sentido, el lado Long del numerador usa **mayor o igual (≥)** y el lado
 Short usa **menor o igual (≤)**. Para el futuro DLR, la brecha del Monitor y de
@@ -399,8 +400,8 @@ y el tipo de bandas activos quedan resaltados al pasar a otra fila.
 - **±1σ** se dibuja en verde con línea discontinua y **±2σ** en amarillo
   con línea punteada, con los colores del simulador de Opciones.
 - Cada día usa los cierres de la misma rueda para los instrumentos del par,
-  incluida C cuando corresponde. El cálculo respeta la fórmula, el divisor de C
-  y el formato de la fila. La rueda en curso queda fuera de las estadísticas.
+  incluida C cuando corresponde. El cálculo respeta la fórmula, el factor de
+  conversión de C y el formato de la fila. La rueda en curso queda fuera de las estadísticas.
   El eje horizontal espacia por igual los cierres coincidentes. Los fines de
   semana, los feriados y las fechas sin cierres coincidentes quedan fuera de la
   línea. La disponibilidad de las series depende del broker.

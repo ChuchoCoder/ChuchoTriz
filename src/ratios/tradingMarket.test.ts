@@ -53,3 +53,39 @@ it("retries unresolved saved C factors and clears them on an account switch", as
   await tick();
   expect(state.referenceFactors).toEqual({});
 });
+
+it("keeps factors already recovered when the selection changes and Matriz returns a partial result", async () => {
+  const calls: string[][] = [];
+  vi.mocked(MarketReader.prototype.call).mockImplementation(async (method, params) => {
+    if (method === "ratioContext") return { contextId: scope, storageScope: scope, connected: true };
+    if (method === "ratioReferenceFactors") {
+      calls.push((params as { ids: string[] }).ids);
+      return calls.length === 1 ? { D29E7: .01 } : { D15E7: .02 };
+    }
+    return { contextId: scope, instruments: {} };
+  });
+  await act(async () => root.render(createElement(Probe, { references: ["D29E7"] })));
+  await act(async () => root.render(createElement(Probe, { references: ["D29E7", "D15E7"] })));
+  expect(calls).toEqual([["D29E7"], ["D15E7"]]);
+  expect(state.referenceFactors).toEqual({ D29E7: .01, D15E7: .02 });
+});
+
+it("pauses unresolved factor retries while hidden and refreshes immediately on return", async () => {
+  let hidden = false, reads = 0;
+  vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+  vi.mocked(MarketReader.prototype.call).mockImplementation(async method => {
+    if (method === "ratioContext") return { contextId: scope, storageScope: scope, connected: true };
+    if (method === "ratioReferenceFactors") return ++reads === 1 ? {} : { D29E7: .01 };
+    return { contextId: scope, instruments: {} };
+  });
+  await act(async () => root.render(createElement(Probe, { references: ["D29E7"] })));
+  expect(reads).toBe(1);
+  hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await act(async () => vi.advanceTimersByTimeAsync(35_000));
+  expect(reads).toBe(1);
+  hidden = false;
+  await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+  expect(reads).toBe(2);
+  expect(state.referenceFactors).toEqual({ D29E7: .01 });
+});

@@ -51,6 +51,8 @@ it("uses the price per nominal for C without changing the shared quote or daily 
   expect(result.change).toBeCloseTo(calculateRatio(a, b, quote).change!);
   expect(referenceCQuote(quotes, { c: { ...c, priceFactor: 1 } })).toBe(quote);
   expect(referenceCQuote(quotes, { c: { ...c, priceFactor: .02 } })?.last).toBe(3145);
+  expect(referenceCQuote({ [c.id]: { ...quote, priceFactor: .02 } }, { c }))
+    .toMatchObject({ last: 3145, reference: 3130 });
   for (const priceFactor of [undefined, 0, NaN, Infinity, -1]) {
     expect(calculateRatio(a, b, referenceCQuote(quotes, { c: { ...c, priceFactor } })).ratio).toBeUndefined();
   }

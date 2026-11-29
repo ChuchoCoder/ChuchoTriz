@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MarketReader } from "../optionsSimulator/market";
 import { positionStorageSalt } from "../optionsSimulator/positionStorage";
 import type { DailyHistory, ReadDailyHistory } from "./dailyRatioHistory";
@@ -8,10 +8,12 @@ import type { TradingInstrument, TradingQuote } from "./trading";
 export interface RatioContext { contextId: string; storageScope: string; connected: boolean }
 const supportedHost = () => /^(?:.+\.)?xoms\.com\.ar$|^remarkets\.matriz\.com\.ar$|^127\.0\.0\.1$/.test(location.hostname);
 const noFactors: Record<string, number> = {};
-export function useRatioMarket(active: boolean, ids: string[], loadedScope: string | undefined, legacyReferenceIds: string[] = []) {
+const noReferenceIds: string[] = [];
+export function useRatioMarket(active: boolean, ids: string[], loadedScope: string | undefined, legacyReferenceIds = noReferenceIds) {
   const [market, setMarket] = useState<{ context?: RatioContext; quotes: Record<string, TradingQuote>; issue?: string }>({ quotes: {} });
   const reader = useRef<MarketReader | null>(null), current = useRef(market), wanted = useRef(ids), bookScope = useRef(loadedScope);
   const [legacyFactors, setLegacyFactors] = useState<{ contextId: string; factors: Record<string, number> }>();
+  const cachedFactors = useRef(legacyFactors);
   current.current = market; wanted.current = [...new Set(ids)].sort(); bookScope.current = loadedScope;
   useEffect(() => {
     if (!active) { setMarket({ quotes: {} }); return; }
@@ -53,33 +55,54 @@ export function useRatioMarket(active: boolean, ids: string[], loadedScope: stri
     return () => { closed = true; clearTimeout(timer); reader.current = null; client.dispose(); };
   }, [active]);
   const contextId = market.context?.contextId;
-  const referenceKey = JSON.stringify([...new Set(legacyReferenceIds)].sort());
+  const referenceKey = useMemo(() => JSON.stringify([...new Set(legacyReferenceIds)].sort()), [legacyReferenceIds]);
   useEffect(() => {
     const client = reader.current;
     if (!active || !client || !contextId || !loadedScope || current.current.context?.storageScope !== loadedScope || referenceKey === "[]") return;
+    const ids: string[] = JSON.parse(referenceKey);
+    const cache = cachedFactors.current?.contextId === contextId ? cachedFactors.current.factors : noFactors;
+    let factors = Object.fromEntries(ids.filter(id => Object.hasOwn(cache, id)).map(id => [id, cache[id]]));
+    let pending = ids.filter(id => !Object.hasOwn(factors, id));
+    if (!pending.length) return;
     const controller = new AbortController();
-    let pending: string[] = JSON.parse(referenceKey), factors = noFactors;
-    let timer: ReturnType<typeof setTimeout>, delay = 2000;
+    let timer: ReturnType<typeof setTimeout>, delay = 2000, reading = false;
     const read = async () => {
+      if (document.hidden || reading || !pending.length) return;
+      reading = true;
       try {
-        if (document.hidden) return;
-        const result = await client.call<Record<string, number>>("ratioReferenceFactors", { contextId, ids: pending }, { signal: controller.signal });
+        const result = await client.call<Record<string, number>>("ratioReferenceFactors", { contextId, ids: pending }, {
+          signal: controller.signal, canDispatch: () => !document.hidden,
+        });
         if (controller.signal.aborted) return;
         const found = pending.filter(id => Object.hasOwn(result, id) && validPriceFactor(result[id]));
         if (!found.length) return;
         factors = { ...factors, ...Object.fromEntries(found.map(id => [id, result[id]])) };
         pending = pending.filter(id => !Object.hasOwn(factors, id));
-        setLegacyFactors({ contextId, factors });
+        cachedFactors.current = { contextId, factors };
+        setLegacyFactors(cachedFactors.current);
       } catch { /* Keep resolved factors if the catalog or bridge is temporarily unavailable. */ }
       finally {
-        if (!controller.signal.aborted && pending.length) {
+        reading = false;
+        if (!controller.signal.aborted && pending.length && !document.hidden) {
           timer = setTimeout(() => void read(), delay);
           delay = Math.min(delay * 2, 30000);
         }
       }
     };
+    const visibilityChanged = () => {
+      clearTimeout(timer);
+      if (!document.hidden) {
+        delay = 2000;
+        void read();
+      }
+    };
+    document.addEventListener("visibilitychange", visibilityChanged);
     void read();
-    return () => { controller.abort(); clearTimeout(timer); };
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visibilityChanged);
+    };
   }, [active, contextId, loadedScope, referenceKey]);
   const verify = useCallback(async (expected: RatioContext) => {
     if (!reader.current) throw Error("Lectura de ratios cerrada.");

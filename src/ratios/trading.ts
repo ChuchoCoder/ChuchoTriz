@@ -1,4 +1,4 @@
-import { pairKey, ratioLabel, referencePrice, tickerKey, validPriceFactor, type RatioInstrument, type RatioReference } from "./model";
+import { currentPriceFactor, pairKey, ratioLabel, referencePrice, tickerKey, validPriceFactor, type RatioInstrument, type RatioQuote, type RatioReference } from "./model";
 import { formatOptionInput } from "../optionsSimulator/format";
 
 export interface TradingInstrument extends RatioInstrument {
@@ -9,10 +9,10 @@ export interface TradingInstrument extends RatioInstrument {
   quantityUnit: "nominales" | "contratos" | "unidades";
 }
 export interface TradingDepthLevel { price: number; size: number }
-export interface TradingQuote {
-  last?: number; bid?: TradingDepthLevel; ask?: TradingDepthLevel;
+export interface TradingQuote extends RatioQuote {
+  bid?: TradingDepthLevel; ask?: TradingDepthLevel;
   depth?: { bid?: TradingDepthLevel; ask?: TradingDepthLevel }[];
-  tradedAt?: number; amountFactor?: number; issue?: string; reference?: number; referenceDate?: string;
+  amountFactor?: number;
 }
 export interface TradingPair extends RatioReference { id: string; a: TradingInstrument; b: TradingInstrument; c?: TradingInstrument }
 export interface RatioExit { quantity: number; price: number; at: string; closeId?: string; referencePrice?: number }
@@ -419,7 +419,7 @@ export function currentSpread(o: RatioOperation, quotes: Record<string, TradingQ
   const c = quotes[o.reference.instrument.id];
   const a = quotes[o.legs[0].instrument.id], b = quotes[o.legs[1].instrument.id];
   if (a?.issue || b?.issue || c?.issue) return;
-  return spreadAt(a?.last, b?.last, c?.last, o.reference.instrument.priceFactor, o.reference.invertPair);
+  return spreadAt(a?.last, b?.last, c?.last, currentPriceFactor(o.reference.instrument, c), o.reference.invertPair);
 }
 export function closeMetrics(o: RatioOperation, close: RecordedClose) {
   const a = close.entries.find(entry => entry.leg === 0)?.price, b = close.entries.find(entry => entry.leg === 1)?.price;

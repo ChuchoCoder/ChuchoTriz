@@ -367,6 +367,8 @@ it("identifies the peso leg for DLR and keeps reversed spreads in pesos per doll
   expect(validateBook({ ...emptyBook(), schema: 5, operations: [o] }).operations[0].reference?.invertPair).toBe(true);
   const quotes = { A: { last: 50 }, B: { last: 80000 }, [c.id]: { last: 1600 } };
   expect(currentSpread(o, quotes)).toBe(1);
+  expect(currentSpread(o, { ...quotes, [c.id]: { last: 1600, priceFactor: .5 } })).toBe(2);
+  expect(spreadAt(50, 80000, o.reference.entry, o.reference.instrument.priceFactor, true)).toBe(1);
   expect(currentSpread(o, { ...quotes, B: { last: 80_000, issue: "Desconectado" } })).toBeUndefined();
   expect(closeMetrics(o, recordedCloses(closeOperation(o, .25, [50, 82000], exitAt, 1600))[0]).spread).toBe(1.025);
 });

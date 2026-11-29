@@ -155,7 +155,7 @@
     }
     return Object.fromEntries(ids.map((id, index) => [id, entries[index]]));
   }
-  function quote(s) {
+  function quote(s, instrument) {
     const md = s.md || {}, book = s.book || {};
     if (finite(md.seq) && md.seq < (sequences.get(s.id) ?? -Infinity)) return { issue: "Esperando una secuencia de mercado actual." };
     if (finite(md.seq)) sequences.set(s.id, md.seq);
@@ -172,7 +172,8 @@
     return { last: positive(md.lst) ? md.lst : undefined, bid: depth[0].bid, ask: depth[0].ask, depth,
       reference: positive(md.refp) ? md.refp : undefined,
       referenceDate: finite(referenceAt) && referenceAt <= Date.now() ? new Date(referenceAt).toISOString().slice(0, 10) : undefined,
-      tradedAt: finite(at) && at <= Date.now() ? at : undefined, amountFactor: descriptor(s)?.amountFactor };
+      tradedAt: finite(at) && at <= Date.now() ? at : undefined,
+      amountFactor: instrument.amountFactor, priceFactor: instrument.priceFactor };
   }
   async function lookup(ss, id) {
     let timer;
@@ -239,7 +240,8 @@
           current(op);
           if (!descriptor(catalog.get(id))) { instruments[id] = { issue: "Instrumento no disponible en el catálogo." }; continue; }
           const s = await lookup(c.ss, id); current(op);
-          instruments[id] = s?.id === id && descriptor(s) ? quote(s) : { issue: "Instrumento no disponible en el catálogo." };
+          const instrument = s?.id === id && descriptor(s);
+          instruments[id] = instrument ? quote(s, instrument) : { issue: "Instrumento no disponible en el catálogo." };
         }
       }
       current(op); reply({ result: { contextId: c.contextId, instruments } });

@@ -10,7 +10,7 @@ export interface RatioReference { c?: RatioInstrument }
 export interface RatioPair extends RatioReference { id: string; a: RatioInstrument; b: RatioInstrument; format?: RatioFormat }
 export interface RatioConfig { schema: 1 | 2 | 3; id: string; revision: number; pairs: RatioPair[] }
 export interface RatioQuote {
-  last?: number; reference?: number; tradedAt?: number; referenceDate?: string; issue?: string;
+  last?: number; reference?: number; tradedAt?: number; referenceDate?: string; issue?: string; priceFactor?: number;
 }
 export interface RatioColumns { lastA: boolean; lastB: boolean; referenceC: boolean }
 export const defaultRatioColumns: RatioColumns = { lastA: true, lastB: true, referenceC: true };
@@ -31,6 +31,9 @@ const finite = (n: unknown): n is number => typeof n === "number" && Number.isFi
 export const missingPriceFactor = "Matriz no informó el factor de conversión de la referencia C.";
 const priceFactorFormat = new Intl.NumberFormat("es-AR", { maximumSignificantDigits: 12 });
 export const validPriceFactor = (factor: unknown): factor is number => finite(factor) && factor > 0;
+export function currentPriceFactor(instrument: Pick<RatioInstrument, "priceFactor">, quote?: RatioQuote) {
+  return validPriceFactor(quote?.priceFactor) ? quote.priceFactor : instrument.priceFactor;
+}
 export function referencePrice(price?: number, factor?: number) {
   if (!finite(price) || price <= 0 || !validPriceFactor(factor)) return undefined;
   const converted = price * factor;
@@ -40,12 +43,13 @@ export function referenceCQuote(quotes: Record<string, RatioQuote>, { c }: Ratio
   if (!c) return undefined;
   const quote = quotes[c.id] ?? {};
   if (quote.issue) return quote;
-  if (!validPriceFactor(c.priceFactor)) return { issue: missingPriceFactor };
-  if (c.priceFactor === 1) return quote;
+  const factor = currentPriceFactor(c, quote);
+  if (!validPriceFactor(factor)) return { issue: missingPriceFactor };
+  if (factor === 1) return quote;
   return {
     ...quote,
-    last: referencePrice(quote.last, c.priceFactor),
-    reference: referencePrice(quote.reference, c.priceFactor),
+    last: referencePrice(quote.last, factor),
+    reference: referencePrice(quote.reference, factor),
   };
 }
 export function referenceCFormula(c?: RatioInstrument) {

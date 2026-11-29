@@ -1180,6 +1180,17 @@ async page => {
     assert(await page.getByRole('checkbox', { name: /dividir/i }).count() === 0, 'The C conversion requires no checkbox');
     await click(button('Agregar par'));
     const monitor = page.locator('.ro-monitor-table tr').filter({ hasText: `MEP AL30 vs ${ticker}` });
+    if (ticker === 'D29E7') {
+      const setFactor = factor => page.evaluate(factor => {
+        window.mainStore.securityStore.securities.find(security => security.id === 'D29E7').refData.factor = factor;
+      }, factor);
+      await monitor.getByRole('cell', { name: '1.580,00', exact: true }).waitFor();
+      await setFactor(.02);
+      await monitor.getByRole('cell', { name: '3.160,00', exact: true }).waitFor();
+      await setFactor(.01);
+      await monitor.getByRole('cell', { name: '1.580,00', exact: true }).waitFor();
+      checks.push('The Monitor applies a catalog price-factor correction to a saved row without reentry');
+    }
     await click(monitor.getByRole('button', { name: 'Abrir operación', exact: true }));
     await label('Fecha/hora de apertura · Argentina').fill('2026-01-02T11:00');
     await label('Precio de entrada A').fill('80000'); await label('Precio de entrada B').fill('50');
