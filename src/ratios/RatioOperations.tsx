@@ -36,13 +36,13 @@ interface Draft {
 }
 interface ReferenceDraft {
   instrument: TradingInstrument; price: string; copiedPrice?: boolean; goal: string;
-  recordPosition: boolean; manualSide?: TradingLeg["side"]; quantity?: string; factor?: string; step?: string; ddmm: string;
+  positionSide?: TradingLeg["side"]; quantity?: string; factor?: string; step?: string; ddmm: string;
 }
 function referenceDraft(instrument: TradingInstrument, saved?: OperationReference, leg?: TradingLeg): ReferenceDraft {
   const ddmm = leg?.ddmm ?? defaultMarketRights(instrument);
   return {
     instrument, price: saved ? formatOptionInput(saved.entry, 21) : "", goal: spreadGoalInput(saved?.goal),
-    recordPosition: !!leg, manualSide: leg?.side, quantity: leg && String(leg.quantity),
+    positionSide: leg?.side, quantity: leg && String(leg.quantity),
     factor: leg && formatOptionInput(leg.factor, 21), step: leg && String(leg.step),
     ddmm: ddmm === undefined ? "" : formatOptionInput(ddmm, 21),
   };
@@ -392,7 +392,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const referenceStep = ref?.step ?? input(referenceInstrument?.quantityStep);
   const factorFromCatalog = !!referenceInstrument?.amountFactor && Number(referenceFactor) === referenceInstrument.amountFactor;
   const lotFromCatalog = !!referenceInstrument?.quantityStep && Number(referenceStep) === referenceInstrument.quantityStep;
-  const suggestedC = ref?.recordPosition ? suggestedReferenceQuantity(
+  const sideC = ref?.positionSide;
+  const suggestedC = sideC !== undefined ? suggestedReferenceQuantity(
     { instrument: draft.a, quantity: qa, entry: pa, factor: fa },
     { instrument: draft.b, quantity: qb, entry: pb, factor: fb }, referenceInstrument, Number(referenceStep),
   ) : undefined;
@@ -400,9 +401,6 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const sideB = draft.direction === 1 ? -1 : 1;
   const sameEditedPair = !!edited && edited.legs[0].instrument.id === draft.a?.id && edited.legs[1].instrument.id === draft.b?.id;
   const pesoLeg = dollarFuturePesoLeg(draft.a, draft.b, ref?.instrument);
-  const inferredSideC = pesoLeg === 0 ? sideB : pesoLeg === 1 ? draft.direction : undefined;
-  const savedSideC = sameEditedPair && edited?.direction === draft.direction ? edited.legs[2]?.side : undefined;
-  const sideC = inferredSideC === undefined ? ref?.manualSide : savedSideC ?? inferredSideC;
   const invertSpread = (sameEditedPair ? edited?.reference?.invertPair : pesoLeg === 1) || undefined;
   const directionComparison = goalComparison(invertSpread ? sideB : draft.direction);
   const previousSpreadGoal = edited?.reference?.goal;
@@ -467,8 +465,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
         if (!positiveInput(ref.price)) throw Error("Ingresá el precio de C al momento de la apertura.");
         const savedGoal = unchangedSpreadGoal ?? parseSpreadGoal(ref.goal, spreadComparison);
         next.reference = { instrument: ref.instrument, entry: Number(ref.price), invertPair: invertSpread, goal: savedGoal };
-        if (ref.recordPosition) {
-          if (sideC === undefined) throw Error("Elegí el sentido de la pata C.");
+        if (sideC !== undefined) {
           if (ref.ddmm.trim() === "") throw Error("Ingresá los DDMM de la pata C, o 0 si no corresponden.");
           next.legs = [next.legs[0], next.legs[1], {
             instrument: ref.instrument, side: sideC, quantity: Number(referenceQuantity), entry: next.reference.entry,
@@ -758,18 +755,20 @@ export default function RatioOperations({ active }: { active: boolean }) {
         </div>
         <button type="button" aria-pressed={draft.direction === -1} disabled={!available || partiallyClosed} onClick={() => selectDirection(-1)}>Long {draft.b?.symbol || "B"} / Short {draft.a?.symbol || "A"}</button></div>
         {leg("a")}{leg("b")}
+        {tradableReference && <div className="ro-reference-direction" role="group" aria-label="Posición de la pata C">
+          {([[1, "Long C"], [undefined, "Sin pata C"], [-1, "Short C"]] as const).map(([side, label]) =>
+            <button key={label} type="button" aria-pressed={sideC === side} disabled={!available || partiallyClosed}
+              onClick={() => changeReference({ positionSide: side })}>{label}</button>)}
+        </div>}
         {ref && <section className="ro-entry-reference" aria-labelledby="ro-reference-title">
-          <h4 id="ro-reference-title">
-            <span>Referencia C · {ref.instrument.symbol}</span>
-            {ref.recordPosition && sideC !== undefined && <strong className={`ro-reference-side ro-chip ${sideClass(sideC)}`}>{sideLabel(sideC)} C</strong>}
-          </h4>
-          {tradableReference && <label className="ro-compare"><input type="checkbox" checked={ref.recordPosition} disabled={!available || partiallyClosed}
-            onChange={e => changeReference({ recordPosition: e.target.checked })} />Registrar C como tercera pata</label>}
+          <h4 id="ro-reference-title">Referencia C · {ref.instrument.symbol}</h4>
           <div className="ro-close-fields">
-            <label>{ref.recordPosition && nominalReference ? "Precio ejecutado C" : "Precio C al abrir"}<input type="number" step="any" min={Number.MIN_VALUE} required value={ref.price} disabled={!available}
+            <label>{sideC !== undefined && nominalReference ? "Precio ejecutado C" : "Precio C al abrir"}<input type="number" step="any" min={Number.MIN_VALUE} required value={ref.price} disabled={!available}
               onChange={e => changeReference({ price: e.target.value, copiedPrice: false })} /></label>
             <button type="button" disabled={!available || draft.explicitDate || !market.context?.connected || !!openReferenceQuote?.issue || !openReferenceQuote?.last}
               onClick={() => changeReference({ price: formatOptionInput(openReferenceQuote!.last!, 21), copiedPrice: true })}>Usar último C · {numberLabel(openReferenceQuote?.last)}</button>
+            {sideC !== undefined && <label>{nominalReference ? "Nominales C" : "Contratos C"}<input type="number" step={Number(referenceStep) || 1} min={Number(referenceStep) || 1} value={referenceQuantity} required disabled={!available}
+              onChange={e => changeReference({ quantity: e.target.value })} /></label>}
           </div>
           {draft.explicitDate && <small>Ingresá los precios de la fecha elegida.</small>}
           {ref.instrument.priceFactor === undefined ? <small role="status">{missingPriceFactor}</small>
@@ -780,16 +779,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
           <label>Objetivo de brecha para el desarme (%)<input type="number" step="any" value={ref.goal} disabled={!available} aria-describedby="ro-spread-goal-condition"
             onChange={e => changeReference({ goal: e.target.value })} /></label>
           <small id="ro-spread-goal-condition">{spreadComparison !== directionComparison ? "Condición guardada" : "Según el sentido A/B"} · Brecha {comparisonSymbol(spreadComparison)} objetivo</small>
-          {tradableReference && ref.recordPosition && <div className="ro-close-leg">
-            {inferredSideC === undefined
-              ? <label>Sentido C<select aria-label="Sentido C" value={ref.manualSide ?? ""} required disabled={!available || partiallyClosed}
-                onChange={e => changeReference({ manualSide: e.target.value === "" ? undefined : e.target.value === "1" ? 1 : -1 })}>
-                <option value="">Elegí el sentido</option><option value={1}>Long C</option><option value={-1}>Short C</option>
-              </select></label>
-              : sideC !== inferredSideC && <small>Sentido de C guardado</small>}
+          {sideC !== undefined && <div className="ro-close-leg">
             <div className="ro-close-fields">
-              <label>{nominalReference ? "Nominales C" : "Contratos C"}<input type="number" step={Number(referenceStep) || 1} min={Number(referenceStep) || 1} value={referenceQuantity} required disabled={!available}
-                onChange={e => changeReference({ quantity: e.target.value })} /></label>
               <label>DDMM C (%)<input type="number" step="any" min="0" max="100" value={ref.ddmm} required disabled={!available}
                 onChange={e => changeReference({ ddmm: e.target.value })} /></label>
               {!factorFromCatalog && <label>Factor monetario C<input type="number" step="any" min={Number.MIN_VALUE} value={referenceFactor} required disabled={!available || partiallyClosed}

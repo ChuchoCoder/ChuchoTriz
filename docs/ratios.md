@@ -80,17 +80,16 @@ futuro mediante `((A/B)/C − 1) × 100`. Si no tiene último precio, muestra la
 cotización como no disponible; no completa datos con el cierre anterior.
 En el Monitor los futuros se eligen como referencia. El gráfico nativo muestra
 el contrato en el panel de Referencia C, entre las velas de A y el indicador
-A/B. Al abrir desde una fila con C futuro, **Registrar C como tercera pata**
-permite incluir la posición localmente. Para un futuro DLR y un par en
-pesos y dólares, comprar la pata en pesos deduce **Short C** y venderla deduce
-**Long C**. Para otros futuros o pares, elegí el sentido de C. Al editar una posición anterior,
-se conserva el sentido registrado de C mientras se mantenga el sentido A/B.
+A/B. En la apertura, elegí **Long C**, **Sin pata C** o **Short C** arriba del
+panel de Referencia C. **Sin pata C** conserva C para calcular la brecha.
+El sentido de la pata C se elige de forma independiente de A y B. Al editar,
+se muestra el sentido registrado y, si ya hay cierres, la selección queda fija.
 Para DLR y un par en pesos y dólares, Ratios sugiere la cantidad de contratos
 a partir del monto de la pata en dólares y el multiplicador del futuro. Usa
 el factor monetario y el lote publicados por Matriz, redondea hacia abajo al
 lote y muestra el remanente estimado. Podés corregir la cantidad para
-registrar lo ejecutado. Para otros futuros o pares, ingresá la cantidad
-ejecutada. El formulario pide los DDMM y los datos que falten
+registrar lo ejecutado. Los contratos se ingresan debajo del precio de C.
+Para otros futuros o pares, ingresá la cantidad ejecutada. El formulario pide los DDMM y los datos que falten
 en el catálogo. En el cierre podés marcar
 **Ingresar cantidades por pata**
 para registrar las cantidades ejecutadas y cerrar C por separado si corresponde.
@@ -115,10 +114,10 @@ esa unidad. El factor de conversión de C es independiente del factor monetario
 que usa el registro para calcular el resultado de una pata operada.
 
 **D29E7** y **D15E7**, en contado inmediato o 24 h, también se pueden
-registrar como **tercera pata**. Al abrir la operación, activá esa opción y
-elegí **Long C** o **Short C**. Con un par en pesos y dólares, se sugieren los
+registrar como **tercera pata**. Al abrir la operación, elegí **Long C** o
+**Short C**. Con un par en pesos y dólares, se sugieren los
 nominales según el monto de la pata en dólares, a USD 1 de valor nominal
-por unidad y redondeado al lote. Podés editar esa cantidad. Ingresá el precio ejecutado.
+por unidad y redondeado al lote. Podés editar esa cantidad debajo del precio ejecutado.
 El factor monetario, el lote y los DDMM se completan con los datos del catálogo
 y los valores predeterminados de Ratios cuando están disponibles. La brecha
 multiplica el precio ingresado por el factor de conversión de Matriz. El resultado
