@@ -82,6 +82,8 @@ En el Monitor los futuros se eligen como referencia. El gráfico nativo muestra
 el contrato en el panel de Referencia C, entre las velas de A y el indicador
 A/B. En la apertura, elegí **Long C**, **Sin pata C** o **Short C** arriba del
 panel de Referencia C. **Sin pata C** conserva C para calcular la brecha.
+La selección activa usa verde para **Long C**, rojo para **Short C** y gris
+para **Sin pata C**. En A/B, el color indica el sentido de A.
 El sentido de la pata C se elige de forma independiente de A y B. Al editar,
 se muestra el sentido registrado y, si ya hay cierres, la selección queda fija.
 Para DLR y un par en pesos y dólares, Ratios sugiere la cantidad de contratos
@@ -309,7 +311,8 @@ movimiento reducido se usa una marca estática breve.
 - Editar reemplaza el mismo registro y conserva cierres. Tras cierres parciales
   no se cambian instrumentos/sentido/unidades y las cantidades totales deben
   cubrir lo cerrado. Corregir la entrada o gastos recalcula el resultado histórico.
-  Eliminar admite deshacer; los registros cerrados también pueden eliminarse.
+  Eliminar una operación abierta o parcial pide confirmación. Las eliminaciones
+  admiten deshacer y también se pueden eliminar registros cerrados.
 - En Operaciones abiertas, el par mantiene el orden A/B: cada instrumento usa
   un chip verde con «Long» o rojo con «Short», según el lado registrado. El
   estado Abierta/Parcial/Cerrada aparece en su propia columna, sin repetir el sentido A/B.

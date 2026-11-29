@@ -139,6 +139,9 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const [issue, setIssue] = useState(""), [notice, setNotice] = useState("");
   const [edit, setEdit] = useState<{ id: string; snapshot: string }>();
   const [deleted, setDeleted] = useState<{ scope: string; op: RatioOperation; index: number }>();
+  const [removeRequest, setRemoveRequest] = useState<{ scope: string; operation: RatioOperation }>();
+  const removeDialog = useRef<HTMLDialogElement>(null);
+  const removeDialogTitle = useId();
   const [closePriceDraft, setClosePriceDraft] = useState<ClosePriceDraft>();
   const [closeDraft, setCloseDraft] = useState<CloseDraft>();
   const [pickerSession, setPickerSession] = useState(0);
@@ -170,6 +173,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const marketRef = useRef(market); marketRef.current = market;
   const ready = active && !!scope && session?.scope === scope && !session.error;
   const available = ready && !busy && !loadingDefaults;
+  const operationToRemove = ready && removeRequest?.scope === scope ? removeRequest?.operation : undefined;
   const historyPair = ready && view === "monitor" && watch.find(pair => pair.id === historyPairId);
   const marketContextId = market.context?.contextId;
   const priceSearch = useCallback(async (query: string) => (await market.search(query)).filter(i => !isMonitorOnly(i)), [market.search]);
@@ -195,6 +199,10 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const showMonitor = monitorPreferences.has, showOperation = operationPreferences.has;
   const hasReference = book.watch.some(p => p.c);
   useEffect(() => {
+    const dialog = removeDialog.current;
+    if (operationToRemove && dialog && !dialog.open) dialog.showModal();
+  }, [operationToRemove]);
+  useEffect(() => {
     if (monitorSort && monitorSort.column !== "pair" && !showMonitor(monitorSort.column)) changeGridSort("watch");
     if (operationsSort && !["pair", "status"].includes(operationsSort.column) && !showOperation(operationsSort.column)) changeGridSort("operations");
   });
@@ -202,7 +210,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   useEffect(() => {
     gridSortVersion.current.watch++; gridSortVersion.current.operations++;
     setMonitorSort(undefined); setOperationsSort(undefined); setPnlCurrency("ARS"); clearGridDrag();
-    setSession(undefined); setSelected(undefined); setEdit(undefined); setDeleted(undefined); setDraft(emptyDraft()); setWatchA(undefined); setWatchB(undefined); setWatchC(undefined); setCompare(false); setFocusReference(false);
+    setSession(undefined); setSelected(undefined); setEdit(undefined); setDeleted(undefined); setRemoveRequest(undefined); setDraft(emptyDraft()); setWatchA(undefined); setWatchB(undefined); setWatchC(undefined); setCompare(false); setFocusReference(false);
     defaultsGeneration.current++; defaultsAttempt.current = undefined; setLoadingDefaults(false);
     setView("monitor"); setHistoryPairId(undefined); setIssue(""); setNotice(""); setPickerSession(n => n + 1);
     if (!active || !scope) return;
@@ -494,6 +502,15 @@ export default function RatioOperations({ active }: { active: boolean }) {
     });
     if (ok && scope) { setDeleted({ scope, op: o, index }); if (selected === o.id) setSelected(undefined); if (edit?.id === o.id) { setEdit(undefined); setDraft(emptyDraft()); } setNotice("Registro eliminado. Podés deshacer la eliminación."); }
   }
+  function requestRemoval(operation: RatioOperation) {
+    if (!available || !scope) return;
+    if (isClosed(operation)) void remove(operation);
+    else setRemoveRequest({ scope, operation });
+  }
+  function dismissRemoval() {
+    removeDialog.current?.close();
+    setRemoveRequest(undefined);
+  }
   async function undo() {
     const d = deleted;
     if (!d || d.scope !== scope) return;
@@ -749,15 +766,15 @@ export default function RatioOperations({ active }: { active: boolean }) {
     </div>}
     {view === "opening" && <form aria-label={edit ? "Editar operación de ratio" : "Abrir operación de ratio"} onSubmit={e => { e.preventDefault(); void saveEntry(); }}>
       {edit && <p className="ro-notice">Las cantidades son totales de apertura. Los cierres registrados se conservan; corregir precios o gastos recalcula el resultado.</p>}
-      <div className={ref ? "ro-entry-grid ro-entry-grid-with-reference" : "ro-entry-grid"}><div className="ro-direction"><button type="button" aria-pressed={draft.direction === 1} disabled={!available || partiallyClosed} onClick={() => selectDirection(1)}>Long {draft.a?.symbol || "A"} / Short {draft.b?.symbol || "B"}</button>
+      <div className={ref ? "ro-entry-grid ro-entry-grid-with-reference" : "ro-entry-grid"}><div className="ro-direction"><button type="button" data-position="long" aria-pressed={draft.direction === 1} disabled={!available || partiallyClosed} onClick={() => selectDirection(1)}>Long {draft.a?.symbol || "A"} / Short {draft.b?.symbol || "B"}</button>
         <div className="ro-opening-ratio" title={marketRatio && (marketRatio.issue || (ref ? "Calculada con los últimos precios de A, B y C." : "Calculado con los últimos precios de A y B."))}>
           <small>{formRatioLabel}</small><output aria-label={formRatioLabel} aria-live={ref || !edit ? "off" : undefined}>{ref ? ratioLabel(formRatio, "percent") : draft.a && draft.b ? pairRatioLabel(formRatio, draft.a, draft.b) : "—"}</output>
         </div>
-        <button type="button" aria-pressed={draft.direction === -1} disabled={!available || partiallyClosed} onClick={() => selectDirection(-1)}>Long {draft.b?.symbol || "B"} / Short {draft.a?.symbol || "A"}</button></div>
+        <button type="button" data-position="short" aria-pressed={draft.direction === -1} disabled={!available || partiallyClosed} onClick={() => selectDirection(-1)}>Long {draft.b?.symbol || "B"} / Short {draft.a?.symbol || "A"}</button></div>
         {leg("a")}{leg("b")}
         {tradableReference && <div className="ro-reference-direction" role="group" aria-label="Posición de la pata C">
-          {([[1, "Long C"], [undefined, "Sin pata C"], [-1, "Short C"]] as const).map(([side, label]) =>
-            <button key={label} type="button" aria-pressed={sideC === side} disabled={!available || partiallyClosed}
+          {([[1, "Long C", "long"], [undefined, "Sin pata C", "neutral"], [-1, "Short C", "short"]] as const).map(([side, label, position]) =>
+            <button key={label} type="button" data-position={position} aria-pressed={sideC === side} disabled={!available || partiallyClosed}
               onClick={() => changeReference({ positionSide: side })}>{label}</button>)}
         </div>}
         {ref && <section className="ro-entry-reference" aria-labelledby="ro-reference-title">
@@ -822,11 +839,12 @@ export default function RatioOperations({ active }: { active: boolean }) {
           const operation = resolvedOperations.get(o.id) ?? o;
           const updatedAt = showOperation("updated") ? operationQuoteTime(operation, quotes) : undefined;
           const pair = operationPair(operation);
-          const chartReference = pair.c && !isClosed(o) ? resolveReferenceFactor(pair.c, factors, quotes[pair.c.id]) : pair.c;
+          const closed = isClosed(o);
+          const chartReference = pair.c && !closed ? resolveReferenceFactor(pair.c, factors, quotes[pair.c.id]) : pair.c;
           return <tr key={o.id} data-row-id={o.id} {...rowDrop("operations", o.id)} onClick={event => { if (!(event.target as Element).closest("button,input,select,a")) setSelected(o.id); }} className={[selected === o.id ? "ro-selected" : "", dropTarget === `operations:${o.id}` ? "ro-drop-target" : gridDrag?.from === o.id ? "ro-dragging" : ""].filter(Boolean).join(" ")}>
           <td><div className="ro-pair-cell">{rowHandle("operations", o.id, `operación ${o.legs[0].instrument.symbol}/${o.legs[1].instrument.symbol}`, operationsRowIds)}<OperationLegs operation={o} /></div></td><td className="ro-state">{operationStatus(o)}</td>{showOperation("quantity") && <td>{o.legs.map(l => numberLabel(remaining(l))).join(" / ")}</td>}
           {showOperation("ratio") && <td>{operationSummary(o, true)}</td>}
-          {(["realized", "pending", "net"] as const).map(field => showOperation(field) && <td key={field}>{pnlLines(o, field)}</td>)}{showOperation("updated") && <td className="ro-updated" title={`Hora de mercado del ratio: ${tradeLabel(updatedAt)}`}>{ratioTimeLabel(updatedAt)}</td>}<td><div className="ro-actions"><RatioChartLink pair={pair} />{chartReference && <IntradayChartButton pair={{ ...pair, c: chartReference }} />}<button type="button" className="ro-action-icon" aria-label="Detalle" title="Ver detalle" onClick={() => { setSelected(o.id); setIssue(""); }}><GridActionIcon action="detail" /></button>{!isClosed(o) && <button type="button" className="ro-action-icon" aria-label="Editar" title="Editar operación" disabled={!available} onClick={() => beginEdit(o)}><GridActionIcon action="edit" /></button>}<button type="button" className="ro-action-icon ro-danger" aria-label="Eliminar" title="Eliminar operación" disabled={!available} onClick={() => void remove(o)}><GridActionIcon action="delete" /></button></div></td>
+          {(["realized", "pending", "net"] as const).map(field => showOperation(field) && <td key={field}>{pnlLines(o, field)}</td>)}{showOperation("updated") && <td className="ro-updated" title={`Hora de mercado del ratio: ${tradeLabel(updatedAt)}`}>{ratioTimeLabel(updatedAt)}</td>}<td><div className="ro-actions"><RatioChartLink pair={pair} />{chartReference && <IntradayChartButton pair={{ ...pair, c: chartReference }} />}<button type="button" className="ro-action-icon" aria-label="Detalle" title="Ver detalle" onClick={() => { setSelected(o.id); setIssue(""); }}><GridActionIcon action="detail" /></button>{!closed && <button type="button" className="ro-action-icon" aria-label="Editar" title="Editar operación" disabled={!available} onClick={() => beginEdit(o)}><GridActionIcon action="edit" /></button>}<button type="button" className="ro-action-icon ro-danger" aria-label="Eliminar" title="Eliminar operación" aria-haspopup={closed ? undefined : "dialog"} disabled={!available} onClick={() => requestRemoval(o)}><GridActionIcon action="delete" /></button></div></td>
         </tr>; })}</tbody></table></div>
         {ready && !book.operations.some(o => all || !isClosed(o)) && <p className="ro-empty">Sin operaciones en esta vista. Elegí un par en el Monitor y registrá su apertura.</p>}
       </div>
@@ -910,5 +928,18 @@ export default function RatioOperations({ active }: { active: boolean }) {
         <RatioCloseHistory key={`${scope}:${op.id}`} operation={op} resolvedOperation={resolvedOperations.get(op.id) ?? op} available={available} onChange={changeRecordedClose} />
       </aside>}
     </div>}
+    {operationToRemove && <dialog ref={removeDialog} className="ro-remove-dialog" role="alertdialog" data-ct-inline-editor
+      aria-labelledby={removeDialogTitle} aria-describedby={`${removeDialogTitle}-description`}
+      onCancel={event => { event.preventDefault(); dismissRemoval(); }}>
+      <h3 id={removeDialogTitle}>¿Eliminar la operación abierta?</h3>
+      <p id={`${removeDialogTitle}-description`}>Se eliminará el registro local de {pairLabel(operationPair(operationToRemove))}. Podés deshacer la eliminación.</p>
+      <div className="ro-actions">
+        <button type="button" onClick={dismissRemoval}>Cancelar</button>
+        <button type="button" className="ro-danger" disabled={!available} onClick={() => {
+          dismissRemoval();
+          void remove(operationToRemove);
+        }}>Eliminar operación</button>
+      </div>
+    </dialog>}
   </section>;
 }
