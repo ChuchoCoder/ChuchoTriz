@@ -2,9 +2,9 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MarketReader } from "../optionsSimulator/market";
 import ToolbarIcon from "../ToolbarIcon";
-import { calculateRatio, pairKey, pairLabel, ratioLabel, type RatioFormat, type RatioPair } from "./model";
+import { calculateRatio, missingPriceFactor, pairKey, pairLabel, ratioLabel, referencePrice, type RatioFormat, type RatioPair } from "./model";
 
-export type IntradayPair = Pick<RatioPair, "a" | "b" | "c" | "cDivisor" | "format">;
+export type IntradayPair = Pick<RatioPair, "a" | "b" | "c" | "format">;
 type View = "ratio" | "comparison" | "spread" | "dollar-spread";
 interface Point { at: number; value: number; provisional?: true }
 type History = Record<string, { points: Point[]; issue?: string }>;
@@ -205,7 +205,7 @@ export function intradayPoints(pair: IntradayPair, history: History, live: Live 
   const times = [...new Set(prices.flatMap(values => [...values.keys()]))].sort((x, y) => x - y);
   return times.map(at => {
     const left = { last: a.get(at) }, right = { last: b.get(at) }, raw = c?.get(at);
-    const reference = raw !== undefined && raw > 0 ? raw / (pair.cDivisor ?? 1) : undefined;
+    const reference = referencePrice(raw, pair.c?.priceFactor);
     const ratio = calculateRatio(left, right).ratio;
     const relative = reference === undefined ? undefined : calculateRatio(left, right, { last: reference }).ratio;
     const spread = relative === undefined ? undefined : (relative - 1) * 100;
@@ -317,12 +317,12 @@ export function IntradayChart({ pair, view = "ratio", defaultToToday = false, ac
   const ids = useMemo(() => [...new Set(c ? [a, b, c] : [a, b])], [a, b, c]);
   const market = useIntraday(ids, active);
   const [chosenDay, setChosenDay] = useState<number>();
-  const past = useMemo(() => defaultToToday ? [] : intradayPoints(pair, market.history), [a, b, c, pair.cDivisor, market.history, defaultToToday]);
+  const past = useMemo(() => defaultToToday ? [] : intradayPoints(pair, market.history), [a, b, c, pair.c?.priceFactor, market.history, defaultToToday]);
   const points = useMemo(() => intradayPoints(pair, market.history, market.live),
-    [a, b, c, pair.cDivisor, market.history, market.live]);
+    [a, b, c, pair.c?.priceFactor, market.history, market.live]);
   const ratio = pairLabel({ a: pair.a, b: pair.b });
   const ratioFormat = view === "ratio" ? pair.format : undefined;
-  const reference = pair.c ? `${pair.c.symbol}${pair.cDivisor ? ` ÷ ${pair.cDivisor}` : ""}` : "Referencia C";
+  const reference = pair.c?.symbol ?? "Referencia C";
   const lines: Line[] = view === "spread" ? [{ key: "spread", label: `Brecha vs ${reference}` }]
     : [{ key: "ratio", label: ratio }, ...(view === "comparison" ? [{ key: "reference" as const, label: reference }]
       : view === "dollar-spread" ? [{ key: "spread" as const, label: `Brecha vs ${reference}` }] : [])];
@@ -338,6 +338,7 @@ export function IntradayChart({ pair, view = "ratio", defaultToToday = false, ac
   const rows = available.filter(point => sessionDay(point.at) === activeDay && lines.some(line => point[line.key] !== undefined));
   const instruments = [pair.a, pair.b, ...(pair.c ? [pair.c] : [])];
   const historyIssues = instruments.flatMap(i => market.history[i.id]?.issue ? [`${i.symbol} · ${market.history[i.id].issue}`] : []);
+  if (c && pair.c?.priceFactor === undefined) historyIssues.push(missingPriceFactor);
   const hasComparison = rows.some(row => row.spread !== undefined);
   const dual = view === "dollar-spread" && hasComparison;
   const plotLines = view === "dollar-spread" && !dual ? lines.filter(line => line.key !== "spread") : lines;

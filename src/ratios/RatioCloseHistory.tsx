@@ -11,11 +11,12 @@ interface CloseAction {
 
 interface Props {
   operation: RatioOperation;
+  resolvedOperation: RatioOperation;
   available: boolean;
   onChange: (key: string, snapshot: string, corrections: CloseCorrection[] | null, referencePrice?: number) => Promise<boolean>;
 }
 
-export default function RatioCloseHistory({ operation, available, onChange }: Props) {
+export default function RatioCloseHistory({ operation, resolvedOperation, available, onChange }: Props) {
   const [action, setAction] = useState<CloseAction>();
   const trigger = useRef<HTMLButtonElement | undefined>(undefined);
   const closes = recordedCloses(operation);
@@ -38,7 +39,7 @@ export default function RatioCloseHistory({ operation, available, onChange }: Pr
     {stale && <p className="ro-close-issue" role="status">La operación cambió. Volvé a seleccionar el cierre para revisar los datos.</p>}
     <ul className="ro-ledger">
       {closes.map(close => {
-        const { priceC, ratio, spread } = closeMetrics(operation, close);
+        const { priceC, ratio, spread } = closeMetrics(resolvedOperation, close);
         const referenceOnly = priceC !== undefined && !close.entries.some(entry => entry.leg === 2);
         const current = !stale && action?.key === close.key ? action : undefined;
         const date = new Date(close.at).toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hourCycle: "h23" });

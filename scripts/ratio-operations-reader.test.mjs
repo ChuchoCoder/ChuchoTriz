@@ -78,6 +78,31 @@ function fixture(version = '4.24.4', clock = Date) {
   const quotes = async ids => request('ratioQuotes', { contextId: (await context()).contextId, ids });
   return { ms, document, securities, subscriptions, request, context, quotes, message, replies, expire: () => [...timers].forEach(fn => fn()) };
 }
+test('reads saved C factors by exact catalog ID without subscribing to prices', async () => {
+  const f = fixture(), { contextId } = await f.context();
+  const note = f.securities.find(s => s.id === 'LETRA');
+  const d29 = { ...note, id: 'D29E7-2', symbolStr: 'D29E7', refData: { ...note.refData, factor: .01 } };
+  const d15 = { ...d29, id: 'D15E7-1', symbolStr: 'D15E7 (CI)', settlementType: '1', refData: { ...note.refData, PriceConvertionFactor: .01 } };
+  f.securities.push(d29, d15, { ...d29, id: 'invalid', refData: { factor: 0 } });
+  const request = ids => f.request('ratioReferenceFactors', { contextId, ids });
+  assert.deepEqual((await request([d29.id, d15.id, 'invalid', 'missing', 'LETRA'])).result, { [d29.id]: .01, [d15.id]: .01 });
+  assert.match((await request([d29.id, d29.id])).error, /Selección de referencias/);
+  assert.deepEqual(f.subscriptions, []);
+  const search = (await f.request('ratioSearch', { contextId, query: 'D29E7' })).result[0];
+  assert.equal(search.priceFactor, .01);
+  assert.equal(search.amountFactor, 1);
+  const quote = (await f.quotes([d29.id])).result.instruments[d29.id];
+  assert.equal(quote.priceFactor, .01);
+  assert.equal(quote.amountFactor, 1);
+  assert.equal(quote.last, 100);
+
+  const future = { ...note, id: 'DLR', symbolStr: 'DLR/DIC26', cfiCode: 'FXXXXX', marketId: 'rx', settlementType: null,
+    refData: { factor: 1, priceConvertionFactor: .01, contractMultiplier: 1000, roundLot: 1 } };
+  f.securities.push(future);
+  const contract = (await f.request('ratioSearch', { contextId, query: 'DLR/' })).result[0];
+  assert.equal(contract.priceFactor, 1);
+  assert.equal(contract.amountFactor, 10);
+});
 test('projects native CFI, verified monetary units and depth without private reports', async () => {
   const f = fixture(), c = await f.context();
   const result = (await f.request('ratioSearch', { contextId: c.contextId, query: 'AL30' })).result;

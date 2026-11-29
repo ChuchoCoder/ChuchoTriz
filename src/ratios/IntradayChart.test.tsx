@@ -13,7 +13,7 @@ const b: RatioInstrument = { ...a, id: "b", symbol: "AL30D", currency: "USD" };
 const c: RatioInstrument = { ...a, id: "c", symbol: "D30N6" };
 const first = Date.parse("2026-11-25T14:00:00Z");
 const next = first + 300000, third = next + 300000;
-const pair = { a, b, c, cDivisor: 100 as const };
+const pair = { a, b, c: { ...c, priceFactor: .01 } };
 const history = {
   a: { points: [{ at: first, value: 78000 }, { at: first + 30000, value: 80000 }, { at: next, value: 82000 }, { at: third, value: 80000 }] },
   b: { points: [{ at: first + 10000, value: 50 }, { at: next, value: 50 }] },
@@ -31,7 +31,8 @@ it("uses the last sample in each five-minute interval, scales C, and preserves g
   expect(rows[0].spread).toBeCloseTo(6.666667);
   expect(rows[1]).toEqual({ at: next, ratio: 1640, reference: undefined, spread: undefined });
   expect(rows[2]).toEqual({ at: third, ratio: undefined, reference: 1500, spread: undefined });
-  expect(intradayPoints({ a, b, c }, history)[0].reference).toBe(150000);
+  expect(intradayPoints({ a, b, c: { ...c, priceFactor: 1 } }, history)[0].reference).toBe(150000);
+  expect(intradayPoints({ a, b, c }, history)[0]).toMatchObject({ reference: undefined, spread: undefined });
   expect(intradayPoints({ a: b, b: a }, history)[0].ratio).toBeCloseTo(0.000625);
   const provisional = { ...history, b: { points: history.b.points.map(point => ({ ...point, provisional: true as const })) } };
   expect(intradayPoints(pair, provisional, { b: new Map([[next, { at: next + 1000, value: 40 }]]) })[1].ratio).toBe(2050);
@@ -68,7 +69,7 @@ it("opens the intraday view for A/B and the comparison and spread views for A/B 
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Comparar MEP AL30 con D30N6"]')!.click());
     const dialog = document.querySelector("dialog[open]")!;
     expect(call).toHaveBeenCalledWith("ratioIntradayHistory", { ids: ["a", "b", "c"], refresh: false });
-    expect(dialog.querySelector(".ct-intraday-legend")?.textContent).toContain("D30N6 ÷ 100");
+    expect(dialog.querySelector(".ct-intraday-legend")?.textContent).toContain("D30N6");
     expect(dialog.querySelector(".ct-intraday-legend .ct-intraday-line-reference strong")?.textContent).toBe("1.500,00");
     await act(async () => [...dialog.querySelectorAll("button")].find(button => button.textContent === "Brecha %")!.click());
     expect(dialog.querySelector(".ct-intraday-legend strong")?.textContent).toMatch(/6,67\s*%/);

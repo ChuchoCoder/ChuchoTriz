@@ -22,7 +22,7 @@ it("retains the optional comparison reference across storage and excludes spot r
   const book = { ...emptyBook(), schema: 2 as const, watch: [{ id: "mep", a, b }, { id: "spread", a, b, c }] };
   expect(() => validateBook({ ...book, schema: 1 })).toThrow();
   expect(validateBook(JSON.parse(JSON.stringify(book)))).toEqual(book);
-  expect(() => validateBook({ ...book, watch: [...book.watch, { ...book.watch[1], id: "duplicate" }] })).toThrow();
+  expect(() => validateBook({ ...book, watch: [...book.watch, { ...book.watch[0], id: "duplicate" }] })).toThrow();
   expect(() => validateBook({ ...book, watch: [{ ...book.watch[1], c: null }] })).toThrow();
   expect(() => invertWatchPair(book, "spread")).toThrow(/fórmula/);
   const op = operation(); op.legs[0].instrument = c;
@@ -288,9 +288,9 @@ it("can finish a historical position with one already closed leg and validates e
 
 it("tracks only the spread goal for a reference operation, including legacy A/B targets", () => {
   const o = operation(), c = defaultInstrument("DLR/SPOT"), goal = parseSpreadGoal("1", "below");
-  o.reference = { instrument: c, entry: 195, divisor: 100, goal };
+  o.reference = { instrument: { ...c, priceFactor: .01 }, entry: 195, goal };
   o.targetRatio = 1.9;
-  expect(spreadAt(100, 50, o.reference.entry, o.reference.divisor)).toBeCloseTo(2 / 1.95);
+  expect(spreadAt(100, 50, o.reference.entry, o.reference.instrument.priceFactor)).toBeCloseTo(2 / 1.95);
   const quotes = { A: { last: 100 }, B: { last: 50 }, [c.id]: { last: 200 } };
   expect(spreadGoalReached(goal, currentSpread(o, quotes))).toBe(true);
   const liveRatio = currentRatio(o, quotes);
@@ -315,7 +315,7 @@ it("allows a future only as the optional C leg and values and closes it in contr
   const o = operation(), c: TradingInstrument = { ...instrument("DIC26"), market: "rx", settlement: "Futuro", cfi: "FXXXXX", quantityUnit: "contratos", monitorOnly: true };
   expect(canTradeReference(c)).toBe(true);
   expect(canTradeReference(defaultInstrument("DLR/SPOT"))).toBe(false);
-  o.reference = { instrument: c, entry: 2 };
+  o.reference = { instrument: { ...c, priceFactor: 1 }, entry: 2 };
   o.legs = [o.legs[0], o.legs[1], { instrument: c, side: -1, quantity: 4, entry: 2, factor: 1000, step: 1, ddmm: 0, exits: [] }];
   const quotes = { A: { last: 100 }, B: { last: 50 }, [c.id]: { last: 1.9 } };
   expect(operationPnl(o, quotes)[0].gross).toBeCloseTo(400);
@@ -334,13 +334,13 @@ it("allows a future only as the optional C leg and values and closes it in contr
 
 it("records the two supported dollar-linked letters as nominal C legs", () => {
   for (const [symbol, settlement, side] of [["D29E7", "2", 1], ["D15E7 (CI)", "1", -1]] as const) {
-    const c = { ...instrument(symbol), settlement, cfi: "DYXTXR", amountFactor: .01 };
+    const c = { ...instrument(symbol), settlement, cfi: "DYXTXR", amountFactor: .01, priceFactor: .01 };
     expect(canTradeReference(c)).toBe(true);
     expect(canTradeReference({ ...c, symbol: "D31M7" })).toBe(false);
     expect(canTradeReference({ ...c, monitorOnly: true })).toBe(false);
     expect(dollarFuturePesoLeg(instrument("A"), instrument("B", "USD"), c)).toBeUndefined();
     const o = operation();
-    o.reference = { instrument: c, entry: 160000, divisor: 100 };
+    o.reference = { instrument: c, entry: 160000 };
     o.legs = [o.legs[0], o.legs[1], { instrument: c, side, quantity: 200, entry: 160000, factor: .01, step: 1, ddmm: 0, exits: [] }];
     validateOperation(o);
 
@@ -359,22 +359,24 @@ it("identifies the peso leg for DLR and keeps reversed spreads in pesos per doll
   expect(dollarFuturePesoLeg(usd, ars, c)).toBe(1);
   expect(dollarFuturePesoLeg(ars, instrument("BMA"), c)).toBeUndefined();
   expect(dollarFuturePesoLeg(ars, usd, { ...c, symbol: "RFX20/DIC26" })).toBeUndefined();
-  expect(spreadAt(50, 80000, 160000, 100, true)).toBe(1);
+  expect(spreadAt(50, 80000, 1600, 1, true)).toBe(1);
   const o = operation();
-  o.reference = { instrument: c, divisor: 100, entry: 160000, invertPair: true };
+  o.reference = { instrument: { ...c, priceFactor: 1 }, entry: 1600, invertPair: true };
   expect(tradingBookSchema([], [o])).toBe(5);
   expect(() => validateBook({ ...emptyBook(), schema: 4, operations: [o] })).toThrow(/esquema 5/);
   expect(validateBook({ ...emptyBook(), schema: 5, operations: [o] }).operations[0].reference?.invertPair).toBe(true);
-  const quotes = { A: { last: 50 }, B: { last: 80000 }, [c.id]: { last: 160000 } };
+  const quotes = { A: { last: 50 }, B: { last: 80000 }, [c.id]: { last: 1600 } };
   expect(currentSpread(o, quotes)).toBe(1);
+  expect(currentSpread(o, { ...quotes, [c.id]: { last: 1600, priceFactor: .5 } })).toBe(2);
+  expect(spreadAt(50, 80000, o.reference.entry, o.reference.instrument.priceFactor, true)).toBe(1);
   expect(currentSpread(o, { ...quotes, B: { last: 80_000, issue: "Desconectado" } })).toBeUndefined();
-  expect(closeMetrics(o, recordedCloses(closeOperation(o, .25, [50, 82000], exitAt, 160000))[0]).spread).toBe(1.025);
+  expect(closeMetrics(o, recordedCloses(closeOperation(o, .25, [50, 82000], exitAt, 1600))[0]).spread).toBe(1.025);
 });
 
 it("sizes C from the dollar leg, respecting its own lot and dollar notional", () => {
   const a = { instrument: instrument("AL30"), quantity: 100, entry: 80000, factor: .01 };
   const b = { instrument: instrument("AL30D", "USD"), quantity: 4501, entry: 50, factor: .01 };
-  const letter = { ...instrument("D29E7"), cfi: "DYXTXR", amountFactor: .01 };
+  const letter = { ...instrument("D29E7"), cfi: "DYXTXR", amountFactor: .01, priceFactor: .01 };
   const future: TradingInstrument = { ...instrument("DLR/DIC26"), market: "rx", settlement: "Futuro", cfi: "FXXXXX",
     quantityUnit: "contratos", contractMultiplier: 1000, amountFactor: 10 };
   expect(suggestedReferenceQuantity(a, b, letter, 1)).toEqual({ usd: 2250.5, quantity: 2250, remainder: .5 });
@@ -395,15 +397,15 @@ it("calculates a plain closing ratio from recorded prices rather than market pri
 
 it("reaches an inclusive spread objective at a floating-point boundary", () => {
   const below = parseSpreadGoal("-5", "below");
-  expect(spreadGoalReached(below, spreadAt(71250.95, 50, 1500))).toBe(false);
-  expect(spreadGoalReached(below, spreadAt(71250.95, 50, 1500.02))).toBe(true);
+  expect(spreadGoalReached(below, spreadAt(71250.95, 50, 1500, 1))).toBe(false);
+  expect(spreadGoalReached(below, spreadAt(71250.95, 50, 1500.02, 1))).toBe(true);
   expect(spreadGoalReached(parseSpreadGoal("6.5", "above"), 1.0649999999999997)).toBe(true);
 });
 
 it("records exits of the futures leg and the A/B legs on different dates", () => {
   const o = operation();
   const c: TradingInstrument = { ...instrument("DIC26"), market: "rx", settlement: "Futuro", cfi: "FXXXXX", quantityUnit: "contratos", monitorOnly: true };
-  o.reference = { instrument: c, entry: 2 };
+  o.reference = { instrument: { ...c, priceFactor: 1 }, entry: 2 };
   o.legs = [o.legs[0], o.legs[1], { instrument: c, side: -1, quantity: 1, entry: 2, factor: 1000, step: 1, ddmm: 0, exits: [] }];
   expect(() => closeOperationIndependently(o, [0, 0, 2], [0, 0, 1.99], exitAt)).toThrow(/remanente/);
   expect(() => closeOperationIndependently(o, [25, 0, 0], [103, 0, 0], exitAt)).toThrow(/A y B/);
@@ -421,7 +423,7 @@ it("records exits of the futures leg and the A/B legs on different dates", () =>
 it("validates A/B pairing against historical balances when inserting or correcting an exit", () => {
   const o = operation();
   const c: TradingInstrument = { ...instrument("DIC26"), market: "rx", settlement: "Futuro", cfi: "FXXXXX", quantityUnit: "contratos", monitorOnly: true };
-  o.reference = { instrument: c, entry: 2 };
+  o.reference = { instrument: { ...c, priceFactor: 1 }, entry: 2 };
   o.legs = [o.legs[0], { ...o.legs[1], quantity: 50 }, { instrument: c, side: -1, quantity: 5, entry: 2, factor: 1000, step: 1, ddmm: 0, exits: [] }];
   const later = "2026-01-03T13:00:00.000Z";
   const paired = closeOperationIndependently(o, [50, 50, 0], [103, 51, 0], later, 2.02);

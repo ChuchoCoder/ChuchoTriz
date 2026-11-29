@@ -40,18 +40,24 @@ it("resolves the official-dollar aliases to the native spot identity", () => {
   expect(instrumentDetail(spot)).toContain("Dólar oficial");
 });
 it("uses the price per nominal for C without changing the shared quote or daily variation", () => {
-  const c = { id: "bond", symbol: "D30N6", market: "bm", settlement: "2", currency: "ARS" };
+  const c = { id: "bond", symbol: "D29E7", market: "bm", settlement: "2", currency: "ARS", priceFactor: .01 };
   const a = { last: 80000, reference: 78000 }, b = { last: 50, reference: 50 };
   const quote = { last: 157250, reference: 156500, tradedAt: 123, referenceDate: "2026-11-23" };
   const quotes = { [c.id]: quote };
-  const normalized = referenceCQuote(quotes, { c, cDivisor: 100 });
+  const normalized = referenceCQuote(quotes, { c });
   expect(normalized).toEqual({ ...quote, last: 1572.5, reference: 1565 });
   const result = calculateRatio(a, b, normalized);
   expect(ratioLabel(result.ratio, "percent", result.absoluteDifference)).toBe("+1,75% (27,50)");
   expect(result.change).toBeCloseTo(calculateRatio(a, b, quote).change!);
-  expect(referenceCQuote(quotes, { c })).toBe(quote);
+  expect(referenceCQuote(quotes, { c: { ...c, priceFactor: 1 } })).toBe(quote);
+  expect(referenceCQuote(quotes, { c: { ...c, priceFactor: .02 } })?.last).toBe(3145);
+  expect(referenceCQuote({ [c.id]: { ...quote, priceFactor: .02 } }, { c }))
+    .toMatchObject({ last: 3145, reference: 3130 });
+  for (const priceFactor of [undefined, 0, NaN, Infinity, -1]) {
+    expect(calculateRatio(a, b, referenceCQuote(quotes, { c: { ...c, priceFactor } })).ratio).toBeUndefined();
+  }
   expect(quote.last).toBe(157250);
-  expect(calculateRatio(a, b, referenceCQuote({}, { c, cDivisor: 100 })).ratio).toBeUndefined();
+  expect(calculateRatio(a, b, referenceCQuote({}, { c })).ratio).toBeUndefined();
 });
 it("defaults to percent only for matching known currencies and keeps USD and cable distinct", () => {
   const a = { id: "a", symbol: "A", market: "bm", settlement: "2", currency: "ARS" };
@@ -128,7 +134,7 @@ it("names MEP, CCL and canje pairs of the same instrument and settlement, includ
   const spot = { ...al30, id: "spot", symbol: "DLR/SPOT" };
   expect(pairLabel({ a: al30, b: al30d, c: spot })).toBe("MEP AL30 vs DLR/SPOT");
   expect(pairLabel({ a: gd30, b: al30, c: spot })).toBe("GD30/AL30 vs DLR/SPOT");
-  expect(pairLabel({ a: al30, b: al30d, c: { ...spot, id: "future", symbol: "DLR/DIC26" }, cDivisor: 100 })).toBe("MEP AL30 vs (DLR/DIC26 ÷ 100)");
+  expect(pairLabel({ a: al30, b: al30d, c: { ...spot, id: "future", symbol: "DLR/DIC26" } })).toBe("MEP AL30 vs DLR/DIC26");
 
   expect(pairLabel({ a: ci, b: al30d })).toBe("AL30 (CI)/AL30D");
   expect(pairLabel({ a: gd30, b: al30d })).toBe("GD30/AL30D");

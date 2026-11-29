@@ -18,7 +18,12 @@
   const finite = n => typeof n === "number" && Number.isFinite(n);
   const short = (s, limit = 240) => typeof s === "string" && s.length > 0 && s.length <= limit && !/[\u0000-\u001f\u007f]/.test(s);
   const clean = (s, limit = 100) => typeof s === "string" ? s.slice(0, limit) : "";
-  const descriptor = i => ({ id: i.id, symbol: clean(i.symbol), market: clean(i.market), currency: clean(i.currency), settlement: clean(i.settlement), ...(i.monitorOnly === true ? { monitorOnly: true } : {}) });
+  const priceFactorOf = factor => finite(factor) && factor > 0 ? factor : undefined;
+  const livePriceFactor = ref => priceFactorOf(ref?.factor) ?? priceFactorOf(ref?.priceConvertionFactor) ?? priceFactorOf(ref?.PriceConvertionFactor);
+  const descriptor = i => ({ id: i.id, symbol: clean(i.symbol), market: clean(i.market), currency: clean(i.currency), settlement: clean(i.settlement), ...(i.monitorOnly === true ? { monitorOnly: true } : {}), priceFactor: priceFactorOf(i.priceFactor) });
+  const keepReferenceFactor = (instrument, saved) => instrument.priceFactor === undefined && saved?.priceFactor !== undefined
+    ? { ...instrument, priceFactor: saved.priceFactor } : instrument;
+  const pairKey = p => JSON.stringify([p.a.id, p.b.id, p.c?.id ?? null]);
   const tickerKey = s => s.replace(/\(\s*CI\s*\)/gi, " CI ").trim().replace(/\s+/g, " ").toLocaleUpperCase();
   const ownConfig = w => w?.component === TYPE && [1, 2, 3].includes(w.settings?.[KEY]?.schema) && short(w.settings[KEY].id) && Array.isArray(w.settings[KEY].pairs) && w.settings[KEY].pairs.length <= 50 ? w.settings[KEY] : undefined;
   const dollarSelection = cfg => cfg && ["MEP", "CCL"].includes(cfg.kind) && ["AL30", "GD30"].includes(cfg.bond) && ["24h", "CI"].includes(cfg.term);
@@ -28,11 +33,10 @@
       !Number.isSafeInteger(cfg.revision) || cfg.revision < 0) return;
     const custom = cfg.schema === 3;
     if (custom ? !short(cfg.a?.id) || !short(cfg.b?.id) || cfg.a.id === cfg.b.id : !dollarSelection(cfg)) return;
-    if (cfg.c === undefined ? cfg.schema === 2 || cfg.cDivisor !== undefined
-      : cfg.schema === 1 || !short(cfg.c?.id) || cfg.cDivisor !== undefined && cfg.cDivisor !== 100) return;
+    if (cfg.c === undefined ? cfg.schema === 2 : cfg.schema === 1 || !short(cfg.c?.id)) return;
     return { schema: cfg.schema, id: cfg.id, revision: cfg.revision,
       ...(custom ? { a: descriptor(cfg.a), b: descriptor(cfg.b) } : { kind: cfg.kind, bond: cfg.bond, term: cfg.term }),
-      ...(cfg.c ? { c: descriptor(cfg.c) } : {}), ...(cfg.cDivisor === 100 ? { cDivisor: 100 } : {}) };
+      ...(cfg.c ? { c: descriptor(cfg.c) } : {}) };
   }
   const ownsWidget = w => ownConfig(w) || dollarConfig(w);
   const COLUMN_KEYS = ["lastA", "lastB", "referenceC"];
@@ -74,14 +78,15 @@
     return { ms, ds, ss, d: custom ? d : undefined, revision };
   }
   function instrument(sec) {
+    const priceFactor = livePriceFactor(sec?.refData);
     if (sec?.id === "rx_DDF_DLR_SPOT" && sec.marketId === "rx" && !sec.isProduct && !sec.isPortfolio && sec.currency === "ARS") {
-      return { id: sec.id, symbol: "DLR/SPOT", market: "rx", currency: "ARS", settlement: "Referencia", monitorOnly: true };
+      return { id: sec.id, symbol: "DLR/SPOT", market: "rx", currency: "ARS", settlement: "Referencia", monitorOnly: true, priceFactor };
     }
     if (!sec || sec.isProduct || sec.isPortfolio || !short(sec.id) || !short(sec.symbolStr || sec.symbol, 100)) return;
     if (sec.marketId === "rx" && ["FXXXSX", "FXXXXX"].includes(sec.cfiCode) && short(sec.currency)) {
-      return { id: sec.id, symbol: clean(sec.symbolStr || sec.symbol), market: "rx", currency: sec.currency, settlement: "Futuro", monitorOnly: true };
+      return { id: sec.id, symbol: clean(sec.symbolStr || sec.symbol), market: "rx", currency: sec.currency, settlement: "Futuro", monitorOnly: true, priceFactor };
     }
-    return { id: sec.id, symbol: clean(sec.symbolStr || sec.symbol), market: clean(sec.marketId), currency: clean(sec.currency), settlement: clean(sec.settlementType) };
+    return { id: sec.id, symbol: clean(sec.symbolStr || sec.symbol), market: clean(sec.marketId), currency: clean(sec.currency), settlement: clean(sec.settlementType), priceFactor };
   }
   function byId(c, id) {
     if (!short(id)) throw Error("Instrumento inválido.");
@@ -131,12 +136,10 @@
   function configOf(w) {
     const cfg = ownConfig(w);
     if (!cfg || !Number.isSafeInteger(cfg.revision) || cfg.revision < 0 || cfg.pairs.some(p => !short(p?.id) || !short(p?.a?.id) || !short(p?.b?.id))) throw Error("Configuración de Ratios inválida o de otra versión.");
-    if (cfg.pairs.some(p => p.c !== undefined && (cfg.schema < 2 || !short(p.c?.id)) ||
-      p.cDivisor !== undefined && (cfg.schema !== 3 || !p.c || p.cDivisor !== 100))) throw Error("Referencia de ratio inválida.");
+    if (cfg.pairs.some(p => p.c !== undefined && (cfg.schema < 2 || !short(p.c?.id)))) throw Error("Referencia de ratio inválida.");
     if (cfg.pairs.some(p => p.format !== undefined && !["number", "percent"].includes(p.format))) throw Error("Formato de ratio no compatible.");
     return { schema: cfg.schema, id: cfg.id, revision: cfg.revision, pairs: cfg.pairs.map(p => ({ id: p.id, format: p.format || "number",
-      a: descriptor(p.a), b: descriptor(p.b), ...(p.c ? { c: descriptor(p.c) } : {}),
-      ...(p.cDivisor === 100 ? { cDivisor: p.cDivisor } : {}) })) };
+      a: descriptor(p.a), b: descriptor(p.b), ...(p.c ? { c: descriptor(p.c) } : {}) })) };
   }
   function timestamp(raw) {
     const value = raw instanceof Date ? raw.getTime() : typeof raw === "string" ? Date.parse(raw) : NaN;
@@ -148,8 +151,7 @@
     if (finite(seq)) lastSequence.set(sec.id, seq);
     return md;
   }
-  function quote(c, id) {
-    const sec = c.ss.securities.find(s => s?.id === id);
+  function quote(c, id, sec = c.ss.securities.find(s => s?.id === id)) {
     if (!sec) return { issue: "Instrumento no disponible" };
     const md = currentMarketData(sec, sequences);
     if (!md) return { issue: "Esperando datos de mercado actuales" };
@@ -275,8 +277,24 @@
         ? "No se pudieron cargar estos pares iniciales: " + missing.join(", ") + ". Agregalos manualmente cuando estén disponibles." : undefined };
     });
     const visible = visibleWidgetIds === undefined ? undefined : new Set(visibleWidgetIds);
-    const dollarWidgets = owned.filter(dollarConfig).map(w => {
+    const dollars = owned.flatMap(w => {
       const config = dollarConfig(w);
+      return config ? [{ w, config }] : [];
+    });
+    const isVisible = config => !visible || visible.has(config.id);
+    const references = [...widgets.filter(({ config }) => isVisible(config)).flatMap(({ config }) => config.pairs),
+      ...dollars.filter(({ config }) => isVisible(config)).map(({ config }) => config)].filter(entry => entry.c);
+    const referenceIds = new Set(references.map(entry => entry.c.id));
+    const referenceSecurities = new Map();
+    if (referenceIds.size) for (const security of c.ss.securities) {
+      if (!referenceIds.delete(security?.id)) continue;
+      referenceSecurities.set(security.id, security);
+      if (!referenceIds.size) break;
+    }
+    for (const entry of references) {
+      entry.c.priceFactor = livePriceFactor(referenceSecurities.get(entry.c.id)?.refData) ?? entry.c.priceFactor;
+    }
+    const dollarWidgets = dollars.map(({ w, config }) => {
       let pair;
       if (config.schema === 3) pair = { a: config.a, b: config.b };
       else if (!visible || visible.has(config.id)) {
@@ -286,7 +304,7 @@
         const cached = legacyDollarPairs.get(w);
         if (cached?.context === c.revision && cached.revision === config.revision) pair = cached.pair;
       }
-      return { config, width: w.w, height: w.h, pair: pair && { ...pair, c: config.c, cDivisor: config.cDivisor }, issue: pair ? undefined : "Elegí los instrumentos A y B para mostrar el intradiario." };
+      return { config, width: w.w, height: w.h, pair: pair && { ...pair, c: config.c }, issue: pair ? undefined : "Elegí los instrumentos A y B para mostrar el intradiario." };
     });
     const active = new Set(), requested = new Set();
     for (const { config } of widgets) {
@@ -315,7 +333,7 @@
       }
     }
     return { context: c.revision, dashboardId: c.d.id, canAdd: !finite(c.ds.widgetsLimit) || c.d.layout.length < c.ds.widgetsLimit,
-      connected, widgets, dollarWidgets, quotes: connected ? Object.fromEntries(ids.map(id => [id, quote(c, id)])) : {}, issue: connected ? undefined : "Mercado desconectado. Esperando reconexión de Matriz." };
+      connected, widgets, dollarWidgets, quotes: connected ? Object.fromEntries(ids.map(id => [id, quote(c, id, referenceSecurities.get(id))])) : {}, issue: connected ? undefined : "Mercado desconectado. Esperando reconexión de Matriz." };
   }
   function assertCurrent(op) {
     if (!channels.has(op.channel) || retired.has(op.id) || Date.now() > op.deadline || context().revision !== op.context) throw Error("Cambió el dashboard o la lectura fue retirada. Volvé a intentarlo.");
@@ -404,10 +422,11 @@
       } else if (method === "dollarEdit") {
         if (cfg.revision === Number.MAX_SAFE_INTEGER) throw Error("Selección de dólar intradiario inválida.");
         const changingPair = params.a !== undefined || params.b !== undefined;
-        const keepReference = changingPair && !Object.hasOwn(params, "c") && !Object.hasOwn(params, "cDivisor");
-        const referenceId = keepReference ? cfg.c?.id : params.c, divisor = keepReference ? cfg.cDivisor : params.cDivisor;
-        if (divisor !== undefined && (referenceId === undefined || divisor !== 100)) throw Error("Divisor inválido para la referencia C.");
-        const reference = referenceId === undefined ? undefined : cfg.c?.id === referenceId ? cfg.c : instrument(byId(c, referenceId));
+        const keepReference = changingPair && !Object.hasOwn(params, "c");
+        const referenceId = keepReference ? cfg.c?.id : params.c;
+        const saved = cfg.c?.id === referenceId ? cfg.c : undefined;
+        const reference = referenceId === undefined ? undefined :
+          keepReferenceFactor(instrument(c.ss.securities.find(s => s?.id === referenceId)) ?? saved ?? instrument(byId(c, referenceId)), saved);
         let legs;
         if (changingPair) {
           if (!short(params.a) || !short(params.b) || params.a === params.b) throw Error("Elegí dos instrumentos diferentes.");
@@ -424,7 +443,7 @@
         }
         widget.settings = { ...widget.settings, [DOLLAR_KEY]: {
           schema: legs.a ? 3 : reference ? 2 : 1, id: cfg.id, revision: cfg.revision + 1, ...legs,
-          ...(reference ? { c: reference } : {}), ...(divisor === 100 ? { cDivisor: 100 } : {}),
+          ...(reference ? { c: reference } : {}),
         } };
       } else if (method === "ratiosResize") {
         if (!finite(params.width) || !finite(params.height)) throw Error("Tamaño inválido.");
@@ -453,16 +472,18 @@
             // Expired instruments can disappear from Matriz's catalogue. Preserve
             // their saved identity so another row can still be edited or removed.
             const live = c.ss.securities.find(s => s?.id === id);
-            return instrument(live) || existing || instrument(byId(c, id));
+            return keepReferenceFactor(instrument(live) ?? existing ?? instrument(byId(c, id)), existing);
           };
           const format = p.format ?? previous?.format ?? "number";
           if (!["number", "percent"].includes(format)) throw Error("Elegí formato Número o Porcentaje.");
-          if (p.cDivisor !== undefined && (params.schema !== 3 || p.c === undefined || p.cDivisor !== 100)) throw Error("Divisor inválido para la referencia C.");
-          return { id: p.id, a: resolve(p.a), b: resolve(p.b), ...(p.c !== undefined ? { c: resolve(p.c) } : {}),
-            ...(p.cDivisor === 100 ? { cDivisor: p.cDivisor } : {}), format };
+          return { id: p.id, a: resolve(p.a), b: resolve(p.b), ...(p.c !== undefined ? { c: resolve(p.c) } : {}), format };
         });
-        if (new Set(pairs.map(p => JSON.stringify([p.a.id, p.b.id, p.c?.id ?? null, p.cDivisor ?? 1]))).size !== pairs.length) throw Error("Ese par ya está agregado en el widget.");
-        const schema = pairs.some(p => p.cDivisor) ? 3 : pairs.some(p => p.c) ? 2 : 1;
+        const existing = new Map(cfg.pairs.map(p => [p.id, pairKey(p)]));
+        const counts = new Map();
+        for (const p of pairs) counts.set(pairKey(p), (counts.get(pairKey(p)) ?? 0) + 1);
+        // Rows that previously differed by manual scaling can coexist until the user removes one.
+        if (pairs.some(p => counts.get(pairKey(p)) > 1 && existing.get(p.id) !== pairKey(p))) throw Error("Ese par ya está agregado en el widget.");
+        const schema = pairs.some(p => p.c) ? 2 : 1;
         widget.settings = { ...widget.settings, [KEY]: { ...cfg, schema, revision: cfg.revision + 1, pairs }, chuchotrizRatiosInitialMissing: [] };
       } else throw Error("Cambio de Ratios no permitido.");
     }

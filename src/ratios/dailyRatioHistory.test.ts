@@ -14,13 +14,13 @@ describe("histórico diario de Ratios", () => {
     expect(monthRange(Date.parse("2024-05-31"), 3).from).toBe(Date.parse("2024-02-29"));
   });
 
-  it("alinea A/B/C por rueda, mantiene faltantes y aplica el divisor y formato de la fila", () => {
+  it("alinea A/B/C por rueda, mantiene faltantes y aplica el factor de precio y formato de la fila", () => {
     const history = {
       a: { points: [row(3, 115), row(2, 120), row(5, 150), row(6, 180)] },
       b: { points: [row(6, 0), row(2, 30), row(5, 50), row(4, 50)] },
       c: { points: [row(2, 200), row(3, 150), row(6, 200)] },
     };
-    const series = dailyRatioPoints({ a: "a", b: "b", c: "c", cDivisor: 100, format: "percent" }, history);
+    const series = dailyRatioPoints({ a: "a", b: "b", c: "c", priceFactor: .01, format: "percent" }, history);
     expect(series).toEqual([row(2, 100), ...[3, 4, 5, 6].map(day => ({ day: date(day), value: undefined }))]);
     expect(dailyRatioPoints({ a: "b", b: "a" }, history)[0]).toEqual(row(2, 0.25));
   });

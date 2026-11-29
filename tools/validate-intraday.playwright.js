@@ -29,11 +29,6 @@ async (page, screenshots) => {
     await locator.filter({ hasText: value }).waitFor();
     assert((await locator.textContent()).trim() === value, label);
   };
-  const divisorBeside = async (picker, checkbox, label) => {
-    const [input, divisor] = await Promise.all([picker.boundingBox(), checkbox.boundingBox()]);
-    assert(input && divisor && divisor.x >= input.x + input.width &&
-      Math.abs(input.y + input.height / 2 - (divisor.y + divisor.height / 2)) < 2, label);
-  };
   const changeSavedWidget = update => page.evaluate(update => {
     const dashboard = window.mainStore.dashboardStore.currentDashboard;
     const widget = dashboard.layout.find(item => item.component === 'ChuchoTrizIntradayDollarWidget');
@@ -157,15 +152,13 @@ async (page, screenshots) => {
   const reference = editor.getByRole('combobox', { name: 'Referencia C · ej. Dólar oficial' });
   await reference.fill('D30N6'); await reference.press('Tab');
   await editor.locator('small[title="D30N6-2"]').waitFor();
-  const ratioDivisor = editor.getByRole('checkbox', { name: 'Dividir Referencia C por 100' });
-  await divisorBeside(reference, ratioDivisor, 'Ratios widget aligns the divisor to the right of C');
-  await ratioDivisor.check();
+  assert(await editor.getByRole('checkbox', { name: /dividir/i }).count() === 0, 'Ratios uses the instrument factor without a divisor control');
   await editor.getByRole('button', { name: 'Guardar', exact: true }).click(); await idle();
   await page.evaluate(() => window.ratiosFixture.failSeries('D30N6-2', true));
   await button('Comparar MEP AL30 con D30N6').click();
-  const dialog = page.getByRole('dialog', { name: 'MEP AL30 vs (D30N6 ÷ 100)' });
-  await dialog.getByRole('img', { name: 'Gráfico intradiario de MEP AL30 y D30N6 ÷ 100' }).waitFor();
-  await valueIs(dialog.locator('.ct-intraday-line-reference strong'), '1.250,00', 'Comparison applies the saved C divisor');
+  const dialog = page.getByRole('dialog', { name: 'MEP AL30 vs D30N6' });
+  await dialog.getByRole('img', { name: 'Gráfico intradiario de MEP AL30 y D30N6' }).waitFor();
+  await valueIs(dialog.locator('.ct-intraday-line-reference strong'), '1.250,00', 'Comparison applies the published C factor');
   assert(await dialog.locator('svg g .ct-intraday-line').count() === 2, 'Comparison draws two distinct series');
   const historyError = dialog.getByText('D30N6 · Histórico no disponible (HTTP 401)');
   await historyError.waitFor();
@@ -192,9 +185,7 @@ async (page, screenshots) => {
   const widgetReference = widgetEditor.getByRole('combobox', { name: 'Referencia C', exact: true });
   await widgetReference.fill('D30N6'); await widgetReference.press('Tab');
   await widgetEditor.locator('small[title="D30N6-2"]').waitFor();
-  const widgetDivisor = widgetEditor.getByRole('checkbox', { name: 'Dividir C por 100' });
-  await divisorBeside(widgetReference, widgetDivisor, 'Dollar widget aligns the divisor to the right of C');
-  await widgetDivisor.check();
+  assert(await widgetEditor.getByRole('checkbox', { name: /dividir/i }).count() === 0, 'Dollar widget uses the instrument factor without a divisor control');
   await widgetEditor.getByRole('button', { name: 'Guardar', exact: true }).click(); await idle();
   const daySelector = widget.getByRole('combobox', { name: 'Rueda del gráfico' });
   await daySelector.waitFor();
@@ -207,7 +198,7 @@ async (page, screenshots) => {
   assert(!(await daySelector.locator('option:checked').textContent()).includes('hoy'), 'A previous session remains selectable');
   assert((await widget.locator('.ct-intraday-axis-left').first().textContent()).includes('%'), 'The widget uses a separate percentage axis for the spread');
   assert(!(await widget.locator('.ct-intraday-axis-right').first().textContent()).includes('%'), 'The dollar remains on the right numeric axis');
-  assert(/12,00\s*%/.test(await spreadValue.textContent()), 'The in-widget spread uses its own persisted C/100');
+  assert(/12,00\s*%/.test(await spreadValue.textContent()), 'The in-widget spread uses the stored instrument’s price factor');
   await screenshot('widget-with-reference', widget);
   const spreadOnly = widget.getByRole('button', { name: 'Sólo brecha', exact: true });
   const chosenDay = await daySelector.inputValue();
@@ -295,18 +286,18 @@ async (page, screenshots) => {
   await daySelector.selectOption({ index: 0 });
   await valueIs(spreadValue, '—', 'The current session does not use an older reference close');
   await page.reload();
-  await widget.getByRole('button', { name: 'Configurar Referencia C' }).filter({ hasText: 'C · D30N6 ÷ 100' }).waitFor();
+  await widget.getByRole('button', { name: 'Configurar Referencia C' }).filter({ hasText: 'C · D30N6' }).waitFor();
   await waitForSize(380, 200);
   checks.push('The exact widget size survives a reload');
   await daySelector.locator('option').nth(1).waitFor({ state: 'attached' });
   assert((await daySelector.locator('option:checked').textContent()).includes('hoy'), 'Reloading opens today again');
   await daySelector.selectOption({ index: 1 });
   await widget.locator('.ct-intraday-axis-left').first().waitFor();
-  checks.push('The widget reference and divisor survive reload');
+  checks.push('The widget reference and its converted spread survive reload');
   await idle();
   const configureC = widget.getByRole('button', { name: 'Configurar Referencia C', exact: true });
   await configureC.click();
-  await changeSavedWidget({ cDivisor: undefined });
+  await changeSavedWidget({});
   await configureC.filter({ hasText: /^C · D30N6$/ }).waitFor();
   await widgetEditor.getByRole('button', { name: 'Quitar C', exact: true }).click();
   await widget.getByRole('alert').filter({ hasText: /El widget cambió mientras lo editabas/ }).waitFor();
@@ -321,11 +312,7 @@ async (page, screenshots) => {
   await button('Ratios').click();
   const monitor = page.locator('.ro-monitor-controls');
   await monitor.getByRole('checkbox', { name: 'Agregar referencia C', exact: true }).check();
-  await divisorBeside(
-    monitor.getByRole('combobox', { name: 'Referencia C · ej. DLR/SPOT', exact: true }),
-    monitor.getByRole('checkbox', { name: 'Dividir Referencia C por 100', exact: true }),
-    'Ratios Monitor aligns the divisor to the right of C',
-  );
+  assert(await monitor.getByRole('checkbox', { name: /dividir/i }).count() === 0, 'Monitor uses the instrument factor without a divisor control');
   await page.locator('.ro-monitor-table').getByRole('button', { name: 'Comparar MEP AL30 con DLR/SPOT', exact: true }).click();
   await page.getByRole('dialog', { name: 'MEP AL30 vs DLR/SPOT' }).getByRole('img').waitFor();
   await page.keyboard.press('Escape');
