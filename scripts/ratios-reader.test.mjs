@@ -159,8 +159,7 @@ test('finds older native intraday bars when the today endpoint is empty', async 
   const f = fixture();
   const calendar = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit' });
   const today = Date.parse(calendar.format(Date.now()) + 'T00:00:00-03:00');
-  const yesterday = today - 86400000;
-  const at = yesterday + 12 * 3600000;
+  const at = today - 7 * 86400000 + 12 * 3600000;
   const rangeCalls = [];
   f.ms.seriesStore = {
     async getIntradayTodaySeries() { return { series: [] }; },
@@ -168,7 +167,7 @@ test('finds older native intraday bars when the today endpoint is empty', async 
   };
   const result = (await f.request('ratioIntradayHistory', { ids: ['a', 'b', 'c'] })).result;
   assert.deepEqual(result.series.c, { points: [{ at, value: 160000 }] });
-  assert.deepEqual(rangeCalls.map(([id, from, , resolution]) => [id, from, resolution]), ['a', 'b', 'c'].map(id => [id, today / 1000 - 6 * 86400, '1']));
+  assert.deepEqual(rangeCalls.map(([id, from, , resolution]) => [id, from, resolution]), ['a', 'b', 'c'].map(id => [id, today / 1000 - 9 * 86400, '1']));
 });
 
 test('stores an independent catalog reference and its price factor on an existing dollar widget', async () => {

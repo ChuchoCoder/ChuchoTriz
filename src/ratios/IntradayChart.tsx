@@ -14,6 +14,7 @@ interface HistoryResponse { revision: number; series: History }
 const MINUTE = 60000;
 const INTERVAL = 5 * MINUTE;
 const DAY = 86400000, ARGENTINA_MIDNIGHT = 3 * 3600000;
+const WIDGET_SESSION_LABELS = ["5D", "4D", "3D", "2D", "Hoy"];
 const minute = (at: number) => Math.floor(at / MINUTE) * MINUTE;
 const bucket = (at: number) => Math.floor(at / INTERVAL) * INTERVAL;
 const sessionDay = (at: number) => Math.floor((at - ARGENTINA_MIDNIGHT) / DAY) * DAY + ARGENTINA_MIDNIGHT;
@@ -328,7 +329,12 @@ export function IntradayChart({ pair, view = "ratio", defaultToToday = false, ac
       : view === "dollar-spread" ? [{ key: "spread" as const, label: `Brecha vs ${reference}` }] : [])];
   const available = points.filter(point => point.ratio !== undefined || point.reference !== undefined);
   const today = market.start ?? sessionDay(Date.now());
-  const dates = [...new Set([today, ...available.map(point => sessionDay(point.at))])].sort((x, y) => y - x);
+  const availableDays = new Set([today]);
+  for (const point of available) {
+    if (!defaultToToday || (point.ratio !== undefined && point.at < today)) availableDays.add(sessionDay(point.at));
+  }
+  const sortedDays = [...availableDays].sort((x, y) => y - x);
+  const dates = defaultToToday ? sortedDays.slice(0, WIDGET_SESSION_LABELS.length) : sortedDays;
   const aligned = (row: ReturnType<typeof intradayPoints>[number]) => (pair.c ? row.spread : row.ratio) !== undefined;
   const current = available.filter(point => sessionDay(point.at) === today && aligned(point));
   // Charts opened from a Ratios row still look for a session with comparable history.
@@ -351,11 +357,16 @@ export function IntradayChart({ pair, view = "ratio", defaultToToday = false, ac
           <i aria-hidden="true" />{line.label} <strong>{display(last?.[line.key], line.key, ratioFormat)}</strong>
         </span>;
       })}
-      {defaultToToday || dates.length > 1 ? <label className="ct-intraday-session"><span>Rueda</span>
-        <select aria-label="Rueda del gráfico" value={activeDay} onChange={event => {
-          const day = Number(event.target.value);
-          setChosenDay(defaultToToday && day === today ? undefined : day);
-        }}>
+      {defaultToToday ? <div className="ct-intraday-days" role="group" aria-label="Rueda del gráfico">
+        <time dateTime={new Date(activeDay).toISOString().slice(0, 10)}>{date.format(activeDay)}</time>
+        {WIDGET_SESSION_LABELS.map((label, index) => {
+          const day = dates[WIDGET_SESSION_LABELS.length - 1 - index];
+          const detail = day === undefined ? "Sin histórico disponible" : date.format(day);
+          return <button key={label} type="button" disabled={day === undefined} aria-pressed={day === activeDay}
+            title={detail} onClick={() => setChosenDay(day === today ? undefined : day)}>{label}</button>;
+        })}
+      </div> : dates.length > 1 ? <label className="ct-intraday-session"><span>Rueda</span>
+        <select aria-label="Rueda del gráfico" value={activeDay} onChange={event => setChosenDay(Number(event.target.value))}>
           {dates.map(day => <option key={day} value={day}>{date.format(day)}{day === today ? " · hoy" : ""}</option>)}
         </select>
       </label> : <time>{date.format(activeDay)}</time>}

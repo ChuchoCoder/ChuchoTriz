@@ -44,8 +44,10 @@
 .ct-intraday-legend i { width: 11px; height: 3px; border-radius: 3px; background: var(--intraday-line); }
 .ct-intraday-legend time { margin-left: auto; }
 .ct-intraday-session { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
-.ct-intraday-widget .ct-intraday-session > span { display: none; }
-.ct-intraday-session select, .ct-intraday-controls .ct-intraday-config, .ct-intraday-controls .ct-intraday-mode {
+.ct-intraday-days { display: flex; align-items: center; gap: 3px; margin-left: auto; }
+.ct-intraday-days time { margin: 0 3px 0 0; }
+.ct-intraday-days button, .ct-intraday-session select,
+.ct-intraday-controls .ct-intraday-config, .ct-intraday-controls .ct-intraday-mode {
   border: 1px solid #8190a5;
   border-radius: 4px;
   padding: 3px 6px;
@@ -56,7 +58,14 @@
 .ct-intraday-controls .ct-intraday-config { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ct-intraday-controls .ct-intraday-mode { flex: none; }
 .ct-intraday-controls .ct-intraday-config, .ct-intraday-controls .ct-intraday-mode,
-.ct-intraday-widget .ct-intraday-session select { padding: 2px 5px; }
+.ct-intraday-days button { padding: 2px 5px; }
+.ct-intraday-days button:enabled { cursor: pointer; }
+.ct-intraday-days button[aria-pressed=true] { background: #12638c; border-color: #12638c; color: white; }
+.ct-intraday-days button:disabled { opacity: .65; }
+.ct-intraday-days button:focus-visible {
+  outline: 2px solid var(--intraday-text);
+  outline-offset: 1px;
+}
 .ct-intraday-controls .ct-intraday-mode[aria-pressed=true] { background: #1378aa; border-color: #1378aa; color: white; }
 .ct-intraday-widget .ct-intraday-editor { padding-block: 4px; }
 .ct-intraday-editor .ct-ratios-editor-actions { justify-content: flex-end; margin-top: 3px; }

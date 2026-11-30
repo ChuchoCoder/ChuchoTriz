@@ -100,13 +100,16 @@ function install() {
       seriesCounts[id] = (seriesCounts[id] || 0) + 1;
       if (failedSeries.has(id)) throw { response: { status: 401 } };
       const price = securities.find(s => s.id === id)?.md.lst;
-      const bars = (end, start) => [4, 3, 2, 1, 0].map(offset => ({
+      const bars = (end, start, sessionOffset = 0) => [4, 3, 2, 1, 0].map(offset => ({
         date: new Date(Math.max(start, end - offset * 300000)),
-        close: price * (1 - offset * (id === 'AL30-2' ? 0.014 : 0.003)),
+        close: price * (1 - offset * (id === 'AL30-2' ? 0.014 : 0.003) - (id === 'AL30-2' ? sessionOffset * 0.01 : 0)),
       }));
-      const prior = sessionStart - 86400000;
+      const earlier = lagged ? [9, 8, 7, 4, 3, ...(id === refId ? [2] : []), 1].flatMap(daysAgo => {
+        const start = sessionStart - daysAgo * dayMs;
+        return bars(start + 16 * 3600000, start, daysAgo - 1);
+      }) : [];
       const series = [
-        ...(lagged ? bars(prior + 16 * 3600000, prior) : []),
+        ...earlier,
         ...(lagged && id === refId ? [] : bars(historyEnd, sessionStart)),
       ].filter(bar => +bar.date >= from * 1000 && +bar.date <= to * 1000);
       return { series };
