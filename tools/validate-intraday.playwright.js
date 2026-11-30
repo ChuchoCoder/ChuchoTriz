@@ -230,6 +230,16 @@ async (page, screenshots) => {
   assert(await historyReads() === beforeSelection, 'Changing the session reuses the loaded history');
   assert((await widget.locator('.ct-intraday-axis-left').first().textContent()).includes('%'), 'The widget uses a separate percentage axis for the spread');
   assert(!(await widget.locator('.ct-intraday-axis-right').first().textContent()).includes('%'), 'The dollar remains on the right numeric axis');
+  const spreadContrast = await widget.evaluate(element => {
+    const luminance = color => color.match(/\d+/g).slice(0, 3).map(value => Number(value) / 255)
+      .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+      .reduce((total, value, index) => total + [.2126, .7152, .0722][index] * value, 0);
+    const axis = element.querySelector('.ct-intraday-axis-left');
+    const text = luminance(getComputedStyle(axis).fill);
+    const background = luminance(getComputedStyle(element).backgroundColor);
+    return (Math.max(text, background) + .05) / (Math.min(text, background) + .05);
+  });
+  assert(spreadContrast >= 4.5, `The spread axis stays legible in this theme (${spreadContrast.toFixed(2)}:1)`);
   assert(/12,00\s*%/.test(await spreadValue.textContent()), 'The in-widget spread uses the stored instrument’s price factor');
   await screenshot('widget-with-reference', widget);
   const chosenDay = await selectedDay();
