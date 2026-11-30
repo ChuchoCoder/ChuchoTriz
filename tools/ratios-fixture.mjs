@@ -104,7 +104,7 @@ function install() {
         date: new Date(Math.max(start, end - offset * 300000)),
         close: price * (1 - offset * (id === 'AL30-2' ? 0.014 : 0.003) - (id === 'AL30-2' ? sessionOffset * 0.01 : 0)),
       }));
-      const earlier = lagged ? [9, 8, 7, 4, 3, ...(id === refId ? [2] : []), 1].flatMap(daysAgo => {
+      const earlier = lagged ? [10, 4, 3, ...(id === refId ? [2] : []), 1].flatMap(daysAgo => {
         const start = sessionStart - daysAgo * dayMs;
         return bars(start + 16 * 3600000, start, daysAgo - 1);
       }) : [];

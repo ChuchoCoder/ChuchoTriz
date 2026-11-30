@@ -120,7 +120,7 @@ it("opens on today without quotes and lets the widget select a historical sessio
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   try {
-    await act(async () => root.render(<IntradayChart pair={pair} view="dollar-spread" defaultToToday />));
+    await act(async () => root.render(<IntradayChart pair={pair} view="dollar-spread" inWidget />));
     const buttons = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Rueda del gráfico"] button')];
     const previous = buttons[3], current = buttons[4];
     expect(current.textContent).toBe("Hoy");
@@ -152,7 +152,7 @@ it("keeps today selectable when there are no quotes for any session", async () =
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   try {
-    await act(async () => root.render(<IntradayChart pair={{ a, b }} defaultToToday />));
+    await act(async () => root.render(<IntradayChart pair={{ a, b }} inWidget />));
     const buttons = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Rueda del gráfico"] button')];
     expect(buttons.map(button => button.textContent)).toEqual(["5D", "4D", "3D", "2D", "Hoy"]);
     expect(buttons.filter(button => !button.disabled)).toEqual([buttons[4]]);
@@ -174,7 +174,7 @@ it("reloads history as late instruments enter the same market catalogue", async 
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   try {
-    await act(async () => root.render(<IntradayChart pair={{ a, b }} defaultToToday />));
+    await act(async () => root.render(<IntradayChart pair={{ a, b }} inWidget />));
     expect(host.textContent).toContain("Instrumento no disponible en el catálogo");
     catalogReady = true;
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });

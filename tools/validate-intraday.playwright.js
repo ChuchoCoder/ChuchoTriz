@@ -198,18 +198,25 @@ async (page, screenshots) => {
   await daySelector.locator('button:not(:disabled)').nth(4).waitFor();
   assert(await selectedDay() === 'Hoy', 'The widget opens on today even when only earlier sessions have a spread');
   await valueIs(spreadValue, '—', 'The default view does not borrow the previous session spread');
+  const spreadOnly = widget.getByRole('button', { name: 'Sólo brecha', exact: true });
+  await spreadOnly.click();
+  await widget.getByText('Sin cotizaciones coincidentes con D30N6 para calcular la brecha en esta rueda.', { exact: true }).waitFor();
+  checks.push('Sólo brecha distinguishes missing reference quotes when a session has A/B data');
+  await screenshot('widget-without-reference-quotes', widget);
+  await spreadOnly.click();
   const historyReads = () => page.evaluate(() => JSON.stringify(window.ratiosFixture.seriesCounts));
   const beforeSelection = await historyReads(), dates = [], spreads = new Set();
   const expectedDates = await page.evaluate(() => {
     const date = new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit' });
-    return [7, 4, 3, 1].map(daysAgo => date.format(Date.now() - daysAgo * 86400000));
+    return [10, 4, 3, 1].map(daysAgo => date.format(Date.now() - daysAgo * 86400000));
   });
   for (const day of days.slice(0, -1)) {
     const control = dayButton(day);
     await control.press('Space');
     if (await selectedDay() !== day) throw Error(`The keyboard did not select ${day}`);
     const date = await control.getAttribute('title');
-    if (await daySelector.locator('time').textContent() !== date) throw Error(`The date for ${day} is not shown next to the buttons`);
+    const dateLabel = daySelector.locator('time');
+    if (!await dateLabel.isVisible() || await dateLabel.textContent() !== date) throw Error(`The date for ${day} is not shown next to the buttons`);
     dates.push(date);
     spreads.add(await spreadValue.textContent());
   }
@@ -217,12 +224,14 @@ async (page, screenshots) => {
     'The four historical buttons skip reference-only sessions and reach past one calendar week');
   assert(await dayButton('2D').evaluate(element => element.matches(':focus-visible') && getComputedStyle(element).outlineStyle === 'solid'),
     'Session buttons show keyboard focus');
+  assert(await dayButton('2D').evaluate(element => getComputedStyle(element).textDecorationLine.includes('underline')) &&
+    await dayButton('Hoy').evaluate(element => !getComputedStyle(element).textDecorationLine.includes('underline')),
+    'The active session is underlined independently of its background color');
   assert(await historyReads() === beforeSelection, 'Changing the session reuses the loaded history');
   assert((await widget.locator('.ct-intraday-axis-left').first().textContent()).includes('%'), 'The widget uses a separate percentage axis for the spread');
   assert(!(await widget.locator('.ct-intraday-axis-right').first().textContent()).includes('%'), 'The dollar remains on the right numeric axis');
   assert(/12,00\s*%/.test(await spreadValue.textContent()), 'The in-widget spread uses the stored instrument’s price factor');
   await screenshot('widget-with-reference', widget);
-  const spreadOnly = widget.getByRole('button', { name: 'Sólo brecha', exact: true });
   const chosenDay = await selectedDay();
   const bothTicks = await widget.locator('.ct-intraday-axis-left').allTextContents();
   const plotCoverage = () => widget.locator('svg[role="img"]').evaluate(svg =>
@@ -277,13 +286,35 @@ async (page, screenshots) => {
   await idle();
   await waitForSize(360, 180);
   const smallPlot = await plotSize();
-  const chartBox = await plot.boundingBox();
-  const smallWidget = await widget.boundingBox();
-  const dayBounds = await daySelector.boundingBox();
-  assert(smallPlot[0] < originalPlot[0] && smallPlot[1] < originalPlot[1] &&
-    chartBox.y + chartBox.height <= smallWidget.y + smallWidget.height &&
-    dayBounds.x >= smallWidget.x && dayBounds.x + dayBounds.width <= smallWidget.x + smallWidget.width && dayBounds.y + dayBounds.height <= chartBox.y,
+  const compactOverflow = () => widget.evaluate(element => {
+    const body = element.querySelector('.ct-intraday-body');
+    const plot = body.querySelector('.ct-intraday-plot');
+    const days = body.querySelector('.ct-intraday-days').getBoundingClientRect();
+    const bounds = body.getBoundingClientRect(), chart = plot.getBoundingClientRect();
+    return Math.max(body.scrollHeight - body.clientHeight, chart.bottom - bounds.bottom,
+      bounds.left - days.left, days.right - bounds.right, days.bottom - chart.top);
+  });
+  assert(smallPlot[0] < originalPlot[0] && smallPlot[1] < originalPlot[1] && await compactOverflow() <= 1,
     'The plot and five session buttons fit inside the minimum widget size');
+  await screenshot('widget-minimum', widget);
+  const storedInstruments = await page.evaluate(() => {
+    const dashboard = window.mainStore.dashboardStore.currentDashboard;
+    const { a, b, c } = dashboard.layout.find(item => item.component === 'ChuchoTrizIntradayDollarWidget').settings.chuchotrizIntradayDollar;
+    return { a, b, c };
+  });
+  const seriesLegend = widget.locator('.ct-intraday-legend');
+  const longInstruments = Object.fromEntries(Object.entries(storedInstruments).map(([leg, instrument]) => [leg, {
+    ...instrument, symbol: `INSTRUMENTO-${leg.toUpperCase()}-CON-NOMBRE-EXTENDIDO`,
+  }]));
+  await seriesLegend.evaluate(legend => { legend.style.fontSize = '12px'; });
+  await changeSavedWidget(longInstruments);
+  await seriesLegend.getByText('Brecha vs ' + longInstruments.c.symbol, { exact: true }).waitFor();
+  const overflow = await compactOverflow();
+  assert(overflow <= 1 && await selectedDay() === '2D', `Long instrument names and 12px legend text fit at 360 × 180 (overflow ${overflow}px)`);
+  await screenshot('widget-minimum-long-labels', widget);
+  await changeSavedWidget(storedInstruments);
+  await seriesLegend.evaluate(legend => { legend.style.removeProperty('font-size'); });
+  await seriesLegend.getByText('Brecha vs D30N6', { exact: true }).waitFor();
   const aboveResizeHandle = locator => locator.evaluate(control => {
     const widget = control.closest('.ct-intraday-widget');
     const bottom = widget.querySelector('.ct-ratios-resize').getBoundingClientRect().top;
