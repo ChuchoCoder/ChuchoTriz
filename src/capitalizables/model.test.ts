@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { marketDay, previousSession, settlementDate, tradingDay, validDate } from "./calendar";
-import { currentTrade, evaluate, logFit, readPreference, type Instrument, type Preference } from "./model";
+import { currentTrade, dayAxis, evaluate, logFit, readPreference, type Instrument, type Preference } from "./model";
 
 const instrument: Instrument = { ticker: "T15E7", id: "24h", maturity: "2027-01-15", priceFactor: .01 };
 const preference: Preference = { ticker: "T15E7", rescue: 103, rescueBasis: 100 };
@@ -66,6 +66,13 @@ describe("Rueda BYMA", () => {
     expect(currentTrade({ value: 100, at }, "2026-11-30", at - 1)).toBeUndefined();
     expect(currentTrade({ value: 100 }, "2026-11-30", at)).toBeUndefined();
   });
+});
+
+it("zooms the day axis to both series with room for the first and last point", () => {
+  const axis = dayAxis([44, 58, 226, 227]);
+  expect(axis).toEqual({ start: 33, end: 238, ticks: [50, 100, 150, 200] });
+  expect(dayAxis([44, 44])).toEqual({ start: 42, end: 46, ticks: [42, 43, 44, 45, 46] });
+  expect(dayAxis([1]).start).toBe(0);
 });
 
 it("fits one log regression per available series within its observed range", () => {

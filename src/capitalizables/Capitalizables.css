@@ -72,7 +72,7 @@
 .ct-curve .ct-curve-empty { padding: 10px 8px; color: var(--curve-muted); }
 .ct-curve-figure { padding: 10px 14px 6px 6px; }
 .ct-curve-chart { display: grid; grid-template-columns: 48px minmax(0, 1fr); font-size: 11px; color: var(--curve-muted); }
-.ct-curve-plot { grid-column: 2; height: clamp(155px, 28vh, 260px); }
+.ct-curve-plot { position: relative; grid-column: 2; height: clamp(155px, 28vh, 260px); }
 .ct-curve-plot > svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .ct-curve-y-axis, .ct-curve-x-axis { position: relative; }
 .ct-curve-y-axis span { position: absolute; right: 6px; transform: translateY(-50%); white-space: nowrap; }
@@ -83,7 +83,13 @@
 .ct-curve-key { color: var(--series); font-weight: 700; }
 .ct-curve-actual { --series: var(--curve-current); }
 .ct-curve-historical { --series: var(--curve-prior); }
-.ct-curve-axes line { stroke: var(--curve-gridline); }
+.ct-curve-axes :is(line, rect) { stroke: var(--curve-gridline); fill: none; }
+.ct-curve-ticker-labels { position: absolute; inset: 0; pointer-events: none; }
+.ct-curve-ticker-labels span {
+  position: absolute; text-align: center; white-space: nowrap; font: 600 11px/15px var(--app-font-family, "Lato", sans-serif);
+  color: var(--curve-ink); text-shadow: 1px 0 var(--curve-bg), -1px 0 var(--curve-bg), 0 1px var(--curve-bg), 0 -1px var(--curve-bg);
+}
+.ct-curve-ticker-labels span[data-selected="true"] { color: var(--curve-current); font-weight: 700; }
 .ct-curve-fit { fill: none; stroke: var(--series); stroke-width: 1.5; }
 .ct-curve-fit.ct-curve-historical { stroke-dasharray: 5 4; }
 .ct-curve-point { cursor: pointer; }

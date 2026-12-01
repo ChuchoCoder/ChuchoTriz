@@ -51,7 +51,7 @@ const presetsTab = { id: "presets", label: "Cantidades rápidas", icon: "presets
 
 export const toolTabs = [
   { id: "ratios", label: "Ratios", icon: "quotes" },
-  { id: "capitalizables", label: "Curva y tabla", icon: "analysis" },
+  { id: "capitalizables", label: "Curva y tabla", icon: "curve" },
   { id: "simulator", label: "Simulador de opciones", icon: "simulator" },
   { id: "executions", label: "Operaciones de opciones", icon: "operations" },
   presetsTab,

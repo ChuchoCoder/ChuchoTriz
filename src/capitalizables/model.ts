@@ -69,6 +69,19 @@ export function evaluate(preference: Preference, instrument: Instrument | undefi
 export type Evaluation = ReturnType<typeof evaluate>;
 export interface Point { ticker: string; days: number; tem: number }
 
+export function dayAxis(days: number[]) {
+  const earliest = Math.min(...days), latest = Math.max(...days);
+  const margin = Math.max(2, Math.ceil((latest - earliest) * 0.06));
+  const start = Math.max(0, earliest - margin), end = latest + margin;
+  const targetStep = (end - start) / 5;
+  const magnitude = 10 ** Math.floor(Math.log10(targetStep));
+  const multiple = [1, 2, 5, 10].find(value => value * magnitude >= targetStep) ?? 10;
+  const step = Math.max(1, multiple * magnitude);
+  const first = Math.ceil(start / step) * step;
+  const ticks = Array.from({ length: Math.floor((end - first) / step) + 1 }, (_, index) => first + index * step);
+  return { start, end, ticks };
+}
+
 export function logFit(points: Point[]) {
   if (new Set(points.map(point => point.days)).size < 2) return [];
   const minimum = Math.min(...points.map(point => point.days));

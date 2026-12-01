@@ -15,6 +15,7 @@ async page => {
       securities.push(...[
         ['T15E7', '20270115', 100, 101],
         ['S29E7', '20270129', 97, 99],
+        ['S16F7', '20270216', undefined, 101],
         ['S15E7', '20270115', undefined, undefined],
         ['S16M7', undefined, undefined, undefined],
       ].map(([ticker, maturityDateStr, last, close]) => ({
@@ -35,9 +36,12 @@ async page => {
     check(!modules.length && await page.evaluate(() => window.curveFixture.quotes === 0), 'Arranque sin módulo ni consultas de la curva');
     await page.getByRole('link', { name: 'Configuración (ChuchoTriz)' }).click();
     const panel = page.getByRole('region', { name: 'Configuración de ChuchoTriz' });
-    await panel.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
+    const curveTab = panel.getByRole('button', { name: 'Curva y tabla', exact: true });
+    const icon = await curveTab.locator('svg path').getAttribute('d');
+    check(/[cC]/.test(icon || ''), 'El menú muestra ejes y una línea curva');
+    await curveTab.click();
     const curve = panel.locator('.ct-curve');
-    await curve.getByText('Cobertura TEM · Actual 2/8 · Histórica 2/8 · Comparables 2/8').waitFor();
+    await curve.getByText('Cobertura TEM · Actual 2/8 · Histórica 3/8 · Comparables 2/8').waitFor();
     const row = symbol => curve.locator('tr[data-ticker="' + symbol + '"]');
     const defaults = [
       ['T15E7', '2027-01-15', 161.10], ['S29E7', '2027-01-29', 111.68],
@@ -49,6 +53,15 @@ async page => {
     check(JSON.stringify(await curve.locator('tbody tr').evaluateAll(rows => rows.map(row => row.dataset.ticker))) ===
       JSON.stringify(expectedTickers), 'La tabla precarga los ocho instrumentos por vencimiento');
     check(modules.length === 1, 'El módulo se carga una vez al abrir la vista');
+    await curve.locator('.ct-curve-ticker-labels span').filter({ hasText: 'S16F7' }).waitFor();
+    const labels = await curve.locator('.ct-curve-ticker-labels span').allTextContents();
+    check(labels.sort().join(',') === 'S16F7,S29E7,T15E7', 'Hay un rótulo por ticker, incluidos los que tienen solo cierre histórico');
+    const axis = await curve.evaluate(element => ({
+      firstTick: Number(element.querySelector('.ct-curve-x-axis span').textContent),
+      markerX: [...element.querySelectorAll('.ct-curve-point svg')].map(point => parseFloat(point.getAttribute('x'))),
+    }));
+    check(axis.firstTick > 0 && Math.min(...axis.markerX) > 0 && Math.max(...axis.markerX) < 100,
+      'El eje de días se ajusta a los vencimientos de ambas ruedas con margen a la izquierda y a la derecha');
     const density = await curve.evaluate(element => {
       const panel = element.closest('.ct-free-settings-panel');
       const style = selector => getComputedStyle(element.querySelector(selector));
@@ -110,7 +123,7 @@ async page => {
     await curve.getByText('S16M7 guardado').waitFor();
     check(await maturity.inputValue() === '', 'Permite conservar una especie con campos faltantes');
     await curve.getByRole('button', { name: 'Volver a Curva y tabla' }).click();
-    await curve.getByText('Cobertura TEM · Actual 2/8 · Histórica 2/8 · Comparables 2/8').waitFor();
+    await curve.getByText('Cobertura TEM · Actual 2/8 · Histórica 3/8 · Comparables 2/8').waitFor();
     check(await row('S16L7').count() === 0 && await row('S16M7').count() === 1, 'Respeta una exclusión y un alta sin precio');
     const point = curve.getByRole('button', { name: /S29E7 · Actual/ });
     await point.focus();
@@ -134,8 +147,10 @@ async page => {
     const viewport = page.viewportSize();
     await page.setViewportSize({ width: 390, height: 850 });
     await page.waitForFunction(() => {
-      const curve = document.querySelector('.ct-curve'), chart = curve?.querySelector('.ct-curve-chart');
-      return chart && chart.getBoundingClientRect().width > 0 && chart.getBoundingClientRect().width < 400;
+      const chart = document.querySelector('.ct-curve-chart'), plot = chart?.querySelector('.ct-curve-plot');
+      const labels = [...(plot?.querySelectorAll('.ct-curve-ticker-labels span') ?? [])].map(label => label.getBoundingClientRect());
+      return plot && chart.getBoundingClientRect().width > 0 && chart.getBoundingClientRect().width < 400 &&
+        labels.length === 2 && labels.every(box => box.right <= plot.getBoundingClientRect().right + 1);
     });
     const compact = await curve.evaluate(element => {
       const tick = element.querySelector('.ct-curve-x-axis span');
@@ -144,7 +159,7 @@ async page => {
       return { axis: getComputedStyle(tick).fontSize, stacked: table.top > chart.bottom,
         fits: element.scrollWidth <= element.clientWidth + 1 };
     });
-    check(compact.axis === density.ticks && compact.stacked && compact.fits, 'Gráfico y tabla apilados sin escalar los rótulos ni desbordar en móvil');
+    check(compact.axis === density.ticks && compact.stacked && compact.fits, 'Gráfico y tabla apilados con rótulos de ticker visibles en móvil');
     await page.setViewportSize(viewport);
     const layout = await curve.evaluate(element => {
       const style = getComputedStyle(element);
@@ -163,7 +178,7 @@ async page => {
     await page.waitForTimeout(5300);
     check(await page.evaluate(() => window.curveFixture.quotes) === before, 'Salir de Curva y tabla detiene el sondeo');
     await panel.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
-    await curve.getByText('Cobertura TEM · Actual 2/8 · Histórica 2/8 · Comparables 2/8').waitFor();
+    await curve.getByText('Cobertura TEM · Actual 2/8 · Histórica 3/8 · Comparables 2/8').waitFor();
     await row('T15E7').getByRole('button').click();
     check((await detail.innerText()).includes('16/01/2027') && await row('S16L7').count() === 0,
       'La edición y la exclusión persisten al reabrir');
