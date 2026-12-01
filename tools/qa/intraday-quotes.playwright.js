@@ -165,7 +165,7 @@ async page => {
     await page.evaluate(() => window.restoreQuoteDispatch());
   }
 
-  await page.clock.setFixedTime(new Date('2026-12-01T18:16:00Z'));
+  await page.clock.setFixedTime(new Date('2026-12-01T18:11:00Z'));
   await page.evaluate(() => localStorage.removeItem('ct-ratios-fixture-main'));
   await page.reload();
   await page.evaluate(() => {
@@ -203,8 +203,13 @@ async page => {
   await mepPath.waitFor();
   const pathCounts = () => mepPath.evaluate(path => (path.getAttribute('d').match(/M/g) ?? []).length);
   assert(await pathCounts() === 1, 'The open interval does not break the initial plot');
+  const beforeClose = await countReads();
+  await page.waitForFunction(count => window.intradayQuoteRequests.length > count, beforeClose);
+  assert(await page.evaluate(() => window.mepGapFixture.reads.length === 2),
+    'The widget waits for the incomplete interval to close');
   const firstPlot = await mepPath.elementHandle();
   try {
+    await page.clock.setFixedTime(new Date('2026-12-01T18:16:00Z'));
     await page.evaluate(() => window.mepGapFixture.advanceQuotes());
     await page.waitForFunction(() => document.querySelector('.ct-intraday-widget svg .ct-intraday-line-ratio path')
       ?.getAttribute('d').match(/M/g).length === 2);
