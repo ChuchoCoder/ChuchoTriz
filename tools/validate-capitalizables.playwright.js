@@ -26,11 +26,14 @@ async page => {
       window.addEventListener('message', event => {
         if (event.data?.kind === 'request' && event.data.method === 'curveMarket') window.curveFixture.quotes++;
       });
-      window.mainStore.seriesStore = { getDailySeries: async (id, from) => {
-        window.curveFixture.daily.push([id, from]);
+      window.mainStore.seriesStore = { getDailySeries: async (id, from, to) => {
+        window.curveFixture.daily.push([id, from, to]);
         const close = securities.find(s => s.id === id)?.close;
-        // No bar for the selected Friday. There is one for the default Monday.
-        return { series: close && from === 1795996800 ? [{ date: new Date(from * 1000), close, volume: 10 }] : [] };
+        if (!close) return { series: [] };
+        const bars = [['2026-11-18', close + 9, 10], ['2026-11-20', close + 1, id === 'T15E7-24h' ? 10 : 0],
+          ['2026-11-23', 50, 10], ['2026-11-28', 60, 10], ['2026-11-30', close, 10]];
+        return { series: bars.map(([day, price, volume]) => ({ date: new Date(day), close: price, volume }))
+          .filter(point => point.date.getTime() / 1000 >= from && point.date.getTime() / 1000 <= to) };
       } };
     });
     check(!modules.length && await page.evaluate(() => window.curveFixture.quotes === 0), 'Arranque sin módulo ni consultas de la curva');
@@ -182,6 +185,40 @@ async page => {
     await row('T15E7').getByRole('button').click();
     check((await detail.innerText()).includes('16/01/2027') && await row('S16L7').count() === 0,
       'La edición y la exclusión persisten al reabrir');
+    const mode = curve.getByLabel('Comparar con', { exact: true });
+    const callsBeforeAverage = await page.evaluate(() => window.curveFixture.daily.length);
+    await mode.selectOption('average');
+    await curve.getByText('Cobertura TEM · Actual 2/8 · Promedio 3/8 · Comparables 2/8').waitFor();
+    check(await curve.getByLabel('Hasta', { exact: true }).inputValue() === '2026-11-30' &&
+      (await curve.innerText()).includes('17/11/2026 al 30/11/2026 · 9 ruedas'), 'El promedio incluye los 14 días corridos hasta la rueda anterior');
+    const calls = await page.evaluate(start => window.curveFixture.daily.slice(start), callsBeforeAverage);
+    check(calls.length === 4 && calls.every(([, from, to]) => from === Date.parse('2026-11-17') / 1000 &&
+      to === Date.parse('2026-12-01') / 1000 - 1), 'Una consulta de rango por ticker de catálogo, sin repetir una consulta por rueda');
+    const expected = [[110, 58], [102, 53], [101, 46]].reduce((sum, [close, days]) => sum + ((165 / close) ** (30 / days) - 1) / 3, 0) * 100;
+    const expectedText = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(expected) + ' %';
+    const averageCell = row('T15E7').locator('td').nth(1);
+    check((await averageCell.innerText()).includes(expectedText) && (await averageCell.innerText()).includes('3/9 ruedas') &&
+      (await row('S29E7').innerText()).includes('2/9 ruedas'), 'TEM media por rueda, con feriados, fines de semana y volumen cero excluidos');
+    const expectedDelta = (((165 / 100) ** (30 / 45) - 1) * 100 - expected) * 100;
+    const deltaText = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2, signDisplay: 'exceptZero' }).format(expectedDelta);
+    check(await row('T15E7').locator('td').nth(2).innerText() === deltaText, 'Δ pb compara la TEM actual con la TEM media sin redondeo previo');
+    await curve.getByRole('button', { name: /T15E7 · Promedio 14 días/ }).waitFor();
+    check((await detail.innerText()).includes('Días medios al vencimiento') && (await detail.innerText()).includes('3 de 9 ruedas con TEM válida'),
+      'La curva y el detalle identifican el promedio y su muestra');
+    const until = curve.getByLabel('Hasta', { exact: true });
+    await until.fill('2026-11-29');
+    await averageCell.getByText('2/9 ruedas', { exact: true }).waitFor();
+    check((await curve.innerText()).includes('16/11/2026 al 29/11/2026') && await until.getAttribute('min') === '2026-01-14',
+      'Una fecha final en fin de semana desplaza la ventana y excluye los cierres posteriores');
+    await until.fill('2026-11-30');
+    await averageCell.getByText('3/9 ruedas', { exact: true }).waitFor();
+    await curve.getByRole('button', { name: 'Actualizar promedio' }).click();
+    await page.waitForFunction(count => window.curveFixture.daily.length === count, callsBeforeAverage + 12);
+    await averageCell.getByText('3/9 ruedas', { exact: true }).waitFor();
+    await mode.selectOption('session');
+    await curve.getByText('Cobertura TEM · Actual 2/8 · Histórica 3/8 · Comparables 2/8').waitFor();
+    check(await page.evaluate(start => window.curveFixture.daily.length === start, callsBeforeAverage + 12),
+      'Actualizar el promedio conserva la caché de la comparación de una rueda');
   } finally { page.off('request', observe); }
   return { checks };
 }

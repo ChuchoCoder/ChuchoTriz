@@ -108,6 +108,7 @@
 .ct-curve tbody tr:hover, .ct-curve tr[data-selected="true"] { background: var(--curve-selected); }
 .ct-curve tbody tr:last-child :is(th, td) { border-bottom: 0; }
 .ct-curve tbody th { padding-block: 0; }
+.ct-curve .ct-curve-samples { display: block; }
 .ct-curve tbody button, .ct-curve tbody button[aria-pressed="true"] {
   min-height: 23px; padding: 2px 0; border: 0; background: transparent; font-size: inherit; font-weight: 600;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { marketDay, previousSession, settlementDate, tradingDay, validDate } from "./calendar";
-import { currentTrade, dayAxis, evaluate, logFit, readPreference, type Instrument, type Preference } from "./model";
+import { comparisonDates, comparisonWindow, marketDay, previousSession, settlementDate, tradingDay, validDate } from "./calendar";
+import { currentTrade, dayAxis, evaluate, evaluateAverage, logFit, readPreference, type Instrument, type Preference } from "./model";
 
 const instrument: Instrument = { ticker: "T15E7", id: "24h", maturity: "2027-01-15", priceFactor: .01 };
 const preference: Preference = { ticker: "T15E7", rescue: 103, rescueBasis: 100 };
@@ -40,6 +40,45 @@ describe("TEM bruta", () => {
     expect(evaluate(preference, instrument, { value: 0, issue: "Sin operaciones" }, "2026-12-16").issues).toContain("Sin operaciones");
     expect(readPreference({ ...preference, rescueBasis: 10 }, "T15E7")).toBeUndefined();
     expect(readPreference({ ...preference, maturity: "2027-02-29" }, "T15E7")?.maturity).toBeUndefined();
+  });
+});
+
+describe("Promedio de 14 días", () => {
+  it("uses the last fourteen calendar dates and the settlement of each trading session", () => {
+    const window = comparisonWindow("2026-11-30", "average")!;
+    expect(window.from).toBe("2026-11-17");
+    expect(window.sessions).toHaveLength(9);
+    expect(window.sessions.find(session => session.day === Date.parse("2026-11-20"))?.settlement).toBe("2026-11-24");
+    expect(window.sessions.some(session => session.day === Date.parse("2026-11-23"))).toBe(false);
+    expect(comparisonWindow("2026-11-29", "session")).toBeUndefined();
+    expect(comparisonWindow("2026-11-29", "average")?.from).toBe("2026-11-16");
+    expect(comparisonWindow("2026-01-13", "average")).toBeUndefined();
+    expect(comparisonWindow("2026-12-09", "average")?.sessions.find(session => session.day === Date.parse("2026-12-07"))?.settlement)
+      .toBe("2026-12-09");
+  });
+
+  it("can include the last traded close in an average during a weekend or a holiday", () => {
+    expect(comparisonDates("2026-11-29", "average").comparison).toBe("2026-11-27");
+    expect(comparisonDates("2026-11-29", "session").comparison).toBe("2026-11-26");
+    expect(comparisonDates("2026-11-23", "average", "2026-11-22").period?.from).toBe("2026-11-09");
+    expect(comparisonDates("2026-11-23", "average", "2026-11-23").period).toBeUndefined();
+  });
+
+  it("averages per-session TEM and excludes closures, omitted prices and invalid maturities", () => {
+    const sessions = comparisonWindow("2026-11-30", "average")!.sessions;
+    const points = [["2026-11-20", 100], ["2026-11-23", 50], ["2026-11-24", 105], ["2026-11-28", 60]]
+      .map(([date, value]) => ({ day: Date.parse(String(date)), value: Number(value) }));
+    const result = evaluateAverage(preference, instrument, { points }, sessions);
+    expect(result.samples).toBe(2);
+    expect(result.days).toBe(51.5);
+    expect(result.price).toBe(102.5);
+    const expected = ((103 / 100) ** (30 / 52) - 1 + (103 / 105) ** (30 / 51) - 1) / 2 * 100;
+    expect(result.tem).toBeCloseTo(expected, 12);
+    const expired = evaluateAverage({ ...preference, maturity: "2026-11-25" }, instrument, { points }, sessions);
+    expect(expired.samples).toBe(1);
+    expect(expired.days).toBe(1);
+    expect(evaluateAverage(preference, instrument, { points: [] }, sessions).tem).toBeUndefined();
+    expect(evaluateAverage(preference, instrument, { points: [...points, { day: Date.parse("2026-11-26"), value: 0 }] }, sessions).samples).toBe(2);
   });
 });
 

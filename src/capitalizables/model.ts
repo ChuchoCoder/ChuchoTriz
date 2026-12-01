@@ -1,4 +1,5 @@
-import { dayMilliseconds, marketDay, validDate } from "./calendar";
+import type { DailyHistory } from "../ratios/dailyRatioHistory";
+import { dayMilliseconds, marketDay, validDate, type HistoricalSession } from "./calendar";
 
 export const rescueBases = [1, 100, 1000] as const;
 export type RescueBasis = typeof rescueBases[number];
@@ -67,12 +68,33 @@ export function evaluate(preference: Preference, instrument: Instrument | undefi
 }
 
 export type Evaluation = ReturnType<typeof evaluate>;
+export type AverageEvaluation = Evaluation & { samples: number };
+
+export function evaluateAverage(preference: Preference, instrument: Instrument | undefined,
+  history: DailyHistory[string] | undefined, sessions: HistoricalSession[]): AverageEvaluation {
+  const closes = new Map(history?.points.map(point => [point.day, point.value]));
+  const values = sessions.flatMap(({ day, settlement }) => {
+    const close = closes.get(day);
+    if (close === undefined) return [];
+    const { days, price, tem } = evaluate(preference, instrument, { value: close }, settlement);
+    return tem !== undefined && days !== undefined && price !== undefined ? [{ days, price, tem }] : [];
+  });
+  if (!values.length) {
+    const settlement = sessions.filter(session => session.settlement).at(-1)?.settlement;
+    const value = evaluate(preference, instrument, { issue: history?.issue ?? "Sin cierres con TEM válida en el período" }, settlement);
+    return { ...value, days: undefined, samples: 0 };
+  }
+  const average = (key: "days" | "price" | "tem") => values.reduce((sum, value) => sum + value[key] / values.length, 0);
+  return { maturity: preference.maturity ?? instrument?.maturity, samples: values.length, days: average("days"),
+    price: average("price"), tem: average("tem"), rawPrice: undefined, at: undefined,
+    issues: history?.issue ? [history.issue] : [] };
+}
 export interface Point { ticker: string; days: number; tem: number }
 
 export function dayAxis(days: number[]) {
   const earliest = Math.min(...days), latest = Math.max(...days);
   const margin = Math.max(2, Math.ceil((latest - earliest) * 0.06));
-  const start = Math.max(0, earliest - margin), end = latest + margin;
+  const start = Math.max(0, Math.floor(earliest - margin)), end = Math.ceil(latest + margin);
   const targetStep = (end - start) / 5;
   const magnitude = 10 ** Math.floor(Math.log10(targetStep));
   const multiple = [1, 2, 5, 10].find(value => value * magnitude >= targetStep) ?? 10;

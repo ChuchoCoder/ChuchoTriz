@@ -33,8 +33,8 @@ function tickerLabels(current: Point[], historical: Point[], selected: string, w
   });
 }
 
-export default function CurveChart({ current, historical, selected, onSelect }: {
-  current: Point[]; historical: Point[]; selected: string; onSelect: (ticker: string) => void;
+export default function CurveChart({ current, historical, comparisonName, selected, onSelect }: {
+  current: Point[]; historical: Point[]; comparisonName: string; selected: string; onSelect: (ticker: string) => void;
 }) {
   const id = useId();
   const plot = useRef<HTMLDivElement>(null);
@@ -52,7 +52,7 @@ export default function CurveChart({ current, historical, selected, onSelect }: 
   }, [hasPoints]);
   const data = [
     { name: "Actual", style: "actual", points: current, fit: logFit(current) },
-    { name: "Histórica", style: "historical", points: historical, fit: logFit(historical) },
+    { name: comparisonName, style: "historical", points: historical, fit: logFit(historical) },
   ];
   const all = data.flatMap(series => [...series.points, ...series.fit]);
   if (!all.length) return <p className="ct-curve-empty">La curva aparecerá cuando haya TEM calculadas.</p>;
@@ -86,7 +86,7 @@ export default function CurveChart({ current, historical, selected, onSelect }: 
           </svg>
           {data.map(({ name, style, points }) => <g key={style} className={`ct-curve-${style}`}>
             {points.map(({ ticker, days, tem }) => {
-              const label = `${ticker} · ${name} · ${days} días · TEM ${format.format(tem)} %`;
+              const label = `${ticker} · ${name} · ${format.format(days)} días · TEM ${format.format(tem)} %`;
               return <g className="ct-curve-point" key={ticker} role="button" aria-label={label}
                 aria-pressed={selected === ticker} tabIndex={0}
                 onClick={() => onSelect(ticker)} onKeyDown={event => {
@@ -113,7 +113,7 @@ export default function CurveChart({ current, historical, selected, onSelect }: 
     </div>
     <figcaption>
       <span className="ct-curve-key ct-curve-actual">● Actual</span>
-      <span className="ct-curve-key ct-curve-historical">◆ Histórica</span>
+      <span className="ct-curve-key ct-curve-historical">◆ {comparisonName}</span>
       <span>Líneas · ajuste logarítmico</span>
     </figcaption>
   </figure>;

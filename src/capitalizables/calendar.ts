@@ -5,6 +5,9 @@ const marketDate = new Intl.DateTimeFormat("en-CA", {
 });
 export const calendarStart = "2026-01-01";
 export const calendarEnd = "2026-12-31";
+export const averageDays = 14;
+export type ComparisonMode = "session" | "average";
+export interface HistoricalSession { day: number; settlement?: string }
 // BYMA calendario bursátil 2026. Las jornadas de la segunda lista sí tienen rueda.
 const closed = new Set([
   "2026-01-01", "2026-02-16", "2026-02-17", "2026-03-24", "2026-04-02", "2026-04-03",
@@ -42,6 +45,27 @@ export function previousSession(date: string): string | undefined {
   for (let day = shift(date, -1); covered(day); day = shift(day, -1)) {
     if (tradingDay(day)) return day;
   }
+}
+
+export function comparisonDates(today: string, mode: ComparisonMode, requestedDay?: string) {
+  const session = tradingDay(today) ? today : previousSession(today);
+  const cutoff = mode === "average" ? today : session ?? today;
+  const comparison = requestedDay ?? previousSession(cutoff);
+  const period = comparison && comparison < cutoff ? comparisonWindow(comparison, mode) : undefined;
+  const latest = shift(cutoff, -1);
+  const comparisonMinimum = mode === "average" ? shift(calendarStart, averageDays - 1) : calendarStart;
+  return { session, comparison, period, comparisonMinimum, comparisonLimit: latest < calendarEnd ? latest : calendarEnd };
+}
+
+export function comparisonWindow(end: string, mode: ComparisonMode) {
+  if (!covered(end)) return;
+  const from = shift(end, mode === "average" ? -(averageDays - 1) : 0);
+  if (!covered(from)) return;
+  const sessions: HistoricalSession[] = [];
+  for (let date = from; date <= end; date = shift(date, 1)) {
+    if (tradingDay(date)) sessions.push({ day: Date.parse(date), settlement: settlementDate(date) });
+  }
+  if (sessions.some(session => session.settlement)) return { from, sessions };
 }
 
 export function settlementDate(date: string): string | undefined {

@@ -198,12 +198,13 @@
     }));
   }
   async function curveHistory(c, params, op, selected) {
-    const { day } = params, market = dailyMarket(c);
-    check(Number.isSafeInteger(day) && day % DAY === 0 && day < market.today && day >= Date.UTC(2026, 0, 1),
-      "Rueda histórica inválida.");
+    const { from, to } = params, market = dailyMarket(c);
+    check(Number.isSafeInteger(from) && Number.isSafeInteger(to) && from % DAY === 0 && to % DAY === 0 &&
+      from >= Date.UTC(2026, 0, 1) && to < market.today && to >= from && to - from <= 13 * DAY,
+      "Período histórico inválido.");
     const entries = await Promise.all(selected.map(async ({ instrument }) => {
-      const response = await readDailySeries(market, instrument.id, day, day, params.refresh === true, op, true);
-      return [instrument.ticker, { value: response.points[0]?.value, issue: response.issue }];
+      const response = await readDailySeries(market, instrument.id, from, to, params.refresh === true, op, true);
+      return [instrument.ticker, response];
     }));
     current(op);
     check(dailyMarket(context()).scope === market.scope, "Cambió el contexto de mercado.");
