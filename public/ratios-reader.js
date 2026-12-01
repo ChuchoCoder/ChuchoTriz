@@ -13,7 +13,8 @@
   const legacyDollarPairs = new WeakMap();
   let identity, revision = 0, writing = false;
   const intradayDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
-  const intradayHistory = new Map(), bookHistory = new Map(), intradaySubscriptions = new Set(), intradaySequences = new Map();
+  const intradayHistory = new Map(), gapHistory = new Map(), bookHistory = new Map();
+  const intradaySubscriptions = new Set(), intradaySequences = new Map();
   let intradayScope, intradayConnection, intradayRevision = 0;
   const finite = n => typeof n === "number" && Number.isFinite(n);
   const short = (s, limit = 240) => typeof s === "string" && s.length > 0 && s.length <= limit && !/[\u0000-\u001f\u007f]/.test(s);
@@ -166,7 +167,8 @@
     const now = Date.now(), start = Date.parse(intradayDate.format(now) + "T00:00:00-03:00");
     const scope = [ms, ss, ms.profileStore?.activeAccount, ms.seriesStore, start];
     if (!intradayScope || scope.some((value, i) => value !== intradayScope[i])) {
-      intradayScope = scope; intradayRevision++; intradayHistory.clear(); bookHistory.clear(); intradaySubscriptions.clear(); intradaySequences.clear();
+      intradayScope = scope; intradayRevision++; intradayHistory.clear(); gapHistory.clear(); bookHistory.clear();
+      intradaySubscriptions.clear(); intradaySequences.clear();
     }
     const connected = !!ms.webSocketConnectionStatus;
     const connection = [ms.dmaWebSocket, connected];
@@ -196,35 +198,39 @@
     });
     return { ...market, points: Object.fromEntries(points) };
   }
-  function readIntradaySeries(market, id, { refresh = false, todayOnly = false, historyDays = HISTORY_DAYS } = {}) {
-    const cache = todayOnly ? bookHistory : intradayHistory;
+  function readIntradaySeries(market, id, { refresh = false, todayOnly = false, historyDays = HISTORY_DAYS, gap } = {}) {
+    const cache = gap ? gapHistory : todayOnly ? bookHistory : intradayHistory;
     const store = market.ms.seriesStore;
     const range = !todayOnly && typeof store?.getIntradaySeries === "function";
-    const since = range ? market.start - (historyDays - 1) * DAY : market.start;
-    const emptyIssue = range ? `Sin histórico intradiario en los últimos ${historyDays} días` : "Sin histórico de la rueda actual";
-    const cached = cache.get(id);
+    const since = gap?.from ?? (range ? market.start - (historyDays - 1) * DAY : market.start);
+    const to = gap?.to ?? Infinity;
+    const emptyIssue = range && !gap ? `Sin histórico intradiario en los últimos ${historyDays} días` : "Sin histórico de la rueda actual";
+    const key = gap ? JSON.stringify([id, since, to]) : id;
+    const cached = cache.get(key);
     const forWindow = entry => entry.result.then(result => {
-      const points = entry.since === since ? result.points : result.points.filter(point => point.at >= since);
-      return { points, issue: result.issue ?? (points.length || todayOnly ? undefined : emptyIssue) };
+      const points = entry.since === since && entry.to === to
+        ? result.points : result.points.filter(point => point.at >= since && point.at < to);
+      return { points, issue: result.issue ?? (points.length || todayOnly || gap ? undefined : emptyIssue) };
     });
-    if (cached && cached.since <= since && (cached.pending || !refresh && cached.until > market.now)) return forWindow(cached);
-    const entry = { since, until: market.now + (todayOnly ? 30000 : 20000), pending: true };
+    if (cached && cached.since <= since && cached.to >= to && (cached.pending || !refresh && cached.until > market.now)) return forWindow(cached);
+    const entry = { since, to, until: market.now + (todayOnly ? 30000 : 20000), pending: true };
     entry.result = Promise.resolve().then(async () => {
       let timer;
       try {
         if (!range && typeof store?.getIntradayTodaySeries !== "function") return { points: [], issue: "Histórico no disponible en Matriz" };
-        const request = range ? store.getIntradaySeries(id, since / 1000, Math.ceil(market.now / 1000), "1") : store.getIntradayTodaySeries(id);
+        const end = gap ? Math.floor((to - 1) / 1000) : Math.ceil(market.now / 1000);
+        const request = range ? store.getIntradaySeries(id, since / 1000, end, "1") : store.getIntradayTodaySeries(id);
         const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(null), 17000); });
         const data = await Promise.race([request, timeout]);
         if (data === null) return { points: [], issue: "Matriz no respondió a tiempo al pedir el histórico" };
         if (!Array.isArray(data?.series)) return { points: [], issue: "Respuesta de histórico inválida" };
         const points = data.series.flatMap(point => {
           const at = timestamp(point?.date), value = point?.close;
-          if (!finite(at) || at < since || !finite(value)) return [];
+          if (!finite(at) || at < since || at >= to || !finite(value)) return [];
           const provisional = Math.floor(at / 60000) === Math.floor(market.now / 60000);
           return [{ at, value, ...(provisional ? { provisional: true } : {}) }];
         });
-        if (points.length && !todayOnly) entry.until = Date.now() + 60000;
+        if (points.length && !todayOnly && !gap) entry.until = Date.now() + 60000;
         return { points };
       } catch (error) {
         const status = error?.response?.status ?? error?.status;
@@ -232,7 +238,7 @@
       } finally { clearTimeout(timer); }
     }).finally(() => { entry.pending = false; });
     if (cache.size >= 120) cache.delete(cache.keys().next().value);
-    cache.set(id, entry);
+    cache.set(key, entry);
     return forWindow(entry);
   }
   async function bookIntraday(id) {
@@ -518,9 +524,12 @@
       if (msg.method === "ratioIntradayQuotes") { reply({ result: intradayQuotes(params.ids) }); return; }
       if (msg.method === "ratioIntradayHistory") {
         const market = intradayMarket(params.ids);
+        const { gap } = params;
+        if (gap !== undefined && (!Number.isSafeInteger(gap?.from) || !Number.isSafeInteger(gap?.to) ||
+          gap.from < market.start || gap.to > market.now || gap.from >= gap.to)) throw Error("Intervalo intradiario inválido.");
         const historyDays = params.widget === true ? WIDGET_HISTORY_DAYS : HISTORY_DAYS;
         const entries = await Promise.all(market.securities.map((s, i) => s
-          ? readIntradaySeries(market, s.id, { refresh: params.refresh === true, historyDays })
+          ? readIntradaySeries(market, s.id, { refresh: params.refresh === true, historyDays, gap })
           : { points: [], issue: "Instrumento no disponible en el catálogo" }));
         if (intradayMarket(params.ids).revision !== market.revision) throw Error("Cambió el contexto de mercado. Volvé a cargar el histórico.");
         reply({ result: { revision: market.revision, series: Object.fromEntries(params.ids.map((id, i) => [id, entries[i]])) } });

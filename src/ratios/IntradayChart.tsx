@@ -11,8 +11,11 @@ type History = Record<string, { points: Point[]; issue?: string }>;
 type Live = Record<string, Map<number, Point>>;
 interface LiveResponse { revision: number; start: number; connected: boolean; available?: string[]; points: Record<string, Point>; issue?: string }
 interface HistoryResponse { revision: number; series: History }
+interface HistoryGap { from: number; to: number }
+interface GapRead extends HistoryGap { successfulReads: number; failures: number; retryAt: number }
 const MINUTE = 60000;
 const INTERVAL = 5 * MINUTE;
+const MAX_GAP_READS = 2;
 const DAY = 86400000, ARGENTINA_MIDNIGHT = 3 * 3600000;
 const WIDGET_SESSION_LABELS = ["5D", "4D", "3D", "2D", "Hoy"];
 const minute = (at: number) => Math.floor(at / MINUTE) * MINUTE;
@@ -87,8 +90,9 @@ function subscribeQuotes(client: MarketReader, ids: readonly string[], listener:
 
 function useIntraday(ids: readonly string[], active: boolean, inWidget: boolean) {
   const [history, setHistory] = useState<History>({}), [live, setLive] = useState<Live>({});
-  const [start, setStart] = useState<number>(), [connected, setConnected] = useState<boolean>();
+  const [session, setSession] = useState<{ start: number; revision: number }>(), [connected, setConnected] = useState<boolean>();
   const [loading, setLoading] = useState(true), [historyIssue, setHistoryIssue] = useState(""), [liveIssue, setLiveIssue] = useState("");
+  const historyGap = useRef<{ revision: number; range: HistoryGap } | undefined>(undefined);
   const retryHistory = useRef<() => void>(() => {});
   const watching = useRef(active), syncPolling = useRef(() => {});
   useEffect(() => { watching.current = active; syncPolling.current(); }, [active]);
@@ -97,24 +101,61 @@ function useIntraday(ids: readonly string[], active: boolean, inWidget: boolean)
     let disposed = false, revision: number | undefined, previousConnection: boolean | undefined;
     let previousAvailability: string | undefined;
     let stopQuotes: (() => void) | undefined, historyRequest = 0;
+    let readingHistory = false;
+    let lastGapRead: GapRead | undefined;
     let retryQuotes: ReturnType<typeof setTimeout>;
     const canPoll = () => !disposed && watching.current && !document.hidden;
-    const loadHistory = (refresh = false) => {
+    const loadHistory = (refresh = false, gap?: HistoryGap) => {
       if (!connection) return;
       const request = ++historyRequest;
-      setLoading(true); setHistoryIssue("");
-      const params = inWidget ? { ids, refresh, widget: true } : { ids, refresh };
+      readingHistory = true;
+      if (!gap) { setLoading(true); setHistoryIssue(""); }
+      const params = gap ? { ids: ids.slice(0, 2), gap }
+        : inWidget ? { ids, refresh, widget: true } : { ids, refresh };
       return connection.client.call<HistoryResponse>("ratioIntradayHistory", params).then(result => {
         if (disposed || request !== historyRequest || result.revision !== revision) return;
-        setHistory(previous => Object.fromEntries(ids.map(id => {
-          const incoming = result.series[id], existing = previous[id]?.points ?? [];
-          // A failed refresh must not remove history already read for this session.
-          return [id, { ...incoming, points: mergeMinutes(existing, incoming.points) }];
-        })));
+        setHistory(previous => {
+          const next = { ...previous };
+          for (const [id, incoming] of Object.entries(result.series)) {
+            // Keep the initial history and its status during background recovery.
+            if (gap && !incoming.points.length) continue;
+            next[id] = { issue: gap ? previous[id]?.issue : incoming.issue,
+              points: mergeMinutes(previous[id]?.points ?? [], incoming.points) };
+          }
+          return next;
+        });
+        return Object.values(result.series).every(series => !series.issue);
       }).catch(error => {
-        if (!disposed && request === historyRequest) setHistoryIssue(error.message);
+        if (!gap && !disposed && request === historyRequest) setHistoryIssue(error.message);
+        return false;
       }).finally(() => {
-        if (!disposed && request === historyRequest) setLoading(false);
+        if (disposed || request !== historyRequest) return;
+        readingHistory = false;
+        if (!gap) setLoading(false);
+      });
+    };
+    const fillGap = (gap: HistoryGap) => {
+      const now = Date.now();
+      const previous = lastGapRead;
+      if (previous && now < previous.retryAt) return;
+      const continuing = previous && gap.to <= previous.to ? previous : undefined;
+      const successfulReads = continuing?.successfulReads ?? 0;
+      const previousFrom = !continuing && previous?.successfulReads === MAX_GAP_READS ? previous.to : previous?.from ?? 0;
+      const from = Math.max(gap.from, previousFrom);
+      if (successfulReads >= MAX_GAP_READS || from >= gap.to) return;
+      const attempt: GapRead = { from, to: Math.max(gap.to, previous?.to ?? 0), successfulReads,
+        failures: continuing?.failures ?? 0, retryAt: now + MINUTE };
+      lastGapRead = attempt;
+      void loadHistory(false, { from, to: gap.to })?.then(complete => {
+        if (lastGapRead !== attempt || complete === undefined) return;
+        if (complete) {
+          attempt.successfulReads++;
+          attempt.failures = 0;
+        } else {
+          // A temporary error must not exhaust attempts to read a valid range.
+          attempt.failures++;
+          attempt.retryAt = Date.now() + Math.min(5, 2 ** (attempt.failures - 1)) * MINUTE;
+        }
       });
     };
     const receiveQuotes: QuoteListener = update => {
@@ -126,7 +167,8 @@ function useIntraday(ids: readonly string[], active: boolean, inWidget: boolean)
         const availability = result.available?.join("\u0000");
         if (switched) {
           revision = result.revision;
-          setStart(result.start); setHistory({});
+          lastGapRead = undefined;
+          setSession({ start: result.start, revision }); setHistory({});
         }
         setConnected(result.connected); setLiveIssue(result.issue ?? "");
         setLive(previous => {
@@ -141,7 +183,12 @@ function useIntraday(ids: readonly string[], active: boolean, inWidget: boolean)
           return next;
         });
         const reconnected = previousConnection === false && result.connected;
-        if (switched || reconnected || availability !== previousAvailability) void loadHistory(!switched && reconnected);
+        if (switched || reconnected || availability !== previousAvailability) {
+          void loadHistory(!switched && reconnected);
+        } else if (result.connected && !readingHistory) {
+          const gap = historyGap.current;
+          if (gap && gap.revision === revision) fillGap(gap.range);
+        }
         previousConnection = result.connected;
         previousAvailability = availability;
       } catch (error) {
@@ -174,7 +221,7 @@ function useIntraday(ids: readonly string[], active: boolean, inWidget: boolean)
       connection?.release();
     };
   }, [ids, inWidget]);
-  return { history, live, start, connected, loading, historyIssue, liveIssue, retry: () => retryHistory.current() };
+  return { history, live, session, connected, loading, historyIssue, liveIssue, historyGap, retry: () => retryHistory.current() };
 }
 
 function mergeMinutes(history: Point[], live: Iterable<Point>) {
@@ -217,6 +264,21 @@ export function intradayPoints(pair: IntradayPair, history: History, live: Live 
 
 type ChartValue = Exclude<keyof ReturnType<typeof intradayPoints>[number], "at">;
 type Line = { key: ChartValue; label: string };
+
+function closedRatioGap(rows: ReturnType<typeof intradayPoints>, today: number): HistoryGap | undefined {
+  let next: number | undefined, from: number | undefined, to: number | undefined;
+  for (let index = rows.length - 1; index >= 0; index--) {
+    const row = rows[index];
+    if (row.at < today) break;
+    if (row.ratio === undefined) continue;
+    if (next !== undefined && next - row.at > INTERVAL) {
+      from = row.at + INTERVAL;
+      to ??= next;
+    }
+    next = row.at;
+  }
+  if (from !== undefined && to !== undefined) return { from, to };
+}
 const percentage = new Intl.NumberFormat("es-AR", { style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function display(value: number | undefined, key: ChartValue, ratioFormat?: RatioFormat) {
   return key === "spread" && value !== undefined ? percentage.format(value / 100) : ratioLabel(value, key === "ratio" ? ratioFormat : undefined);
@@ -330,7 +392,7 @@ export function IntradayChart({ pair, view = "ratio", inWidget = false, active =
     : [{ key: "ratio", label: ratio }, ...(view === "comparison" ? [{ key: "reference" as const, label: reference }]
       : view === "dollar-spread" ? [{ key: "spread" as const, label: `Brecha vs ${reference}` }] : [])];
   const available = points.filter(point => point.ratio !== undefined || point.reference !== undefined);
-  const today = market.start ?? sessionDay(Date.now());
+  const today = market.session?.start ?? sessionDay(Date.now());
   const availableDays = new Set([today]);
   for (const point of available) {
     if (!inWidget || (point.ratio !== undefined && point.at < today)) availableDays.add(sessionDay(point.at));
@@ -343,6 +405,12 @@ export function IntradayChart({ pair, view = "ratio", inWidget = false, active =
   const latest = current.length > 1 ? current.at(-1) : past.findLast(aligned) ?? available.findLast(aligned) ?? available.at(-1);
   const defaultDay = inWidget || !latest ? today : sessionDay(latest.at);
   const activeDay = chosenDay !== undefined && dates.includes(chosenDay) ? chosenDay : defaultDay;
+  const { historyGap, session } = market;
+  useEffect(() => {
+    const range = inWidget && activeDay === today ? closedRatioGap(points, today) : undefined;
+    historyGap.current = range && session ? { revision: session.revision, range } : undefined;
+    return () => { historyGap.current = undefined; };
+  }, [activeDay, historyGap, inWidget, points, session, today]);
   const dayRows = available.filter(point => sessionDay(point.at) === activeDay);
   const rows = dayRows.filter(point => lines.some(line => point[line.key] !== undefined));
   const instruments = [pair.a, pair.b, ...(pair.c ? [pair.c] : [])];
