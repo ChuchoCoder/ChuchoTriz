@@ -12,7 +12,7 @@ async page => {
     has: page.getByRole('button', { name: 'Histórico diario de ' + name, exact: true }),
   });
   const graph = name => panel.getByRole('img', { name: 'Gráfico diario de ' + name, exact: true });
-  await page.getByRole('button', { name: 'RATIOS · CHUCHOTRIZ', exact: true }).click();
+  await page.getByRole('button', { name: 'Panel de ratios - ChuchoTriz', exact: true }).click();
   await widget.getByText('MEP AL30', { exact: true }).click();
   assert(!await widget.getByRole('button', { name: /histórico diario/i }).count() &&
     !await widget.locator('.ct-ratio-history').count() && !(await requests()).length, 'The dashboard widget has no daily history interaction');

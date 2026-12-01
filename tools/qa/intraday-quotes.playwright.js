@@ -14,7 +14,7 @@ async page => {
     });
   };
   await page.evaluate(recordQuotes);
-  const add = page.getByRole('button', { name: 'DÓLAR INTRADIARIO · CHUCHOTRIZ', exact: true });
+  const add = page.getByRole('button', { name: 'Grafico intradiario de ratio - ChuchoTriz', exact: true });
   const widgets = page.locator('.ct-intraday-widget');
   const legend = widgets.locator('.ct-intraday-legend strong');
   const chartCount = 4;

@@ -52,7 +52,7 @@
 .ct-ratios-resize[aria-disabled=true] { opacity:.5; cursor:default!important; }
 .ct-ratios-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 .ct-ratios-menu-slot { flex-direction:column; }
-.ct-ratios-menu-slot .ct-ratios-add { width:100%; text-align:left; }
+.ct-ratios-menu-slot .ct-ratios-add { width:100%; text-align:left; text-transform:none; }
 .ct-ratios-menu-slot .ct-ratios-add + .ct-ratios-add { border-top:1px solid var(--widget-list-item-border,#8190a566); }
 .ct-ratios-menu-error { padding:4px 12px; color:#d3910c; font-size:11px; }
 .ct-ratios-notice { position:fixed; z-index:105; bottom:150px; left:50px; max-width:min(520px,calc(100vw - 70px)); display:flex; gap:12px; align-items:center; padding:10px 14px; border:1px solid #d3910c; border-radius:5px; background:#222c3b; color:#fff; font:13px/1.4 Arial,sans-serif; }

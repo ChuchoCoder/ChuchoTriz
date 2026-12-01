@@ -78,12 +78,12 @@ async (page) => {
     popover.remove();
     document.body.insertAdjacentHTML('beforeend', '<aside id="ToolPanel"><div class="ToolContent"><header class="ToolContentHeaderText"><span>Otro panel</span></header></div></aside>');
   });
-  await b('RATIOS · CHUCHOTRIZ').waitFor({ state: 'detached' });
+  await b('Panel de ratios - ChuchoTriz').waitFor({ state: 'detached' });
   await page.locator('.ToolContentHeaderText span').evaluate(label => { label.textContent = 'Nuevo widget'; });
   await idle();
   assert(await page.locator('#ToolPanel .ct-ratios-add').count() === 2, 'A nested drawer title change exposes both add-widget choices');
   await page.locator('.ToolContentHeaderText span').evaluate(label => { label.textContent = 'Otro panel'; });
-  await b('RATIOS · CHUCHOTRIZ').waitFor({ state: 'detached' });
+  await b('Panel de ratios - ChuchoTriz').waitFor({ state: 'detached' });
   await page.evaluate(() => {
     document.getElementById('ToolPanel').remove();
     document.querySelector('.CustomDashboard').insertAdjacentHTML('afterbegin', '<div class="WidgetsComponentsPopoverList"></div>');
@@ -97,7 +97,7 @@ async (page) => {
   await page.locator('.ct-ratios-menu-error').filter({ hasText: 'Cambió el dashboard' }).waitFor();
   await wait(() => document.querySelector('.ct-ratios-add')?.title.includes('Mercado desconectado'));
   assert((await snapshot()).length === before.length, 'A rejected write refreshes the stale context without adding a widget');
-  await b('RATIOS · CHUCHOTRIZ').click(); await idle();
+  await b('Panel de ratios - ChuchoTriz').click(); await idle();
   await page.evaluate(() => window.ratiosFixture.connected(true));
   const defaults = ['MEP AL30', 'CCL AL30', 'CANJE AL30', 'GD30/AL30', 'BMA/GGAL', 'ALUA/TXAR', 'PESOS - 7D/PESOS - 1D', 'MEP AL30 vs DLR/SPOT', 'CCL AL30 vs DLR/SPOT'];
   assert(JSON.stringify(await page.locator('.ct-ratios-pair strong').allTextContents()) === JSON.stringify(defaults), 'New widgets start with all nine requested pairs in order');
@@ -265,7 +265,7 @@ async (page) => {
   assert(true, 'Reconnect accepts a reset market sequence');
   await b('Eliminar MEP AL30').click(); await idle();
   assert(await page.locator('.ct-ratios tbody tr').count() === 2, 'Deleting a pair preserves the other pairs');
-  await b('RATIOS · CHUCHOTRIZ').click(); await idle();
+  await b('Panel de ratios - ChuchoTriz').click(); await idle();
   assert(await page.locator('.ct-ratios').count() === 2, 'Multiple ratio widgets can be added');
   await page.locator('.ct-ratios').nth(1).getByRole('button', { name: 'Cerrar widget de ratios' }).click(); await idle();
   assert(await page.locator('.ct-ratios').count() === 1 && await page.locator('.ct-ratios tbody tr').count() === 2, 'Closing a new default widget does not delete another widget');
@@ -337,7 +337,7 @@ async (page) => {
   assert(true, 'A hidden official quote remains subscribed and refreshes the displayed spread');
   await page.reload({ waitUntil: 'domcontentloaded' }); await idle();
   assert(await primaryWidget.getByRole('columnheader').count() === 4, 'Hidden columns persist after a full dashboard reload');
-  await b('RATIOS · CHUCHOTRIZ').click(); await idle();
+  await b('Panel de ratios - ChuchoTriz').click(); await idle();
   const secondWidget = page.locator('.ct-ratios').nth(1);
   assert(await secondWidget.getByRole('columnheader', { name: 'Último A', exact: true }).count() === 1 && await secondWidget.getByRole('columnheader', { name: 'Referencia C', exact: true }).count() === 1, 'A second widget starts with visible columns independently of the first');
   await secondWidget.getByRole('button', { name: 'Cerrar widget de ratios', exact: true }).click(); await idle();

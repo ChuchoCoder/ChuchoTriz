@@ -669,9 +669,9 @@ export default function RatiosDashboard() {
     {notice && <div className="ct-ratios-notice" role="alert"><span>{notice}</span><button type="button" aria-label="Cerrar aviso de Ratios" onClick={() => setNotice("")}>×</button></div>}
     {locations.menus.map((slot, index) => createPortal(<>
       <button type="button" className="ant-btn ant-btn-default WidgetComponentCardContent ct-ratios-add" disabled={busy || !snapshot.canAdd}
-        title={snapshot.issue || "Tabla de ratios de instrumentos"} onClick={() => addWidget("ratiosAdd", slot)}>{busy ? "Guardando…" : "RATIOS · CHUCHOTRIZ"}</button>
+        title={snapshot.issue || "Tabla de ratios de instrumentos"} onClick={() => addWidget("ratiosAdd", slot)}>{busy ? "Guardando…" : "Panel de ratios - ChuchoTriz"}</button>
       <button type="button" className="ant-btn ant-btn-default WidgetComponentCardContent ct-ratios-add" disabled={busy || !snapshot.canAdd}
-        title={snapshot.issue || "Gráfico intradiario de un par de instrumentos"} onClick={() => addWidget("dollarAdd", slot)}>DÓLAR INTRADIARIO · CHUCHOTRIZ</button>
+        title={snapshot.issue || "Gráfico intradiario de un par de instrumentos"} onClick={() => addWidget("dollarAdd", slot)}>Grafico intradiario de ratio - ChuchoTriz</button>
       {menuIssue && <p className="ct-ratios-menu-error" role="status">{menuIssue}</p>}
     </>, slot, `menu-${index}`))}
     {snapshot.widgets.map(widget => {
