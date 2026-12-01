@@ -37,9 +37,9 @@ async (page, screenshots) => {
     dashboard.onSave();
   }, update);
 
-  const dollarButton = button('DÓLAR INTRADIARIO · CHUCHOTRIZ');
+  const dollarButton = button('Grafico intradiario de ratio - ChuchoTriz');
   await dollarButton.waitFor();
-  const [ratiosBounds, dollarBounds] = await Promise.all([button('RATIOS · CHUCHOTRIZ').boundingBox(), dollarButton.boundingBox()]);
+  const [ratiosBounds, dollarBounds] = await Promise.all([button('Panel de ratios - ChuchoTriz').boundingBox(), dollarButton.boundingBox()]);
   assert(dollarBounds.y >= ratiosBounds.y + ratiosBounds.height && dollarBounds.width === ratiosBounds.width, 'Both choices get a full row in the native flex menu');
   await dollarButton.click();
   const widget = page.locator('.ct-intraday-widget');
@@ -109,7 +109,7 @@ async (page, screenshots) => {
   assert((await configurePair.textContent()).includes('BMA / ALUA'), 'A stale pair edit leaves a newer dashboard change intact');
   await stalePair.getByRole('button', { name: 'Cancelar', exact: true }).click();
 
-  await idle(); await button('RATIOS · CHUCHOTRIZ').click(); await idle();
+  await idle(); await button('Panel de ratios - ChuchoTriz').click(); await idle();
   const simpleRatioButton = button('Ver intradiario de BMA/GGAL');
   const simpleRatioRow = page.locator('.ct-ratios-widget tr').filter({ has: simpleRatioButton });
   const savedRatio = '9,09%';

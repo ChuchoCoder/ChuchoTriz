@@ -333,7 +333,15 @@ async (page, group) => {
     await panel.getByText('Matriz no respondió.', { exact: false }).waitFor({ timeout: 15_000 });
     await contrast('TP-12', 'Tiempo de espera agotado', status);
   } else if (group === 'theme-widgets') {
-    await page.getByRole('button', { name: 'RATIOS · CHUCHOTRIZ', exact: true }).click();
+    const ratiosLabel = 'Panel de ratios - ChuchoTriz';
+    for (const label of [ratiosLabel, 'Grafico intradiario de ratio - ChuchoTriz']) {
+      const button = page.getByRole('button', { name: label, exact: true });
+      await button.waitFor({ state: 'visible' });
+      const textTransform = await button.evaluate(element => getComputedStyle(element).textTransform);
+      if (textTransform !== 'none') throw Error(`El rótulo ${label} se muestra con text-transform: ${textTransform}`);
+    }
+    cases.push({ id: 'TH-33', status: 'PASS', detail: 'Los dos rótulos del menú Nuevo widget respetan mayúsculas y minúsculas' });
+    await page.getByRole('button', { name: ratiosLabel, exact: true }).click();
     await contrast('TH-10', 'Cabecera del widget Ratios', page.locator('.ct-ratios th').first());
     await contrast('TH-11', 'Valor de un ratio del dashboard', page.locator('.ct-ratios .ct-ratios-value').first());
     const trigger = page.getByRole('button', { name: 'Gráfico intradiario de AL30' });

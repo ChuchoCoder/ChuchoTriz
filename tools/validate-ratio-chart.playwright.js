@@ -3,7 +3,7 @@ async page => {
   if (!/^http:\/\/127\.0\.0\.1:\d+\/fixture$/.test(page.url()) || !await page.evaluate(() => !!window.ratiosFixture)) throw Error('Select the offline ratios fixture.');
   await page.evaluate(() => { localStorage.removeItem('ct-ratios-fixture-main'); localStorage.removeItem('ct-ratios-fixture-settings'); });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'RATIOS · CHUCHOTRIZ', exact: true }).click();
+  await page.getByRole('button', { name: 'Panel de ratios - ChuchoTriz', exact: true }).click();
   await page.locator('.ct-ratios tbody tr').first().waitFor();
   const checks = [], assert = (ok, message) => { if (!ok) throw Error(message); checks.push(message); };
   const theme = await page.locator('html').getAttribute('data-theme');

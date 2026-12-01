@@ -16,7 +16,7 @@ async page => {
   };
   await page.evaluate(() => { localStorage.removeItem('ct-ratios-fixture-main'); localStorage.removeItem('ct-ratios-fixture-settings'); });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await button('RATIOS · CHUCHOTRIZ').click();
+  await button('Panel de ratios - ChuchoTriz').click();
   await button('Agregar ratio').click();
   await select('A · Numerador', 'AL30'); await select('B · Denominador', 'AL30D');
   await page.getByRole('checkbox', { name: 'Comparar A/B con una referencia', exact: true }).check();

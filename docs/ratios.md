@@ -25,7 +25,7 @@ ejecución; no bloquea por el número de versión de Matriz ni exige que se mues
 
 ## Dólar intradiario y gráfico contra Referencia C
 
-En un dashboard de Matriz, elegí **Nuevo widget → DÓLAR INTRADIARIO · CHUCHOTRIZ**.
+En un dashboard de Matriz, elegí **Nuevo widget → Grafico intradiario de ratio - ChuchoTriz**.
 El widget arranca en MEP AL30 a 24 h. Tocá el par para elegir el instrumento A
 y el instrumento B del catálogo de Matriz. El gráfico muestra A dividido B.
 Cada widget guarda los dos instrumentos con su identidad exacta, incluido el
@@ -416,7 +416,7 @@ y el tipo de bandas activos quedan resaltados al pasar a otra fila.
 
 ## Widget del dashboard
 
-Dentro de un dashboard de Matriz, abrí **Nuevo widget → RATIOS · CHUCHOTRIZ**.
+Dentro de un dashboard de Matriz, abrí **Nuevo widget → Panel de ratios - ChuchoTriz**.
 El panel se mueve desde su título y se redimensiona desde la esquina inferior
 derecha, también con las flechas del teclado sobre ese control.
 El ancho inicial es de 560 px y se puede reducir hasta 360 px. La grilla de Matriz

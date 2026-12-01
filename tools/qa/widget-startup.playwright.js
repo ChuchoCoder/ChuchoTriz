@@ -4,9 +4,9 @@ async page => {
   const checks = [];
   const assert = (ok, detail) => { if (!ok) throw Error(detail); checks.push(detail); };
   const ratio = '.ct-ratios-widget', dollar = '.ct-intraday-widget';
-  await page.getByRole('button', { name: 'RATIOS · CHUCHOTRIZ', exact: true }).click();
+  await page.getByRole('button', { name: 'Panel de ratios - ChuchoTriz', exact: true }).click();
   await page.locator(ratio).waitFor();
-  await page.getByRole('button', { name: 'DÓLAR INTRADIARIO · CHUCHOTRIZ', exact: true }).click();
+  await page.getByRole('button', { name: 'Grafico intradiario de ratio - ChuchoTriz', exact: true }).click();
   await page.locator(dollar).waitFor();
   await page.addInitScript(({ origin, ratio, dollar }) => {
     if (location.origin !== origin) return;
