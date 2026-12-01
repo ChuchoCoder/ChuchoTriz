@@ -6,7 +6,17 @@ async page => {
   const modules = [];
   const observe = request => { if (/\/Capitalizables-[\w-]+\.js$/.test(request.url())) modules.push(request.url()); };
   page.on('request', observe);
-  await page.clock.setFixedTime(new Date('2026-12-01T17:00:00Z'));
+  const fixtureOrigin = new URL(page.url()).origin;
+  await page.addInitScript(origin => {
+    if (location.origin !== origin || location.pathname !== '/fixture') return;
+    const fixed = Date.parse('2026-12-01T17:00:00Z');
+    // The Playwright clock applies to the entire shared profile. Mock dates only in this fixture.
+    window.Date = new Proxy(Date, {
+      construct: (date, args, target) => Reflect.construct(date, args.length ? args : [fixed], target),
+      apply: date => new date(fixed).toString(),
+      get: (date, key, receiver) => key === 'now' ? () => fixed : Reflect.get(date, key, receiver),
+    });
+  }, fixtureOrigin);
   await page.reload();
   try {
     await page.locator('#MiniOrderForm .ButtonPreset').first().waitFor();
