@@ -164,5 +164,65 @@ async page => {
   } finally {
     await page.evaluate(() => window.restoreQuoteDispatch());
   }
+
+  await page.clock.setFixedTime(new Date('2026-12-01T18:11:00Z'));
+  await page.evaluate(() => localStorage.removeItem('ct-ratios-fixture-main'));
+  await page.reload();
+  await page.evaluate(() => {
+    const ms = window.mainStore;
+    const ids = ['AL30-2', 'AL30D-2'];
+    const missing = Date.parse('2026-12-01T18:10:00Z');
+    const right = missing + 300000;
+    const point = (at, close) => ({ date: new Date(at), close });
+    const quotes = (id, at, lst) => {
+      const md = ms.securityStore.securities.find(security => security.id === id).md;
+      Object.assign(md, { lstdStr: new Date(at).toISOString(), lst, seq: md.seq + 1 });
+    };
+    let release;
+    const historicalReply = new Promise(resolve => { release = resolve; });
+    window.mepGapFixture = {
+      reads: [],
+      advanceQuotes() { quotes(ids[0], right, 83000); quotes(ids[1], right, 50); },
+      release,
+    };
+    quotes(ids[0], missing, 82200);
+    quotes(ids[1], missing - 300000, 50);
+    ms.seriesStore.getIntradaySeries = async (id, from, to) => {
+      window.mepGapFixture.reads.push({ id, from, to });
+      const a = id === ids[0];
+      if (from === missing / 1000) {
+        await historicalReply;
+        return { series: [point(missing + 60000, a ? 82500 : 50)] };
+      }
+      return { series: [point(missing - 600000, a ? 80000 : 50), point(missing - 300000, a ? 82000 : 50)] };
+    };
+  });
+  await page.waitForFunction(() => document.querySelectorAll('.ct-intraday-widget').length === 0);
+  await add.click();
+  const mepPath = widgets.locator('svg .ct-intraday-line-ratio path');
+  await mepPath.waitFor();
+  const pathCounts = () => mepPath.evaluate(path => (path.getAttribute('d').match(/M/g) ?? []).length);
+  assert(await pathCounts() === 1, 'The open interval does not break the initial plot');
+  const beforeClose = await countReads();
+  await page.waitForFunction(count => window.intradayQuoteRequests.length > count, beforeClose);
+  assert(await page.evaluate(() => window.mepGapFixture.reads.length === 2),
+    'The widget waits for the incomplete interval to close');
+  const firstPlot = await mepPath.elementHandle();
+  try {
+    await page.clock.setFixedTime(new Date('2026-12-01T18:16:00Z'));
+    await page.evaluate(() => window.mepGapFixture.advanceQuotes());
+    await page.waitForFunction(() => document.querySelector('.ct-intraday-widget svg .ct-intraday-line-ratio path')
+      ?.getAttribute('d').match(/M/g).length === 2);
+    await page.waitForFunction(() => window.mepGapFixture.reads.length === 4);
+    const ranges = await page.evaluate(() => window.mepGapFixture.reads.slice(2));
+    assert(ranges.every(({ from, to }) => from === Date.parse('2026-12-01T18:10:00Z') / 1000 && to - from === 299),
+      'The cut triggers one five-minute historical range per leg');
+  } finally {
+    await page.evaluate(() => window.mepGapFixture.release());
+  }
+  await page.waitForFunction(path => (path.getAttribute('d').match(/M/g) ?? []).length === 1, firstPlot);
+  assert(await firstPlot.evaluate(path => path.isConnected && path.getAttribute('d').match(/L/g).length === 3),
+    'The same plot reconnects its line when the missing closes arrive');
+  assert((await legend.textContent()) === '1.660,00', 'Recovery keeps the latest live MEP price');
   return { checks };
 }

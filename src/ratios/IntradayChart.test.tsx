@@ -187,3 +187,185 @@ it("reloads history as late instruments enter the same market catalogue", async 
     vi.useRealTimers();
   }
 });
+
+it("fills a closed MEP gap from history in the same widget and leaves a real gap visible", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  vi.setSystemTime(third + 30000);
+  const start = Date.parse("2026-11-25T03:00:00Z");
+  const fourth = third + 300000, fifth = fourth + 300000;
+  const sixth = fifth + 300000;
+  const series = {
+    a: { points: [{ at: first, value: 80000 }, { at: next, value: 82000 }] },
+    b: { points: [{ at: first, value: 50 }, { at: next, value: 50 }] },
+  };
+  let quotes = { a: { at: third + 1000, value: 83000 }, b: series.b.points[1] };
+  let attempts = 0;
+  call.mockImplementation(async (method: string, params: { gap?: { from: number; to: number } }) => {
+    if (method === "ratioIntradayQuotes") return { revision: 1, start, connected: true, points: quotes };
+    if (!params.gap) return { revision: 1, series };
+    if (params.gap.from === fifth) return { revision: 1, series: { a: { points: [] }, b: { points: [] } } };
+    const points = (value: number) => ({ points: [{ at: third + 60000, value }] });
+    const leg = ++attempts <= 2 ? { points: [], issue: "Histórico no disponible (HTTP 503)" } : points(50);
+    return { revision: 1, series: { a: points(83200), b: leg } };
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const path = () => host.querySelector("svg .ct-intraday-line-ratio path")?.getAttribute("d");
+  const requests = () => call.mock.calls.filter(([method]) => method === "ratioIntradayHistory");
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  try {
+    await act(async () => root.render(<IntradayChart pair={{ a, b }} inWidget />));
+    expect(path()?.match(/M/g)).toHaveLength(1);
+    expect(requests()).toHaveLength(1);
+
+    vi.setSystemTime(fourth + 30000);
+    quotes = { a: { at: fourth + 1000, value: 82500 }, b: { at: fourth + 1000, value: 50 } };
+    await advance(2000);
+    const chart = host.querySelector("svg");
+    expect(path()?.match(/M/g)).toHaveLength(2);
+    await advance(2000);
+    expect(requests()).toHaveLength(2);
+    expect(requests()[1][1]).toMatchObject({ ids: ["a", "b"], gap: { from: third, to: fourth } });
+    expect(path()?.match(/M/g)).toHaveLength(2);
+    await advance(30000);
+    expect(requests()).toHaveLength(2);
+
+    await advance(32000);
+    expect(requests()).toHaveLength(3);
+    await advance(60000);
+    expect(requests()).toHaveLength(3);
+    await advance(62000);
+    expect(requests()).toHaveLength(4);
+    expect(host.querySelector("svg")).toBe(chart);
+    expect(path()?.match(/M/g)).toHaveLength(1);
+    expect(path()?.match(/L/g)).toHaveLength(3);
+    expect(host.querySelector(".ct-intraday-line-ratio strong")?.textContent).toBe("1.650,00");
+
+    vi.setSystemTime(fifth + 30000);
+    quotes = { ...quotes, a: { at: fifth + 1000, value: 82900 } };
+    await advance(4000);
+    expect(requests()).toHaveLength(4);
+
+    vi.setSystemTime(sixth + 30000);
+    quotes = { a: { at: sixth + 1000, value: 83000 }, b: { at: sixth + 1000, value: 50 } };
+    await advance(2000);
+    await advance(4000);
+    await advance(300000);
+    expect(requests()).toHaveLength(7);
+    expect(requests()[5][1]).toMatchObject({ gap: { from: fifth, to: sixth } });
+    expect(path()?.match(/M/g)).toHaveLength(2);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+  }
+});
+
+it("recovers a closed MEP interval without a newer paired quote or a remount", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  vi.setSystemTime(third + 1000);
+  const start = Date.parse("2026-11-25T03:00:00Z");
+  const fourth = third + 300000;
+  const initial = {
+    a: { points: [{ at: first, value: 80000 }, { at: next, value: 82000 }] },
+    b: { points: [{ at: first, value: 50 }, { at: next, value: 50 }] },
+  };
+  const quotes = { a: { at: third + 1000, value: 82500 }, b: initial.b.points[1] };
+  let attempts = 0;
+  call.mockImplementation(async (method: string, params: { gap?: { from: number; to: number } }) => {
+    if (method === "ratioIntradayQuotes") return { revision: 1, start, connected: true, points: quotes };
+    if (!params.gap) return { revision: 1, series: initial };
+    return { revision: 1, series: {
+      a: { points: [{ at: third + 60000, value: 82700 }] },
+      b: { points: ++attempts <= 2 ? [] : [{ at: third + 60000, value: 50 }] },
+    } };
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const latest = () => host.querySelector(".ct-intraday-line-ratio strong")?.textContent;
+  try {
+    await act(async () => root.render(<IntradayChart pair={{ a, b }} inWidget />));
+    const svg = host.querySelector("svg");
+    expect(latest()).toBe("1.640,00");
+    await advance(4000);
+    expect(attempts).toBe(0);
+
+    vi.setSystemTime(fourth + 1000);
+    await advance(2000);
+    expect(attempts).toBe(1);
+    expect(call).toHaveBeenCalledWith("ratioIntradayHistory", { ids: ["a", "b"], gap: { from: third, to: fourth } });
+    await advance(60000);
+    expect(attempts).toBe(2);
+    expect(latest()).toBe("1.640,00");
+    await advance(120000);
+    expect(attempts).toBe(3);
+    expect(host.querySelector("svg")).toBe(svg);
+    expect(latest()).toBe("1.654,00");
+    expect(svg?.querySelector(".ct-intraday-line-ratio path")?.getAttribute("d")?.match(/L/g)).toHaveLength(2);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+  }
+});
+
+it("requests separated gaps individually and spaces the reads", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  const fourth = third + 300000, fifth = fourth + 300000;
+  vi.setSystemTime(fifth + 30000);
+  const start = Date.parse("2026-11-25T03:00:00Z");
+  const leg = (value: number) => ({ points: [first, third, fifth].map(at => ({ at, value })) });
+  const empty = { points: [] };
+  call.mockImplementation(async (method: string, params: { gap?: { from: number; to: number } }) => {
+    if (method === "ratioIntradayQuotes") return { revision: 1, start, connected: true, points: {} };
+    return { revision: 1, series: params.gap ? { a: empty, b: empty } : { a: leg(82000), b: leg(50) } };
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const requests = () => call.mock.calls.flatMap(([method, params]) => method === "ratioIntradayHistory" && params.gap ? [params.gap] : []);
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  try {
+    await act(async () => root.render(<IntradayChart pair={{ a, b }} inWidget />));
+    await advance(2000);
+    expect(requests()).toEqual([{ from: fourth, to: fifth }]);
+    await advance(8000);
+    expect(requests()).toHaveLength(1);
+    await advance(2000);
+    expect(requests()).toEqual([{ from: fourth, to: fifth }, { from: next, to: third }]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+  }
+});
+
+it("recovers the first observed MEP interval without querying before the first market input", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  vi.setSystemTime(next + 1000);
+  const start = Date.parse("2026-11-25T03:00:00Z");
+  const cOnly = { points: [{ at: first - 600000, value: 150000 }] };
+  call.mockImplementation(async (method: string, params: { gap?: { from: number; to: number } }) => {
+    if (method === "ratioIntradayQuotes") return { revision: 1, start, connected: true,
+      points: { a: { at: first, value: 80000 } } };
+    const points = (value: number) => ({ points: [{ at: first + 60000, value }] });
+    return { revision: 1, series: params.gap ? { a: points(82000), b: points(50) } : { a: { points: [] }, b: { points: [] }, c: cOnly } };
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<IntradayChart pair={pair} inWidget />));
+    expect(host.querySelector("svg")).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(call).toHaveBeenCalledWith("ratioIntradayHistory", { ids: ["a", "b"], gap: { from: first, to: next } });
+    expect(host.querySelector(".ct-intraday-line-ratio strong")?.textContent).toBe("1.640,00");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+  }
+});
