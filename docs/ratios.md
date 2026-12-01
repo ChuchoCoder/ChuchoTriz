@@ -45,12 +45,16 @@ máximo de la brecha visible más un margen. La línea de igualdad se muestra si
 el cero queda dentro del eje. El ícono de gráfico nativo abre el gráfico de
 Matriz con la cotización original de C.
 
-Las vistas leen las series intradiarias de los últimos siete días calendario
-y los últimos precios recibidos en vivo con su hora de mercado argentina.
+El widget consulta los últimos once días calendario para cubrir fines de
+semana y feriados. Los gráficos abiertos desde una fila de Ratios consultan
+siete días. Ambos muestran los precios en vivo con su hora de mercado argentina.
 El cálculo usa el último dato de cada pata dentro del mismo intervalo de
-cinco minutos. La brecha requiere también C en ese intervalo. El selector
-de fecha permite consultar el día actual o días con cobertura. El widget
-abre en la rueda de hoy, incluso cuando está vacía. Los gráficos abiertos
+cinco minutos. La brecha requiere también C en ese intervalo. En el widget,
+**5D**, **4D**, **3D**, **2D** y **Hoy** muestran una rueda a la vez, con la
+fecha seleccionada al lado. Los botones históricos corresponden a hasta cuatro
+ruedas anteriores con datos de A/B dentro de ese período. Los botones que no
+tienen una rueda disponible quedan deshabilitados. El widget abre en **Hoy**,
+incluso cuando está vacío. Los gráficos abiertos
 desde una fila de Ratios pueden priorizar una rueda anterior con histórico
 coincidente. Los cierres históricos completados prevalecen
 sobre los ticks capturados de ese mismo minuto. Los faltantes quedan como

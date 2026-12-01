@@ -155,20 +155,31 @@ test('keeps the history scope when subscribing fails and discards regressing quo
   assert.deepEqual(f.calls.filter(Array.isArray), [['md', ['md.a']], ['md', ['md.a']]]);
 });
 
-test('finds older native intraday bars when the today endpoint is empty', async () => {
+test('shares a wider widget history while retaining the seven-day range for row charts', async () => {
   const f = fixture();
   const calendar = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit' });
   const today = Date.parse(calendar.format(Date.now()) + 'T00:00:00-03:00');
-  const yesterday = today - 86400000;
-  const at = yesterday + 12 * 3600000;
+  const at = today - 10 * 86400000 + 12 * 3600000;
+  const recent = today - 86400000 + 12 * 3600000;
   const rangeCalls = [];
   f.ms.seriesStore = {
     async getIntradayTodaySeries() { return { series: [] }; },
-    async getIntradaySeries(...args) { rangeCalls.push(args); return { series: [{ date: new Date(at).toISOString(), close: 160000 }] }; },
+    async getIntradaySeries(...args) {
+      rangeCalls.push(args);
+      return { series: [at, recent].map(time => ({ date: new Date(time).toISOString(), close: 160000 })) };
+    },
   };
-  const result = (await f.request('ratioIntradayHistory', { ids: ['a', 'b', 'c'] })).result;
-  assert.deepEqual(result.series.c, { points: [{ at, value: 160000 }] });
-  assert.deepEqual(rangeCalls.map(([id, from, , resolution]) => [id, from, resolution]), ['a', 'b', 'c'].map(id => [id, today / 1000 - 6 * 86400, '1']));
+  const row = await f.request('ratioIntradayHistory', { ids: ['a'] });
+  assert.deepEqual(row.result.series.a.points, [{ at: recent, value: 160000 }]);
+  const widget = await f.request('ratioIntradayHistory', { ids: ['a', 'b'], widget: true });
+  assert.deepEqual(widget.result.series.a.points, [{ at, value: 160000 }, { at: recent, value: 160000 }]);
+  const fromCache = await f.request('ratioIntradayHistory', { ids: ['a', 'b'] });
+  assert.deepEqual(fromCache.result.series.b, row.result.series.a);
+  assert.deepEqual(rangeCalls.map(([id, from, , resolution]) => [id, from, resolution]), [
+    ['a', today / 1000 - 6 * 86400, '1'],
+    ['a', today / 1000 - 10 * 86400, '1'],
+    ['b', today / 1000 - 10 * 86400, '1'],
+  ]);
 });
 
 test('stores an independent catalog reference and its price factor on an existing dollar widget', async () => {

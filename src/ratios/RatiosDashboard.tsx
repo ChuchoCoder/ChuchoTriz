@@ -406,7 +406,7 @@ function DollarWidget({ widget, command, search, busy, visible }: { widget: Doll
       </div>
     </form>}
     {issue && <p className="ct-intraday-settings-error" role="alert">{issue}</p>}
-    {pair ? <IntradayChart key={pairKey(pair)} pair={pair} view={pair.c ? (spreadOnly ? "spread" : "dollar-spread") : "ratio"} defaultToToday active={visible} /> : <p className="ct-intraday-empty" role="status">{widget.issue}</p>}
+    {pair ? <IntradayChart key={pairKey(pair)} pair={pair} view={pair.c ? (spreadOnly ? "spread" : "dollar-spread") : "ratio"} inWidget active={visible} /> : <p className="ct-intraday-empty" role="status">{widget.issue}</p>}
     <WidgetResizeHandle root={root} width={widget.width} height={widget.height} label="Redimensionar Dólar intradiario" busy={busy} fitDashboard
       onResize={size => run("ratiosResize", size)} />
   </section>;

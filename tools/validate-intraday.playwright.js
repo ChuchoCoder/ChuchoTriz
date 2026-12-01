@@ -187,21 +187,62 @@ async (page, screenshots) => {
   await widgetEditor.locator('small[title="D30N6-2"]').waitFor();
   assert(await widgetEditor.getByRole('checkbox', { name: /dividir/i }).count() === 0, 'Dollar widget uses the instrument factor without a divisor control');
   await widgetEditor.getByRole('button', { name: 'Guardar', exact: true }).click(); await idle();
-  const daySelector = widget.getByRole('combobox', { name: 'Rueda del gráfico' });
+  const daySelector = widget.getByRole('group', { name: 'Rueda del gráfico' });
   await daySelector.waitFor();
-  assert(!(await widget.getByText('Rueda', { exact: true }).isVisible()), 'The date selector keeps its accessible name and hidden caption');
+  const dayButton = name => daySelector.getByRole('button', { name, exact: true });
+  const selectedDay = () => daySelector.getByRole('button', { pressed: true }).textContent();
+  const days = ['5D', '4D', '3D', '2D', 'Hoy'];
+  assert(JSON.stringify(await daySelector.getByRole('button').allTextContents()) === JSON.stringify(days),
+    'Five session buttons appear in order from the oldest to Hoy');
   const spreadValue = widget.locator('.ct-intraday-legend .ct-intraday-line-spread strong');
-  await daySelector.locator('option').nth(1).waitFor({ state: 'attached' });
-  assert((await daySelector.locator('option:checked').textContent()).includes('hoy'), 'The widget opens on today even when only the previous session has a spread');
+  await daySelector.locator('button:not(:disabled)').nth(4).waitFor();
+  assert(await selectedDay() === 'Hoy', 'The widget opens on today even when only earlier sessions have a spread');
   await valueIs(spreadValue, '—', 'The default view does not borrow the previous session spread');
-  await daySelector.selectOption({ index: 1 });
-  assert(!(await daySelector.locator('option:checked').textContent()).includes('hoy'), 'A previous session remains selectable');
+  const spreadOnly = widget.getByRole('button', { name: 'Sólo brecha', exact: true });
+  await spreadOnly.click();
+  await widget.getByText('Sin cotizaciones coincidentes con D30N6 para calcular la brecha en esta rueda.', { exact: true }).waitFor();
+  checks.push('Sólo brecha distinguishes missing reference quotes when a session has A/B data');
+  await screenshot('widget-without-reference-quotes', widget);
+  await spreadOnly.click();
+  const historyReads = () => page.evaluate(() => JSON.stringify(window.ratiosFixture.seriesCounts));
+  const beforeSelection = await historyReads(), dates = [], spreads = new Set();
+  const expectedDates = await page.evaluate(() => {
+    const date = new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit' });
+    return [10, 4, 3, 1].map(daysAgo => date.format(Date.now() - daysAgo * 86400000));
+  });
+  for (const day of days.slice(0, -1)) {
+    const control = dayButton(day);
+    await control.press('Space');
+    if (await selectedDay() !== day) throw Error(`The keyboard did not select ${day}`);
+    const date = await control.getAttribute('title');
+    const dateLabel = daySelector.locator('time');
+    if (!await dateLabel.isVisible() || await dateLabel.textContent() !== date) throw Error(`The date for ${day} is not shown next to the buttons`);
+    dates.push(date);
+    spreads.add(await spreadValue.textContent());
+  }
+  assert(JSON.stringify(dates) === JSON.stringify(expectedDates) && spreads.size === 4 && !spreads.has('—'),
+    'The four historical buttons skip reference-only sessions and reach past one calendar week');
+  assert(await dayButton('2D').evaluate(element => element.matches(':focus-visible') && getComputedStyle(element).outlineStyle === 'solid'),
+    'Session buttons show keyboard focus');
+  assert(await dayButton('2D').evaluate(element => getComputedStyle(element).textDecorationLine.includes('underline')) &&
+    await dayButton('Hoy').evaluate(element => !getComputedStyle(element).textDecorationLine.includes('underline')),
+    'The active session is underlined independently of its background color');
+  assert(await historyReads() === beforeSelection, 'Changing the session reuses the loaded history');
   assert((await widget.locator('.ct-intraday-axis-left').first().textContent()).includes('%'), 'The widget uses a separate percentage axis for the spread');
   assert(!(await widget.locator('.ct-intraday-axis-right').first().textContent()).includes('%'), 'The dollar remains on the right numeric axis');
+  const spreadContrast = await widget.evaluate(element => {
+    const luminance = color => color.match(/\d+/g).slice(0, 3).map(value => Number(value) / 255)
+      .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+      .reduce((total, value, index) => total + [.2126, .7152, .0722][index] * value, 0);
+    const axis = element.querySelector('.ct-intraday-axis-left');
+    const text = luminance(getComputedStyle(axis).fill);
+    const background = luminance(getComputedStyle(element).backgroundColor);
+    return (Math.max(text, background) + .05) / (Math.min(text, background) + .05);
+  });
+  assert(spreadContrast >= 4.5, `The spread axis stays legible in this theme (${spreadContrast.toFixed(2)}:1)`);
   assert(/12,00\s*%/.test(await spreadValue.textContent()), 'The in-widget spread uses the stored instrument’s price factor');
   await screenshot('widget-with-reference', widget);
-  const spreadOnly = widget.getByRole('button', { name: 'Sólo brecha', exact: true });
-  const chosenDay = await daySelector.inputValue();
+  const chosenDay = await selectedDay();
   const bothTicks = await widget.locator('.ct-intraday-axis-left').allTextContents();
   const plotCoverage = () => widget.locator('svg[role="img"]').evaluate(svg =>
     svg.querySelector('.ct-intraday-grid').getBBox().width / svg.viewBox.baseVal.width);
@@ -210,7 +251,7 @@ async (page, screenshots) => {
   assert(await spreadOnly.getAttribute('aria-pressed') === 'true' &&
     !await widget.locator('.ct-intraday-axis-right, svg .ct-intraday-line-ratio, .ct-intraday-legend .ct-intraday-line-ratio').count(),
   'Sólo brecha hides the dollar line, legend and right axis');
-  assert(await daySelector.inputValue() === chosenDay && JSON.stringify(await widget.locator('.ct-intraday-axis-left').allTextContents()) === JSON.stringify(bothTicks),
+  assert(await selectedDay() === chosenDay && JSON.stringify(await widget.locator('.ct-intraday-axis-left').allTextContents()) === JSON.stringify(bothTicks),
     'Sólo brecha keeps the selected session and spread scale');
   const controls = await widget.locator('.ct-intraday-controls').boundingBox();
   assert(controls.height <= 32, 'Controls fit on one compact row at the default width');
@@ -255,11 +296,35 @@ async (page, screenshots) => {
   await idle();
   await waitForSize(360, 180);
   const smallPlot = await plotSize();
-  const chartBox = await plot.boundingBox();
-  const smallWidget = await widget.boundingBox();
-  assert(smallPlot[0] < originalPlot[0] && smallPlot[1] < originalPlot[1] &&
-    chartBox.y + chartBox.height <= smallWidget.y + smallWidget.height && await daySelector.isVisible(),
-    'The plot and session selector fit inside the minimum widget size');
+  const compactOverflow = () => widget.evaluate(element => {
+    const body = element.querySelector('.ct-intraday-body');
+    const plot = body.querySelector('.ct-intraday-plot');
+    const days = body.querySelector('.ct-intraday-days').getBoundingClientRect();
+    const bounds = body.getBoundingClientRect(), chart = plot.getBoundingClientRect();
+    return Math.max(body.scrollHeight - body.clientHeight, chart.bottom - bounds.bottom,
+      bounds.left - days.left, days.right - bounds.right, days.bottom - chart.top);
+  });
+  assert(smallPlot[0] < originalPlot[0] && smallPlot[1] < originalPlot[1] && await compactOverflow() <= 1,
+    'The plot and five session buttons fit inside the minimum widget size');
+  await screenshot('widget-minimum', widget);
+  const storedInstruments = await page.evaluate(() => {
+    const dashboard = window.mainStore.dashboardStore.currentDashboard;
+    const { a, b, c } = dashboard.layout.find(item => item.component === 'ChuchoTrizIntradayDollarWidget').settings.chuchotrizIntradayDollar;
+    return { a, b, c };
+  });
+  const seriesLegend = widget.locator('.ct-intraday-legend');
+  const longInstruments = Object.fromEntries(Object.entries(storedInstruments).map(([leg, instrument]) => [leg, {
+    ...instrument, symbol: `INSTRUMENTO-${leg.toUpperCase()}-CON-NOMBRE-EXTENDIDO`,
+  }]));
+  await seriesLegend.evaluate(legend => { legend.style.fontSize = '12px'; });
+  await changeSavedWidget(longInstruments);
+  await seriesLegend.getByText('Brecha vs ' + longInstruments.c.symbol, { exact: true }).waitFor();
+  const overflow = await compactOverflow();
+  assert(overflow <= 1 && await selectedDay() === '2D', `Long instrument names and 12px legend text fit at 360 × 180 (overflow ${overflow}px)`);
+  await screenshot('widget-minimum-long-labels', widget);
+  await changeSavedWidget(storedInstruments);
+  await seriesLegend.evaluate(legend => { legend.style.removeProperty('font-size'); });
+  await seriesLegend.getByText('Brecha vs D30N6', { exact: true }).waitFor();
   const aboveResizeHandle = locator => locator.evaluate(control => {
     const widget = control.closest('.ct-intraday-widget');
     const bottom = widget.querySelector('.ct-ratios-resize').getBoundingClientRect().top;
@@ -282,16 +347,16 @@ async (page, screenshots) => {
   await page.keyboard.press('ArrowDown');
   await idle();
   await waitForSize(380, 200);
-  assert(await daySelector.inputValue() === chosenDay, 'Keyboard resizing keeps the selected session');
-  await daySelector.selectOption({ index: 0 });
+  assert(await selectedDay() === chosenDay, 'Keyboard resizing keeps the selected session');
+  await dayButton('Hoy').click();
   await valueIs(spreadValue, '—', 'The current session does not use an older reference close');
   await page.reload();
   await widget.getByRole('button', { name: 'Configurar Referencia C' }).filter({ hasText: 'C · D30N6' }).waitFor();
   await waitForSize(380, 200);
   checks.push('The exact widget size survives a reload');
-  await daySelector.locator('option').nth(1).waitFor({ state: 'attached' });
-  assert((await daySelector.locator('option:checked').textContent()).includes('hoy'), 'Reloading opens today again');
-  await daySelector.selectOption({ index: 1 });
+  await daySelector.locator('button:not(:disabled)').nth(4).waitFor();
+  assert(await selectedDay() === 'Hoy', 'Reloading opens today again');
+  await dayButton('2D').click();
   await widget.locator('.ct-intraday-axis-left').first().waitFor();
   checks.push('The widget reference and its converted spread survive reload');
   await idle();

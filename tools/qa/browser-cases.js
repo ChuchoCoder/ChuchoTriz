@@ -293,6 +293,8 @@ async (page, group) => {
     assert(fixed.oneRow && fixed.aligned && fixed.inside && fixed.valueAligned, 'Fixed value fits on the same row');
     const desktop = page.viewportSize();
     await page.setViewportSize({ width: 390, height: 900 });
+    // Let the settings container finish its responsive layout after resizing the viewport.
+    await mode.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const narrow = await editingLayout();
     assert(narrow.oneRow && narrow.inside, 'The narrow editor keeps the modes and value inside the row');
     await page.setViewportSize(desktop);

@@ -113,24 +113,28 @@ it.each([[4, 6], [-6, -4], [-2, 2]])("uses the visible spread bounds (%s to %s) 
 
 it("opens on today without quotes and lets the widget select a historical session", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const today = Date.parse("2026-11-26T03:00:00Z"), yesterday = today - 86400000;
+  const today = Date.parse("2026-11-26T03:00:00Z");
   call.mockImplementation((method: string) => Promise.resolve(method === "ratioIntradayQuotes"
     ? { revision: 1, start: today, connected: true, points: {} }
     : { revision: 1, series: history }));
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   try {
-    await act(async () => root.render(<IntradayChart pair={pair} view="dollar-spread" defaultToToday />));
-    const session = host.querySelector<HTMLSelectElement>('[aria-label="Rueda del gráfico"]')!;
-    expect(session.value).toBe(String(today));
-    expect(session.selectedOptions[0].textContent).toContain("hoy");
+    await act(async () => root.render(<IntradayChart pair={pair} view="dollar-spread" inWidget />));
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Rueda del gráfico"] button')];
+    const previous = buttons[3], current = buttons[4];
+    expect(current.textContent).toBe("Hoy");
+    expect(current.getAttribute("aria-pressed")).toBe("true");
+    expect(previous.title).toBe("25/11");
     expect(host.querySelector("svg[role=img]")).toBeNull();
     expect(host.textContent).toContain("Sin cotizaciones coincidentes para esta rueda.");
-    await act(async () => { session.value = String(yesterday); session.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => previous.click());
+    expect(previous.getAttribute("aria-pressed")).toBe("true");
     expect(host.querySelector(".ct-intraday-axis-left")?.textContent).toContain("%");
     expect(host.querySelector(".ct-intraday-axis-right")?.textContent).not.toContain("%");
     expect(host.querySelector(".ct-intraday-legend .ct-intraday-line-spread strong")?.textContent).toMatch(/6,67\s*%/);
-    await act(async () => { session.value = String(today); session.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => current.click());
+    expect(current.getAttribute("aria-pressed")).toBe("true");
     expect(host.querySelector(".ct-intraday-legend .ct-intraday-line-ratio strong")?.textContent).toBe("—");
     expect(host.querySelector(".ct-intraday-legend .ct-intraday-line-spread strong")?.textContent).toBe("—");
     expect(host.querySelector(".ct-intraday-axis-left")).toBeNull();
@@ -148,11 +152,11 @@ it("keeps today selectable when there are no quotes for any session", async () =
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   try {
-    await act(async () => root.render(<IntradayChart pair={{ a, b }} defaultToToday />));
-    const session = host.querySelector<HTMLSelectElement>('[aria-label="Rueda del gráfico"]')!;
-    expect(session.options).toHaveLength(1);
-    expect(session.value).toBe(String(start));
-    expect(session.selectedOptions[0].textContent).toContain("hoy");
+    await act(async () => root.render(<IntradayChart pair={{ a, b }} inWidget />));
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Rueda del gráfico"] button')];
+    expect(buttons.map(button => button.textContent)).toEqual(["5D", "4D", "3D", "2D", "Hoy"]);
+    expect(buttons.filter(button => !button.disabled)).toEqual([buttons[4]]);
+    expect(buttons[4].getAttribute("aria-pressed")).toBe("true");
     expect(host.textContent).toContain("Sin cotizaciones coincidentes para esta rueda.");
   } finally {
     await act(async () => root.unmount()); host.remove();
@@ -170,7 +174,7 @@ it("reloads history as late instruments enter the same market catalogue", async 
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   try {
-    await act(async () => root.render(<IntradayChart pair={{ a, b }} defaultToToday />));
+    await act(async () => root.render(<IntradayChart pair={{ a, b }} inWidget />));
     expect(host.textContent).toContain("Instrumento no disponible en el catálogo");
     catalogReady = true;
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });

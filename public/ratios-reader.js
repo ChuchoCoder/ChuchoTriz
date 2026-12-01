@@ -5,7 +5,7 @@
   if (window.__chuchotrizRatiosReader) { window.__chuchotrizRatiosReader.attach(channel); return; }
   const TYPE = "ChuchoTrizRatiosWidget", KEY = "chuchotrizRatios";
   const DOLLAR_TYPE = "ChuchoTrizIntradayDollarWidget", DOLLAR_KEY = "chuchotrizIntradayDollar";
-  const DAY = 86400000, HISTORY_DAYS = 7;
+  const DAY = 86400000, HISTORY_DAYS = 7, WIDGET_HISTORY_DAYS = 11;
   const DEFAULT_PAIRS = [["AL30", "AL30D"], ["AL30", "AL30C"], ["AL30D", "AL30C"], ["GD30", "AL30"],
     ["BMA", "GGAL"], ["ALUA", "TXAR"], ["PESOS - 7D", "PESOS - 1D"],
     ["AL30", "AL30D", "DLR/SPOT"], ["AL30", "AL30C", "DLR/SPOT"]];
@@ -196,18 +196,23 @@
     });
     return { ...market, points: Object.fromEntries(points) };
   }
-  function readIntradaySeries(market, id, { refresh = false, todayOnly = false } = {}) {
+  function readIntradaySeries(market, id, { refresh = false, todayOnly = false, historyDays = HISTORY_DAYS } = {}) {
     const cache = todayOnly ? bookHistory : intradayHistory;
+    const store = market.ms.seriesStore;
+    const range = !todayOnly && typeof store?.getIntradaySeries === "function";
+    const since = range ? market.start - (historyDays - 1) * DAY : market.start;
+    const emptyIssue = range ? `Sin histórico intradiario en los últimos ${historyDays} días` : "Sin histórico de la rueda actual";
     const cached = cache.get(id);
-    if (cached && (cached.pending || !refresh && cached.until > market.now)) return cached.result;
-    const entry = { until: market.now + (todayOnly ? 30000 : 20000), pending: true };
+    const forWindow = entry => entry.result.then(result => {
+      const points = entry.since === since ? result.points : result.points.filter(point => point.at >= since);
+      return { points, issue: result.issue ?? (points.length || todayOnly ? undefined : emptyIssue) };
+    });
+    if (cached && cached.since <= since && (cached.pending || !refresh && cached.until > market.now)) return forWindow(cached);
+    const entry = { since, until: market.now + (todayOnly ? 30000 : 20000), pending: true };
     entry.result = Promise.resolve().then(async () => {
       let timer;
       try {
-        const store = market.ms.seriesStore;
-        const range = !todayOnly && typeof store?.getIntradaySeries === "function";
         if (!range && typeof store?.getIntradayTodaySeries !== "function") return { points: [], issue: "Histórico no disponible en Matriz" };
-        const since = range ? market.start - (HISTORY_DAYS - 1) * DAY : market.start;
         const request = range ? store.getIntradaySeries(id, since / 1000, Math.ceil(market.now / 1000), "1") : store.getIntradayTodaySeries(id);
         const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(null), 17000); });
         const data = await Promise.race([request, timeout]);
@@ -220,7 +225,7 @@
           return [{ at, value, ...(provisional ? { provisional: true } : {}) }];
         });
         if (points.length && !todayOnly) entry.until = Date.now() + 60000;
-        return { points, issue: points.length || todayOnly ? undefined : range ? `Sin histórico intradiario en los últimos ${HISTORY_DAYS} días` : "Sin histórico de la rueda actual" };
+        return { points };
       } catch (error) {
         const status = error?.response?.status ?? error?.status;
         return { points: [], issue: Number.isInteger(status) ? `Histórico no disponible (HTTP ${status})` : "No se pudo cargar el histórico" };
@@ -228,7 +233,7 @@
     }).finally(() => { entry.pending = false; });
     if (cache.size >= 120) cache.delete(cache.keys().next().value);
     cache.set(id, entry);
-    return entry.result;
+    return forWindow(entry);
   }
   async function bookIntraday(id) {
     const market = intradayMarket([id]);
@@ -513,8 +518,9 @@
       if (msg.method === "ratioIntradayQuotes") { reply({ result: intradayQuotes(params.ids) }); return; }
       if (msg.method === "ratioIntradayHistory") {
         const market = intradayMarket(params.ids);
+        const historyDays = params.widget === true ? WIDGET_HISTORY_DAYS : HISTORY_DAYS;
         const entries = await Promise.all(market.securities.map((s, i) => s
-          ? readIntradaySeries(market, s.id, { refresh: params.refresh === true })
+          ? readIntradaySeries(market, s.id, { refresh: params.refresh === true, historyDays })
           : { points: [], issue: "Instrumento no disponible en el catálogo" }));
         if (intradayMarket(params.ids).revision !== market.revision) throw Error("Cambió el contexto de mercado. Volvé a cargar el histórico.");
         reply({ result: { revision: market.revision, series: Object.fromEntries(params.ids.map((id, i) => [id, entries[i]])) } });
