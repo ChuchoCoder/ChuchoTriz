@@ -49,6 +49,21 @@ async page => {
     check(JSON.stringify(await curve.locator('tbody tr').evaluateAll(rows => rows.map(row => row.dataset.ticker))) ===
       JSON.stringify(expectedTickers), 'La tabla precarga los ocho instrumentos por vencimiento');
     check(modules.length === 1, 'El módulo se carga una vez al abrir la vista');
+    const density = await curve.evaluate(element => {
+      const panel = element.closest('.ct-free-settings-panel');
+      const style = selector => getComputedStyle(element.querySelector(selector));
+      return {
+        fontMatches: getComputedStyle(element).fontFamily === getComputedStyle(panel.querySelector('.ct-free-settings-header')).fontFamily,
+        backgroundMatches: getComputedStyle(element).backgroundColor === getComputedStyle(panel).backgroundColor,
+        titleMatches: style('h2').fontSize === getComputedStyle(panel.querySelector('.ct-free-settings-header')).fontSize,
+        ticks: style('.ct-curve-x-axis span').fontSize, text: style('td').fontSize,
+        actionHeight: element.querySelector('.ct-curve-heading button').getBoundingClientRect().height,
+        rowHeight: element.querySelector('tbody tr').getBoundingClientRect().height,
+      };
+    });
+    check(density.fontMatches && density.backgroundMatches && density.titleMatches && density.ticks === '11px' &&
+      density.text === '12px' && density.actionHeight <= 28 && density.rowHeight <= 26,
+      'Tipografía, fondo y densidad de la vista alineados con Matriz');
     await curve.getByRole('button', { name: 'Configurar instrumentos' }).click();
     const maturity = curve.getByLabel('Vencimiento', { exact: true });
     const ticker = curve.getByLabel('Ticker', { exact: true });
@@ -56,6 +71,12 @@ async page => {
     const include = curve.getByRole('button', { name: 'Incluir instrumento' });
     const save = curve.getByRole('button', { name: 'Guardar cambios' });
     const unit = curve.getByLabel('Unidad del rescate');
+    const editor = await maturity.evaluate(input => ({
+      font: getComputedStyle(input).fontFamily, inputHeight: input.getBoundingClientRect().height,
+      field: getComputedStyle(input).backgroundColor, native: getComputedStyle(input.closest('.ct-curve')).getPropertyValue('--ant-input-background').trim(),
+    }));
+    check(editor.inputHeight <= 28 && editor.font.includes('Lato') && editor.field !== 'rgba(0, 0, 0, 0)' && !!editor.native,
+      'Editor compacto con la tipografía y superficie de los controles de Matriz');
     const listed = symbol => curve.getByRole('button', { name: symbol, exact: true });
     for (const [symbol, expiration, payment] of defaults) {
       await listed(symbol).click();
@@ -95,7 +116,8 @@ async page => {
     await point.focus();
     await point.press('Enter');
     check(await row('S29E7').getAttribute('data-selected') === 'true', 'Seleccionar el punto por teclado selecciona la fila');
-    await row('T15E7').getByRole('button').click();
+    await curve.getByRole('button', { name: /T15E7 · Actual/ }).locator('.ct-curve-mark').click();
+    check(await row('T15E7').getAttribute('data-selected') === 'true', 'El marcador mantiene la selección con el puntero');
     const detail = curve.getByRole('region', { name: 'Detalle de la especie' });
     check((await detail.innerText()).includes('16/01/2027') && (await detail.innerText()).includes('12:01:05'), 'El detalle conserva el vencimiento corregido y muestra la hora local');
     check(await curve.locator('.ct-curve-fit').count() === 2, 'Dibuja los dos ajustes dentro del rango de cada rueda');
@@ -109,6 +131,21 @@ async page => {
     check((await detail.innerText()).includes('Falta vencimiento') && (await detail.innerText()).includes('Sin precio'), 'La tabla conserva y explica las faltantes');
     await date.fill('2026-11-29');
     await curve.getByText('Elegí una rueda anterior con liquidación T+1 confirmada en el calendario BYMA.').waitFor();
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 850 });
+    await page.waitForFunction(() => {
+      const curve = document.querySelector('.ct-curve'), chart = curve?.querySelector('.ct-curve-chart');
+      return chart && chart.getBoundingClientRect().width > 0 && chart.getBoundingClientRect().width < 400;
+    });
+    const compact = await curve.evaluate(element => {
+      const tick = element.querySelector('.ct-curve-x-axis span');
+      const chart = element.querySelector('.ct-curve-chart').getBoundingClientRect();
+      const table = element.querySelector('.ct-curve-table').getBoundingClientRect();
+      return { axis: getComputedStyle(tick).fontSize, stacked: table.top > chart.bottom,
+        fits: element.scrollWidth <= element.clientWidth + 1 };
+    });
+    check(compact.axis === density.ticks && compact.stacked && compact.fits, 'Gráfico y tabla apilados sin escalar los rótulos ni desbordar en móvil');
+    await page.setViewportSize(viewport);
     const layout = await curve.evaluate(element => {
       const style = getComputedStyle(element);
       return { scheme: style.colorScheme, text: style.color, background: style.backgroundColor };

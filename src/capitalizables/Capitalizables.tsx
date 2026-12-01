@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import ToolbarIcon from "../ToolbarIcon";
 import { installToolStyles } from "../toolStyles";
 import { calendarStart, settlementDate } from "./calendar";
 import Configuration, { formatDate } from "./Configuration";
@@ -73,7 +74,9 @@ export default function Capitalizables() {
           <h2 ref={viewFocus} tabIndex={-1}>Curva y tabla</h2>
           <p className="ct-curve-muted">Letras y bonos capitalizables en pesos · TEM bruta · T+1</p>
         </div>
-        <button type="button" disabled={!items} onClick={() => setConfiguring(true)}>Configurar instrumentos</button>
+        <button type="button" className="ct-tool-icon-button" disabled={!items} onClick={() => setConfiguring(true)}>
+          <ToolbarIcon name="settings" />Configurar instrumentos
+        </button>
       </div>
       <div className="ct-curve-controls">
         <div><strong>Rueda actual</strong><span>{formatDate(view.session)} · Liquida {formatDate(currentSettlement)} · Último operado</span></div>
@@ -82,7 +85,9 @@ export default function Capitalizables() {
             onChange={event => setRequestedDay(event.target.value || undefined)} />
           <span>Liquida {formatDate(view.comparisonSettlement)} · Cierre diario Matriz</span>
         </label>
-        {view.canRefreshHistory && <button type="button" disabled={view.loadingHistory} onClick={view.refreshHistory}>Actualizar cierre</button>}
+        {view.canRefreshHistory && <button type="button" className="ct-tool-icon-button" disabled={view.loadingHistory} onClick={view.refreshHistory}>
+          <ToolbarIcon name="refresh" />Actualizar cierre
+        </button>}
       </div>
       {view.loading && <p role="status">Esperando el catálogo de Matriz…</p>}
       {view.issue && <p role="status">{view.issue}</p>}
