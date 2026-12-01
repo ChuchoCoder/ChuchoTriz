@@ -39,9 +39,8 @@ body:has(.MobileFooterDma) .ct-free-settings-panel { z-index: 101; }
 .ct-free-settings-panel .instrument-list button { flex-shrink: 0; }
 .ct-free-settings-panel .instrument-detail { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
 .ct-free-settings-panel .add-instrument { margin-top: 10px; }
-.ct-free-settings-panel .options-footer { flex-shrink: 0; padding: 12px 16px; gap: 12px; }
+.ct-free-settings-panel .options-footer { flex-shrink: 0; justify-content: flex-start; padding: 12px 16px; gap: 12px; }
 .ct-free-settings-panel .options-feedback { flex: 1; min-width: 100px; min-height: 0; padding: 0; }
-.ct-free-settings-panel .options-actions { margin-left: auto; }
 @container (max-width: 560px) {
   .ct-free-settings-panel .instrument-layout { flex-basis: 360px; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(190px, .8fr) minmax(160px, 1fr); gap: 10px; }
   .ct-free-settings-panel .instrument-sidebar { border-right: 0; border-bottom: 1px solid var(--options-border); padding: 0 0 8px; }

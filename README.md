@@ -36,7 +36,7 @@ simulados y sin conexión a un broker. La apariencia de Matriz puede variar.*
 | **Widget de ratios** | Comparar últimos precios de dos instrumentos, con varios pares, variación diaria y guardado en el dashboard de Matriz. |
 | **Operaciones de ratios** | Monitorear pares, registrar aperturas/cierres manuales con DDMM por instrumento y seguir P&L neto y objetivos de ratio desde Configuración → Ratios. |
 
-En **Nuevo widget → RATIOS · CHUCHOTRIZ**, elegí numerador y denominador con
+En **Nuevo widget → Panel de ratios - ChuchoTriz**, elegí numerador y denominador con
 su moneda y plazo. Podés agregar, editar, invertir y quitar pares, mover el panel
 y cambiar su tamaño. Ver [uso y cálculo de ratios](docs/ratios.md).
 

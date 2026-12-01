@@ -55,6 +55,22 @@ async (page, group) => {
     await contrast('TH-05', 'Un encabezado de la cadena de opciones', panel.locator('.ct-sim th').first());
     await panel.getByRole('button', { name: 'Cantidades rápidas' }).click();
     await contrast('TH-06', 'Instrumento del editor de presets', panel.locator('#selected-instrument'));
+    const footer = panel.locator('.options-footer');
+    const restore = footer.getByRole('button', { name: 'Restablecer valores' });
+    const discard = footer.getByRole('button', { name: 'Descartar cambios' });
+    const save = footer.getByRole('button', { name: 'Guardar cambios' });
+    await restore.click();
+    const status = footer.getByRole('status').filter({ hasText: 'Valores por defecto cargados' });
+    await contrast('TH-06', 'Estado del editor de presets', status);
+    const boxes = await Promise.all([restore, discard, save, status].map(control => control.boundingBox()));
+    const gap = await footer.evaluate(element => parseFloat(getComputedStyle(element).columnGap));
+    if (boxes.some((box, i) => {
+      if (!i) return false;
+      const previous = boxes[i - 1];
+      const distance = box.x - (previous.x + previous.width);
+      return distance < -1 || distance > gap + 1 || box.y >= previous.y + previous.height;
+    })) throw Error('Restablecer, Descartar, Guardar y el estado deben quedar juntos en ese orden');
+    await discard.click();
     await panel.getByRole('button', { name: 'Operaciones de opciones' }).click();
     await contrast('TH-07', 'Encabezado de una ejecución', panel.locator('.ct-operations-group h3').first());
     await panel.getByRole('button', { name: 'Ratios', exact: true }).click();
@@ -333,7 +349,15 @@ async (page, group) => {
     await panel.getByText('Matriz no respondió.', { exact: false }).waitFor({ timeout: 15_000 });
     await contrast('TP-12', 'Tiempo de espera agotado', status);
   } else if (group === 'theme-widgets') {
-    await page.getByRole('button', { name: 'RATIOS · CHUCHOTRIZ', exact: true }).click();
+    const ratiosLabel = 'Panel de ratios - ChuchoTriz';
+    for (const label of [ratiosLabel, 'Grafico intradiario de ratio - ChuchoTriz']) {
+      const button = page.getByRole('button', { name: label, exact: true });
+      await button.waitFor({ state: 'visible' });
+      const textTransform = await button.evaluate(element => getComputedStyle(element).textTransform);
+      if (textTransform !== 'none') throw Error(`El rótulo ${label} se muestra con text-transform: ${textTransform}`);
+    }
+    cases.push({ id: 'TH-33', status: 'PASS', detail: 'Los dos rótulos del menú Nuevo widget respetan mayúsculas y minúsculas' });
+    await page.getByRole('button', { name: ratiosLabel, exact: true }).click();
     await contrast('TH-10', 'Cabecera del widget Ratios', page.locator('.ct-ratios th').first());
     await contrast('TH-11', 'Valor de un ratio del dashboard', page.locator('.ct-ratios .ct-ratios-value').first());
     const trigger = page.getByRole('button', { name: 'Gráfico intradiario de AL30' });
