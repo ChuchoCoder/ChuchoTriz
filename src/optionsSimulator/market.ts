@@ -60,7 +60,7 @@ export class MarketReader {
     });
     document.documentElement.append(this.script);
   }
-  async call<T>(method: "catalog" | "snapshot" | "caucion" | "positions" | "verifyPositionContext" | "executions" | "ratiosState" | "ratiosSearch" | "ratiosAdd" | "ratiosEdit" | "ratiosRemove" | "ratiosResize" | "ratiosColumns" | "dollarAdd" | "dollarEdit" | "bookIntraday" | "ratioIntradayHistory" | "ratioIntradayQuotes" | "ratioDailyHistory" | "ratioContext" | "ratioSearch" | "ratioQuotes" | "ratioReferenceFactors" | "ratioChart" | "verifyExecutionContext", params = {}, options?: { signal: AbortSignal; canDispatch?: () => boolean }): Promise<T> {
+  async call<T>(method: "catalog" | "snapshot" | "caucion" | "positions" | "verifyPositionContext" | "executions" | "ratiosState" | "ratiosSearch" | "ratiosAdd" | "ratiosEdit" | "ratiosRemove" | "ratiosResize" | "ratiosColumns" | "dollarAdd" | "dollarEdit" | "bookIntraday" | "ratioIntradayHistory" | "ratioIntradayQuotes" | "ratioDailyHistory" | "curveMarket" | "curveHistory" | "ratioContext" | "ratioSearch" | "ratioQuotes" | "ratioReferenceFactors" | "ratioChart" | "verifyExecutionContext", params = {}, options?: { signal: AbortSignal; canDispatch?: () => boolean }): Promise<T> {
     const { signal, canDispatch } = options ?? {};
     await this.ready;
     if (this.disposed || signal?.aborted || canDispatch?.() === false) throw Error("Lectura cerrada.");
@@ -75,7 +75,7 @@ export class MarketReader {
       const finished = () => signal?.removeEventListener("abort", abort);
       const timer = setTimeout(() => retire(Error("La lectura de Matriz no respondió a tiempo.")),
         this.resource === "options-market-reader.js" ? 5000 : this.resource === "ratio-chart-reader.js" ? 30000 :
-        method === "ratioIntradayHistory" || method === "ratioDailyHistory" || method === "bookIntraday" ? 22000 : 15000);
+        method === "ratioIntradayHistory" || method === "ratioDailyHistory" || method === "curveHistory" || method === "bookIntraday" ? 22000 : 15000);
       this.pending.set(id, { resolve: value => { finished(); resolve(value as T); }, reject: error => { finished(); reject(error); }, timer });
       signal?.addEventListener("abort", abort, { once: true });
       window.postMessage({ channel: this.channel, kind: "request", id, method, params }, location.origin);

@@ -1,0 +1,175 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import ToolbarIcon from "../ToolbarIcon";
+import { installToolStyles } from "../toolStyles";
+import { calendarStart, settlementDate, type ComparisonMode, type HistoricalSession } from "./calendar";
+import Configuration, { formatDate } from "./Configuration";
+import CurveChart from "./CurveChart";
+import { useCapitalizableMarket } from "./market";
+import { currentTrade, evaluate, evaluateAverage, type Evaluation, type Point, type Preference } from "./model";
+import { useCapitalizablesPreferences } from "./preferences";
+import styles from "./Capitalizables.css?inline";
+
+installToolStyles(styles);
+const noPreferences: Preference[] = [];
+const noSessions: HistoricalSession[] = [];
+const numbers = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const basisPoints = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2, signDisplay: "exceptZero" });
+const time = new Intl.DateTimeFormat("es-AR", { timeStyle: "medium", timeZone: "America/Argentina/Buenos_Aires" });
+
+function percentage(value?: number) { return value === undefined ? "—" : `${numbers.format(value)} %`; }
+
+function readings(value: Evaluation, priceName: string, average = false) {
+  return <dl>
+    <div><dt>{priceName}</dt><dd>{value.price === undefined ? value.rawPrice === undefined ? "—" : `${numbers.format(value.rawPrice)} (unidad sin confirmar)`
+      : `${numbers.format(value.price)} ARS por VN 100`}</dd></div>
+    <div><dt>{average ? "Días medios al vencimiento" : "Días corridos"}</dt><dd>{value.days === undefined ? "—" : average ? numbers.format(value.days) : value.days}</dd></div>
+    {!average && <div><dt>Hora en Buenos Aires</dt><dd>{value.at === undefined ? "—" : time.format(value.at)}</dd></div>}
+  </dl>;
+}
+
+export default function Capitalizables() {
+  const { items, issue: storageIssue } = useCapitalizablesPreferences();
+  const preferences = items ?? noPreferences;
+  const [averageStart, setAverageStart] = useState<string>();
+  const [historicalDay, setHistoricalDay] = useState<string>();
+  const [mode, setMode] = useState<ComparisonMode>("average");
+  const [comparing, setComparing] = useState(true);
+  const average = mode === "average";
+  const [selected, setSelected] = useState("");
+  const [configuring, setConfiguring] = useState(false);
+  const [focusAfterNavigation, setFocusAfterNavigation] = useState(false);
+  const viewFocus = useRef<HTMLHeadingElement>(null);
+  const view = useCapitalizableMarket(preferences, average ? averageStart : historicalDay, mode, comparing);
+  const currentSettlement = view.session && settlementDate(view.session);
+  const historicalSessions = view.period?.sessions ?? noSessions;
+  const comparisonSettlement = historicalSessions[0]?.settlement;
+  const days = view.period?.days;
+  const averageName = days === undefined ? "Promedio" : `Promedio ${days} ${days === 1 ? "día" : "días"}`;
+  const comparisonName = average ? averageName : "Histórica";
+  const historicalByTicker = useMemo(() => new Map(comparing ? preferences.map(preference => {
+    const instrument = view.catalog.get(preference.ticker);
+    const entry = view.history?.[preference.ticker];
+    const result = average ? evaluateAverage(preference, instrument, entry, historicalSessions)
+      : { ...evaluate(preference, instrument, { value: entry?.points[0]?.value, issue: entry?.issue }, comparisonSettlement), samples: undefined };
+    return [preference.ticker, result] as const;
+  }) : []), [average, comparing, comparisonSettlement, historicalSessions, preferences, view.catalog, view.history]);
+
+  useEffect(() => {
+    if (focusAfterNavigation) {
+      viewFocus.current?.focus();
+      setFocusAfterNavigation(false);
+    }
+  }, [focusAfterNavigation]);
+
+  const rows = preferences.map(preference => {
+    const { ticker } = preference, instrument = view.catalog.get(ticker);
+    const trade = view.quotes?.[ticker];
+    const actual = evaluate(preference, instrument, currentTrade(trade, view.session ?? "", view.now), currentSettlement);
+    return { ticker, actual, historical: historicalByTicker.get(ticker) };
+  }).sort((a, b) => (a.actual.maturity ?? "9999").localeCompare(b.actual.maturity ?? "9999") || a.ticker.localeCompare(b.ticker));
+  const points = (column: "actual" | "historical"): Point[] => rows.flatMap(row => {
+    const value = row[column];
+    return value?.tem === undefined || value.days === undefined ? [] : [{ ticker: row.ticker, tem: value.tem, days: value.days }];
+  });
+  const actual = points("actual"), historical = points("historical");
+  const active = rows.find(row => row.ticker === selected) ?? rows[0];
+  const invalidDate = comparing && view.comparison && !view.period;
+  const paired = rows.filter(row => row.actual.tem !== undefined && row.historical?.tem !== undefined).length;
+
+  function selectPoint(ticker: string) {
+    setSelected(ticker);
+    document.querySelector(`.ct-curve-table [data-ticker="${ticker}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  return <div className="ct-curve">
+    {storageIssue && <p role="alert">{storageIssue}</p>}
+    {configuring ? <Configuration catalog={view.catalog} items={preferences}
+      onBack={() => { setConfiguring(false); setFocusAfterNavigation(true); }} /> : <>
+      <div className="ct-curve-heading">
+        <div>
+          <h2 ref={viewFocus} tabIndex={-1}>Curva y tabla</h2>
+          <p className="ct-curve-muted">Letras y bonos capitalizables en pesos · TEM bruta · T+1</p>
+        </div>
+        <button type="button" className="ct-tool-icon-button" disabled={!items} onClick={() => setConfiguring(true)}>
+          <ToolbarIcon name="settings" />Configurar instrumentos
+        </button>
+      </div>
+      <div className="ct-curve-controls">
+        <div><strong>Rueda actual</strong><span>{formatDate(view.session)} · Liquida {formatDate(currentSettlement)} · Último operado</span></div>
+        <div>
+          <label className="ct-curve-compare">
+            <input type="checkbox" checked={comparing} onChange={event => setComparing(event.target.checked)} />Comparar
+          </label>
+          <select aria-label="Comparar con" disabled={!comparing} value={mode}
+            onChange={event => setMode(event.target.value === "average" ? "average" : "session")}>
+            <option value="average">Promedio</option>
+            <option value="session">Rueda histórica</option>
+          </select>
+        </div>
+        {comparing && <label>{average ? "Desde" : "Rueda histórica"}
+          <input type="date" aria-label={average ? "Desde" : "Rueda histórica"} min={calendarStart} max={view.comparisonLimit} value={view.comparison ?? ""}
+            onChange={event => (average ? setAverageStart : setHistoricalDay)(event.target.value || undefined)} />
+          {average
+            ? view.period && <span>Hasta {formatDate(view.period.end)} · {historicalSessions.length} ruedas</span>
+            : <span>Liquida {formatDate(comparisonSettlement)} · Cierre diario Matriz</span>}
+        </label>}
+        {view.canRefreshHistory && <button type="button" className="ct-tool-icon-button" disabled={view.loadingHistory} onClick={view.refreshHistory}>
+          <ToolbarIcon name="refresh" />{average ? "Actualizar promedio" : "Actualizar cierre"}
+        </button>}
+      </div>
+      {view.loading && <p role="status">Esperando el catálogo de Matriz…</p>}
+      {view.issue && <p role="status">{view.issue}</p>}
+      {!currentSettlement && <p role="status">El calendario BYMA disponible cubre 2026. Liquidación actual sin confirmar.</p>}
+      {invalidDate && <p role="status">{average ? "Elegí un período anterior cubierto por el calendario BYMA." : "Elegí una rueda anterior con liquidación T+1 confirmada en el calendario BYMA."}</p>}
+      {view.loadingHistory && <p role="status">{average ? "Consultando cierres para el promedio…" : "Consultando cierres de la rueda histórica…"}</p>}
+      {view.historicalIssue && <p role="status">{view.historicalIssue}</p>}
+      {items && !rows.length && <p className="ct-curve-empty">Incluí instrumentos para calcular su TEM.</p>}
+      {!!rows.length && <>
+        <p className="ct-curve-coverage">Cobertura TEM · Actual {actual.length}/{rows.length}{comparing && <> · {average ? "Promedio" : "Histórica"} {historical.length}/{rows.length} · Comparables {paired}/{rows.length}</>}</p>
+        <div className="ct-curve-grid">
+          <section className="ct-curve-card" aria-label="Curva de rendimientos">
+            <h3>Curva de rendimientos</h3>
+            <CurveChart current={actual} historical={historical} comparisonName={comparing ? comparisonName : undefined} selected={active.ticker} onSelect={selectPoint} />
+          </section>
+          <section className="ct-curve-card" aria-label="Tabla de rendimientos">
+            <h3>Comparación por especie</h3>
+            <div className="ct-curve-table">
+              <table>
+                <thead><tr><th scope="col">Ticker</th><th scope="col">TEM actual</th>{comparing && <><th scope="col">{average ? "TEM media" : "TEM histórica"}</th><th scope="col">Δ pb</th></>}</tr></thead>
+                <tbody>{rows.map(row => {
+                  const delta = row.actual.tem !== undefined && row.historical?.tem !== undefined
+                    ? (row.actual.tem - row.historical.tem) * 100 : undefined;
+                  return <tr key={row.ticker} data-ticker={row.ticker} data-selected={row.ticker === active.ticker} onClick={() => setSelected(row.ticker)}>
+                    <th scope="row"><button type="button" aria-pressed={row.ticker === active.ticker}>{row.ticker}</button></th>
+                    <td title={row.actual.issues.join(" · ") || undefined}>{percentage(row.actual.tem)}</td>
+                    {row.historical && <>
+                      <td title={row.historical.issues.join(" · ") || undefined}>
+                        {percentage(row.historical.tem)}
+                        {average && view.period && !view.loadingHistory && <small className="ct-curve-samples">{row.historical.samples}/{historicalSessions.length} ruedas</small>}
+                      </td>
+                      <td>{delta === undefined || !Number.isFinite(delta) ? "—" : basisPoints.format(delta)}</td>
+                    </>}
+                  </tr>;
+                })}</tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+        <section className="ct-curve-card ct-curve-detail" aria-label="Detalle de la especie">
+          <h3>{active.ticker} <small>Vencimiento {formatDate(active.actual.maturity)}</small></h3>
+          <div>
+            <section aria-label="Detalle actual">
+              <h4>Actual</h4>{readings(active.actual, "Último operado")}
+              {active.actual.issues.length > 0 && <p>{active.actual.issues.join(" · ")}</p>}
+            </section>
+            {active.historical && <section aria-label={average ? "Detalle del promedio" : "Detalle histórico"}>
+              <h4>{comparisonName}</h4>{readings(active.historical, average ? "Cierre medio de Matriz" : "Cierre diario Matriz", average)}
+              {average && view.period && !view.loadingHistory && <p>{active.historical.samples} de {historicalSessions.length} ruedas con TEM válida.</p>}
+              {active.historical.issues.length > 0 && <p>{active.historical.issues.join(" · ")}</p>}
+            </section>}
+          </div>
+        </section>
+      </>}
+    </>}
+  </div>;
+}

@@ -1,0 +1,129 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { MarketReader } from "../optionsSimulator/market";
+import type { DailyHistory } from "../ratios/dailyRatioHistory";
+import { comparisonDates, marketDay, type ComparisonMode } from "./calendar";
+import type { Instrument, Preference, Price } from "./model";
+
+type Prices = Record<string, Price>;
+type Market = { contextId: string; catalog: Instrument[]; quotes: Prices; at: number };
+type History = { key: string; series: DailyHistory; issue?: string };
+
+function sameCatalog(previous: Instrument[], next: Instrument[]) {
+  return previous.length === next.length && previous.every((item, index) => {
+    const candidate = next[index];
+    return item.ticker === candidate.ticker && item.id === candidate.id && item.maturity === candidate.maturity &&
+      item.priceFactor === candidate.priceFactor;
+  });
+}
+
+export function useCapitalizableMarket(preferences: Preference[], requestedDay: string | undefined, mode: ComparisonMode, comparing: boolean) {
+  const [visible, setVisible] = useState(() => !document.hidden);
+  const [market, setMarket] = useState<Market>();
+  const [issue, setIssue] = useState("");
+  const [history, setHistory] = useState<History>();
+  const [refreshRequest, setRefreshRequest] = useState<{ key: string; version: number }>();
+  const appliedRefresh = useRef(0);
+  const reader = useRef<MarketReader | null>(null);
+  const selectionKey = JSON.stringify(preferences.map(item => item.ticker));
+  const supported = /^(?:.+\.)?xoms\.com\.ar$|^remarkets\.matriz\.com\.ar$|^127\.0\.0\.1$/.test(location.hostname);
+
+  useEffect(() => {
+    const update = () => {
+      if (document.hidden) setMarket(undefined);
+      setVisible(!document.hidden);
+    };
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, []);
+
+  useEffect(() => {
+    if (!supported || !visible) return;
+    const client = new MarketReader("ratio-operations-reader.js");
+    reader.current = client;
+    return () => { reader.current = null; client.dispose(); };
+  }, [supported, visible]);
+
+  useEffect(() => {
+    const client = reader.current;
+    if (!visible || !client) return;
+    const tickers: string[] = JSON.parse(selectionKey);
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function read() {
+      try {
+        const snapshot = await client!.call<Omit<Market, "at">>("curveMarket", { tickers }, {
+          signal: controller.signal, canDispatch: () => !document.hidden,
+        });
+        if (controller.signal.aborted) return;
+        setMarket(previous => ({ ...snapshot, at: Date.now(),
+          catalog: previous?.contextId === snapshot.contextId && sameCatalog(previous.catalog, snapshot.catalog) ? previous.catalog : snapshot.catalog,
+        }));
+        setIssue("");
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setMarket(undefined);
+        setIssue(error instanceof Error ? error.message : "No se pudo leer el mercado.");
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(() => void read(), 5000);
+      }
+    }
+    void read();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [selectionKey, visible]);
+
+  const now = market?.at ?? Date.now();
+  const today = marketDay(now);
+  const dates = useMemo(() => comparisonDates(today, mode, requestedDay), [today, mode, requestedDay]);
+  const period = comparing ? dates.period : undefined;
+  const from = period?.from, to = period?.end;
+  const contextId = market?.contextId;
+  const catalog = useMemo(() => new Map(market?.catalog.map(item => [item.ticker, item])), [market?.catalog]);
+  const historySelection = JSON.stringify(preferences.flatMap(({ ticker }) => {
+    const instrument = catalog.get(ticker);
+    return instrument ? [instrument] : [];
+  }));
+  const requestKey = JSON.stringify([contextId, from, to, historySelection]);
+  const refresh = refreshRequest?.key === requestKey ? refreshRequest.version : 0;
+  const historyKey = JSON.stringify([requestKey, refresh]);
+
+  useEffect(() => {
+    const client = reader.current;
+    if (!visible || !client || !contextId || !from || !to || historySelection === "[]") return;
+    const items: Instrument[] = JSON.parse(historySelection);
+    const controller = new AbortController();
+    const bounds = { from: Date.parse(from), to: Date.parse(to) };
+    const forceRefresh = refresh > appliedRefresh.current;
+    void (async () => {
+      try {
+        const series: DailyHistory = {};
+        for (let start = 0; start < items.length; start += 4) {
+          const instruments = items.slice(start, start + 4);
+          const batch = await client.call<DailyHistory>("curveHistory", { instruments, ...bounds, contextId, refresh: forceRefresh }, {
+            signal: controller.signal, canDispatch: () => !document.hidden,
+          });
+          if (controller.signal.aborted) return;
+          Object.assign(series, batch);
+        }
+        setHistory({ key: historyKey, series });
+      } catch (error) {
+        if (!controller.signal.aborted) setHistory({ key: historyKey, series: {},
+          issue: error instanceof Error ? error.message : "No se pudo cargar la comparación histórica." });
+      } finally {
+        if (forceRefresh && !controller.signal.aborted) appliedRefresh.current = refresh;
+      }
+    })();
+    return () => controller.abort();
+  }, [contextId, from, historyKey, historySelection, refresh, to, visible]);
+
+  const sameHistory = history?.key === historyKey;
+  return {
+    now, ...dates, period, catalog, quotes: market?.quotes,
+    history: sameHistory ? history.series : undefined,
+    historicalIssue: sameHistory ? history.issue : undefined,
+    refreshHistory: () => setRefreshRequest(previous => ({ key: requestKey, version: (previous?.version ?? 0) + 1 })),
+    canRefreshHistory: !!contextId && !!from && historySelection !== "[]",
+    loadingHistory: visible && !!contextId && !!from && historySelection !== "[]" && !sameHistory,
+    issue: supported ? issue : "Abrí Curva y tabla desde ChuchoTriz dentro de Matriz para ver los precios.",
+    loading: supported && !market && !issue,
+  };
+}

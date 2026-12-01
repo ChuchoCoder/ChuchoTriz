@@ -16,7 +16,7 @@ async page => {
     await ticket.getByRole('button', { name: 'Configurar cantidades rápidas de AL30' }).click();
     await panel.locator('input[role="searchbox"]:enabled').waitFor();
   };
-  const hasTools = () => [simulator, operations, ratios].some(pattern => count(pattern) > 0);
+  const hasTools = () => [simulator, operations, ratios, chunk('Capitalizables')].some(pattern => count(pattern) > 0);
 
   const statusContrast = status => status.evaluate(element => {
     const luminance = value => value.match(/[\d.]+/g).slice(0, 3).map(Number)

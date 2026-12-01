@@ -1,0 +1,79 @@
+export const dayMilliseconds = 86_400_000;
+
+const marketDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit",
+});
+export const calendarStart = "2026-01-01";
+export const calendarEnd = "2026-12-31";
+export const averageDays = 14;
+export type ComparisonMode = "session" | "average";
+export interface HistoricalSession { day: number; settlement?: string }
+// BYMA calendario bursátil 2026. Las jornadas de la segunda lista sí tienen rueda.
+const closed = new Set([
+  "2026-01-01", "2026-02-16", "2026-02-17", "2026-03-24", "2026-04-02", "2026-04-03",
+  "2026-05-01", "2026-05-25", "2026-06-15", "2026-07-09", "2026-08-17", "2026-10-12",
+  "2026-11-09", "2026-11-10", "2026-11-23", "2026-12-08", "2026-12-25", "2026-12-31",
+]);
+const withoutSettlement = new Set(["2026-03-23", "2026-07-10", "2026-11-06", "2026-12-07", "2026-12-24"]);
+
+export function marketDay(at: number) {
+  return marketDate.format(at);
+}
+
+export function validDate(date: unknown): date is string {
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const time = Date.parse(date);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === date;
+}
+
+function covered(date: string) {
+  return validDate(date) && date >= calendarStart && date <= calendarEnd;
+}
+
+function shift(date: string, days: number) {
+  return new Date(Date.parse(date) + days * dayMilliseconds).toISOString().slice(0, 10);
+}
+
+export function tradingDay(date: string) {
+  if (!covered(date) || closed.has(date)) return false;
+  const weekday = new Date(date).getUTCDay();
+  return weekday > 0 && weekday < 6;
+}
+
+export function previousSession(date: string): string | undefined {
+  if (!covered(date)) return;
+  for (let day = shift(date, -1); covered(day); day = shift(day, -1)) {
+    if (tradingDay(day)) return day;
+  }
+}
+
+export function comparisonDates(today: string, mode: ComparisonMode, requestedDay?: string) {
+  const session = tradingDay(today) ? today : previousSession(today);
+  const cutoff = mode === "average" ? today : session ?? today;
+  const lastSession = previousSession(cutoff);
+  const defaultStart = lastSession && shift(lastSession, -(averageDays - 1));
+  const comparison = requestedDay ?? (mode === "average"
+    ? defaultStart && (defaultStart < calendarStart ? calendarStart : defaultStart)
+    : lastSession);
+  const end = mode === "average" ? lastSession : comparison;
+  const period = comparison && end && end < cutoff ? comparisonWindow(comparison, end) : undefined;
+  const latest = shift(cutoff, -1);
+  const comparisonLimit = mode === "average" ? lastSession : latest < calendarEnd ? latest : calendarEnd;
+  return { session, comparison, period, comparisonLimit };
+}
+
+export function comparisonWindow(from: string, end: string) {
+  if (!covered(from) || !covered(end) || end < from) return;
+  const sessions: HistoricalSession[] = [];
+  for (let date = from; date <= end; date = shift(date, 1)) {
+    if (tradingDay(date)) sessions.push({ day: Date.parse(date), settlement: settlementDate(date) });
+  }
+  if (sessions.some(session => session.settlement)) return { from, end, sessions, days: (Date.parse(end) - Date.parse(from)) / dayMilliseconds + 1 };
+}
+
+export function settlementDate(date: string): string | undefined {
+  if (!tradingDay(date)) return;
+  for (let day = shift(date, 1); covered(day); day = shift(day, 1)) {
+    if (tradingDay(day) && !withoutSettlement.has(day)) return day;
+  }
+}

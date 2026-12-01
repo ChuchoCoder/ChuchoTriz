@@ -9,6 +9,7 @@ const extra = [
   { group: 'theme-widgets', file: 'qa/browser-theme-cases.js', fixture: 'ratios' },
 ];
 const dedicated = [
+  { group: 'capitalizables', file: 'validate-capitalizables.playwright.js', fixture: 'preview' },
   { group: 'options-grid', file: 'validate-options-grid.playwright.js', fixture: 'preview' },
   { group: 'ratio-operations', file: 'validate-ratio-operations.playwright.js', fixture: 'preview' },
   { group: 'ratios-widget', file: 'validate-ratios-widget.playwright.js', fixture: 'ratios', mcpTimeoutMs: 300000 },

@@ -7,7 +7,7 @@
   let identity, contextId, reading = false;
   const DAY = 86400000, DAILY_LOOKBACK = 90 * DAY, DAILY_MAX_LOOKBACK = 365 * DAY, DAILY_MAX_RANGE = 366 * DAY;
   const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
-  const dailyHistory = new Map();
+  const dailyHistory = new Map(), curveSubscribed = new Set();
   let dailyScope;
   const finite = n => typeof n === "number" && Number.isFinite(n);
   const positive = n => finite(n) && n > 0;
@@ -19,7 +19,7 @@
     const ms = window.mainStore, ss = ms?.securityStore;
     check(ss && Array.isArray(ss.securities) && ss.securities.length <= 30000 && typeof ss.getSecurity === "function" && text(ms.profileStore?.activeAccount), "Esperando el catálogo y la cuenta activa de Matriz.");
     const next = [ms, ss, ms.profileStore.activeAccount, ms.dmaWebSocket, ms.webSocketConnectionStatus];
-    if (!identity || next.some((x, i) => x !== identity[i])) { identity = next; contextId = crypto.randomUUID(); subscribed.clear(); sequences.clear(); }
+    if (!identity || next.some((x, i) => x !== identity[i])) { identity = next; contextId = crypto.randomUUID(); subscribed.clear(); curveSubscribed.clear(); sequences.clear(); }
     return { ms, ss, contextId, connected: !!ms.webSocketConnectionStatus };
   }
   function descriptor(s) {
@@ -80,8 +80,8 @@
     }
     return { store, today, scope: dailyScope };
   }
-  function readDailySeries({ store, scope }, id, from, to, refresh, op) {
-    const key = JSON.stringify([id, from, to]);
+  function readDailySeries({ store, scope }, id, from, to, refresh, op, tradedOnly = false) {
+    const key = JSON.stringify([id, from, to, tradedOnly]);
     const cached = dailyHistory.get(key);
     if (cached?.readers.size) {
       cached.readers.add(op);
@@ -107,7 +107,7 @@
           const day = dailyDate(point?.date);
           if (day === undefined || day < from || day > end) continue;
           earliest = Math.min(day, earliest ?? day);
-          if (finite(point.close) && !found.has(day)) found.set(day, point.close);
+          if ((tradedOnly ? positive(point.close) && positive(point.volume) : finite(point.close)) && !found.has(day)) found.set(day, point.close);
         }
         const next = dailyDate(response.nextTime);
         if (next === undefined || next < from || next > end) return;
@@ -155,6 +155,66 @@
     }
     return Object.fromEntries(ids.map((id, index) => [id, entries[index]]));
   }
+  function curveInstrument(s) {
+    if (!s || s.marketId !== "bm" || s.currency !== "ARS" || String(s.settlementType) !== "2" ||
+      s.isProduct || s.isPortfolio || !/^D[A-Z]{5}$/.test(s.cfiCode) || !text(s.id)) return;
+    const ticker = (s.symbolStr || s.symbol || "").trim().toUpperCase();
+    if (!/^[A-Z][A-Z0-9]{1,15}$/.test(ticker)) return;
+    const description = String(s.description ?? "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    if (/\b(?:CER|TAMAR|BADLAR|UVA|USD|DUAL|DOLAR|DOLLAR|DLK)\b/.test(description) ||
+      !(/\b(?:LECAP|BONCAP|CAPITALIZABLE)\b/.test(description) || /^[ST](?:0[1-9]|[12][0-9]|3[01])[EFMARJLOSGNDVY][0-9]$/.test(ticker))) return;
+    const ref = s.refData || {};
+    const factor = [ref.factor, ref.priceConvertionFactor, ref.PriceConvertionFactor].find(positive);
+    const rawDate = ref.maturityDateStr;
+    const maturity = typeof rawDate === "string" && /^\d{8}$/.test(rawDate)
+      ? rawDate.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3") : undefined;
+    const stamp = Date.parse(maturity);
+    return { id: s.id, ticker, priceFactor: positive(factor) ? factor : undefined,
+      maturity: finite(stamp) && new Date(stamp).toISOString().slice(0, 10) === maturity ? maturity : undefined };
+  }
+  function curveCatalog(c) {
+    const entries = new Map();
+    for (const security of c.ss.securities) {
+      const instrument = curveInstrument(security);
+      if (!instrument) continue;
+      const previous = entries.get(instrument.ticker);
+      // An ambiguous ticker must never select one of the two settlements/instruments arbitrarily.
+      entries.set(instrument.ticker, previous === undefined || previous?.instrument.id === instrument.id
+        ? { instrument, security } : null);
+    }
+    return [...entries.values()].filter(Boolean);
+  }
+  function curveQuotes(c, selected) {
+    if (!c.connected) return Object.fromEntries(selected.map(({ instrument }) => [instrument.ticker, { issue: "Mercado desconectado" }]));
+    const fresh = selected.map(({ instrument }) => instrument.id).filter(id => !curveSubscribed.has(id));
+    if (fresh.length) {
+      check(typeof c.ms.dmaWebSocket?.addSubscription === "function", "Cotizaciones T+1 no disponibles.");
+      c.ms.dmaWebSocket.addSubscription("md", fresh.map(id => "md." + id));
+      fresh.forEach(id => curveSubscribed.add(id));
+    }
+    return Object.fromEntries(selected.map(({ instrument, security }) => {
+      const value = quote(security, instrument);
+      return [instrument.ticker, { value: value.last, at: value.tradedAt, issue: value.issue }];
+    }));
+  }
+  async function curveHistory(c, params, op, selected) {
+    const { from, to } = params, market = dailyMarket(c);
+    check(Number.isSafeInteger(from) && Number.isSafeInteger(to) && from % DAY === 0 && to % DAY === 0 &&
+      from >= Date.UTC(2026, 0, 1) && to < market.today && to >= from && to - from < 366 * DAY,
+      "Período histórico inválido.");
+    const entries = await Promise.all(selected.map(async ({ instrument }) => {
+      const response = await readDailySeries(market, instrument.id, from, to, params.refresh === true, op, true);
+      return [instrument.ticker, response];
+    }));
+    current(op);
+    check(dailyMarket(context()).scope === market.scope, "Cambió el contexto de mercado.");
+    const latest = new Map(curveCatalog(c).map(({ instrument }) => [instrument.ticker, instrument]));
+    check(selected.every(({ instrument }) => {
+      const next = latest.get(instrument.ticker);
+      return next?.id === instrument.id && next.priceFactor === instrument.priceFactor && next.maturity === instrument.maturity;
+    }), "Cambió el catálogo de capitalizables. Volvé a actualizar el cierre.");
+    return Object.fromEntries(entries);
+  }
   function quote(s, instrument) {
     const md = s.md || {}, book = s.book || {};
     if (finite(md.seq) && md.seq < (sequences.get(s.id) ?? -Infinity)) return { issue: "Esperando una secuencia de mercado actual." };
@@ -166,7 +226,8 @@
       return positive(p) && positive(q) ? { price: p, size: q } : undefined;
     };
     const depth = Array.from({ length: 5 }, (_, i) => ({ bid: level("bid", "bsz", i), ask: level("ask", "asz", i) }));
-    const at = typeof md.lstdStr === "string" ? Date.parse(md.lstdStr) : NaN;
+    const rawAt = md.lstdStr || md.lstd;
+    const at = rawAt instanceof Date ? rawAt.getTime() : typeof rawAt === "string" ? Date.parse(rawAt) : NaN;
     const ref = md.refdStr || md.refd;
     const referenceAt = ref instanceof Date ? ref.getTime() : typeof ref === "string" ? Date.parse(ref) : NaN;
     return { last: positive(md.lst) ? md.lst : undefined, bid: depth[0].bid, ask: depth[0].ask, depth,
@@ -186,20 +247,46 @@
   window.addEventListener("message", async event => {
     const m = event.data;
     if (event.source !== window || !channels.has(m?.channel)) return;
-    if (m.kind === "detach") { channels.delete(m.channel); if (!channels.size) { subscribed.clear(); sequences.clear(); } return; }
+    if (m.kind === "detach") { channels.delete(m.channel); if (!channels.size) { subscribed.clear(); curveSubscribed.clear(); sequences.clear(); } return; }
     if (m.kind === "retire") { if (text(m.id)) { retired.add(m.id); if (retired.size > 1000) retired.delete(retired.values().next().value); } return; }
     if (m.kind !== "request" || !text(m.id)) return;
     const reply = payload => { if (channels.has(m.channel) && !retired.has(m.id)) window.postMessage({ channel: m.channel, kind: "response", id: m.id, ...payload }, location.origin); };
     let ownsRead = false;
     try {
-      const daily = m.method === "ratioDailyHistory";
-      check(daily || ["ratioContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors"].includes(m.method), "Método no permitido por el lector de ratios.");
+      const daily = ["ratioDailyHistory", "curveHistory"].includes(m.method);
+      check(daily || ["ratioContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "curveMarket"].includes(m.method), "Método no permitido por el lector de ratios.");
       const c = context(), p = m.params || {}, op = { channel: m.channel, id: m.id, contextId: c.contextId, deadline: Date.now() + (daily ? 20000 : 14000) };
       if (m.method === "ratioContext") {
         check(typeof p.storageSalt === "string" && /^[a-f0-9]{64}$/.test(p.storageSalt), "Guardado local de ratios no disponible.");
         const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([p.storageSalt, location.origin, c.ms.profileStore.activeAccount])));
         current(op);
         reply({ result: { contextId: c.contextId, storageScope: Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join(""), connected: c.connected } }); return;
+      }
+      if (m.method === "curveMarket" || m.method === "curveHistory") {
+        const history = m.method === "curveHistory", tickers = p.tickers;
+        const ticker = value => typeof value === "string" && /^[A-Z][A-Z0-9]{1,15}$/.test(value);
+        const catalog = curveCatalog(c);
+        if (history) {
+          current(op);
+          check(p.contextId === c.contextId && !document.hidden, "Cambió o se pausó la lectura de la curva.");
+          check(Array.isArray(p.instruments) && p.instruments.length > 0 && p.instruments.length <= 4 &&
+            p.instruments.every(item => ticker(item?.ticker) && text(item.id)), "Selección histórica de capitalizables inválida.");
+          const byTicker = new Map(catalog.map(entry => [entry.instrument.ticker, entry]));
+          const selected = p.instruments.map(expected => {
+            const item = byTicker.get(expected.ticker);
+            check(item?.instrument.id === expected.id && item.instrument.priceFactor === expected.priceFactor &&
+              item.instrument.maturity === expected.maturity, "Cambió el catálogo de capitalizables. Volvé a actualizar el cierre.");
+            return item;
+          });
+          reply({ result: await curveHistory(c, p, op, selected) });
+        } else {
+          check(Array.isArray(tickers) && tickers.length <= 80 && tickers.every(ticker), "Selección de capitalizables inválida.");
+          const wanted = new Set(tickers);
+          const quotes = curveQuotes(c, catalog.filter(({ instrument }) => wanted.has(instrument.ticker)));
+          current(op);
+          reply({ result: { contextId: c.contextId, catalog: catalog.map(({ instrument }) => instrument), quotes } });
+        }
+        return;
       }
       check(p.contextId === c.contextId, "Cambió la cuenta o conexión. Esperá la actualización de ratios.");
       if (daily) { reply({ result: await ratioDailyHistory(c, p, op) }); return; }

@@ -1,0 +1,135 @@
+.ct-curve {
+  --curve-bg: var(--panel-body-background, #212936);
+  --curve-ink: var(--text-color, #ededed);
+  --curve-muted: var(--execution-text-color, #b2b6bc);
+  --curve-panel: var(--settings-header, #2b3648);
+  --curve-field: var(--ant-input-background, #19222e);
+  --curve-border: var(--settings-border, #8190a5);
+  --curve-gridline: color-mix(in srgb, var(--curve-ink) 19%, var(--curve-bg));
+  --curve-current: #4bb9ec;
+  --curve-prior: #d5a75d;
+  --curve-selected: color-mix(in srgb, var(--curve-current) 15%, var(--curve-bg));
+  --curve-error: #ffb1ba;
+  color-scheme: dark;
+  background: var(--curve-bg);
+  color: var(--curve-ink);
+  font: 12px/1.4 var(--app-font-family, "Lato", sans-serif);
+  font-variant-numeric: tabular-nums;
+  padding: 8px 10px;
+  overflow: auto;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+}
+[data-color-scheme="light"] .ct-curve {
+  --curve-bg: var(--panel-body-background, #f5f6fa);
+  --curve-ink: var(--text-color, #202837);
+  --curve-muted: var(--execution-text-color, #505c70);
+  --curve-panel: var(--settings-header, #e9edf3);
+  --curve-field: var(--ant-input-background, #fff);
+  --curve-current: #12638c;
+  --curve-prior: #805600;
+  --curve-error: #a3212d;
+  color-scheme: light;
+}
+.ct-curve :is(h2, h3, h4, p, figure, dl) { margin: 0; color: inherit; }
+.ct-curve h2 { font-size: 14px; font-weight: 600; }
+.ct-curve h3 { font-size: 12px; font-weight: 700; }
+.ct-curve h4 { font-size: 11px; font-weight: 700; }
+.ct-curve :is(.ct-curve-muted, small, .ct-curve-coverage) { color: var(--curve-muted); font-size: 11px; }
+.ct-curve :is(button, input, select) {
+  font: inherit;
+  font-size: 11px;
+  color: var(--curve-ink);
+  background: var(--curve-field);
+  border: 1px solid var(--curve-border);
+  border-radius: 4px;
+  min-height: 26px;
+  box-sizing: border-box;
+  padding: 2px 7px;
+}
+.ct-curve button:enabled { cursor: pointer; }
+.ct-curve button:enabled:hover, .ct-curve button[aria-pressed="true"] { background: var(--curve-selected); }
+.ct-curve button:disabled { opacity: .65; }
+.ct-curve :is(button, input, select, [tabindex]):focus-visible { outline: 2px solid var(--curve-current); outline-offset: 1px; }
+.ct-curve button .ct-tool-icon { width: 13px; height: 13px; }
+.ct-curve-heading, .ct-curve-controls, .ct-curve-actions, .ct-curve-amount {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.ct-curve-heading { justify-content: space-between; padding-bottom: 6px; border-bottom: 1px solid var(--curve-gridline); }
+.ct-curve-controls { margin: 6px 0; }
+.ct-curve-controls > div, .ct-curve-controls label { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; font-weight: 600; }
+.ct-curve-compare input { min-height: 0; margin: 0; padding: 0; accent-color: var(--curve-current); }
+.ct-curve-controls span { font-weight: 400; color: var(--curve-muted); }
+.ct-curve .ct-curve-coverage, .ct-curve [role="status"], .ct-curve [role="alert"] { margin: 6px 0; }
+.ct-curve [role="alert"] { color: var(--curve-error); }
+.ct-curve-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(250px, 2fr); gap: 8px; }
+.ct-curve-card { min-width: 0; border: 1px solid var(--curve-gridline); border-radius: 4px; background: var(--curve-bg); }
+.ct-curve-card > h3 { padding: 4px 8px; background: var(--curve-panel); border-bottom: 1px solid var(--curve-gridline); border-radius: 3px 3px 0 0; }
+.ct-curve .ct-curve-empty { padding: 10px 8px; color: var(--curve-muted); }
+.ct-curve-figure { padding: 10px 14px 6px 6px; }
+.ct-curve-chart { display: grid; grid-template-columns: 48px minmax(0, 1fr); font-size: 11px; color: var(--curve-muted); }
+.ct-curve-plot { position: relative; grid-column: 2; height: clamp(155px, 28vh, 260px); }
+.ct-curve-plot > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.ct-curve-y-axis, .ct-curve-x-axis { position: relative; }
+.ct-curve-y-axis span { position: absolute; right: 6px; transform: translateY(-50%); white-space: nowrap; }
+.ct-curve-x-axis { grid-column: 2; height: 19px; }
+.ct-curve-x-axis span { position: absolute; top: 3px; transform: translateX(-50%); }
+.ct-curve-x-title { grid-column: 2; text-align: center; }
+.ct-curve-figure figcaption { display: flex; flex-wrap: wrap; gap: 3px 10px; padding: 4px 2px 0; font-size: 11px; color: var(--curve-muted); }
+.ct-curve-key { color: var(--series); font-weight: 700; }
+.ct-curve-actual { --series: var(--curve-current); }
+.ct-curve-historical { --series: var(--curve-prior); }
+.ct-curve-axes :is(line, rect) { stroke: var(--curve-gridline); fill: none; }
+.ct-curve-ticker-labels { position: absolute; inset: 0; pointer-events: none; }
+.ct-curve-ticker-labels span {
+  position: absolute; text-align: center; white-space: nowrap; font: 600 11px/15px var(--app-font-family, "Lato", sans-serif);
+  color: var(--curve-ink); text-shadow: 1px 0 var(--curve-bg), -1px 0 var(--curve-bg), 0 1px var(--curve-bg), 0 -1px var(--curve-bg);
+}
+.ct-curve-ticker-labels span[data-selected="true"] { color: var(--curve-current); font-weight: 700; }
+.ct-curve-fit { fill: none; stroke: var(--series); stroke-width: 1.5; }
+.ct-curve-fit.ct-curve-historical { stroke-dasharray: 5 4; }
+.ct-curve-point { cursor: pointer; }
+.ct-curve-point svg { overflow: visible; }
+.ct-curve-mark { fill: var(--series); stroke: var(--curve-bg); stroke-width: 1.5; }
+.ct-curve-hit { fill: transparent; }
+.ct-curve-point[aria-pressed="true"] .ct-curve-mark,
+.ct-curve-point:focus-visible .ct-curve-mark { stroke: var(--curve-ink); stroke-width: 2; }
+.ct-curve-table { overflow: auto; max-height: 312px; }
+.ct-curve table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ct-curve table :is(th, td) { padding: 3px 7px; border-bottom: 1px solid var(--curve-gridline); text-align: right; white-space: nowrap; }
+.ct-curve table th:first-child { text-align: left; }
+.ct-curve thead { position: sticky; top: 0; background: var(--curve-bg); color: var(--curve-muted); }
+.ct-curve thead th { font-size: 11px; font-weight: 600; }
+.ct-curve tbody tr { cursor: pointer; }
+.ct-curve tbody tr:hover, .ct-curve tr[data-selected="true"] { background: var(--curve-selected); }
+.ct-curve tbody tr:last-child :is(th, td) { border-bottom: 0; }
+.ct-curve tbody th { padding-block: 0; }
+.ct-curve .ct-curve-samples { display: block; }
+.ct-curve tbody button, .ct-curve tbody button[aria-pressed="true"] {
+  min-height: 23px; padding: 2px 0; border: 0; background: transparent; font-size: inherit; font-weight: 600;
+}
+.ct-curve tbody button:enabled:hover { background: transparent; text-decoration: underline; }
+.ct-curve-detail { margin-top: 8px; }
+.ct-curve-detail h3 small { margin-left: 6px; font-weight: 400; }
+.ct-curve-detail > div { display: flex; flex-wrap: wrap; gap: 6px 20px; padding: 6px 8px; }
+.ct-curve-detail dl { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.ct-curve-detail dt { color: var(--curve-muted); font-size: 11px; }
+.ct-curve-detail dd { margin: 0; }
+.ct-curve-detail p { margin-top: 3px; color: var(--curve-muted); }
+.ct-curve-config-layout { display: grid; grid-template-columns: minmax(125px, 160px) minmax(0, 430px); gap: 10px; margin-top: 8px; }
+.ct-curve-instrument-list, .ct-curve-form { display: grid; gap: 5px; align-content: start; }
+.ct-curve-instrument-list button { text-align: left; }
+.ct-curve-form label { display: grid; gap: 2px; color: var(--curve-muted); }
+.ct-curve-form :is(input, select) { max-width: 100%; width: 100%; font-size: 12px; }
+@container (max-width: 690px) {
+  .ct-curve-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 430px) {
+  .ct-curve-config-layout { grid-template-columns: minmax(0, 1fr); }
+  .ct-curve-instrument-list { display: flex; flex-wrap: wrap; }
+}

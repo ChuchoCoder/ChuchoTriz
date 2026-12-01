@@ -1,0 +1,247 @@
+// Runs against the packaged extension on the simulated loopback fixture.
+async page => {
+  if (!/^http:\/\/127\.0\.0\.1:\d+\/fixture\?scenario=regression$/.test(page.url())) throw Error('Select the local regression fixture.');
+  const checks = [];
+  const check = (condition, label) => { if (!condition) throw Error(label); checks.push(label); };
+  const modules = [];
+  const observe = request => { if (/\/Capitalizables-[\w-]+\.js$/.test(request.url())) modules.push(request.url()); };
+  page.on('request', observe);
+  const fixtureOrigin = new URL(page.url()).origin;
+  await page.addInitScript(origin => {
+    if (location.origin !== origin || location.pathname !== '/fixture') return;
+    const fixed = Date.parse('2026-12-01T17:00:00Z');
+    // The Playwright clock applies to the entire shared profile. Mock dates only in this fixture.
+    window.Date = new Proxy(Date, {
+      construct: (date, args, target) => Reflect.construct(date, args.length ? args : [fixed], target),
+      apply: date => new date(fixed).toString(),
+      get: (date, key, receiver) => key === 'now' ? () => fixed : Reflect.get(date, key, receiver),
+    });
+  }, fixtureOrigin);
+  await page.reload();
+  try {
+    await page.locator('#MiniOrderForm .ButtonPreset').first().waitFor();
+    await page.evaluate(() => {
+      const securities = window.mainStore.securityStore.securities = [];
+      securities.push(...[
+        ['T15E7', '20270115', 100, 101],
+        ['S29E7', '20270129', 97, 99],
+        ['S16F7', '20270216', undefined, 101],
+        ['S15E7', '20270115', undefined, undefined],
+        ['S16M7', undefined, undefined, undefined],
+      ].map(([ticker, maturityDateStr, last, close]) => ({
+        id: ticker + '-24h', marketId: 'bm', currency: 'ARS', cfiCode: 'DBXXXX', settlementType: '2', symbolStr: ticker,
+        close, refData: { maturityDateStr, factor: .01 }, md: { lst: last, lstdStr: '2026-12-01T15:01:05Z' },
+      })));
+      window.curveFixture = { daily: [], quotes: 0 };
+      window.addEventListener('message', event => {
+        if (event.data?.kind === 'request' && event.data.method === 'curveMarket') window.curveFixture.quotes++;
+      });
+      window.mainStore.seriesStore = { getDailySeries: async (id, from, to) => {
+        window.curveFixture.daily.push([id, from, to]);
+        const close = securities.find(s => s.id === id)?.close;
+        if (!close) return { series: [] };
+        const bars = [['2026-11-12', close + 2, 10], ['2026-11-18', close + 9, 10], ['2026-11-20', close + 1, id === 'T15E7-24h' ? 10 : 0],
+          ['2026-11-23', 50, 10], ['2026-11-28', 60, 10], ['2026-11-30', close, 10]];
+        return { series: bars.map(([day, price, volume]) => ({ date: new Date(day), close: price, volume }))
+          .filter(point => point.date.getTime() / 1000 >= from && point.date.getTime() / 1000 <= to) };
+      } };
+    });
+    check(!modules.length && await page.evaluate(() => window.curveFixture.quotes === 0), 'Arranque sin módulo ni consultas de la curva');
+    await page.getByRole('link', { name: 'Configuración (ChuchoTriz)' }).click();
+    const panel = page.getByRole('region', { name: 'Configuración de ChuchoTriz' });
+    const curveTab = panel.getByRole('button', { name: 'Curva y tabla', exact: true });
+    const icon = await curveTab.locator('svg path').getAttribute('d');
+    check(/[cC]/.test(icon || ''), 'El menú muestra ejes y una línea curva');
+    await curveTab.click();
+    const curve = panel.locator('.ct-curve');
+    const mode = curve.getByLabel('Comparar con', { exact: true });
+    const compare = curve.getByRole('checkbox', { name: 'Comparar', exact: true });
+    const start = curve.getByLabel('Desde', { exact: true });
+    await curve.getByText('Cobertura TEM · Actual 2/8 · Promedio 3/8 · Comparables 2/8').waitFor();
+    check(await compare.isChecked() && await mode.inputValue() === 'average' && await start.inputValue() === '2026-11-17' &&
+      (await curve.innerText()).includes('Hasta 30/11/2026 · 9 ruedas'), 'Comparar abre tildado en el promedio de los últimos 14 días corridos');
+    const initialCalls = await page.evaluate(() => window.curveFixture.daily);
+    check(initialCalls.length === 3 && initialCalls.every(([, from, to]) => from === Date.parse('2026-11-17') / 1000 &&
+      to === Date.parse('2026-12-01') / 1000 - 1), 'Una consulta de rango por ticker de catálogo en la carga inicial');
+    await compare.uncheck();
+    await curve.getByText('Cobertura TEM · Actual 2/8', { exact: true }).waitFor();
+    check(await mode.isDisabled() && await start.count() === 0 && await curve.locator('.ct-curve-fit.ct-curve-historical').count() === 0 &&
+      await curve.getByRole('columnheader', { name: 'Δ pb' }).count() === 0 && await page.evaluate(() => window.curveFixture.daily.length === 3),
+      'Destildar Comparar deja solo la curva y la tabla actuales, sin consultar el histórico');
+    await compare.check();
+    await curve.getByText('Cobertura TEM · Actual 2/8 · Promedio 3/8 · Comparables 2/8').waitFor();
+    check(await page.evaluate(() => window.curveFixture.daily.length === 3), 'Volver a tildar Comparar reutiliza la ventana en caché');
+    await mode.selectOption('session');
+    await curve.getByText('Cobertura TEM · Actual 2/8 · Histórica 3/8 · Comparables 2/8').waitFor();
+    const row = symbol => curve.locator('tr[data-ticker="' + symbol + '"]');
+    const defaults = [
+      ['T15E7', '2027-01-15', 161.10], ['S29E7', '2027-01-29', 111.68],
+      ['S16F7', '2027-02-16', 105.67], ['S26F7', '2027-02-26', 108.37],
+      ['T30A7', '2027-04-30', 157.34], ['T31Y7', '2027-05-31', 151.56],
+      ['T30J7', '2027-06-30', 156.04], ['S16L7', '2027-07-16', 120.44],
+    ];
+    const expectedTickers = defaults.map(([symbol]) => symbol);
+    check(JSON.stringify(await curve.locator('tbody tr').evaluateAll(rows => rows.map(row => row.dataset.ticker))) ===
+      JSON.stringify(expectedTickers), 'La tabla precarga los ocho instrumentos por vencimiento');
+    check(modules.length === 1, 'El módulo se carga una vez al abrir la vista');
+    await curve.locator('.ct-curve-ticker-labels span').filter({ hasText: 'S16F7' }).waitFor();
+    const labels = await curve.locator('.ct-curve-ticker-labels span').allTextContents();
+    check(labels.sort().join(',') === 'S16F7,S29E7,T15E7', 'Hay un rótulo por ticker, incluidos los que tienen solo cierre histórico');
+    const axis = await curve.evaluate(element => ({
+      firstTick: Number(element.querySelector('.ct-curve-x-axis span').textContent),
+      markerX: [...element.querySelectorAll('.ct-curve-point svg')].map(point => parseFloat(point.getAttribute('x'))),
+    }));
+    check(axis.firstTick > 0 && Math.min(...axis.markerX) > 0 && Math.max(...axis.markerX) < 100,
+      'El eje de días se ajusta a los vencimientos de ambas ruedas con margen a la izquierda y a la derecha');
+    const density = await curve.evaluate(element => {
+      const panel = element.closest('.ct-free-settings-panel');
+      const style = selector => getComputedStyle(element.querySelector(selector));
+      return {
+        fontMatches: getComputedStyle(element).fontFamily === getComputedStyle(panel.querySelector('.ct-free-settings-header')).fontFamily,
+        backgroundMatches: getComputedStyle(element).backgroundColor === getComputedStyle(panel).backgroundColor,
+        titleMatches: style('h2').fontSize === getComputedStyle(panel.querySelector('.ct-free-settings-header')).fontSize,
+        ticks: style('.ct-curve-x-axis span').fontSize, text: style('td').fontSize,
+        actionHeight: element.querySelector('.ct-curve-heading button').getBoundingClientRect().height,
+        rowHeight: element.querySelector('tbody tr').getBoundingClientRect().height,
+      };
+    });
+    check(density.fontMatches && density.backgroundMatches && density.titleMatches && density.ticks === '11px' &&
+      density.text === '12px' && density.actionHeight <= 28 && density.rowHeight <= 26,
+      'Tipografía, fondo y densidad de la vista alineados con Matriz');
+    await curve.getByRole('button', { name: 'Configurar instrumentos' }).click();
+    const maturity = curve.getByLabel('Vencimiento', { exact: true });
+    const ticker = curve.getByLabel('Ticker', { exact: true });
+    const rescue = curve.getByLabel('Valor de rescate', { exact: true });
+    const include = curve.getByRole('button', { name: 'Incluir instrumento' });
+    const save = curve.getByRole('button', { name: 'Guardar cambios' });
+    const unit = curve.getByLabel('Unidad del rescate');
+    const editor = await maturity.evaluate(input => ({
+      font: getComputedStyle(input).fontFamily, inputHeight: input.getBoundingClientRect().height,
+      field: getComputedStyle(input).backgroundColor, native: getComputedStyle(input.closest('.ct-curve')).getPropertyValue('--ant-input-background').trim(),
+    }));
+    check(editor.inputHeight <= 28 && editor.font.includes('Lato') && editor.field !== 'rgba(0, 0, 0, 0)' && !!editor.native,
+      'Editor compacto con la tipografía y superficie de los controles de Matriz');
+    const listed = symbol => curve.getByRole('button', { name: symbol, exact: true });
+    for (const [symbol, expiration, payment] of defaults) {
+      await listed(symbol).click();
+      if (await ticker.inputValue() !== symbol || await maturity.inputValue() !== expiration ||
+          Number(await rescue.inputValue()) !== payment || await unit.inputValue() !== '100') {
+        throw Error('Datos predeterminados incorrectos de ' + symbol);
+      }
+    }
+    check(true, 'Los ocho vencimientos y pagos finales precargados coinciden en ARS por VN 100');
+    await curve.getByRole('button', { name: 'Nuevo instrumento' }).click();
+    await ticker.fill('S15E7');
+    await page.waitForFunction(() => document.querySelector('.ct-curve input[type=date]')?.value === '2027-01-15');
+    check(await maturity.inputValue() === '2027-01-15', 'Toma vencimiento de Matriz para un instrumento nuevo');
+    await listed('T15E7').click();
+    await maturity.fill('2027-01-16');
+    await rescue.fill('-1');
+    await save.click();
+    await curve.getByRole('alert').filter({ hasText: 'mayor que cero' }).waitFor();
+    await rescue.fill('1650');
+    await unit.selectOption('1000');
+    await save.click();
+    await curve.getByText('T15E7 guardado').waitFor();
+    await curve.getByRole('button', { name: 'Guardar cambios' }).waitFor();
+    check(await ticker.inputValue() === 'T15E7' && await maturity.inputValue() === '2027-01-16' &&
+      await rescue.inputValue() === '1650' && await unit.inputValue() === '1000', 'La configuración guardada prevalece sobre el valor predeterminado');
+    await listed('S16L7').click();
+    await curve.getByRole('button', { name: 'Quitar S16L7' }).click();
+    await curve.getByText('Instrumento quitado').waitFor();
+    await ticker.fill('S16M7');
+    await include.click();
+    await curve.getByText('S16M7 guardado').waitFor();
+    check(await maturity.inputValue() === '', 'Permite conservar una especie con campos faltantes');
+    await curve.getByRole('button', { name: 'Volver a Curva y tabla' }).click();
+    await curve.getByText('Cobertura TEM · Actual 2/8 · Histórica 3/8 · Comparables 2/8').waitFor();
+    check(await row('S16L7').count() === 0 && await row('S16M7').count() === 1, 'Respeta una exclusión y un alta sin precio');
+    const point = curve.getByRole('button', { name: /S29E7 · Actual/ });
+    await point.focus();
+    await point.press('Enter');
+    check(await row('S29E7').getAttribute('data-selected') === 'true', 'Seleccionar el punto por teclado selecciona la fila');
+    await curve.getByRole('button', { name: /T15E7 · Actual/ }).locator('.ct-curve-mark').click();
+    check(await row('T15E7').getAttribute('data-selected') === 'true', 'El marcador mantiene la selección con el puntero');
+    const detail = curve.getByRole('region', { name: 'Detalle de la especie' });
+    check((await detail.innerText()).includes('16/01/2027') && (await detail.innerText()).includes('12:01:05'), 'El detalle conserva el vencimiento corregido y muestra la hora local');
+    check(await curve.locator('.ct-curve-fit').count() === 2, 'Dibuja los dos ajustes dentro del rango de cada rueda');
+    const date = curve.getByLabel('Rueda histórica', { exact: true });
+    check(await date.inputValue() === '2026-11-30', 'Abre en la rueda anterior');
+    await date.fill('2026-11-27');
+    await curve.getByText('Cobertura TEM · Actual 2/8 · Histórica 0/8 · Comparables 0/8').waitFor();
+    await page.waitForFunction(() => window.curveFixture.daily.some(([, from]) => from === Date.parse('2026-11-27') / 1000));
+    check((await curve.innerText()).includes('Liquida 30/11/2026 · Cierre'), 'La rueda histórica usa su liquidación T+1');
+    await row('S16M7').getByRole('button').click();
+    check((await detail.innerText()).includes('Falta vencimiento') && (await detail.innerText()).includes('Sin precio'), 'La tabla conserva y explica las faltantes');
+    await date.fill('2026-11-29');
+    await curve.getByText('Elegí una rueda anterior con liquidación T+1 confirmada en el calendario BYMA.').waitFor();
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 850 });
+    await page.waitForFunction(() => {
+      const chart = document.querySelector('.ct-curve-chart'), plot = chart?.querySelector('.ct-curve-plot');
+      const labels = [...(plot?.querySelectorAll('.ct-curve-ticker-labels span') ?? [])].map(label => label.getBoundingClientRect());
+      return plot && chart.getBoundingClientRect().width > 0 && chart.getBoundingClientRect().width < 400 &&
+        labels.length === 2 && labels.every(box => box.right <= plot.getBoundingClientRect().right + 1);
+    });
+    const compact = await curve.evaluate(element => {
+      const tick = element.querySelector('.ct-curve-x-axis span');
+      const chart = element.querySelector('.ct-curve-chart').getBoundingClientRect();
+      const table = element.querySelector('.ct-curve-table').getBoundingClientRect();
+      return { axis: getComputedStyle(tick).fontSize, stacked: table.top > chart.bottom,
+        fits: element.scrollWidth <= element.clientWidth + 1 };
+    });
+    check(compact.axis === density.ticks && compact.stacked && compact.fits, 'Gráfico y tabla apilados con rótulos de ticker visibles en móvil');
+    await page.setViewportSize(viewport);
+    const layout = await curve.evaluate(element => {
+      const style = getComputedStyle(element);
+      return { scheme: style.colorScheme, text: style.color, background: style.backgroundColor };
+    });
+    const light = await page.locator('html').getAttribute('data-theme') === 'dma_day';
+    const luminance = color => color.match(/[\d.]+/g).slice(0, 3).map(Number).map(value => value / 255)
+      .reduce((sum, value, index) => sum + [.2126, .7152, .0722][index] *
+        (value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4), 0);
+    const text = luminance(layout.text), bg = luminance(layout.background);
+    check(layout.scheme === (light ? 'light' : 'dark') && (Math.max(text, bg) + .05) / (Math.min(text, bg) + .05) >= 4.5,
+      'Tema nativo y contraste mínimo de texto en la vista');
+    await panel.getByRole('button', { name: 'Cantidades rápidas', exact: true }).click();
+    await curve.waitFor({ state: 'detached' });
+    const before = await page.evaluate(() => window.curveFixture.quotes);
+    await page.waitForTimeout(5300);
+    check(await page.evaluate(() => window.curveFixture.quotes) === before, 'Salir de Curva y tabla detiene el sondeo');
+    await panel.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
+    await curve.getByText('Cobertura TEM · Actual 2/8 · Promedio 3/8 · Comparables 2/8').waitFor();
+    await row('T15E7').getByRole('button').click();
+    check((await detail.innerText()).includes('16/01/2027') && await row('S16L7').count() === 0,
+      'La edición y la exclusión persisten al reabrir');
+    const callsBeforeAverage = await page.evaluate(() => window.curveFixture.daily.length);
+    const expected = [[110, 58], [102, 53], [101, 46]].reduce((sum, [close, days]) => sum + ((165 / close) ** (30 / days) - 1) / 3, 0) * 100;
+    const expectedText = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(expected) + ' %';
+    const averageCell = row('T15E7').locator('td').nth(1);
+    check((await averageCell.innerText()).includes(expectedText) && (await averageCell.innerText()).includes('3/9 ruedas') &&
+      (await row('S29E7').innerText()).includes('2/9 ruedas'), 'TEM media por rueda, con feriados, fines de semana y volumen cero excluidos');
+    const expectedDelta = (((165 / 100) ** (30 / 45) - 1) * 100 - expected) * 100;
+    const deltaText = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2, signDisplay: 'exceptZero' }).format(expectedDelta);
+    check(await row('T15E7').locator('td').nth(2).innerText() === deltaText, 'Δ pb compara la TEM actual con la TEM media sin redondeo previo');
+    await curve.getByRole('button', { name: /T15E7 · Promedio 14 días/ }).waitFor();
+    check((await detail.innerText()).includes('Días medios al vencimiento') && (await detail.innerText()).includes('3 de 9 ruedas con TEM válida'),
+      'La curva y el detalle identifican el promedio y su muestra');
+    await start.fill('2026-11-10');
+    await averageCell.getByText('4/13 ruedas', { exact: true }).waitFor();
+    await curve.getByRole('button', { name: /T15E7 · Promedio 21 días/ }).waitFor();
+    const longerCalls = await page.evaluate(count => window.curveFixture.daily.slice(count), callsBeforeAverage);
+    check((await curve.innerText()).includes('Hasta 30/11/2026') && await start.getAttribute('max') === '2026-11-30' &&
+      longerCalls.length === 4 && longerCalls.every(([, from, to]) => from === Date.parse('2026-11-10') / 1000 &&
+        to === Date.parse('2026-12-01') / 1000 - 1), 'Una fecha inicial más antigua suma ruedas y mantiene el cierre de la ventana');
+    await start.fill('');
+    await averageCell.getByText('3/9 ruedas', { exact: true }).waitFor();
+    check(await start.inputValue() === '2026-11-17', 'Limpiar Desde vuelve a los últimos 14 días');
+    await curve.getByRole('button', { name: 'Actualizar promedio' }).click();
+    await page.waitForFunction(count => window.curveFixture.daily.length === count, callsBeforeAverage + 8);
+    await averageCell.getByText('3/9 ruedas', { exact: true }).waitFor();
+    await mode.selectOption('session');
+    await curve.getByText('Cobertura TEM · Actual 2/8 · Histórica 3/8 · Comparables 2/8').waitFor();
+    check(await page.evaluate(start => window.curveFixture.daily.length === start, callsBeforeAverage + 8),
+      'Actualizar el promedio conserva la caché de la comparación de una rueda');
+  } finally { page.off('request', observe); }
+  return { checks };
+}

@@ -44,6 +44,16 @@ En Matriz instalada, comprobar selección, precios nativos y tasas por CFI, sin
 alterar cotizaciones ni enviar órdenes. Registrar qué parte fue simulada y cuál
 se observó en el broker.
 
+## Curva y tabla de capitalizables
+
+Ejecutá `npm run test:regression -- --group=capitalizables` en el perfil Free
+compartido. El recorrido verifica los ocho instrumentos iniciales, la
+persistencia de cambios y exclusiones, y la carga desde un catálogo ficticio
+a T+1. También cubre corrección del vencimiento, rescate por VN 1000, cambio de rueda, selección
+por teclado, datos faltantes y ausencia de sondeo al salir. Se ejecuta en
+ambos temas. También verifica la tipografía del panel, la densidad de los controles, el tamaño de los rótulos del gráfico y el apilado en móvil. En Matriz, registrá qué especies y barras T+1 ofrece el catálogo
+del broker.
+
 ## Ejecutar antes de un PR
 
 Desde el checkout del cambio, con dependencias instaladas (`npm ci --ignore-scripts --no-audit`):
@@ -316,4 +326,3 @@ Los logs técnicos locales pueden guardarse en `test-results/` (ignorado por Git
 - Para una release, ejecutar todos los casos aplicables o explicitar la cobertura
   pendiente en el reporte y notas. Validar datos de mercado durante rueda cuando
   fuera de horario no sea posible; no presentar el smoke como certificación bursátil.
-
