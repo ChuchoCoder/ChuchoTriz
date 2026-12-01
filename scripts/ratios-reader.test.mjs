@@ -209,6 +209,21 @@ test('reads only the closed gap, shares the request and retains the widget histo
   assert.equal(calls.length, 4);
 });
 
+test('shares the whole-session fallback for separate gaps when Matriz lacks the range API', async () => {
+  const first = Date.parse('2026-12-01T18:05:00Z'), second = first + 600000;
+  const f = fixture(class extends Date { static now() { return second + 600000; } });
+  const calls = [];
+  f.ms.seriesStore = { async getIntradayTodaySeries(id) {
+    calls.push(id);
+    return { series: [first, second].map(at => ({ date: new Date(at).toISOString(), close: 120 })) };
+  } };
+  const firstGap = await f.request('ratioIntradayHistory', { ids: ['a', 'b'], gap: { from: first, to: first + 300000 } });
+  const secondGap = await f.request('ratioIntradayHistory', { ids: ['a', 'b'], gap: { from: second, to: second + 300000 } });
+  assert.deepEqual(firstGap.result.series.a.points, [{ at: first, value: 120 }]);
+  assert.deepEqual(secondGap.result.series.b.points, [{ at: second, value: 120 }]);
+  assert.deepEqual(calls, ['a', 'b']);
+});
+
 test('stores an independent catalog reference and its price factor on an existing dollar widget', async () => {
   const f = fixture();
   const { config } = (await f.request('dollarAdd', await f.args())).result.dollarWidgets[0];

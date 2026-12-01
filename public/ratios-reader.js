@@ -199,17 +199,21 @@
     return { ...market, points: Object.fromEntries(points) };
   }
   function readIntradaySeries(market, id, { refresh = false, todayOnly = false, historyDays = HISTORY_DAYS, gap } = {}) {
-    const cache = gap ? gapHistory : todayOnly ? bookHistory : intradayHistory;
     const store = market.ms.seriesStore;
     const range = !todayOnly && typeof store?.getIntradaySeries === "function";
-    const since = gap?.from ?? (range ? market.start - (historyDays - 1) * DAY : market.start);
-    const to = gap?.to ?? Infinity;
+    const bounded = range && gap;
+    // Older Matriz stores only expose a whole-session read. Share that
+    // response between gaps and filter each caller's window afterwards.
+    const cache = bounded ? gapHistory : todayOnly ? bookHistory : intradayHistory;
+    const since = bounded ? gap.from : range ? market.start - (historyDays - 1) * DAY : market.start;
+    const to = bounded ? gap.to : Infinity;
+    const windowStart = gap?.from ?? since, windowEnd = gap?.to ?? to;
     const emptyIssue = range && !gap ? `Sin histórico intradiario en los últimos ${historyDays} días` : "Sin histórico de la rueda actual";
-    const key = gap ? JSON.stringify([id, since, to]) : id;
+    const key = bounded ? JSON.stringify([id, since, to]) : id;
     const cached = cache.get(key);
     const forWindow = entry => entry.result.then(result => {
-      const points = entry.since === since && entry.to === to
-        ? result.points : result.points.filter(point => point.at >= since && point.at < to);
+      const points = entry.since === windowStart && entry.to === windowEnd
+        ? result.points : result.points.filter(point => point.at >= windowStart && point.at < windowEnd);
       return { points, issue: result.issue ?? (points.length || todayOnly || gap ? undefined : emptyIssue) };
     });
     if (cached && cached.since <= since && cached.to >= to && (cached.pending || !refresh && cached.until > market.now)) return forWindow(cached);
@@ -218,7 +222,7 @@
       let timer;
       try {
         if (!range && typeof store?.getIntradayTodaySeries !== "function") return { points: [], issue: "Histórico no disponible en Matriz" };
-        const end = gap ? Math.floor((to - 1) / 1000) : Math.ceil(market.now / 1000);
+        const end = bounded ? Math.floor((to - 1) / 1000) : Math.ceil(market.now / 1000);
         const request = range ? store.getIntradaySeries(id, since / 1000, end, "1") : store.getIntradayTodaySeries(id);
         const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(null), 17000); });
         const data = await Promise.race([request, timeout]);
@@ -230,7 +234,7 @@
           const provisional = Math.floor(at / 60000) === Math.floor(market.now / 60000);
           return [{ at, value, ...(provisional ? { provisional: true } : {}) }];
         });
-        if (points.length && !todayOnly && !gap) entry.until = Date.now() + 60000;
+        if (points.length && !todayOnly && !bounded) entry.until = Date.now() + 60000;
         return { points };
       } catch (error) {
         const status = error?.response?.status ?? error?.status;

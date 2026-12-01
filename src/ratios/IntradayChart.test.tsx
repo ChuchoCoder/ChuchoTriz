@@ -252,9 +252,90 @@ it("fills a closed MEP gap from history in the same widget and leaves a real gap
     await advance(2000);
     await advance(4000);
     await advance(300000);
-    expect(requests()).toHaveLength(6);
+    expect(requests()).toHaveLength(7);
     expect(requests()[5][1]).toMatchObject({ gap: { from: fifth, to: sixth } });
     expect(path()?.match(/M/g)).toHaveLength(2);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+  }
+});
+
+it("recovers a closed MEP interval without a newer paired quote or a remount", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  vi.setSystemTime(third + 1000);
+  const start = Date.parse("2026-11-25T03:00:00Z");
+  const fourth = third + 300000;
+  const initial = {
+    a: { points: [{ at: first, value: 80000 }, { at: next, value: 82000 }] },
+    b: { points: [{ at: first, value: 50 }, { at: next, value: 50 }] },
+  };
+  const quotes = { a: { at: third + 1000, value: 82500 }, b: initial.b.points[1] };
+  let attempts = 0;
+  call.mockImplementation(async (method: string, params: { gap?: { from: number; to: number } }) => {
+    if (method === "ratioIntradayQuotes") return { revision: 1, start, connected: true, points: quotes };
+    if (!params.gap) return { revision: 1, series: initial };
+    return { revision: 1, series: {
+      a: { points: [{ at: third + 60000, value: 82700 }] },
+      b: { points: ++attempts <= 2 ? [] : [{ at: third + 60000, value: 50 }] },
+    } };
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const latest = () => host.querySelector(".ct-intraday-line-ratio strong")?.textContent;
+  try {
+    await act(async () => root.render(<IntradayChart pair={{ a, b }} inWidget />));
+    const svg = host.querySelector("svg");
+    expect(latest()).toBe("1.640,00");
+    await advance(4000);
+    expect(attempts).toBe(0);
+
+    vi.setSystemTime(fourth + 1000);
+    await advance(2000);
+    expect(attempts).toBe(1);
+    expect(call).toHaveBeenCalledWith("ratioIntradayHistory", { ids: ["a", "b"], gap: { from: third, to: fourth } });
+    await advance(60000);
+    expect(attempts).toBe(2);
+    expect(latest()).toBe("1.640,00");
+    await advance(120000);
+    expect(attempts).toBe(3);
+    expect(host.querySelector("svg")).toBe(svg);
+    expect(latest()).toBe("1.654,00");
+    expect(svg?.querySelector(".ct-intraday-line-ratio path")?.getAttribute("d")?.match(/L/g)).toHaveLength(2);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+  }
+});
+
+it("requests separated gaps individually and spaces the reads", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  const fourth = third + 300000, fifth = fourth + 300000;
+  vi.setSystemTime(fifth + 30000);
+  const start = Date.parse("2026-11-25T03:00:00Z");
+  const leg = (value: number) => ({ points: [first, third, fifth].map(at => ({ at, value })) });
+  const empty = { points: [] };
+  call.mockImplementation(async (method: string, params: { gap?: { from: number; to: number } }) => {
+    if (method === "ratioIntradayQuotes") return { revision: 1, start, connected: true, points: {} };
+    return { revision: 1, series: params.gap ? { a: empty, b: empty } : { a: leg(82000), b: leg(50) } };
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const requests = () => call.mock.calls.flatMap(([method, params]) => method === "ratioIntradayHistory" && params.gap ? [params.gap] : []);
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  try {
+    await act(async () => root.render(<IntradayChart pair={{ a, b }} inWidget />));
+    await advance(2000);
+    expect(requests()).toEqual([{ from: fourth, to: fifth }]);
+    await advance(8000);
+    expect(requests()).toHaveLength(1);
+    await advance(2000);
+    expect(requests()).toEqual([{ from: fourth, to: fifth }, { from: next, to: third }]);
   } finally {
     await act(async () => root.unmount());
     host.remove();
