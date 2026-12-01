@@ -68,6 +68,32 @@ async (page, group) => {
     });
     if (!belowGrid) throw Error('El formulario para agregar pares debe quedar debajo de la grilla y después en el orden del DOM');
 
+    const ratioSteps = panel.getByRole('navigation', { name: 'Pasos de ratios' });
+    const ratioStepNames = ['2 · Abrir operación de ratio', '3 · Operaciones abiertas (0)', '1 · Monitor'];
+    for (const name of ratioStepNames) {
+      const step = ratioSteps.getByRole('button', { name, exact: true, pressed: false });
+      const icon = step.locator('svg[aria-hidden="true"][focusable="false"]');
+      await contrast('TH-32', `Icono de ${name} en reposo`, icon, { foreground: 'stroke', minimum: 3 });
+      await step.press('Enter');
+      const selected = ratioSteps.getByRole('button', { name, exact: true, pressed: true });
+      if (!await selected.evaluate(button => button.matches(':focus-visible'))) throw Error(`Se perdió el foco de ${name}`);
+      await contrast('TH-32', `Icono de ${name} seleccionado`, selected.locator('svg'), { foreground: 'stroke', minimum: 3 });
+    }
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ ...viewport, width: 420 });
+    const stepsFit = await ratioSteps.evaluate(nav => {
+      const bounds = nav.getBoundingClientRect();
+      return [...nav.querySelectorAll('button')].every(button => {
+        const { left, right } = button.getBoundingClientRect();
+        const icon = button.querySelector('svg').getBoundingClientRect();
+        const label = button.querySelector('span').getBoundingClientRect();
+        return left >= bounds.left && right <= bounds.right + 1 && icon.width >= 14 && icon.right < label.left && label.right <= right;
+      });
+    });
+    await page.setViewportSize(viewport);
+    if (!stepsFit) throw Error('Los iconos y las etiquetas de Ratios deben entrar a 420 px');
+    cases.push({ id: 'TH-32', status: 'PASS', detail: 'Iconos y etiquetas de las tres pestañas de Ratios alineados a 420 px' });
+
     const menu = page.getByRole('link', { name: 'Configuración (ChuchoTriz)' });
     const preference = panel.getByRole('checkbox', { name: 'Mostrar herramientas en la barra izquierda' });
     const rail = page.locator('.DirectAccessBar');
