@@ -239,15 +239,25 @@ function intradaySeries(pair: IntradayPair, history: History, live: Live = {}) {
   });
   const [a, b, c] = prices;
   const times = [...new Set(prices.flatMap(values => [...values.keys()]))].sort((x, y) => x - y);
+  let ratioInputs: { first: number; last: number } | undefined;
+  let nextSession = 0;
   const points = times.map(at => {
     const left = { last: a.get(at) }, right = { last: b.get(at) }, raw = c?.get(at);
+    if (left.last !== undefined || right.last !== undefined) {
+      if (!ratioInputs || at >= nextSession) {
+        ratioInputs = { first: at, last: at };
+        nextSession = sessionDay(at) + DAY;
+      } else {
+        ratioInputs.last = at;
+      }
+    }
     const reference = referencePrice(raw, pair.c?.priceFactor);
     const ratio = calculateRatio(left, right).ratio;
     const relative = reference === undefined ? undefined : calculateRatio(left, right, { last: reference }).ratio;
     const spread = relative === undefined ? undefined : (relative - 1) * 100;
     return { at, ratio, reference, spread: Number.isFinite(spread) ? spread : undefined };
   });
-  return { points, latestRatioInput: times.findLast(at => a.has(at) || b.has(at)) };
+  return { points, ratioInputs };
 }
 
 export function intradayPoints(pair: IntradayPair, history: History, live: Live = {}) {
@@ -257,16 +267,17 @@ export function intradayPoints(pair: IntradayPair, history: History, live: Live 
 type ChartValue = Exclude<keyof ReturnType<typeof intradayPoints>[number], "at">;
 type Line = { key: ChartValue; label: string };
 
-function ratioGaps(rows: ReturnType<typeof intradayPoints>, today: number, latestRatioInput: number): HistoryGap[] {
-  let next = latestRatioInput + INTERVAL;
+function ratioGaps(rows: ReturnType<typeof intradayPoints>, { first, last }: { first: number; last: number }): HistoryGap[] {
+  let next = last + INTERVAL;
   const gaps: HistoryGap[] = [];
   for (let index = rows.length - 1; index >= 0; index--) {
     const row = rows[index];
-    if (row.at < today) break;
+    if (row.at < first) break;
     if (row.ratio === undefined) continue;
     if (next - row.at > INTERVAL) gaps.push({ from: row.at + INTERVAL, to: next });
     next = row.at;
   }
+  if (next > first) gaps.push({ from: first, to: next });
   return gaps;
 }
 const percentage = new Intl.NumberFormat("es-AR", { style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -373,7 +384,7 @@ export function IntradayChart({ pair, view = "ratio", inWidget = false, active =
   const market = useIntraday(ids, active, inWidget);
   const [chosenDay, setChosenDay] = useState<number>();
   const past = useMemo(() => inWidget ? [] : intradayPoints(pair, market.history), [a, b, c, pair.c?.priceFactor, market.history, inWidget]);
-  const { points, latestRatioInput } = useMemo(() => intradaySeries(pair, market.history, market.live),
+  const { points, ratioInputs } = useMemo(() => intradaySeries(pair, market.history, market.live),
     [a, b, c, pair.c?.priceFactor, market.history, market.live]);
   const ratio = pairLabel({ a: pair.a, b: pair.b });
   const ratioFormat = view === "ratio" ? pair.format : undefined;
@@ -397,11 +408,11 @@ export function IntradayChart({ pair, view = "ratio", inWidget = false, active =
   const activeDay = chosenDay !== undefined && dates.includes(chosenDay) ? chosenDay : defaultDay;
   const { historyGaps, session } = market;
   useEffect(() => {
-    const ranges = inWidget && activeDay === today && latestRatioInput !== undefined
-      ? ratioGaps(points, today, latestRatioInput) : [];
+    const ranges = inWidget && activeDay === today && ratioInputs && ratioInputs.first >= today
+      ? ratioGaps(points, ratioInputs) : [];
     historyGaps.current = session && ranges.length ? { revision: session.revision, ranges } : undefined;
     return () => { historyGaps.current = undefined; };
-  }, [activeDay, historyGaps, inWidget, latestRatioInput, points, session, today]);
+  }, [activeDay, historyGaps, inWidget, points, ratioInputs, session, today]);
   const dayRows = available.filter(point => sessionDay(point.at) === activeDay);
   const rows = dayRows.filter(point => lines.some(line => point[line.key] !== undefined));
   const instruments = [pair.a, pair.b, ...(pair.c ? [pair.c] : [])];
