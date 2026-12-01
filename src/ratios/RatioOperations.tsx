@@ -5,6 +5,7 @@ import RatioCloseHistory from "./RatioCloseHistory";
 import { RatioChartLink } from "./RatioChart";
 import { RatioHistory } from "./RatioHistory";
 import { IntradayChartButton } from "./IntradayChart";
+import ToolbarIcon from "../ToolbarIcon";
 import { GridActionIcon, GridColumnPicker, GridRowHandle, GridSortHeader, monitorColumns, operationColumns, useGridColumns, nextGridSort, reorderGridRows, sortGridRows, type GridSort, type GridValue } from "./RatioGrid";
 import { calculateRatio, currencyLabel, currentPriceFactor, defaultRatioFormat, missingPriceFactor, numberLabel, pairKey, pairLabel, ratioLabel, ratioTimeLabel, ratioUpdatedAt, referenceCFormula, referenceCQuote, tradeLabel } from "./model";
 import { formatOptionInput } from "../optionsSimulator/format";
@@ -21,6 +22,12 @@ import { installToolStyles } from "../toolStyles";
 installToolStyles(styles);
 
 type View = "monitor" | "opening" | "operations";
+const views = [
+  ["monitor", "Monitor", "analysis"],
+  ["opening", "Abrir operación de ratio", "new"],
+  ["operations", "Operaciones abiertas", "operations"],
+] as const;
+
 type GridKind = "watch" | "operations";
 interface GridDrag { kind: GridKind; scope: string; revision: string; ids: string[]; from: string }
 interface CloseDraft { id: string; snapshot: string; leg: TradingLegIndex; value: string }
@@ -717,8 +724,14 @@ export default function RatioOperations({ active }: { active: boolean }) {
 
   return <section className="ct-ratio-ops" aria-label="Operaciones de ratios">
     <header className="ro-heading"><h2>Ratios · Long / Short</h2><small>Registro manual local por cuenta y sitio. No envía órdenes.</small></header>
-    <nav className="ro-steps" aria-label="Pasos de ratios">{([["monitor", "Monitor"], ["opening", "Abrir operación de ratio"], ["operations", "Operaciones abiertas"]] as const).map(([key, label], i) =>
-      <button key={key} type="button" aria-pressed={view === key} disabled={busy} onClick={() => { setView(key); setIssue(""); if (key === "operations" && !selected) setSelected(book.operations.find(o => all || !isClosed(o))?.id); }}>{i + 1} · {label}{key === "operations" ? ` (${ready ? book.operations.filter(o => !isClosed(o)).length : 0})` : ""}</button>)}</nav>
+    <nav className="ro-steps" aria-label="Pasos de ratios">
+      {views.map(([key, label, icon], i) => (
+        <button key={key} type="button" aria-pressed={view === key} disabled={busy} onClick={() => { setView(key); setIssue(""); if (key === "operations" && !selected) setSelected(book.operations.find(o => all || !isClosed(o))?.id); }}>
+          <ToolbarIcon name={icon} />
+          <span>{i + 1} · {label}{key === "operations" ? ` (${ready ? book.operations.filter(o => !isClosed(o)).length : 0})` : ""}</span>
+        </button>
+      ))}
+    </nav>
     {currentIssue && <p ref={issueMessage} className="ro-issue" role="alert" tabIndex={-1}>{currentIssue}</p>}
     {!ready && !market.issue && !session?.error && <p role="status">Cargando el registro de la cuenta activa…</p>}
     {notice && <div className="ro-notice" role="status">{notice}{deleted?.scope === scope && <button ref={undoRemovalButton} type="button" disabled={!available} onClick={() => void undo()}>Deshacer eliminación</button>}</div>}
