@@ -15,7 +15,8 @@ async page => {
       securities.push(...[
         ['T15E7', '20270115', 100, 101],
         ['S29E7', '20270129', 97, 99],
-        ['S16F7', undefined, undefined, undefined],
+        ['S15E7', '20270115', undefined, undefined],
+        ['S16M7', undefined, undefined, undefined],
       ].map(([ticker, maturityDateStr, last, close]) => ({
         id: ticker + '-24h', marketId: 'bm', currency: 'ARS', cfiCode: 'DBXXXX', settlementType: '2', symbolStr: ticker,
         close, refData: { maturityDateStr, factor: .01 }, md: { lst: last, lstdStr: '2026-12-01T15:01:05Z' },
@@ -36,40 +37,60 @@ async page => {
     const panel = page.getByRole('region', { name: 'Configuración de ChuchoTriz' });
     await panel.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
     const curve = panel.locator('.ct-curve');
-    await curve.getByText('Incluí instrumentos para calcular su TEM.').waitFor();
+    await curve.getByText('Cobertura TEM · Actual 2/8 · Histórica 2/8 · Comparables 2/8').waitFor();
+    const row = symbol => curve.locator('tr[data-ticker="' + symbol + '"]');
+    const defaults = [
+      ['T15E7', '2027-01-15', 161.10], ['S29E7', '2027-01-29', 111.68],
+      ['S16F7', '2027-02-16', 105.67], ['S26F7', '2027-02-26', 108.37],
+      ['T30A7', '2027-04-30', 157.34], ['T31Y7', '2027-05-31', 151.56],
+      ['T30J7', '2027-06-30', 156.04], ['S16L7', '2027-07-16', 120.44],
+    ];
+    const expectedTickers = defaults.map(([symbol]) => symbol);
+    check(JSON.stringify(await curve.locator('tbody tr').evaluateAll(rows => rows.map(row => row.dataset.ticker))) ===
+      JSON.stringify(expectedTickers), 'La tabla precarga los ocho instrumentos por vencimiento');
     check(modules.length === 1, 'El módulo se carga una vez al abrir la vista');
     await curve.getByRole('button', { name: 'Configurar instrumentos' }).click();
     const maturity = curve.getByLabel('Vencimiento', { exact: true });
     const ticker = curve.getByLabel('Ticker', { exact: true });
     const rescue = curve.getByLabel('Valor de rescate', { exact: true });
     const include = curve.getByRole('button', { name: 'Incluir instrumento' });
-    await ticker.fill('T15E7');
+    const save = curve.getByRole('button', { name: 'Guardar cambios' });
+    const unit = curve.getByLabel('Unidad del rescate');
+    const listed = symbol => curve.getByRole('button', { name: symbol, exact: true });
+    for (const [symbol, expiration, payment] of defaults) {
+      await listed(symbol).click();
+      if (await ticker.inputValue() !== symbol || await maturity.inputValue() !== expiration ||
+          Number(await rescue.inputValue()) !== payment || await unit.inputValue() !== '100') {
+        throw Error('Datos predeterminados incorrectos de ' + symbol);
+      }
+    }
+    check(true, 'Los ocho vencimientos y pagos finales precargados coinciden en ARS por VN 100');
+    await curve.getByRole('button', { name: 'Nuevo instrumento' }).click();
+    await ticker.fill('S15E7');
     await page.waitForFunction(() => document.querySelector('.ct-curve input[type=date]')?.value === '2027-01-15');
-    check(await maturity.inputValue() === '2027-01-15', 'Toma vencimiento de Matriz');
+    check(await maturity.inputValue() === '2027-01-15', 'Toma vencimiento de Matriz para un instrumento nuevo');
+    await listed('T15E7').click();
     await maturity.fill('2027-01-16');
     await rescue.fill('-1');
-    await include.click();
+    await save.click();
     await curve.getByRole('alert').filter({ hasText: 'mayor que cero' }).waitFor();
-    await rescue.fill('1030');
-    await curve.getByLabel('Unidad del rescate').selectOption('1000');
-    await include.click();
+    await rescue.fill('1650');
+    await unit.selectOption('1000');
+    await save.click();
     await curve.getByText('T15E7 guardado').waitFor();
     await curve.getByRole('button', { name: 'Guardar cambios' }).waitFor();
     check(await ticker.inputValue() === 'T15E7' && await maturity.inputValue() === '2027-01-16' &&
-      await rescue.inputValue() === '1030' && await curve.getByLabel('Unidad del rescate').inputValue() === '1000', 'El editor conserva la configuración guardada');
-    await curve.getByRole('button', { name: 'Nuevo instrumento' }).click();
-    await ticker.fill('S29E7');
-    await rescue.fill('105,5');
+      await rescue.inputValue() === '1650' && await unit.inputValue() === '1000', 'La configuración guardada prevalece sobre el valor predeterminado');
+    await listed('S16L7').click();
+    await curve.getByRole('button', { name: 'Quitar S16L7' }).click();
+    await curve.getByText('Instrumento quitado').waitFor();
+    await ticker.fill('S16M7');
     await include.click();
-    await curve.getByText('S29E7 guardado').waitFor();
-    await curve.getByRole('button', { name: 'Nuevo instrumento' }).click();
-    await ticker.fill('S16F7');
-    await include.click();
-    await curve.getByText('S16F7 guardado').waitFor();
+    await curve.getByText('S16M7 guardado').waitFor();
     check(await maturity.inputValue() === '', 'Permite conservar una especie con campos faltantes');
     await curve.getByRole('button', { name: 'Volver a Curva y tabla' }).click();
-    await curve.getByText('Cobertura TEM · Actual 2/3 · Histórica 2/3 · Comparables 2/3').waitFor();
-    const row = symbol => curve.locator('tr[data-ticker="' + symbol + '"]');
+    await curve.getByText('Cobertura TEM · Actual 2/8 · Histórica 2/8 · Comparables 2/8').waitFor();
+    check(await row('S16L7').count() === 0 && await row('S16M7').count() === 1, 'Respeta una exclusión y un alta sin precio');
     const point = curve.getByRole('button', { name: /S29E7 · Actual/ });
     await point.focus();
     await point.press('Enter');
@@ -81,10 +102,10 @@ async page => {
     const date = curve.getByLabel('Rueda histórica', { exact: true });
     check(await date.inputValue() === '2026-11-30', 'Abre en la rueda anterior');
     await date.fill('2026-11-27');
-    await curve.getByText('Cobertura TEM · Actual 2/3 · Histórica 0/3 · Comparables 0/3').waitFor();
+    await curve.getByText('Cobertura TEM · Actual 2/8 · Histórica 0/8 · Comparables 0/8').waitFor();
     await page.waitForFunction(() => window.curveFixture.daily.some(([, from]) => from === Date.parse('2026-11-27') / 1000));
     check((await curve.innerText()).includes('Liquida 30/11/2026 · Cierre'), 'La rueda histórica usa su liquidación T+1');
-    await row('S16F7').getByRole('button').click();
+    await row('S16M7').getByRole('button').click();
     check((await detail.innerText()).includes('Falta vencimiento') && (await detail.innerText()).includes('Sin precio'), 'La tabla conserva y explica las faltantes');
     await date.fill('2026-11-29');
     await curve.getByText('Elegí una rueda anterior con liquidación T+1 confirmada en el calendario BYMA.').waitFor();
@@ -104,6 +125,11 @@ async page => {
     const before = await page.evaluate(() => window.curveFixture.quotes);
     await page.waitForTimeout(5300);
     check(await page.evaluate(() => window.curveFixture.quotes) === before, 'Salir de Curva y tabla detiene el sondeo');
+    await panel.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
+    await curve.getByText('Cobertura TEM · Actual 2/8 · Histórica 2/8 · Comparables 2/8').waitFor();
+    await row('T15E7').getByRole('button').click();
+    check((await detail.innerText()).includes('16/01/2027') && await row('S16L7').count() === 0,
+      'La edición y la exclusión persisten al reabrir');
   } finally { page.off('request', observe); }
   return { checks };
 }

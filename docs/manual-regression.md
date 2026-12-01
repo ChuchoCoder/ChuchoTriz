@@ -47,8 +47,9 @@ se observó en el broker.
 ## Curva y tabla de capitalizables
 
 Ejecutá `npm run test:regression -- --group=capitalizables` en el perfil Free
-compartido. El recorrido incluye tres especies ficticias a T+1, carga y
-corrección del vencimiento, rescate por VN 1000, cambio de rueda, selección
+compartido. El recorrido verifica los ocho instrumentos iniciales, la
+persistencia de cambios y exclusiones, y la carga desde un catálogo ficticio
+a T+1. También cubre corrección del vencimiento, rescate por VN 1000, cambio de rueda, selección
 por teclado, datos faltantes y ausencia de sondeo al salir. Se ejecuta en
 ambos temas. En Matriz, registrá qué especies y barras T+1 ofrece el catálogo
 del broker.

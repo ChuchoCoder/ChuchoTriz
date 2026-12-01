@@ -71,8 +71,10 @@ Compatible con `https://*.xoms.com.ar/*` y `https://remarkets.matriz.com.ar/*`.
 ## Curva y tabla
 
 En Matriz, abrí **Curva y tabla** desde el menú de ChuchoTriz. En
-**Configurar instrumentos** podés incluir letras y bonos capitalizables en
-pesos, aceptar o ajustar el vencimiento de Matriz y cargar el rescate.
+**Configurar instrumentos** podés editar los ocho instrumentos iniciales,
+quitarlos o incluir otros capitalizables en pesos. Para un instrumento nuevo,
+Matriz aporta el vencimiento cuando está disponible. Podés ajustarlo y cargar
+el rescate.
 La curva compara TEM bruta T+1 con el cierre diario de la rueda seleccionada.
 La tabla conserva cada especie incluida y detalla los datos que falten.
 El histórico usa el campo de cierre de la barra diaria de Matriz para la
