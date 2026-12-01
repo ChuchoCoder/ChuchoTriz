@@ -44,7 +44,7 @@
     "picomatch": "file:vendor/picomatch"
   },
   "overrides": {
-    "minimatch": "11.0.1",
+    "minimatch": "11.0.8",
     "picomatch": "$picomatch"
   },
   "engines": {
