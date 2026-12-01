@@ -526,10 +526,10 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
       <footer className="options-footer">
         <button name="defaultInstrumentPresets" type="button" className="text-button restore-defaults"
           disabled={loading || saving || loadFailed} onClick={restoreDefaults}>Restablecer valores</button>
-        {embedded && feedback}
         <div className="options-actions"><button type="button" disabled={loading || saving || loadFailed} onClick={cancel}>{embedded ? "Descartar cambios" : "Cancelar"}</button>
           <button name="saveInstrumentPresets" type="submit" className="primary-button" disabled={loading || saving || loadFailed || conflict}>
             {saving ? "Guardando…" : "Guardar cambios"}</button></div>
+        {embedded && feedback}
       </footer>
       {!embedded && feedback}
     </form>
