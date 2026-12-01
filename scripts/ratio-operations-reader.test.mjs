@@ -321,3 +321,52 @@ test('daily pagination continues for a shared active request and stops after the
   assert.equal((await f.request('ratioDailyHistory', params)).result.AL30.points.length, 2);
   assert.equal(calls, 10);
 });
+
+test('capitalizables project only unambiguous ARS debt at T+1 and strictly parse maturity and units', async () => {
+  const f = fixture();
+  const s = { id: 'S29E7-2', symbolStr: 'S29E7', currency: 'ARS', cfiCode: 'DYXTXR', marketId: 'bm', settlementType: '2',
+    refData: { factor: .01, maturityDateStr: '20270129' }, md: { lst: 100, lstdStr: '2026-11-30T19:02:00Z', seq: 1 } };
+  f.securities.push(s, { ...s, id: 'S29E7-1', settlementType: '1' }, { ...s, id: 'FX', currency: 'USD' },
+    { ...s, id: 'CER', symbolStr: 'X29E7', description: 'LETRA AJUSTADA POR CER' },
+    { ...s, id: 'REJECT', symbolStr: 'T30A7', description: 'BONO TAMAR' },
+    { ...s, id: 'BAD', symbolStr: 'T15E7', refData: { factor: -1, maturityDateStr: '20270229' } });
+  const { result } = await f.request('curveMarket', { tickers: ['S29E7', 'X29E7'] });
+  assert.deepEqual(result.catalog, [{ ticker: 'S29E7', id: s.id, priceFactor: .01, maturity: '2027-01-29' },
+    { ticker: 'T15E7', id: 'BAD', priceFactor: undefined, maturity: undefined }]);
+  assert.equal(result.quotes.S29E7.value, 100);
+  assert.equal(result.quotes.S29E7.at, Date.parse(s.md.lstdStr));
+  assert.deepEqual(structuredClone(f.subscriptions), [['md', ['md.S29E7-2']]]);
+  f.securities.push({ ...s, id: 'duplicate' });
+  assert.equal((await f.request('curveMarket', { tickers: ['S29E7'] })).result.catalog.some(x => x.ticker === 'S29E7'), false);
+});
+
+test('capitalizables read exactly one daily close for the T+1 security and omit empty bars and stale contexts', async () => {
+  const day = Date.parse('2026-11-30');
+  const clock = class extends Date { static now() { return day + 86400000 + 12 * 3600000; } };
+  const f = fixture('4.24.5', clock);
+  const securities = ['T15E7', 'S29E7', 'S16F7'].map(ticker => ({ id: ticker + '-2', symbolStr: ticker, currency: 'ARS',
+    cfiCode: 'DBXXXX', marketId: 'bm', settlementType: '2', refData: { factor: .01 } }));
+  f.securities.push(...securities, { ...securities[0], id: 'CI', settlementType: '1' });
+  const calls = [];
+  f.ms.seriesStore = { getDailySeries: async (id, from, to) => {
+    calls.push([id, from, to]);
+    return { series: [{ date: '2026-11-27T00:00:00Z', close: 96, volume: 5 },
+      { date: '2026-11-30T00:00:00Z', close: 101, volume: id === 'T15E7-2' ? 5 : 0 }] };
+  } };
+  const tickers = ['T15E7', 'S29E7', 'S16F7'];
+  const { contextId, catalog } = (await f.request('curveMarket', { tickers: [] })).result;
+  const instruments = catalog.filter(item => tickers.includes(item.ticker));
+  const request = () => f.request('curveHistory', { day, contextId, instruments });
+  const { result } = await request();
+  assert.deepEqual(result.T15E7, { value: 101, issue: undefined });
+  assert.equal(result.S29E7.value, undefined);
+  assert.deepEqual(calls, securities.map(s => [s.id, day / 1000, day / 1000 + 86399]));
+  assert.deepEqual(f.subscriptions, []);
+  await request();
+  assert.equal(calls.length, 3, 'reuses the exact historical request');
+  securities[0].id = 'relisted';
+  assert.match((await request()).error, /Cambió el catálogo/);
+  assert.equal(calls.length, 3, 'a relisted ticker cannot fetch under an old identity');
+  f.ms.profileStore.activeAccount = 'changed';
+  assert.match((await request()).error, /Cambió/);
+});

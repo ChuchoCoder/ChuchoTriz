@@ -118,7 +118,7 @@ async (page, group) => {
     const presetsTab = panel.getByRole('button', { name: 'Cantidades rápidas', exact: true, pressed: true });
     await contrast('TH-30', 'Pestaña Cantidades rápidas seleccionada en Configuración', presetsTab);
     const controls = await presetsTab.getAttribute('aria-controls');
-    if (await tabs.count() !== 1 || await shortcuts.count() !== 3
+    if (await tabs.count() !== 1 || await shortcuts.count() !== 4
         || !await panel.locator(`[id="${controls}"]`).isVisible()) {
       throw Error('Configuración debe conservar la pestaña Cantidades rápidas y mostrar tres accesos independientes');
     }

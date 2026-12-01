@@ -68,6 +68,22 @@ cadena de opciones, caución e importación de posiciones.
 
 Compatible con `https://*.xoms.com.ar/*` y `https://remarkets.matriz.com.ar/*`.
 
+## Curva y tabla
+
+En Matriz, abrí **Curva y tabla** desde el menú de ChuchoTriz. En
+**Configurar instrumentos** podés incluir letras y bonos capitalizables en
+pesos, aceptar o ajustar el vencimiento de Matriz y cargar el rescate.
+La curva compara TEM bruta T+1 con el cierre diario de la rueda seleccionada.
+La tabla conserva cada especie incluida y detalla los datos que falten.
+El histórico usa el campo de cierre de la barra diaria de Matriz para la
+especie a 24 h. La hora se muestra cuando el origen informa el momento
+del último operado.
+
+Ingresá el rescate en ARS por VN 1, 100 o 1000. La tasa usa precio y
+rescate convertidos a ARS por VN 100. El calendario de BYMA cubre 2026.
+Cuando la liquidación de una rueda queda fuera de esa cobertura, la TEM
+de esa rueda queda pendiente. [Calendario de BYMA](https://www.byma.com.ar/mercado/calendario-bursatil)
+
 ## Instalar
 
 ### Desde un ZIP de GitHub

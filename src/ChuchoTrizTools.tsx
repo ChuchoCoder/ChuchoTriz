@@ -8,6 +8,7 @@ import "./ratios/RatioChart.css";
 
 const loadOptionsOperations = () => import("./OptionsOperations");
 const loadOptionsSimulator = () => import("./optionsSimulator/OptionsSimulator");
+const loadCapitalizables = () => import("./capitalizables/Capitalizables");
 const loadRatioOperations = () => import("./ratios/RatioOperations");
 
 const loadError = <p className="ct-tool-status" role="alert">No se pudo cargar esta herramienta. Recargá la página para volver a intentarlo.</p>;
@@ -50,6 +51,7 @@ const presetsTab = { id: "presets", label: "Cantidades rápidas", icon: "presets
 
 export const toolTabs = [
   { id: "ratios", label: "Ratios", icon: "quotes" },
+  { id: "capitalizables", label: "Curva y tabla", icon: "analysis" },
   { id: "simulator", label: "Simulador de opciones", icon: "simulator" },
   { id: "executions", label: "Operaciones de opciones", icon: "operations" },
   presetsTab,
@@ -96,6 +98,9 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
     <div id={`${id}-ratios`} className="ct-tools-content" hidden={tab !== "ratios"}>
       <DeferredTool active={active && tab === "ratios"} keepMounted load={loadRatioOperations}
         toolProps={{ active: active && tab === "ratios" }} />
+    </div>
+    <div id={`${id}-capitalizables`} className="ct-tools-content" hidden={tab !== "capitalizables"}>
+      <DeferredTool active={active && tab === "capitalizables"} load={loadCapitalizables} toolProps={{}} />
     </div>
     <div id={`${id}-simulator`} className="ct-tools-content" hidden={tab !== "simulator"}>
       <DeferredTool active={active && tab === "simulator"} keepMounted load={loadOptionsSimulator}

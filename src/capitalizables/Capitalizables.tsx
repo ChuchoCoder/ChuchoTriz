@@ -1,0 +1,136 @@
+import { useEffect, useRef, useState } from "react";
+import { installToolStyles } from "../toolStyles";
+import { calendarStart, settlementDate } from "./calendar";
+import Configuration, { formatDate } from "./Configuration";
+import CurveChart from "./CurveChart";
+import { useCapitalizableMarket } from "./market";
+import { currentTrade, evaluate, type Evaluation, type Point, type Preference } from "./model";
+import { useCapitalizablesPreferences } from "./preferences";
+import styles from "./Capitalizables.css?inline";
+
+installToolStyles(styles);
+const noPreferences: Preference[] = [];
+const numbers = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const basisPoints = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2, signDisplay: "exceptZero" });
+const time = new Intl.DateTimeFormat("es-AR", { timeStyle: "medium", timeZone: "America/Argentina/Buenos_Aires" });
+
+function percentage(value?: number) { return value === undefined ? "—" : `${numbers.format(value)} %`; }
+
+function readings(value: Evaluation, priceName: string) {
+  return <dl>
+    <div><dt>{priceName}</dt><dd>{value.price === undefined ? value.rawPrice === undefined ? "—" : `${numbers.format(value.rawPrice)} (unidad sin confirmar)`
+      : `${numbers.format(value.price)} ARS por VN 100`}</dd></div>
+    <div><dt>Días corridos</dt><dd>{value.days ?? "—"}</dd></div>
+    <div><dt>Hora en Buenos Aires</dt><dd>{value.at === undefined ? "—" : time.format(value.at)}</dd></div>
+  </dl>;
+}
+
+export default function Capitalizables() {
+  const { items, issue: storageIssue } = useCapitalizablesPreferences();
+  const preferences = items ?? noPreferences;
+  const [requestedDay, setRequestedDay] = useState<string>();
+  const [selected, setSelected] = useState("");
+  const [configuring, setConfiguring] = useState(false);
+  const [focusAfterNavigation, setFocusAfterNavigation] = useState(false);
+  const viewFocus = useRef<HTMLHeadingElement>(null);
+  const view = useCapitalizableMarket(preferences, requestedDay);
+  const currentSettlement = view.session && settlementDate(view.session);
+
+  useEffect(() => {
+    if (focusAfterNavigation) {
+      viewFocus.current?.focus();
+      setFocusAfterNavigation(false);
+    }
+  }, [focusAfterNavigation]);
+
+  const rows = preferences.map(preference => {
+    const { ticker } = preference, instrument = view.catalog.get(ticker);
+    const trade = view.quotes?.[ticker];
+    const actual = evaluate(preference, instrument, currentTrade(trade, view.session ?? "", view.now), currentSettlement);
+    const historical = evaluate(preference, instrument, view.history?.[ticker], view.comparisonSettlement);
+    return { ticker, actual, historical };
+  }).sort((a, b) => (a.actual.maturity ?? "9999").localeCompare(b.actual.maturity ?? "9999") || a.ticker.localeCompare(b.ticker));
+  const points = (column: "actual" | "historical"): Point[] => rows.flatMap(row => {
+    const { tem, days } = row[column];
+    return tem === undefined || days === undefined ? [] : [{ ticker: row.ticker, tem, days }];
+  });
+  const actual = points("actual"), historical = points("historical");
+  const active = rows.find(row => row.ticker === selected) ?? rows[0];
+  const invalidDate = view.comparison && !view.comparisonSettlement;
+  const paired = rows.filter(row => row.actual.tem !== undefined && row.historical.tem !== undefined).length;
+
+  function selectPoint(ticker: string) {
+    setSelected(ticker);
+    document.querySelector(`.ct-curve-table [data-ticker="${ticker}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  return <div className="ct-curve">
+    {storageIssue && <p role="alert">{storageIssue}</p>}
+    {configuring ? <Configuration catalog={view.catalog} items={preferences}
+      onBack={() => { setConfiguring(false); setFocusAfterNavigation(true); }} /> : <>
+      <div className="ct-curve-heading">
+        <div>
+          <h2 ref={viewFocus} tabIndex={-1}>Curva y tabla</h2>
+          <p className="ct-curve-muted">Letras y bonos capitalizables en pesos · TEM bruta · T+1</p>
+        </div>
+        <button type="button" disabled={!items} onClick={() => setConfiguring(true)}>Configurar instrumentos</button>
+      </div>
+      <div className="ct-curve-controls">
+        <div><strong>Rueda actual</strong><span>{formatDate(view.session)} · Liquida {formatDate(currentSettlement)} · Último operado</span></div>
+        <label>Rueda histórica
+          <input type="date" aria-label="Rueda histórica" min={calendarStart} max={view.comparisonLimit} value={view.comparison ?? ""}
+            onChange={event => setRequestedDay(event.target.value || undefined)} />
+          <span>Liquida {formatDate(view.comparisonSettlement)} · Cierre diario Matriz</span>
+        </label>
+        {view.canRefreshHistory && <button type="button" disabled={view.loadingHistory} onClick={view.refreshHistory}>Actualizar cierre</button>}
+      </div>
+      {view.loading && <p role="status">Esperando el catálogo de Matriz…</p>}
+      {view.issue && <p role="status">{view.issue}</p>}
+      {!currentSettlement && <p role="status">El calendario BYMA disponible cubre 2026. Liquidación actual sin confirmar.</p>}
+      {invalidDate && <p role="status">Elegí una rueda anterior con liquidación T+1 confirmada en el calendario BYMA.</p>}
+      {view.loadingHistory && <p role="status">Consultando cierres de la rueda histórica…</p>}
+      {view.historicalIssue && <p role="status">{view.historicalIssue}</p>}
+      {items && !rows.length && <p className="ct-curve-empty">Incluí instrumentos para calcular su TEM.</p>}
+      {!!rows.length && <>
+        <p className="ct-curve-coverage">Cobertura TEM · Actual {actual.length}/{rows.length} · Histórica {historical.length}/{rows.length} · Comparables {paired}/{rows.length}</p>
+        <div className="ct-curve-grid">
+          <section className="ct-curve-card" aria-label="Curva de rendimientos">
+            <h3>Curva de rendimientos</h3>
+            <CurveChart current={actual} historical={historical} selected={active.ticker} onSelect={selectPoint} />
+          </section>
+          <section className="ct-curve-card" aria-label="Tabla de rendimientos">
+            <h3>Comparación por especie</h3>
+            <div className="ct-curve-table">
+              <table>
+                <thead><tr><th scope="col">Ticker</th><th scope="col">TEM actual</th><th scope="col">TEM histórica</th><th scope="col">Δ pb</th></tr></thead>
+                <tbody>{rows.map(row => {
+                  const delta = row.actual.tem !== undefined && row.historical.tem !== undefined
+                    ? (row.actual.tem - row.historical.tem) * 100 : undefined;
+                  return <tr key={row.ticker} data-ticker={row.ticker} data-selected={row.ticker === active.ticker} onClick={() => setSelected(row.ticker)}>
+                    <th scope="row"><button type="button" aria-pressed={row.ticker === active.ticker}>{row.ticker}</button></th>
+                    <td title={row.actual.issues.join(" · ") || undefined}>{percentage(row.actual.tem)}</td>
+                    <td title={row.historical.issues.join(" · ") || undefined}>{percentage(row.historical.tem)}</td>
+                    <td>{delta === undefined || !Number.isFinite(delta) ? "—" : basisPoints.format(delta)}</td>
+                  </tr>;
+                })}</tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+        <section className="ct-curve-card ct-curve-detail" aria-label="Detalle de la especie">
+          <h3>{active.ticker} <small>Vencimiento {formatDate(active.actual.maturity)}</small></h3>
+          <div>
+            <section aria-label="Detalle actual">
+              <h4>Actual</h4>{readings(active.actual, "Último operado")}
+              {active.actual.issues.length > 0 && <p>{active.actual.issues.join(" · ")}</p>}
+            </section>
+            <section aria-label="Detalle histórico">
+              <h4>Histórica</h4>{readings(active.historical, "Cierre diario Matriz")}
+              {active.historical.issues.length > 0 && <p>{active.historical.issues.join(" · ")}</p>}
+            </section>
+          </div>
+        </section>
+      </>}
+    </>}
+  </div>;
+}

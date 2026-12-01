@@ -1,0 +1,52 @@
+export const dayMilliseconds = 86_400_000;
+
+const marketDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit",
+});
+export const calendarStart = "2026-01-01";
+export const calendarEnd = "2026-12-31";
+// BYMA calendario bursátil 2026. Las jornadas de la segunda lista sí tienen rueda.
+const closed = new Set([
+  "2026-01-01", "2026-02-16", "2026-02-17", "2026-03-24", "2026-04-02", "2026-04-03",
+  "2026-05-01", "2026-05-25", "2026-06-15", "2026-07-09", "2026-08-17", "2026-10-12",
+  "2026-11-09", "2026-11-10", "2026-11-23", "2026-12-08", "2026-12-25", "2026-12-31",
+]);
+const withoutSettlement = new Set(["2026-03-23", "2026-07-10", "2026-11-06", "2026-12-07", "2026-12-24"]);
+
+export function marketDay(at: number) {
+  return marketDate.format(at);
+}
+
+export function validDate(date: unknown): date is string {
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const time = Date.parse(date);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === date;
+}
+
+function covered(date: string) {
+  return validDate(date) && date >= calendarStart && date <= calendarEnd;
+}
+
+function shift(date: string, days: number) {
+  return new Date(Date.parse(date) + days * dayMilliseconds).toISOString().slice(0, 10);
+}
+
+export function tradingDay(date: string) {
+  if (!covered(date) || closed.has(date)) return false;
+  const weekday = new Date(date).getUTCDay();
+  return weekday > 0 && weekday < 6;
+}
+
+export function previousSession(date: string): string | undefined {
+  if (!covered(date)) return;
+  for (let day = shift(date, -1); covered(day); day = shift(day, -1)) {
+    if (tradingDay(day)) return day;
+  }
+}
+
+export function settlementDate(date: string): string | undefined {
+  if (!tradingDay(date)) return;
+  for (let day = shift(date, 1); covered(day); day = shift(day, 1)) {
+    if (tradingDay(day) && !withoutSettlement.has(day)) return day;
+  }
+}

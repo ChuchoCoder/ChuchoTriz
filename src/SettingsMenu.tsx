@@ -13,6 +13,7 @@ const routeParameter = "chuchotriz";
 const toolPaths = {
   menu: "menu",
   ratios: "ratios",
+  capitalizables: "curva",
   simulator: "simulador",
   executions: "operaciones",
   presets: "configuracion",

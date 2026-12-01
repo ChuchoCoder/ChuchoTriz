@@ -1,0 +1,86 @@
+import { dayMilliseconds, marketDay, validDate } from "./calendar";
+
+export const rescueBases = [1, 100, 1000] as const;
+export type RescueBasis = typeof rescueBases[number];
+
+export interface Instrument {
+  ticker: string;
+  id: string;
+  maturity?: string;
+  priceFactor?: number;
+}
+export interface Preference {
+  ticker: string;
+  maturity?: string;
+  rescue?: number;
+  rescueBasis: RescueBasis;
+}
+export interface Price {
+  value?: number;
+  at?: number;
+  issue?: string;
+}
+
+export const positive = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value > 0;
+
+export function normalizeTicker(text: string) { return text.trim().toUpperCase(); }
+export function isTicker(text: string) { return /^[A-Z][A-Z0-9]{1,15}$/.test(text); }
+export function usualCapitalizableTicker(ticker: string) {
+  return /^[ST](?:0[1-9]|[12][0-9]|3[01])[EFMARJLOSGNDVY][0-9]$/.test(ticker);
+}
+
+export function readPreference(raw: unknown, ticker: string): Preference | undefined {
+  if (!raw || typeof raw !== "object") return;
+  const value = raw as Partial<Preference>;
+  if (!isTicker(ticker) || value.ticker !== ticker || !rescueBases.includes(value.rescueBasis as RescueBasis)) return;
+  return { ticker, maturity: validDate(value.maturity) ? value.maturity : undefined,
+    rescue: positive(value.rescue) ? value.rescue : undefined, rescueBasis: value.rescueBasis! };
+}
+
+export function currentTrade(quote: Price | undefined, session: string, now: number): Price | undefined {
+  if (!quote || quote.issue) return quote;
+  if (quote.at !== undefined && Number.isFinite(quote.at) && quote.at > 0 && quote.at <= now && marketDay(quote.at) === session) return quote;
+}
+
+export function evaluate(preference: Preference, instrument: Instrument | undefined, quote: Price | undefined, settlement: string | undefined) {
+  const maturity = preference.maturity ?? instrument?.maturity;
+  const days = maturity && settlement ? (Date.parse(maturity) - Date.parse(settlement)) / dayMilliseconds : undefined;
+  // Matriz's PriceConvertionFactor converts the raw price to pesos per nominal.
+  const rawPrice = positive(quote?.value) ? quote.value : undefined;
+  const normalized = rawPrice !== undefined && positive(instrument?.priceFactor) ? rawPrice * instrument.priceFactor * 100 : undefined;
+  const price = positive(normalized) ? normalized : undefined;
+  const rescue = positive(preference.rescue) && rescueBases.includes(preference.rescueBasis)
+    ? (preference.rescue / preference.rescueBasis) * 100 : undefined;
+  const issues: string[] = [];
+  if (!maturity) issues.push("Falta vencimiento");
+  if (!positive(rescue)) issues.push("Falta rescate válido en ARS");
+  if (!settlement) issues.push("Liquidación T+1 sin confirmar");
+  if (days !== undefined && days <= 0) issues.push("Vence en o antes de liquidar");
+  if (!instrument) issues.push("Sin especie T+1 en el catálogo");
+  else if (!positive(instrument.priceFactor) || (rawPrice !== undefined && price === undefined)) issues.push("Unidad del precio sin confirmar");
+  if (instrument && rawPrice === undefined) issues.push(quote?.issue ?? "Sin precio");
+  const value = issues.length === 0 && positive(days) && positive(rescue) && positive(price)
+    ? Math.expm1((Math.log(rescue) - Math.log(price)) * (30 / days)) * 100 : undefined;
+  if (value !== undefined && !Number.isFinite(value)) issues.push("TEM fuera de rango");
+  return { maturity, days, price, rawPrice, at: quote?.at, issues, tem: Number.isFinite(value) ? value : undefined };
+}
+
+export type Evaluation = ReturnType<typeof evaluate>;
+export interface Point { ticker: string; days: number; tem: number }
+
+export function logFit(points: Point[]) {
+  if (new Set(points.map(point => point.days)).size < 2) return [];
+  const minimum = Math.min(...points.map(point => point.days));
+  const maximum = Math.max(...points.map(point => point.days));
+  const logDays = points.map(point => Math.log(point.days));
+  const meanX = logDays.reduce((sum, value) => sum + value / points.length, 0);
+  const meanY = points.reduce((sum, point) => sum + point.tem / points.length, 0);
+  const slope = points.reduce((sum, point, index) => sum + (logDays[index] - meanX) * (point.tem - meanY), 0)
+    / logDays.reduce((sum, value) => sum + (value - meanX) ** 2, 0);
+  const fit = Array.from({ length: 33 }, (_, index) => {
+    const days = minimum + (maximum - minimum) * index / 32;
+    return { days, tem: meanY + slope * (Math.log(days) - meanX) };
+  });
+  return fit.every(point => Number.isFinite(point.tem)) ? fit : [];
+}
