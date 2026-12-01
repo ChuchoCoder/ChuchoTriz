@@ -182,6 +182,48 @@ test('shares a wider widget history while retaining the seven-day range for row 
   ]);
 });
 
+test('reads only the closed gap, shares the request and retains the widget history cache', async () => {
+  const from = Date.parse('2026-12-01T18:05:00Z'), to = from + 300000;
+  const f = fixture(class extends Date { static now() { return to + 60000; } });
+  const calls = [];
+  f.ms.seriesStore = { async getIntradaySeries(...args) {
+    calls.push(args);
+    // Simulate a provider that also returns prices outside the requested range.
+    return { series: [from - 60000, from, from + 60000, to].map(at => ({ date: new Date(at).toISOString(), close: 120 })) };
+  } };
+  const ids = ['a', 'b'];
+  const initial = await f.request('ratioIntradayHistory', { ids, widget: true });
+  const [gap, shared] = await Promise.all([
+    f.request('ratioIntradayHistory', { ids, gap: { from, to } }),
+    f.request('ratioIntradayHistory', { ids, gap: { from, to } }),
+  ]);
+  assert.deepEqual(gap.result, shared.result);
+  assert.deepEqual(gap.result.series.a.points.map(point => point.at), [from, from + 60000]);
+  assert.deepEqual(gap.result.series.b, gap.result.series.a);
+  assert.deepEqual(calls.slice(2), ids.map(id => [id, from / 1000, to / 1000 - 1, '1']));
+  const cached = await f.request('ratioIntradayHistory', { ids, widget: true });
+  assert.deepEqual(cached.result, initial.result);
+  for (const invalid of [null, { from, to: from }, { from, to: to + 86400000 }, { from: from - 86400000, to }]) {
+    assert.match((await f.request('ratioIntradayHistory', { ids, gap: invalid })).error, /Intervalo intradiario inválido/);
+  }
+  assert.equal(calls.length, 4);
+});
+
+test('shares the whole-session fallback for separate gaps when Matriz lacks the range API', async () => {
+  const first = Date.parse('2026-12-01T18:05:00Z'), second = first + 600000;
+  const f = fixture(class extends Date { static now() { return second + 600000; } });
+  const calls = [];
+  f.ms.seriesStore = { async getIntradayTodaySeries(id) {
+    calls.push(id);
+    return { series: [first, second].map(at => ({ date: new Date(at).toISOString(), close: 120 })) };
+  } };
+  const firstGap = await f.request('ratioIntradayHistory', { ids: ['a', 'b'], gap: { from: first, to: first + 300000 } });
+  const secondGap = await f.request('ratioIntradayHistory', { ids: ['a', 'b'], gap: { from: second, to: second + 300000 } });
+  assert.deepEqual(firstGap.result.series.a.points, [{ at: first, value: 120 }]);
+  assert.deepEqual(secondGap.result.series.b.points, [{ at: second, value: 120 }]);
+  assert.deepEqual(calls, ['a', 'b']);
+});
+
 test('stores an independent catalog reference and its price factor on an existing dollar widget', async () => {
   const f = fixture();
   const { config } = (await f.request('dollarAdd', await f.args())).result.dollarWidgets[0];
