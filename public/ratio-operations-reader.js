@@ -200,7 +200,7 @@
   async function curveHistory(c, params, op, selected) {
     const { from, to } = params, market = dailyMarket(c);
     check(Number.isSafeInteger(from) && Number.isSafeInteger(to) && from % DAY === 0 && to % DAY === 0 &&
-      from >= Date.UTC(2026, 0, 1) && to < market.today && to >= from && to - from <= 13 * DAY,
+      from >= Date.UTC(2026, 0, 1) && to < market.today && to >= from && to - from < 366 * DAY,
       "Período histórico inválido.");
     const entries = await Promise.all(selected.map(async ({ instrument }) => {
       const response = await readDailySeries(market, instrument.id, from, to, params.refresh === true, op, true);

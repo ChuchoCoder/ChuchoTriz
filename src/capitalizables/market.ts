@@ -8,7 +8,15 @@ type Prices = Record<string, Price>;
 type Market = { contextId: string; catalog: Instrument[]; quotes: Prices; at: number };
 type History = { key: string; series: DailyHistory; issue?: string };
 
-export function useCapitalizableMarket(preferences: Preference[], requestedDay: string | undefined, mode: ComparisonMode) {
+function sameCatalog(previous: Instrument[], next: Instrument[]) {
+  return previous.length === next.length && previous.every((item, index) => {
+    const candidate = next[index];
+    return item.ticker === candidate.ticker && item.id === candidate.id && item.maturity === candidate.maturity &&
+      item.priceFactor === candidate.priceFactor;
+  });
+}
+
+export function useCapitalizableMarket(preferences: Preference[], requestedDay: string | undefined, mode: ComparisonMode, comparing: boolean) {
   const [visible, setVisible] = useState(() => !document.hidden);
   const [market, setMarket] = useState<Market>();
   const [issue, setIssue] = useState("");
@@ -47,7 +55,9 @@ export function useCapitalizableMarket(preferences: Preference[], requestedDay: 
           signal: controller.signal, canDispatch: () => !document.hidden,
         });
         if (controller.signal.aborted) return;
-        setMarket({ ...snapshot, at: Date.now() });
+        setMarket(previous => ({ ...snapshot, at: Date.now(),
+          catalog: previous?.contextId === snapshot.contextId && sameCatalog(previous.catalog, snapshot.catalog) ? previous.catalog : snapshot.catalog,
+        }));
         setIssue("");
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -64,24 +74,24 @@ export function useCapitalizableMarket(preferences: Preference[], requestedDay: 
   const now = market?.at ?? Date.now();
   const today = marketDay(now);
   const dates = useMemo(() => comparisonDates(today, mode, requestedDay), [today, mode, requestedDay]);
-  const { comparison, period } = dates;
-  const from = period?.from;
+  const period = comparing ? dates.period : undefined;
+  const from = period?.from, to = period?.end;
   const contextId = market?.contextId;
   const catalog = useMemo(() => new Map(market?.catalog.map(item => [item.ticker, item])), [market?.catalog]);
   const historySelection = JSON.stringify(preferences.flatMap(({ ticker }) => {
     const instrument = catalog.get(ticker);
     return instrument ? [instrument] : [];
   }));
-  const requestKey = JSON.stringify([contextId, from, comparison, historySelection]);
+  const requestKey = JSON.stringify([contextId, from, to, historySelection]);
   const refresh = refreshRequest?.key === requestKey ? refreshRequest.version : 0;
   const historyKey = JSON.stringify([requestKey, refresh]);
 
   useEffect(() => {
     const client = reader.current;
-    if (!visible || !client || !contextId || !from || !comparison || historySelection === "[]") return;
+    if (!visible || !client || !contextId || !from || !to || historySelection === "[]") return;
     const items: Instrument[] = JSON.parse(historySelection);
     const controller = new AbortController();
-    const bounds = { from: Date.parse(from), to: Date.parse(comparison) };
+    const bounds = { from: Date.parse(from), to: Date.parse(to) };
     const forceRefresh = refresh > appliedRefresh.current;
     void (async () => {
       try {
@@ -103,11 +113,11 @@ export function useCapitalizableMarket(preferences: Preference[], requestedDay: 
       }
     })();
     return () => controller.abort();
-  }, [comparison, contextId, from, historyKey, historySelection, refresh, visible]);
+  }, [contextId, from, historyKey, historySelection, refresh, to, visible]);
 
   const sameHistory = history?.key === historyKey;
   return {
-    now, ...dates, catalog, quotes: market?.quotes,
+    now, ...dates, period, catalog, quotes: market?.quotes,
     history: sameHistory ? history.series : undefined,
     historicalIssue: sameHistory ? history.issue : undefined,
     refreshHistory: () => setRefreshRequest(previous => ({ key: requestKey, version: (previous?.version ?? 0) + 1 })),

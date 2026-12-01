@@ -50,22 +50,25 @@ export function previousSession(date: string): string | undefined {
 export function comparisonDates(today: string, mode: ComparisonMode, requestedDay?: string) {
   const session = tradingDay(today) ? today : previousSession(today);
   const cutoff = mode === "average" ? today : session ?? today;
-  const comparison = requestedDay ?? previousSession(cutoff);
-  const period = comparison && comparison < cutoff ? comparisonWindow(comparison, mode) : undefined;
+  const lastSession = previousSession(cutoff);
+  const defaultStart = lastSession && shift(lastSession, -(averageDays - 1));
+  const comparison = requestedDay ?? (mode === "average"
+    ? defaultStart && (defaultStart < calendarStart ? calendarStart : defaultStart)
+    : lastSession);
+  const end = mode === "average" ? lastSession : comparison;
+  const period = comparison && end && end < cutoff ? comparisonWindow(comparison, end) : undefined;
   const latest = shift(cutoff, -1);
-  const comparisonMinimum = mode === "average" ? shift(calendarStart, averageDays - 1) : calendarStart;
-  return { session, comparison, period, comparisonMinimum, comparisonLimit: latest < calendarEnd ? latest : calendarEnd };
+  const comparisonLimit = mode === "average" ? lastSession : latest < calendarEnd ? latest : calendarEnd;
+  return { session, comparison, period, comparisonLimit };
 }
 
-export function comparisonWindow(end: string, mode: ComparisonMode) {
-  if (!covered(end)) return;
-  const from = shift(end, mode === "average" ? -(averageDays - 1) : 0);
-  if (!covered(from)) return;
+export function comparisonWindow(from: string, end: string) {
+  if (!covered(from) || !covered(end) || end < from) return;
   const sessions: HistoricalSession[] = [];
   for (let date = from; date <= end; date = shift(date, 1)) {
     if (tradingDay(date)) sessions.push({ day: Date.parse(date), settlement: settlementDate(date) });
   }
-  if (sessions.some(session => session.settlement)) return { from, sessions };
+  if (sessions.some(session => session.settlement)) return { from, end, sessions, days: (Date.parse(end) - Date.parse(from)) / dayMilliseconds + 1 };
 }
 
 export function settlementDate(date: string): string | undefined {

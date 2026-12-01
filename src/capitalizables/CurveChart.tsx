@@ -34,7 +34,7 @@ function tickerLabels(current: Point[], historical: Point[], selected: string, w
 }
 
 export default function CurveChart({ current, historical, comparisonName, selected, onSelect }: {
-  current: Point[]; historical: Point[]; comparisonName: string; selected: string; onSelect: (ticker: string) => void;
+  current: Point[]; historical: Point[]; comparisonName?: string; selected: string; onSelect: (ticker: string) => void;
 }) {
   const id = useId();
   const plot = useRef<HTMLDivElement>(null);
@@ -52,7 +52,7 @@ export default function CurveChart({ current, historical, comparisonName, select
   }, [hasPoints]);
   const data = [
     { name: "Actual", style: "actual", points: current, fit: logFit(current) },
-    { name: comparisonName, style: "historical", points: historical, fit: logFit(historical) },
+    ...(comparisonName ? [{ name: comparisonName, style: "historical", points: historical, fit: logFit(historical) }] : []),
   ];
   const all = data.flatMap(series => [...series.points, ...series.fit]);
   if (!all.length) return <p className="ct-curve-empty">La curva aparecerá cuando haya TEM calculadas.</p>;
@@ -113,7 +113,7 @@ export default function CurveChart({ current, historical, comparisonName, select
     </div>
     <figcaption>
       <span className="ct-curve-key ct-curve-actual">● Actual</span>
-      <span className="ct-curve-key ct-curve-historical">◆ {comparisonName}</span>
+      {comparisonName && <span className="ct-curve-key ct-curve-historical">◆ {comparisonName}</span>}
       <span>Líneas · ajuste logarítmico</span>
     </figcaption>
   </figure>;

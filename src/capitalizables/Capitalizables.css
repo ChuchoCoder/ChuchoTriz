@@ -63,6 +63,7 @@
 .ct-curve-heading { justify-content: space-between; padding-bottom: 6px; border-bottom: 1px solid var(--curve-gridline); }
 .ct-curve-controls { margin: 6px 0; }
 .ct-curve-controls > div, .ct-curve-controls label { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; font-weight: 600; }
+.ct-curve-compare input { min-height: 0; margin: 0; padding: 0; accent-color: var(--curve-current); }
 .ct-curve-controls span { font-weight: 400; color: var(--curve-muted); }
 .ct-curve .ct-curve-coverage, .ct-curve [role="status"], .ct-curve [role="alert"] { margin: 6px 0; }
 .ct-curve [role="alert"] { color: var(--curve-error); }

@@ -369,11 +369,15 @@ test('capitalizables read exactly one daily close for the T+1 security and omit 
   assert.deepEqual(range.result.T15E7.points, [{ day: Date.parse('2026-11-27'), value: 96 }, { day, value: 101 }]);
   assert.deepEqual(range.result.S29E7.points, [{ day: Date.parse('2026-11-27'), value: 96 }]);
   assert.deepEqual(calls.slice(3), securities.map(s => [s.id, from / 1000, day / 1000 + 86399]));
-  assert.match((await f.request('curveHistory', { from: from - 86400000, to: day, contextId, instruments })).error, /Período histórico inválido/);
-  assert.equal(calls.length, 6, 'rejects a window over fourteen calendar days without hitting the series store');
+  const longerFrom = Date.parse('2026-11-10');
+  const longer = await f.request('curveHistory', { from: longerFrom, to: day, contextId, instruments });
+  assert.deepEqual(longer.result.T15E7.points, range.result.T15E7.points);
+  assert.deepEqual(calls.slice(6), securities.map(s => [s.id, longerFrom / 1000, day / 1000 + 86399]));
+  assert.match((await f.request('curveHistory', { from: day + 86400000, to: day, contextId, instruments })).error, /Período histórico inválido/);
+  assert.equal(calls.length, 9, 'rejects an inverted period without hitting the series store');
   securities[0].id = 'relisted';
   assert.match((await request()).error, /Cambió el catálogo/);
-  assert.equal(calls.length, 6, 'a relisted ticker cannot fetch under an old identity');
+  assert.equal(calls.length, 9, 'a relisted ticker cannot fetch under an old identity');
   f.ms.profileStore.activeAccount = 'changed';
   assert.match((await request()).error, /Cambió/);
 });

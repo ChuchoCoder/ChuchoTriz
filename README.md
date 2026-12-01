@@ -75,9 +75,10 @@ En Matriz, abrí **Curva y tabla** desde el menú de ChuchoTriz. En
 quitarlos o incluir otros capitalizables en pesos. Para un instrumento nuevo,
 Matriz aporta el vencimiento cuando está disponible. Podés ajustarlo y cargar
 el rescate.
-La curva compara TEM bruta T+1 con una rueda o con el promedio de los 14 días
-corridos que terminan en la fecha elegida. Para el promedio, se calcula cada
-TEM con el cierre y la liquidación de su rueda y se indica cuántas aportaron.
+La comparación abre habilitada con el promedio de los últimos 14 días corridos.
+Podés cambiar la fecha **Desde** para promediar hasta la última rueda cerrada,
+elegir una rueda histórica o destildar **Comparar** para ver solo la actual.
+Cada TEM histórica usa el cierre y la liquidación de su rueda.
 La tabla conserva cada especie incluida y detalla los datos que falten.
 El histórico usa el campo de cierre de la barra diaria de Matriz para la
 especie a 24 h. La hora se muestra cuando el origen informa el momento
