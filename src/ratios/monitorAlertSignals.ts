@@ -1,3 +1,4 @@
+import { marketDay } from "./dailyRatioHistory";
 import { referencePrice } from "./model";
 import type { TradingDepthLevel } from "./trading";
 
@@ -7,7 +8,6 @@ const minimumSamples = 12;
 const bookMaxAge = 90_000;
 const referenceMaxAge = 5 * 60_000;
 const minimumJump = 8; // Baseline floor in basis points.
-const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
 const basisPoints = (value: number) => Math.log(value) * 10_000;
 const positive = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
 
@@ -115,7 +115,7 @@ export class MonitorAlertSignals {
   private state = new Map<AlertPair, Calibration>();
   private byInstrument = new Map<string, AlertPair[]>();
   private quotes = new Map<string, TimedQuote>();
-  private day?: string;
+  private day?: number;
   private at = 0;
 
   constructor(pairs: AlertPair[]) {
@@ -146,7 +146,7 @@ export class MonitorAlertSignals {
   update(at: number, updates: AlertQuote[]) {
     const alerts: RatioAlert[] = [];
     if (!Number.isSafeInteger(at) || at < this.at || at <= 0 || !Array.isArray(updates) || updates.length > 300) return { alerts };
-    const day = marketDate.format(at), changedDay = this.day !== day;
+    const day = marketDay(at), changedDay = this.day !== day;
     if (changedDay) { this.state.clear(); this.quotes.clear(); this.day = day; }
     this.at = at;
     const affected = new Set<AlertPair>();
@@ -168,7 +168,7 @@ export class MonitorAlertSignals {
       if (!freshBook(a, at) || !freshBook(b, at)) continue;
       const c = pair.c ? this.quotes.get(pair.c) : undefined;
       const reference = referencePrice(c?.last, pair.factor);
-      if (pair.c && (!reference || !positive(c?.tradedAt) || c.tradedAt > at || marketDate.format(c.tradedAt) !== day ||
+      if (pair.c && (!reference || !positive(c?.tradedAt) || c.tradedAt > at || marketDay(c.tradedAt) !== day ||
         pair.c !== "rx_DDF_DLR_SPOT" && at - c.tradedAt > referenceMaxAge)) continue;
       const buy = basisPoints(a.ask.price) - basisPoints(b.bid.price) - basisPoints(reference ?? 1);
       const sell = basisPoints(a.bid.price) - basisPoints(b.ask.price) - basisPoints(reference ?? 1);

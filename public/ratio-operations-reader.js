@@ -136,7 +136,7 @@
   }
   async function ratioDailyHistory(c, params, op) {
     const { ids, from, to } = params;
-    if (!Array.isArray(ids) || ids.length < 2 || ids.length > 3 || !ids.every(id => text(id)) || new Set(ids).size !== ids.length) {
+    if (!Array.isArray(ids) || !ids.length || ids.length > 3 || !ids.every(id => text(id)) || new Set(ids).size !== ids.length) {
       throw new ReadError("Instrumentos de Ratios inválidos.");
     }
     const market = dailyMarket(c);
