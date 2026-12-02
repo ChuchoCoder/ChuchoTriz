@@ -192,6 +192,7 @@
   "src/ratios/RatioHistory.css",
   "src/ratios/dailyRatioHistory.ts",
   "src/ratios/useMonitorCloseBands.ts",
+  "src/ratios/useMonitorCloseBands.test.tsx",
   "src/ratios/dailyRatioHistory.test.ts",
   "src/ratios/IntradayChart.tsx",
   "src/ratios/IntradayChart.css",

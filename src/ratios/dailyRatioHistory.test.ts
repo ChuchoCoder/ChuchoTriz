@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { plotGeometry } from "./RatioHistory";
-import { currentDailyPoint, dailyRatioPoints, dayMilliseconds, historicalBands, latestCloseBand, marketDay, monthRange, ratioDeviation, type DailyPoint } from "./dailyRatioHistory";
+import { currentDailyPoint, dailyRatioPoints, dayMilliseconds, formatRatioDeviation, historicalBands, latestCloseBand, marketDay, monthRange, ratioDeviation, type DailyPoint } from "./dailyRatioHistory";
 import type { RatioInstrument, RatioPair } from "./model";
 
 const date = (day: number) => Date.UTC(2026, 0, day);
@@ -92,6 +92,14 @@ describe("histórico diario de Ratios", () => {
     expect(ratioDeviation(96, band)).toBeUndefined();
     expect(ratioDeviation(undefined, band)).toBeUndefined();
     expect(ratioDeviation(109, { ...band, sigma: 0 })).toBeUndefined();
+  });
+
+  it("muestra si el ratio cruzó el umbral aunque la diferencia sea menor a un millonésimo", () => {
+    expect(formatRatioDeviation(2.0000001)).toBe("+2,0000001σ");
+    expect(formatRatioDeviation(-1.0000001)).toBe("-1,0000001σ");
+    expect(formatRatioDeviation(-1.9999999)).toBe("-1,9999999σ");
+    expect(formatRatioDeviation(2)).toBe("+2,00σ");
+    expect(formatRatioDeviation(2.1234567)).toBe("+2,123457σ");
   });
 
   it("traza un segmento donde un único punto visible llega a tener bandas móviles", () => {

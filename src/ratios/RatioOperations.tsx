@@ -12,7 +12,7 @@ import { formatOptionInput } from "../optionsSimulator/format";
 import { OptionQuoteValue } from "../optionsSimulator/OptionQuoteValue";
 import { numeric } from "../optionsSimulator/model";
 import { useRatioMarket } from "./tradingMarket";
-import { marketDay, movingCloseCount, ratioDeviation } from "./dailyRatioHistory";
+import { formatRatioDeviation, marketDay, movingCloseCount, ratioDeviation } from "./dailyRatioHistory";
 import { useMonitorCloseBands } from "./useMonitorCloseBands";
 import { readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
 import { applyDefaultWatch, bestBookPrice, closeOperation, closeOperationByQuantity, closeOperationIndependently, needsCloseReference, partialCloseQuantities, validateIndependentClose, closedQuantity, correctOperation, counterpart, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, invertWatchPair, isMonitorOnly, isRateInstrument, resolveDefaultWatch,
@@ -138,7 +138,6 @@ const operationQuoteTime = (o: RatioOperation, quotes: Record<string, TradingQuo
 };
 const operationStatus = (o: RatioOperation) => isClosed(o) ? "Cerrada" : o.legs.some(l => l.exits.length) ? "Parcial" : "Abierta";
 const dailyLabel = (n: number) => n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" }) + "%";
-const deviationFormat = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 6, signDisplay: "always" });
 
 export default function RatioOperations({ active }: { active: boolean }) {
   const [session, setSession] = useState<{ scope: string; book: TradingBook; error?: string }>();
@@ -211,12 +210,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const monitorPreferences = useGridColumns(ready ? scope : undefined, "monitor", monitorColumns);
   const operationPreferences = useGridColumns(ready ? scope : undefined, "operations", operationColumns);
   const showMonitor = monitorPreferences.has, showOperation = operationPreferences.has;
-  const showCloseBands = ready && view === "monitor" && market.context?.connected && showMonitor("ratio");
-  const today = showCloseBands ? marketDay(Date.now()) : 0;
-  const closeBands = useMonitorCloseBands(showCloseBands ? marketContextId : undefined, today,
-    showCloseBands ? watch.flatMap(p => p.c && p.c.priceFactor === undefined ? [] : [{
-      id: p.id, a: p.a.id, b: p.b.id, c: p.c?.id, priceFactor: p.c?.priceFactor, reverse: monitorChartPair(p) !== p,
-    }]) : [], market.readHistory);
+  const monitorRatios = ready && view === "monitor" && market.context?.connected && showMonitor("ratio");
+  const today = monitorRatios ? marketDay(Date.now()) : 0;
   const tradedDays = new Map<number, number>();
   const tradedToday = (tradedAt?: number) => {
     if (tradedAt === undefined) return false;
@@ -224,6 +219,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
     tradedDays.set(tradedAt, day);
     return day === today;
   };
+  const showCloseBands = monitorRatios && Object.values(quotes).some(quote => tradedToday(quote.tradedAt));
+  const closeBands = useMonitorCloseBands(showCloseBands ? marketContextId : undefined, today,
+    showCloseBands ? watch.flatMap(p => p.c && p.c.priceFactor === undefined ? [] : [{
+      id: p.id, a: p.a.id, b: p.b.id, c: p.c?.id, priceFactor: p.c?.priceFactor, reverse: monitorChartPair(p) !== p,
+    }]) : [], market.readHistory);
   const hasReference = book.watch.some(p => p.c);
   useEffect(() => {
     const dialog = removeDialog.current;
@@ -768,7 +768,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
         const band = closeBands.get(p.id);
         const deviation = band && tradedToday(a?.tradedAt) && tradedToday(b?.tradedAt) &&
           (!p.c || tradedToday(c?.tradedAt)) ? ratioDeviation(result.ratio, band) : undefined;
-        const deviationLabel = deviation && `${deviationFormat.format(deviation.z)}σ · ${movingCloseCount} cierres coincidentes`;
+        const deviationLabel = deviation && `${formatRatioDeviation(deviation.z)} · ${movingCloseCount} cierres coincidentes`;
         const selectedHistory = historyPair === p;
         return <tr key={p.id} data-row-id={p.id} {...rowDrop("watch", p.id)} onClick={event => {
           if (!(event.target as Element).closest("button,input,select,a")) setHistoryPairId(p.id);
@@ -778,7 +778,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
           {showMonitor("c") && hasReference && <td title={p.c ? `${p.c.symbol} · ${reference} · ${tradeLabel(c?.tradedAt)}` : undefined}>{p.c ? <OptionQuoteValue key={p.c.id} value={c?.issue ? undefined : c?.last} formatValue={numberLabel} /> : "—"}</td>}
           {showMonitor("ratio") && <td className="ro-ratio" title={result.issue || (p.c ? `((${formula}) ÷ ${reference} − 1) × 100. Diferencia absoluta |${formula} − ${reference}| entre paréntesis.` : undefined)}>
             <span className="ro-monitor-ratio-value">
-              <OptionQuoteValue key={pairKey(p)} value={result.ratio} formatValue={n => p.c ? ratioLabel(n, "percent", result.absoluteDifference, "auto") : pairRatioLabel(n, p.a, p.b)} />
+              <OptionQuoteValue key={pairKey(p)} value={result.ratio} formatValue={n => p.c ? ratioLabel(n, "percent", result.absoluteDifference).replace(/^\+/, "") : pairRatioLabel(n, p.a, p.b)} />
               {deviation && <span className="ro-deviation-chip" data-level={deviation.level} role="img" aria-label={deviationLabel} title={deviationLabel}>{deviation.arrow}{deviation.level}σ</span>}
             </span>
           </td>}

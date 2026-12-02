@@ -76,6 +76,14 @@ export function ratioDeviation(value: number | undefined, band: Deviation) {
   return { z, level: Math.abs(z) > 2 ? 2 : 1, arrow: z > 0 ? "↑" : "↓" };
 }
 
+const deviationFormat = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 6, signDisplay: "always" });
+const preciseDeviationFormat = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 20, signDisplay: "always" });
+export function formatRatioDeviation(z: number) {
+  const magnitude = Math.abs(z);
+  const nearThreshold = [1, 2].some(limit => Math.abs(magnitude - limit) < 0.000001);
+  return `${(nearThreshold ? preciseDeviationFormat : deviationFormat).format(z)}σ`;
+}
+
 export function historicalBands(points: DailyPoint[], { from, to }: DailyRange, mode: BandMode) {
   if (mode === "static") {
     const visible = points.filter(point => from <= point.day && point.day <= to);

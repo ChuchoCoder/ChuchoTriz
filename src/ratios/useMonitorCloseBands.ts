@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { dailyRatioPoints, dayMilliseconds, latestCloseBand, type DailyHistory, type Deviation, type HistoryPair, type ReadDailyHistory } from "./dailyRatioHistory";
 
 interface MonitorPair extends HistoryPair { id: string }
-interface Snapshot { key: string; recent: DailyHistory; older: DailyHistory }
+interface Snapshot { key: string; recent: DailyHistory; older: DailyHistory; recentReadAt: Map<string, number> }
 interface MonitorBands { key: string; selection: MonitorPair[]; bands: Map<string, Deviation> }
 
 const noBands = new Map<string, Deviation>();
+const recentCacheMs = 5 * 60_000;
+const retryDelayMs = 31_000; // The reader caches empty results and failures for 30 seconds.
 const pairIds = ({ a, b, c }: HistoryPair) => c === undefined ? [a, b] : [a, b, c];
 const hasSeries = (history: DailyHistory, id: string) => Object.hasOwn(history, id);
 
@@ -36,7 +38,12 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
     }
     const ids = [...byInstrument.keys()];
     let controller: AbortController | undefined;
-    function pause() { controller?.abort(); controller = undefined; }
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    function pause() {
+      controller?.abort();
+      controller = undefined;
+      clearTimeout(retryTimer);
+    }
 
     const start = () => {
       if (document.hidden || controller) return;
@@ -44,12 +51,14 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
       controller = run;
       const { signal } = run;
       const lastClose = today - dayMilliseconds;
-      let data = cache.current?.key === key ? cache.current : { key, recent: {}, older: {} };
+      const previous = cache.current?.key === key ? cache.current : undefined;
+      const keepWatched = (history: DailyHistory) => Object.fromEntries(ids.filter(id => hasSeries(history, id)).map(id => [id, history[id]]));
       // Keep only series still used by the Monitor, with one copy per instrument and range.
-      data = {
+      const data: Snapshot = {
         key,
-        recent: Object.fromEntries(ids.filter(id => hasSeries(data.recent, id)).map(id => [id, data.recent[id]])),
-        older: Object.fromEntries(ids.filter(id => hasSeries(data.older, id)).map(id => [id, data.older[id]])),
+        recent: keepWatched(previous?.recent ?? {}),
+        older: keepWatched(previous?.older ?? {}),
+        recentReadAt: new Map(ids.map(id => [id, previous?.recentReadAt.get(id) ?? 0])),
       };
       const bands = new Map<string, Deviation>();
       const updateBand = (pair: MonitorPair) => {
@@ -62,33 +71,42 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
         setResult({ key, selection, bands: new Map(bands) });
       };
       const load = async (wanted: string[], range: "recent" | "older") => {
-        // Empty series can become available after reactivation. Let the reader apply its short cache.
-        const missing = wanted.filter(id => !hasSeries(data[range], id) || !data[range][id].points.length);
+        // Recheck recent closes after a long pause, since Matriz may have since finalized a close.
+        const now = Date.now();
+        const missing = wanted.filter(id => !hasSeries(data[range], id) || !data[range][id].points.length ||
+          (range === "recent" && now - (data.recentReadAt.get(id) ?? 0) >= recentCacheMs));
+        let needsRetry = false;
         // The historical reader accepts at most three legs. Finish each batch before starting the next.
         for (let index = 0; index < missing.length && !signal.aborted; index += 3) {
           const batch = missing.slice(index, index + 3);
           try {
             const history = await read({ contextId, ids: batch, from: lastClose, to: lastClose, refresh: false,
               older: range === "older" ? true : undefined }, signal);
-            if (signal.aborted) return;
+            if (signal.aborted) return false;
             const fetched = batch.filter(id => hasSeries(history, id) && !history[id].issue);
+            needsRetry ||= fetched.length < batch.length || fetched.some(id => !history[id].points.length);
             if (fetched.length) {
-              data = { ...data, [range]: { ...data[range], ...Object.fromEntries(fetched.map(id => [id, history[id]])) } };
+              data[range] = { ...data[range], ...Object.fromEntries(fetched.map(id => [id, history[id]])) };
+              if (range === "recent") fetched.forEach(id => data.recentReadAt.set(id, Date.now()));
               new Set(fetched.flatMap(id => byInstrument.get(id) ?? [])).forEach(updateBand);
               publish();
             }
-          } catch { /* A failed batch can retry when the Monitor becomes visible again. */ }
+          } catch { needsRetry = true; }
         }
+        return needsRetry;
       };
-      const readSelection = async () => {
-        selection.forEach(updateBand);
-        publish();
-        await load(ids, "recent");
+      const readSelection = async (retry: boolean) => {
+        const retryRecent = await load(ids, "recent");
         if (signal.aborted) return;
         const sparse = selection.filter(pair => !bands.has(pair.id) && pairIds(pair).every(id => hasSeries(data.recent, id)));
-        await load([...new Set(sparse.flatMap(pairIds))], "older");
+        const retryOlder = await load([...new Set(sparse.flatMap(pairIds))], "older");
+        if (signal.aborted) return;
+        if (!retry && (retryRecent || retryOlder)) retryTimer = setTimeout(() => void readSelection(true), retryDelayMs);
+        else if (controller === run) controller = undefined;
       };
-      void readSelection().finally(() => { if (controller === run) controller = undefined; });
+      selection.forEach(updateBand);
+      publish();
+      void readSelection(false);
     };
     const syncVisibility = () => { if (document.hidden) pause(); else start(); };
     document.addEventListener("visibilitychange", syncVisibility);

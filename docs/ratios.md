@@ -405,6 +405,8 @@ el chip para ver el desvío con su signo. El Monitor mantiene esta referencia
 al cambiar el rango o el tipo de bandas del gráfico y busca cierres hasta un
 año atrás cuando hace falta. Si faltan cotizaciones de hoy o cierres suficientes,
 o el desvío estándar es cero, no muestra el chip.
+El Monitor vuelve a consultar los cierres al retomar la vista cuando la última
+lectura tiene al menos cinco minutos. Hace un reintento si falla o llega vacía.
 
 En **Ratios → Monitor**, hacé clic en la fila del par o pulsá **Histórico** con el teclado.
 El gráfico aparece a la derecha de la tabla o debajo si el Monitor es angosto.
