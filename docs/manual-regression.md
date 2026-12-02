@@ -64,15 +64,18 @@ los bonos sin sondeo hasta abrir su vista. En Matriz, comparar las especies
 de los cuatro instrumentos, moneda, plazo, unidad y hora de último negocio.
 La vista valúa el precio de mercado con cupón devengado por VNO 100, al
 vencimiento contractual, con TIR efectiva ACT/365 y duración Macaulay.
-En **Bonos USD → Configurar instrumentos**, los cuatro títulos iniciales se
-pueden incluir o quitar. Los nuevos instrumentos necesitan su nombre, tipo y
-al menos una especie a 24 h. Los flujos en USD por VNO 100 se pueden pegar
-como `fecha;interés;capital`, también con tabulaciones. La tabla conserva
-los títulos que todavía requieren sus flujos.
+En **Bonos USD → Configurar instrumentos**, elegí **Editar** en una fila o
+**Agregar bono**. Cada acción abre su propia pantalla con los flujos
+desplegados. Los nuevos instrumentos necesitan su nombre, tipo y al menos
+una especie a 24 h. Cargá los pagos en USD por VNO 100 uno por uno o pegá
+filas `fecha;interés;capital`, también con tabulaciones. Guardar y cancelar
+devuelven al listado. **Eliminar** pide confirmación y ofrece deshacer.
+Los bonos iniciales quitados se pueden reincorporar con sus últimos datos.
 
 La cotización en pesos usa el MEP implícito de AL30/AL30D a 24 h por
-defecto. En **Referencia MEP** se puede seleccionar o guardar otro par.
-La pantalla muestra el precio implícito y las horas de los dos últimos
+defecto. **Referencia MEP** abre una pantalla aparte para seleccionar o
+guardar otro par desde la curva o la configuración de instrumentos.
+La curva en pesos muestra el precio implícito y las horas de los dos últimos
 negocios, de la misma rueda. Si hace falta, se puede indicar un MEP manual
 para esa rueda. La regresión comprueba los guardados, el par de referencia y
 que una pata de otra rueda deje la TIR pendiente.

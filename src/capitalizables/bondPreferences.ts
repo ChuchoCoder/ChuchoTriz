@@ -6,7 +6,8 @@ import { isTicker, normalizeTicker } from "./model";
 const instrumentPrefix = "BondCurve:instrument:";
 const mepKey = "BondCurve:mep";
 const defaults = new Map(bonds.map(bond => [bond.id, bond]));
-type Preferences = { items: Bond[]; mep: MepPair };
+type Preferences = { items: Bond[]; excluded: Bond[]; mep: MepPair };
+export type CashFlowRow = [date: string, interest: string, principal: string];
 
 function nonnegative(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
@@ -20,18 +21,26 @@ function validFlows(flows: unknown): flows is CashFlow[] {
     flows.reduce((total, flow) => total + flow.principal, 0) <= 100 + 1e-8;
 }
 
-const decimal = (value: string) => /^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(value) ? Number(value.replace(",", ".")) : NaN;
+const decimal = (value: string) => /^(?:\d+(?:[.,]\d+)?|[.,]\d+)(?:[eE][+-]?\d+)?$/.test(value.trim())
+  ? Number(value.trim().replace(",", ".")) : NaN;
 
-export function readCashFlows(text: string): CashFlow[] {
-  const rows = text.trim().split(/\r?\n/).filter(line => line.trim());
-  const flows = rows.map((line, index) => {
-    const [date, interest, principal, ...rest] = line.split(/[;\t]/).map(part => part.trim());
-    const flow = { date, interest: decimal(interest ?? ""), principal: decimal(principal ?? "") };
-    if (rest.length || !validFlows([flow])) throw Error(`Revisá la fila ${index + 1}. Usá fecha AAAA-MM-DD, interés y capital.`);
+export function readCashFlowRows(rows: CashFlowRow[]): CashFlow[] {
+  const flows = rows.map(([date, interest, principal], index) => {
+    const flow = { date, interest: decimal(interest), principal: decimal(principal) };
+    if (!validFlows([flow])) throw Error(`Revisá el pago ${index + 1}. Completá la fecha, el interés y el capital.`);
     return flow;
   }).sort((a, b) => a.date.localeCompare(b.date));
   if (!validFlows(flows)) throw Error("Revisá las fechas repetidas y el capital total. La amortización puede sumar hasta 100 por VNO 100.");
   return flows;
+}
+
+export function readCashFlows(text: string): CashFlow[] {
+  const rows = text.trim().split(/\r?\n/).filter(line => line.trim()).map((line, index): CashFlowRow => {
+    const [date, interest, principal, ...rest] = line.split(/[;\t]/).map(part => part.trim());
+    if (principal === undefined || rest.length) throw Error(`Revisá la fila ${index + 1}. Usá fecha AAAA-MM-DD, interés y capital.`);
+    return [date, interest, principal];
+  });
+  return readCashFlowRows(rows);
 }
 
 function optionalSource(value: unknown): boolean {
@@ -67,8 +76,17 @@ function readMep(value: unknown): MepPair | undefined {
 }
 
 export function readBondPreferences(values: Record<string, unknown>): Preferences {
-  const items = bonds.filter(bond => values[instrumentPrefix + bond.id] !== null);
+  const items: Bond[] = [], excluded: Bond[] = [];
   const reserved = [...bonds];
+  for (const preset of bonds) {
+    const value = values[instrumentPrefix + preset.id];
+    const record = value as { excluded?: unknown; bond?: unknown } | undefined | null;
+    const removed = value === null || record?.excluded === true;
+    const saved = readBond(removed ? record?.bond : value, preset.id);
+    const item = saved && !reserved.some(other => other.id !== preset.id && overlapsSpecies(saved, other)) ? saved : preset;
+    reserved.push(item);
+    (removed ? excluded : items).push(item);
+  }
   for (const [key, value] of Object.entries(values).sort(([a], [b]) => a.localeCompare(b))) {
     if (!key.startsWith(instrumentPrefix) || items.length >= maximumBonds) continue;
     const id = key.slice(instrumentPrefix.length);
@@ -78,7 +96,7 @@ export function readBondPreferences(values: Record<string, unknown>): Preference
     reserved.push(item);
     items.push(item);
   }
-  return { items, mep: readMep(values[mepKey]) ?? defaultMepPair };
+  return { items, excluded, mep: readMep(values[mepKey]) ?? defaultMepPair };
 }
 
 function overlapsSpecies(a: Bond, b: Bond) {
@@ -89,35 +107,63 @@ function updateInstruments<T>(work: () => Promise<T>) {
   return navigator.locks ? navigator.locks.request("ChuchoTriz:BondCurve:instruments", work) : work();
 }
 
-export async function saveCustomBond(draft: Omit<Bond, "id">, existing?: string) {
+function checkCapacity(items: Bond[]) {
+  if (items.length >= maximumBonds) throw Error(`Podés incluir hasta ${maximumBonds} instrumentos. Quitá uno para continuar.`);
+}
+
+function checkSpecies(item: Bond, { items, excluded }: Preferences) {
+  if ([...bonds, ...items, ...excluded].some(other => other.id !== item.id && overlapsSpecies(item, other))) {
+    throw Error("Una de las especies ya está asignada a otro título.");
+  }
+}
+
+function sameBond(a: Bond, b: Bond) {
+  return a.issuer === b.issuer && a.category === b.category && a.source === b.source &&
+    bondMarkets.every(market => a.species[market] === b.species[market]) && a.flows.length === b.flows.length &&
+    a.flows.every((flow, index) => flow.date === b.flows[index].date && flow.interest === b.flows[index].interest &&
+      flow.principal === b.flows[index].principal);
+}
+
+export async function saveBond(draft: Omit<Bond, "id">, existing?: Bond) {
   const species = Object.fromEntries(bondMarkets.map(market => [market, normalizeTicker(draft.species[market] ?? "")]));
-  const key = existing ?? (species.ARS || species.USD || species.EXT || "");
+  const key = existing?.id ?? (species.ARS || species.USD || species.EXT || "");
   const parsed = readBond({ ...draft, id: key, issuer: draft.issuer.trim(), species }, key);
   if (!parsed) throw Error("Revisá el nombre, las especies y el enlace HTTPS de las condiciones.");
-  if (defaults.has(key)) throw Error("El título ya está en el catálogo inicial. Usá la opción Incluir.");
+  if (!existing && defaults.has(key)) throw Error("El título ya pertenece al catálogo inicial. Editalo o reincorporalo desde la tabla.");
   return updateInstruments(async () => {
-    const { items } = readBondPreferences(await chrome.storage.local.get(null));
-    const current = items.find(item => item.id === key);
-    if (existing ? !current : current) throw Error(existing ? "El título dejó de estar incluido." : "Ese ticker ya está incluido.");
-    if (!existing && items.length >= maximumBonds) throw Error(`Podés incluir hasta ${maximumBonds} instrumentos.`);
-    if ([...bonds, ...items].some(other => other.id !== key && overlapsSpecies(parsed, other))) throw Error("Una de las especies ya está asignada a otro título.");
+    const data = readBondPreferences(await chrome.storage.local.get(null));
+    const current = data.items.find(item => item.id === key);
+    if (existing && !current) throw Error("El título dejó de estar incluido.");
+    if (!existing && current) throw Error("Ese ticker ya está incluido.");
+    if (existing && current && !sameBond(existing, current)) throw Error("El bono cambió en otra pestaña. Volvé al listado y abrilo de nuevo.");
+    if (!existing) checkCapacity(data.items);
+    checkSpecies(parsed, data);
     await chrome.storage.local.set({ [instrumentPrefix + parsed.id]: parsed });
     return parsed.id;
   });
 }
 
-export async function toggleBond(id: string, include: boolean) {
-  if (!isTicker(id)) return;
-  const key = instrumentPrefix + id;
+export async function removeBond(id: string) {
+  return updateInstruments(async () => {
+    const { items } = readBondPreferences(await chrome.storage.local.get(null));
+    const bond = items.find(item => item.id === id);
+    if (!bond) throw Error("El título dejó de estar incluido.");
+    const key = instrumentPrefix + id;
+    if (defaults.has(id)) await chrome.storage.local.set({ [key]: { excluded: true, bond } });
+    else await chrome.storage.local.remove(key);
+    return bond;
+  });
+}
+
+export async function restoreBond(bond: Bond) {
   await updateInstruments(async () => {
-    if (!include && defaults.has(id)) await chrome.storage.local.set({ [key]: null });
-    else if (!include) await chrome.storage.local.remove(key);
-    else if (defaults.has(id)) {
-      const { items } = readBondPreferences(await chrome.storage.local.get(null));
-      if (items.some(bond => bond.id === id)) return;
-      if (items.length >= maximumBonds) throw Error(`Quitá un instrumento para volver a incluir este título. El máximo es ${maximumBonds}.`);
-      await chrome.storage.local.remove(key);
-    }
+    const data = readBondPreferences(await chrome.storage.local.get(null));
+    if (data.items.some(item => item.id === bond.id)) throw Error("El título ya está en la curva.");
+    const item = defaults.has(bond.id) ? data.excluded.find(item => item.id === bond.id) : bond;
+    if (!item) throw Error("El título ya no está disponible para reincorporar.");
+    checkCapacity(data.items);
+    checkSpecies(item, data);
+    await chrome.storage.local.set({ [instrumentPrefix + item.id]: item });
   });
 }
 

@@ -3,6 +3,7 @@ import { MarketReader } from "../optionsSimulator/market";
 import { bondCategoryLabels, bondCurrencies, bondMarkets, defaultMepPair, evaluateBond, evaluateMep, quoteKey,
   type Bond, type BondCurrency, type BondQuote, type BondSpecies, type MepPair } from "./bonds";
 import BondConfiguration from "./BondConfiguration";
+import BondMepConfiguration from "./BondMepConfiguration";
 import { useBondPreferences } from "./bondPreferences";
 import { calendarEnd, calendarStart, dayMilliseconds, marketDay, previousSession, settlementDate, tradingDay, validDate } from "./calendar";
 import { formatDate } from "./Configuration";
@@ -66,6 +67,7 @@ export default function BondCurve() {
   const items = data?.items ?? noBonds;
   const pair = data?.mep ?? defaultMepPair;
   const [configuring, setConfiguring] = useState(false);
+  const [configuringMep, setConfiguringMep] = useState(false);
   const [returning, setReturning] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const [currency, setCurrency] = useState<BondCurrency>("USD");
@@ -86,10 +88,10 @@ export default function BondCurve() {
     }
     return [...wanted.values()];
   }, [currency, items, mepPair]);
-  const { snapshot, supported } = useBondMarket(species, mepPair, !configuring && !!data && !!species.length);
+  const { snapshot, supported } = useBondMarket(species, mepPair, !configuring && !configuringMep && !!data && !!species.length);
   useEffect(() => {
     if (returning) { heading.current?.focus(); setReturning(false); }
-  }, [returning, configuring]);
+  }, [returning]);
   const now = snapshot?.at ?? Date.now();
   const today = marketDay(now);
   const covered = today >= calendarStart && today <= calendarEnd;
@@ -120,13 +122,23 @@ export default function BondCurve() {
     setExpanded(false);
   }
 
-  if (configuring && data) return <BondConfiguration items={items} mep={pair}
-    onBack={() => { setConfiguring(false); setReturning(true); }} />;
+  if ((configuring || configuringMep) && data) return <>
+    {configuring && <BondConfiguration items={items} excluded={data.excluded} pairLabel={pairName}
+      hidden={configuringMep} unavailable={!!storageIssue} onMep={() => setConfiguringMep(true)}
+      onBack={() => { setConfiguring(false); setReturning(true); }} />}
+    {configuringMep && <BondMepConfiguration mep={pair} items={items} unavailable={!!storageIssue}
+      onBack={() => { setConfiguringMep(false); if (!configuring) setReturning(true); }} />}
+  </>;
 
   return <div className="ct-bond-curve">
     <div className="ct-curve-heading">
       <div><h2 ref={heading} tabIndex={-1}>Curva y detalle</h2><p className="ct-curve-muted">Bonos en USD · BYMA 24 h · Último operado</p></div>
-      <button type="button" disabled={!data || !!storageIssue} onClick={() => setConfiguring(true)}>Configurar instrumentos</button>
+      <div className="ct-curve-actions">
+        <button type="button" disabled={!data || !!storageIssue} onClick={() => setConfiguringMep(true)}>
+          Referencia MEP <span className="ct-curve-muted">{pairName}</span>
+        </button>
+        <button type="button" disabled={!data || !!storageIssue} onClick={() => setConfiguring(true)}>Configurar instrumentos</button>
+      </div>
     </div>
     {storageIssue && <p role="alert">{storageIssue}</p>}
     {!data && <p role="status">Cargando configuración de bonos…</p>}

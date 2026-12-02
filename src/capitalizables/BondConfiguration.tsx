@@ -1,141 +1,235 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { bondCategoryLabels, bondCurrencies, bondMarkets, bonds, type Bond, type BondCategory, type MepPair } from "./bonds";
-import { readCashFlows, saveCustomBond, saveMepPair, toggleBond } from "./bondPreferences";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { bondCategoryLabels, bondCurrencies, bondMarkets, type Bond, type BondCategory, type CashFlow } from "./bonds";
+import { readCashFlowRows, readCashFlows, removeBond, restoreBond, saveBond, type CashFlowRow } from "./bondPreferences";
 
-const catalog = new Map(bonds.map(bond => [bond.id, bond]));
-const pairLabel = (pair: MepPair) => `${pair.ars}/${pair.usd}`;
+const ticker = (bond: Bond) => bond.species.USD ?? bond.species.ARS ?? bond.species.EXT ?? bond.id;
+const paymentFields = ["Fecha", "Interés", "Capital"] as const;
 
-function ReferenceEditor({ mep, items, saving, commit }: {
-  mep: MepPair; items: Bond[]; saving: boolean; commit: (action: () => Promise<unknown>, message: string) => void;
-}) {
-  const [pair, setPair] = useState(mep);
-  const alternatives = new Map([...bonds, ...items].flatMap(({ species: { ARS: ars, USD: usd } }) => {
-    if (!ars || !usd) return [];
-    const choice = { ars, usd };
-    return [[pairLabel(choice), choice] as const];
-  }));
-  const current = pairLabel(pair);
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    commit(() => saveMepPair(pair), "Referencia MEP guardada.");
-  }
-  return <form className="ct-curve-form" onSubmit={submit} aria-label="Configurar referencia MEP">
-    <h3>Referencia MEP · 24 h</h3>
-    <label>Pares sugeridos
-      <select aria-label="Pares sugeridos" value={alternatives.has(current) ? current : ""} onChange={event => {
-        const choice = alternatives.get(event.currentTarget.value);
-        setPair(choice ?? { ars: "", usd: "" });
-      }}>
-        {[...alternatives.keys()].map(label => <option key={label} value={label}>{label}</option>)}
-        <option value="">Otro par</option>
-      </select>
-    </label>
-    <div className="ct-curve-amount">
-      <label>Pata en pesos
-        <input required maxLength={16} value={pair.ars} onChange={event => setPair({ ...pair, ars: event.currentTarget.value })} />
-      </label>
-      <label>Pata en USD MEP
-        <input required maxLength={16} value={pair.usd} onChange={event => setPair({ ...pair, usd: event.currentTarget.value })} />
-      </label>
-    </div>
-    <small>Elegí las dos especies del mismo título. Se toman los últimos precios de la misma rueda.</small>
-    <div className="ct-curve-actions"><button type="submit" disabled={saving}>Guardar referencia</button></div>
-  </form>;
-}
-
-function BondForm({ existing, saving, commit }: {
-  existing?: Bond; saving: boolean; commit: (action: () => Promise<unknown>, message: string) => void;
+function BondForm({ existing, saving, onSave, onCancel }: {
+  existing?: Bond; saving: boolean; onSave: (draft: () => Omit<Bond, "id">) => void; onCancel: () => void;
 }) {
   const [issuer, setIssuer] = useState(existing?.issuer ?? "");
   const [category, setCategory] = useState<BondCategory>(existing?.category ?? "soberano");
   const [species, setSpecies] = useState(existing?.species ?? {});
-  const [flows, setFlows] = useState(existing?.flows.map(flow => [flow.date, flow.interest, flow.principal].join(";")).join("\n") ?? "");
   const [source, setSource] = useState(existing?.source ?? "");
+  const nextRow = useRef(existing?.flows.length ?? 0);
+  const [payments, setPayments] = useState(() => (existing?.flows ?? []).map((flow, id) => ({ id, values: toRow(flow) })));
+  const [paste, setPaste] = useState("");
+  const [pasteIssue, setPasteIssue] = useState("");
+  const [focusPayment, setFocusPayment] = useState<number>();
+  const dateField = useRef<HTMLInputElement>(null);
+  const addPayment = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (focusPayment !== undefined) dateField.current?.focus(); }, [focusPayment]);
+
+  function toRow(flow: CashFlow): CashFlowRow {
+    return [flow.date, String(flow.interest), String(flow.principal)];
+  }
+  function append(rows: CashFlowRow[]) {
+    const additions = rows.map(values => ({ id: nextRow.current++, values }));
+    setPayments(current => [...current, ...additions]);
+    setFocusPayment(additions[0]?.id);
+  }
+  function importPayments() {
+    try {
+      append(readCashFlows(paste).map(toRow));
+      setPaste("");
+      setPasteIssue("");
+    } catch (error) {
+      setPasteIssue(error instanceof Error ? error.message : "Revisá los pagos pegados.");
+    }
+  }
   function submit(event: FormEvent) {
     event.preventDefault();
-    commit(async () => saveCustomBond({ issuer, category, species, flows: readCashFlows(flows), source: source.trim() || undefined }, existing?.id),
-      "Instrumento guardado.");
+    onSave(() => {
+      const rows = payments.map(payment => payment.values);
+      if (paste.trim()) rows.push(...readCashFlows(paste).map(toRow));
+      return { issuer, category, species, source: source.trim() || undefined, flows: readCashFlowRows(rows) };
+    });
   }
-  return <form className="ct-curve-form" onSubmit={submit} aria-label="Datos del bono">
-    <h3>{existing ? "Editar instrumento" : "Nuevo instrumento"}</h3>
-    <label>Nombre del título<input required maxLength={100} value={issuer} onChange={event => setIssuer(event.currentTarget.value)} /></label>
-    <label>Tipo
-      <select aria-label="Tipo" value={category} onChange={event => setCategory(event.currentTarget.value as BondCategory)}>
-        {Object.entries(bondCategoryLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </select>
-    </label>
-    <div className="ct-bond-config-species">
-      {bondMarkets.map(market => <label key={market}>Especie en {bondCurrencies[market]}
-        <input maxLength={16} autoComplete="off" value={species[market] ?? ""}
-          onChange={event => setSpecies({ ...species, [market]: event.currentTarget.value })} />
-      </label>)}
-    </div>
-    <small>Cargá al menos una especie de BYMA a 24 h.</small>
-    <label>Flujos contractuales (USD por VNO 100)
-      <textarea rows={4} placeholder="2028-06-30;3,50;0" value={flows} onChange={event => setFlows(event.currentTarget.value)} />
-    </label>
-    <small>Una fila por pago, con fecha AAAA-MM-DD, interés y capital separados por punto y coma o tabulación. Podés completar los flujos después.</small>
-    <label>Enlace a las condiciones oficiales (opcional)
-      <input type="url" maxLength={1000} value={source} onChange={event => setSource(event.currentTarget.value)} />
-    </label>
-    <div className="ct-curve-actions">
-      <button type="submit" disabled={saving}>{existing ? "Guardar cambios" : "Incluir instrumento"}</button>
-      {existing && <button type="button" disabled={saving} onClick={() => commit(() => toggleBond(existing.id, false), "Instrumento quitado.")}>
-        Quitar {existing.id}
-      </button>}
-    </div>
+
+  return <form className="ct-bond-edit" onSubmit={submit} aria-label="Datos del bono">
+    <fieldset disabled={saving} className="ct-bond-editor-fields">
+      <section className="ct-curve-form">
+        <h3>Datos del título</h3>
+        <div className="ct-bond-form-columns">
+          <label>Nombre del título<input required maxLength={100} value={issuer} onChange={event => setIssuer(event.currentTarget.value)} /></label>
+          <label>Tipo
+            <select aria-label="Tipo" value={category} onChange={event => setCategory(event.currentTarget.value as BondCategory)}>
+              {Object.entries(bondCategoryLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>
+        </div>
+        <label>Enlace a las condiciones oficiales (opcional)
+          <input type="url" maxLength={1000} value={source} onChange={event => setSource(event.currentTarget.value)} />
+        </label>
+      </section>
+      <section className="ct-curve-form">
+        <h3>Especies BYMA a 24 h</h3>
+        <div className="ct-bond-config-species">
+          {bondMarkets.map(market => <label key={market}>Especie en {bondCurrencies[market]}
+            <input maxLength={16} autoComplete="off" value={species[market] ?? ""}
+              onChange={event => setSpecies({ ...species, [market]: event.currentTarget.value })} />
+          </label>)}
+        </div>
+        <small>Cargá al menos una especie.</small>
+      </section>
+      <details className="ct-bond-payments" open>
+        <summary>Flujos de fondos · USD por VNO 100</summary>
+        {payments.length ? <div className="ct-bond-payment-list">
+          {payments.map(({ id, values }, index) => <div key={id} className="ct-bond-payment-row">
+            {paymentFields.map((field, column) => <label key={field}>{field}
+              <input type={column === 0 ? "date" : "text"}
+                inputMode={column === 0 ? undefined : "decimal"} aria-label={`${field} del pago ${index + 1}`}
+                ref={column === 0 && id === focusPayment ? dateField : undefined}
+                value={values[column]} onChange={event => {
+                  const next = [...values] as CashFlowRow;
+                  next[column] = event.currentTarget.value;
+                  setPayments(current => current.map(payment => payment.id === id ? { id, values: next } : payment));
+                }} />
+            </label>)}
+            <button type="button" aria-label={`Quitar pago ${index + 1}`} onClick={() => {
+              setPayments(current => current.filter(payment => payment.id !== id));
+              addPayment.current?.focus();
+            }}>Quitar</button>
+          </div>)}
+        </div> : <p className="ct-curve-muted">Todavía no hay pagos cargados.</p>}
+        <button type="button" ref={addPayment} onClick={() => append([["", "0", "0"]])}>Agregar pago</button>
+        <details className="ct-bond-paste">
+          <summary>Pegar pagos</summary>
+          <label>Fecha AAAA-MM-DD, interés y capital separados por punto y coma o tabulación
+            <textarea rows={3} placeholder="2028-06-30;3,50;0" value={paste} onChange={event => setPaste(event.currentTarget.value)} />
+          </label>
+          {pasteIssue && <p role="alert">{pasteIssue}</p>}
+          <button type="button" disabled={!paste.trim()} onClick={importPayments}>Agregar pagos pegados</button>
+        </details>
+      </details>
+      <div className="ct-curve-actions ct-bond-form-actions">
+        <button type="button" onClick={onCancel}>Cancelar</button>
+        <button type="submit" className="ct-bond-primary">{existing ? "Guardar cambios" : "Agregar a la curva"}</button>
+      </div>
+    </fieldset>
   </form>;
 }
 
-export default function BondConfiguration({ items, mep, onBack }: { items: Bond[]; mep: MepPair; onBack: () => void }) {
-  const [selected, setSelected] = useState("");
+export default function BondConfiguration({ items, excluded, pairLabel, onBack, onMep, hidden, unavailable }: {
+  items: Bond[]; excluded: Bond[]; pairLabel: string; onBack: () => void; onMep: () => void; hidden: boolean; unavailable: boolean;
+}) {
+  const [editing, setEditing] = useState<Bond | null>();
+  const [pending, setPending] = useState<Bond>();
+  const [removed, setRemoved] = useState<Bond>();
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [issue, setIssue] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
+  const cancelRemoval = useRef<HTMLButtonElement>(null);
+  const restoreRemoval = useRef<HTMLButtonElement>(null);
+  const removeTrigger = useRef<HTMLButtonElement>(null);
   const busy = useRef(false);
-  useEffect(() => { heading.current?.focus(); }, []);
-  const included = new Set(items.map(item => item.id));
-  const custom = items.filter(item => !catalog.has(item.id));
-  const existing = custom.find(item => item.id === selected);
-  async function commit(action: () => Promise<unknown>, message: string) {
-    if (busy.current) return;
+  const titleId = useId();
+  const isEditor = editing !== undefined;
+  useEffect(() => { if (!hidden) heading.current?.focus(); }, [hidden, isEditor]);
+  useEffect(() => { if (pending) cancelRemoval.current?.focus(); }, [pending]);
+  useEffect(() => { if (removed) restoreRemoval.current?.focus(); }, [removed]);
+
+  function openEditor(bond: Bond | null) {
+    setPending(undefined);
+    setRemoved(undefined);
+    setNotice("");
+    setIssue("");
+    setEditing(bond);
+  }
+
+  function closeEditor() {
+    setEditing(undefined);
+    setIssue("");
+  }
+
+  async function commit(action: () => Promise<void>, message: string) {
+    if (busy.current || unavailable) return;
     busy.current = true;
     setSaving(true);
     setIssue("");
     setNotice("");
     try {
-      const result = await action();
-      if (typeof result === "string") setSelected(result);
+      await action();
       setNotice(message);
     } catch (error) {
       setIssue(error instanceof Error ? error.message : "No se pudo guardar la configuración.");
-    } finally { busy.current = false; setSaving(false); }
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
   }
-  return <section className="ct-curve-config ct-bond-config" aria-label="Configurar instrumentos de Bonos USD">
+
+  function restore(bond: Bond) {
+    void commit(async () => {
+      await restoreBond(bond);
+      setRemoved(undefined);
+      heading.current?.focus();
+    }, `${ticker(bond)} reincorporado a la curva.`);
+  }
+
+  return <section className="ct-curve-config ct-bond-config" aria-labelledby={titleId} hidden={hidden}>
     <div className="ct-curve-heading">
-      <h2 ref={heading} tabIndex={-1}>Configurar instrumentos</h2>
-      <button type="button" onClick={onBack} disabled={saving}>Volver a Curva y detalle</button>
-    </div>
-    <div className="ct-curve-config-layout">
-      <div className="ct-curve-instrument-list" aria-label="Bonos configurados">
-        <h3>Catálogo inicial</h3>
-        {bonds.map(bond => <label key={bond.id}>
-          <input type="checkbox" checked={included.has(bond.id)} disabled={saving}
-            onChange={event => {
-              const checked = event.currentTarget.checked;
-              void commit(() => toggleBond(bond.id, checked), checked ? "Instrumento incluido." : "Instrumento quitado.");
-            }} />
-          {bond.species.USD ?? bond.id}
-        </label>)}
-        <button type="button" aria-pressed={!existing} onClick={() => setSelected("")}>Nuevo instrumento</button>
-        {custom.map(item => <button key={item.id} type="button" aria-pressed={item.id === existing?.id}
-          onClick={() => setSelected(item.id)}>{item.id}</button>)}
+      <div className="ct-bond-page-title">
+        <button type="button" disabled={saving} onClick={isEditor ? closeEditor : onBack}>
+          {isEditor ? "Volver a instrumentos" : "Volver a Curva y detalle"}
+        </button>
+        <h2 ref={heading} tabIndex={-1} id={titleId}>{isEditor ? editing ? `Editar ${ticker(editing)}` : "Agregar bono" : "Configurar instrumentos"}</h2>
       </div>
-      <BondForm key={existing?.id ?? "new"} existing={existing} saving={saving} commit={commit} />
-      <ReferenceEditor key={pairLabel(mep)} mep={mep} items={items} saving={saving} commit={commit} />
+      <div className="ct-curve-actions">
+        <button type="button" disabled={saving || unavailable} onClick={onMep}>Referencia MEP <span className="ct-curve-muted">{pairLabel}</span></button>
+        {!isEditor && <button type="button" className="ct-bond-primary" disabled={saving || unavailable} onClick={() => openEditor(null)}>Agregar bono</button>}
+      </div>
     </div>
-    {notice && <p role="status">{notice}</p>}
+    {unavailable && <p role="alert">Guardado local de bonos no disponible.</p>}
     {issue && <p role="alert">{issue}</p>}
+    {(notice || removed) && <div className="ct-bond-status">{notice && <p role="status">{notice}</p>}
+      {removed && <button type="button" ref={restoreRemoval} disabled={saving || unavailable} onClick={() => restore(removed)}>Deshacer</button>}
+    </div>}
+    {isEditor ? <BondForm existing={editing ?? undefined} saving={saving || unavailable} onCancel={closeEditor} onSave={draft => {
+      void commit(async () => {
+        await saveBond(draft(), editing ?? undefined);
+        closeEditor();
+      }, editing ? "Cambios guardados." : "Bono agregado a la curva.");
+    }} /> : <>
+      {pending && <section className="ct-bond-confirm" aria-label="Confirmar eliminación">
+        <h3>¿Eliminar {ticker(pending)} de Bonos USD?</h3>
+        <p className="ct-curve-muted">Se quita de la curva y de la tabla.</p>
+        {`${pending.species.ARS}/${pending.species.USD}` === pairLabel && <p className="ct-curve-muted">{pairLabel} sigue como referencia MEP.</p>}
+        <div className="ct-curve-actions">
+          <button type="button" ref={cancelRemoval} disabled={saving} onClick={() => {
+            setPending(undefined);
+            removeTrigger.current?.focus();
+          }}>Cancelar</button>
+          <button type="button" className="ct-bond-delete" disabled={saving || unavailable} onClick={() => void commit(async () => {
+            setRemoved(await removeBond(pending.id));
+            setPending(undefined);
+          }, `${ticker(pending)} eliminado de la curva.`)}>Eliminar bono</button>
+        </div>
+      </section>}
+      {items.length ? <div className="ct-bond-catalog">
+        <table aria-label="Bonos configurados">
+          <thead><tr><th scope="col">Instrumento</th><th scope="col" className="ct-bond-catalog-type">Tipo</th><th scope="col">Acciones</th></tr></thead>
+          <tbody>{items.map(bond => <tr key={bond.id}>
+            <th scope="row">{ticker(bond)}<small>{bond.issuer}</small><small className="ct-bond-catalog-compact">{bondCategoryLabels[bond.category]}</small></th>
+            <td className="ct-bond-catalog-type">{bondCategoryLabels[bond.category]}</td>
+            <td><div className="ct-curve-actions">
+              <button type="button" aria-label={`Editar ${ticker(bond)}`} disabled={saving || unavailable} onClick={() => openEditor(bond)}>Editar</button>
+              <button type="button" className="ct-bond-delete" aria-label={`Eliminar ${ticker(bond)}`} disabled={saving || unavailable} onClick={event => {
+                removeTrigger.current = event.currentTarget;
+                setNotice(""); setIssue(""); setRemoved(undefined); setPending(bond);
+              }}>Eliminar</button>
+            </div></td>
+          </tr>)}</tbody>
+        </table>
+      </div> : <p className="ct-curve-empty">Agregá un bono para verlo en la curva.</p>}
+      {!!excluded.length && <details className="ct-bond-excluded">
+        <summary>Bonos iniciales quitados · {excluded.length}</summary>
+        <ul>{excluded.map(bond => <li key={bond.id}>{ticker(bond)}
+          <button type="button" aria-label={`Reincorporar ${ticker(bond)}`} disabled={saving || unavailable} onClick={() => restore(bond)}>Reincorporar</button>
+        </li>)}</ul>
+      </details>}
+    </>}
   </section>;
 }

@@ -79,6 +79,7 @@
   "src/capitalizables/bonds.test.ts",
   "src/capitalizables/BondCurve.tsx",
   "src/capitalizables/BondConfiguration.tsx",
+    "src/capitalizables/BondMepConfiguration.tsx",
   "src/capitalizables/bondPreferences.ts",
   "src/capitalizables/bondPreferences.test.ts",
   "src/capitalizables/BondCurve.test.tsx",

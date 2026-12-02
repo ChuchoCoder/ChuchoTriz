@@ -297,25 +297,78 @@ async page => {
     const narrow = await bondLayout();
     check(narrow.stacked && narrow.below && narrow.fits, 'Curva, detalle y tabla en orden vertical a 390 px');
     await page.setViewportSize(viewport);
+    const referenceButton = curve.getByRole('button', { name: /^Referencia MEP/ });
+    await referenceButton.click();
+    const mepConfig = curve.getByRole('region', { name: 'Configurar referencia MEP' });
+    check(await mepConfig.getByLabel('Pata en pesos').inputValue() === 'AL30' &&
+      await mepConfig.getByLabel('Pata en USD MEP').inputValue() === 'AL30D' &&
+      !await curve.getByRole('table', { name: 'Bonos configurados' }).count(),
+      'La referencia se abre desde la curva en una pantalla propia con AL30/AL30D');
+    await mepConfig.getByLabel('Pares sugeridos').selectOption('GD30/GD30D');
+    await mepConfig.getByRole('button', { name: 'Guardar referencia' }).click();
+    await curve.getByRole('button', { name: 'Referencia MEP GD30/GD30D' }).waitFor();
     const configButton = curve.locator('.ct-bond-curve').getByRole('button', { name: 'Configurar instrumentos', exact: true });
     await configButton.click();
-    const config = curve.getByRole('region', { name: 'Configurar instrumentos de Bonos USD' });
-    const included = config.getByRole('checkbox');
-    check(await included.count() === 4 && await included.evaluateAll(boxes => boxes.every(box => box.checked)),
-      'El editor carga incluidos los cuatro bonos iniciales');
+    const config = curve.getByRole('region', { name: 'Configurar instrumentos', exact: true });
+    const configured = config.getByRole('table', { name: 'Bonos configurados' });
+    check(await configured.locator('tbody tr').count() === 4 && !await config.getByRole('form').count(),
+      'La configuración abre la tabla de los cuatro bonos con sus acciones');
     const beforeEditing = await page.evaluate(() => window.curveFixture.bonds);
-    await config.getByLabel('Pares sugeridos').selectOption('GD30/GD30D');
-    await config.getByRole('button', { name: 'Guardar referencia' }).click();
-    await config.getByText('Referencia MEP guardada.').waitFor();
-    await config.getByRole('checkbox', { name: 'AL30D', exact: true }).uncheck();
-    await config.getByText('Instrumento quitado.').waitFor();
-    const form = config.getByRole('form', { name: 'Datos del bono' });
+    await configured.getByRole('button', { name: 'Editar YMCJD' }).click();
+    const edit = curve.getByRole('region', { name: 'Editar YMCJD', exact: true });
+    const editForm = edit.getByRole('form', { name: 'Datos del bono' });
+    check(!await configured.count() && await editForm.locator('details.ct-bond-payments').evaluate(el => el.open) &&
+      await editForm.getByLabel('Fecha del pago 1', { exact: true }).inputValue() === '2026-03-30',
+      'Editar abre una página sin listado con los pagos del bono inicial desplegados');
+    await editForm.getByLabel('Nombre del título').fill('YPF · Clase XVIII 2033 editada');
+    await edit.getByRole('button', { name: 'Referencia MEP GD30/GD30D' }).click();
+    await mepConfig.getByRole('button', { name: 'Cancelar' }).click();
+    check(await editForm.getByLabel('Nombre del título').inputValue() === 'YPF · Clase XVIII 2033 editada',
+      'Consultar la referencia MEP conserva el borrador al volver al editor');
+    await editForm.getByRole('button', { name: 'Guardar cambios' }).click();
+    await configured.getByText('YPF · Clase XVIII 2033 editada').waitFor();
+    await configured.getByRole('button', { name: 'Eliminar AL30D', exact: true }).click();
+    const confirmation = config.getByRole('region', { name: 'Confirmar eliminación' });
+    await confirmation.getByRole('button', { name: 'Eliminar bono', exact: true }).click();
+    await config.getByText('AL30D eliminado de la curva.').waitFor();
+    await config.getByRole('button', { name: 'Deshacer', exact: true }).click();
+    await configured.getByRole('button', { name: 'Editar AL30D', exact: true }).waitFor();
+    await configured.getByRole('button', { name: 'Eliminar AL30D', exact: true }).click();
+    await confirmation.getByRole('button', { name: 'Eliminar bono', exact: true }).click();
+    await config.getByText('AL30D eliminado de la curva.').waitFor();
+    check(await config.locator('.ct-bond-excluded summary').textContent() === 'Bonos iniciales quitados · 1',
+      'Se puede deshacer la eliminación y recuperar un bono inicial que quedó fuera');
+    await config.getByRole('button', { name: 'Agregar bono', exact: true }).click();
+    const form = curve.getByRole('region', { name: 'Agregar bono', exact: true }).getByRole('form', { name: 'Datos del bono' });
+    check(!await configured.count() && await form.locator('details.ct-bond-payments').evaluate(el => el.open) &&
+      await form.getByRole('button', { name: 'Agregar pago', exact: true }).isVisible(),
+      'El alta abre una página sin listado con la sección de pagos desplegada');
+    await page.setViewportSize({ width: 390, height: 850 });
+    await form.getByRole('button', { name: 'Agregar pago', exact: true }).click();
+    check(await form.evaluate(el => el.scrollWidth <= el.clientWidth + 1) &&
+      await form.getByLabel('Fecha del pago 1', { exact: true }).evaluate(el => el === document.activeElement),
+      'El editor cabe a 390 px y enfoca la fecha al agregar un pago');
+    await page.setViewportSize(viewport);
     await form.getByLabel('Nombre del título').fill('ON de prueba');
     await form.getByLabel('Tipo', { exact: true }).selectOption('on');
     await form.getByLabel('Especie en USD MEP', { exact: true }).fill('DEMO30D');
-    await form.getByLabel('Flujos contractuales (USD por VNO 100)').fill('2028-06-30;3,50;0\n2028-12-30;3,50;100');
-    await form.getByRole('button', { name: 'Incluir instrumento' }).click();
-    await config.getByText('Instrumento guardado.').waitFor();
+    await form.getByLabel('Fecha del pago 1', { exact: true }).fill('2028-06-30');
+    await form.getByLabel('Interés del pago 1', { exact: true }).fill('3,50');
+    await form.getByText('Pegar pagos', { exact: true }).click();
+    await form.locator('textarea').fill('2028-12-30;3,50;100');
+    await form.getByRole('button', { name: 'Agregar pagos pegados' }).click();
+    await form.locator('textarea').fill('fecha inválida;1;0');
+    await form.getByRole('button', { name: 'Agregar a la curva' }).click();
+    await curve.getByRole('alert').filter({ hasText: 'Revisá el pago 1' }).waitFor();
+    await form.locator('textarea').fill('2028-09-30;1;0');
+    await form.getByRole('button', { name: 'Agregar a la curva' }).click();
+    await configured.getByRole('button', { name: 'Editar DEMO30D' }).waitFor();
+    await configured.getByRole('button', { name: 'Editar DEMO30D' }).click();
+    check(await curve.getByLabel('Fecha del pago 2', { exact: true }).inputValue() === '2028-09-30',
+      'Guardar valida y conserva los pagos que quedaron en el campo de pegado');
+    await curve.getByRole('button', { name: 'Cancelar', exact: true }).click();
+    check(await configured.getByRole('button', { name: 'Editar DEMO30D' }).isVisible(),
+      'Guardar y cancelar vuelven al listado con el alta y sus flujos guardados');
     await page.waitForTimeout(5100);
     check(await page.evaluate(() => window.curveFixture.bonds) === beforeEditing,
       'El editor pausa el sondeo de bonos durante todo un intervalo, incluso tras guardar los cambios');
