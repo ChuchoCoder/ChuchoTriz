@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { bondCategoryLabels, type BondCategory } from "./bonds";
 import { dayAxis, logFit, type Point } from "./model";
 
 const format = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
@@ -6,7 +7,7 @@ const position = (value: number) => `${value}%`;
 
 const labelHeight = 15;
 type Box = { left: number; top: number; width: number; height: number };
-type ChartPoint = { ticker: string; label?: string; x: number; y: number; category?: "soberano" | "on" | "provincial" };
+type ChartPoint = { ticker: string; label?: string; x: number; y: number; category?: BondCategory };
 type ChartProps = { comparisonName?: string; selected: string; onSelect: (ticker: string) => void };
 
 function overlaps(a: Box, b: Box) {
@@ -106,7 +107,7 @@ export function YieldChart({ current, historical = noPoints, comparisonName, sel
                 <svg x={position(x(horizontal))} y={position(y(rate))} width="1" height="1" aria-hidden="true">
                   <circle className="ct-curve-hit" r={10} />
                   {category === "on" ? <rect className="ct-curve-mark" x={-4.5} y={-4.5} width={9} height={9} />
-                    : category === "provincial" || style === "historical" ? <path className="ct-curve-mark" d="M0 -5 5 0 0 5 -5 0Z" />
+                    : category === "subsoberano" || style === "historical" ? <path className="ct-curve-mark" d="M0 -5 5 0 0 5 -5 0Z" />
                     : <circle className="ct-curve-mark" r={4.5} />}
                 </svg>
               </g>;
@@ -125,9 +126,9 @@ export function YieldChart({ current, historical = noPoints, comparisonName, sel
     </div>
     <figcaption>
       {bonds ? <>
-        <span className="ct-curve-key ct-curve-actual">● Soberano</span>
-        <span className="ct-curve-key" data-category="on">■ ON</span>
-        <span className="ct-curve-key" data-category="provincial">◆ Provincial</span>
+        <span className="ct-curve-key ct-curve-actual">● {bondCategoryLabels.soberano}</span>
+        <span className="ct-curve-key" data-category="on">■ {bondCategoryLabels.on}</span>
+        <span className="ct-curve-key" data-category="subsoberano">◆ {bondCategoryLabels.subsoberano}</span>
       </> : <span className="ct-curve-key ct-curve-actual">● Actual</span>}
       {comparisonName && <span className="ct-curve-key ct-curve-historical">◆ {comparisonName}</span>}
       {!bonds && <span>Líneas · ajuste logarítmico</span>}

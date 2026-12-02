@@ -136,7 +136,7 @@
   --bond-province: #7145a0;
 }
 .ct-bond-curve [data-category="on"] { --series: var(--bond-company); }
-.ct-bond-curve [data-category="provincial"] { --series: var(--bond-province); }
+.ct-bond-curve [data-category="subsoberano"] { --series: var(--bond-province); }
 .ct-bond-detail h3 small { margin-left: 5px; font-weight: 400; }
 .ct-bond-detail :is(.ct-bond-readings, .ct-bond-flows) { padding: 6px 8px; }
 .ct-bond-detail dl { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 3px; }

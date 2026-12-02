@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MarketReader } from "../optionsSimulator/market";
-import { bonds, bondCurrencies, evaluateBond, type BondCurrency, type BondQuote } from "./bonds";
+import { bonds, bondCategoryLabels, bondCurrencies, evaluateBond, type BondCurrency, type BondQuote } from "./bonds";
 import { calendarEnd, calendarStart, dayMilliseconds, marketDay, previousSession, settlementDate, tradingDay, validDate } from "./calendar";
 import { formatDate } from "./Configuration";
 import { YieldChart } from "./CurveChart";
@@ -158,7 +158,7 @@ export default function BondCurve() {
             <th scope="col">Vencimiento</th><th scope="col">Estado</th></tr></thead>
           <tbody>{rows.map(row => <tr key={row.bond.id} data-selected={row.bond.id === active.bond.id} onClick={() => select(row.bond.id)}>
             <th scope="row"><button type="button" aria-pressed={row.bond.id === active.bond.id}>{row.ticker}</button></th>
-            <td>{row.bond.kind}</td><td>USD</td><td>{amount(row.price, ` ${bondCurrencies[currency]}`)}</td>
+            <td>{bondCategoryLabels[row.bond.category]}</td><td>USD</td><td>{amount(row.price, ` ${bondCurrencies[currency]}`)}</td>
             <td>{amount(row.tir, " %")}</td><td>{amount(row.duration, " a")}</td>
             <td>{formatDate(row.flows[0]?.date)}</td><td>{formatDate(row.maturity)}</td><td>{issue ?? row.issue ?? "—"}</td>
           </tr>)}</tbody>

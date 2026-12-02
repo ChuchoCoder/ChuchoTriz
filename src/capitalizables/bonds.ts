@@ -5,10 +5,11 @@ export const bondCurrencies = { USD: "USD MEP", ARS: "ARS", EXT: "USD cable" } a
 export type BondCurrency = keyof typeof bondCurrencies;
 export type BondSpecies = { ticker: string; currency: BondCurrency };
 export type BondQuote = { value?: number; at?: number; factor?: number; issue?: string };
+export const bondCategoryLabels = { soberano: "Soberano Hard Dollar", on: "ON", subsoberano: "Subsoberano" } as const;
+export type BondCategory = keyof typeof bondCategoryLabels;
 type CashFlow = { date: string; interest: number; principal: number };
 type Bond = {
-  id: string; issuer: string; kind: "Soberano" | "ON" | "Provincial";
-  category: "soberano" | "on" | "provincial";
+  id: string; issuer: string; category: BondCategory;
   species: Record<BondCurrency, string>; flows: CashFlow[]; source: string;
 };
 
@@ -36,22 +37,22 @@ const buenosAires2037 = semiannualFlows(2026, ["03-01", "09-01"], 91.84,
 
 export const bonds: readonly Bond[] = [
   {
-    id: "AL30", issuer: "Argentina 2030 · Ley argentina", kind: "Soberano", category: "soberano",
+    id: "AL30", issuer: "Argentina 2030 · Ley argentina", category: "soberano",
     species: { ARS: "AL30", USD: "AL30D", EXT: "AL30C" }, flows: usd2030,
     source: "https://www.argentina.gob.ar/normativa/341172_res381-1_pdf/archivo#page=15",
   },
   {
-    id: "GD30", issuer: "Argentina 2030 · Ley Nueva York", kind: "Soberano", category: "soberano",
+    id: "GD30", issuer: "Argentina 2030 · Ley Nueva York", category: "soberano",
     species: { ARS: "GD30", USD: "GD30D", EXT: "GD30C" }, flows: usd2030,
     source: "https://www.sec.gov/Archives/edgar/data/914021/000119312520221606/d68512d424b5.htm",
   },
   {
-    id: "YMCJ", issuer: "YPF · Clase XVIII 2033", kind: "ON", category: "on",
+    id: "YMCJ", issuer: "YPF · Clase XVIII 2033", category: "on",
     species: { ARS: "YMCJO", USD: "YMCJD", EXT: "YMCJC" }, flows: ypf2033,
     source: "https://inversores.ypf.com/documents/emisiones/internacionales/Canje-Deuda-Aviso-de-Resultados-2021Feb11.pdf#page=4",
   },
   {
-    id: "BA37", issuer: "Buenos Aires · Bono A USD 2037", kind: "Provincial", category: "provincial",
+    id: "BA37", issuer: "Buenos Aires · Bono A USD 2037", category: "subsoberano",
     species: { ARS: "BA37D", USD: "BA7DD", EXT: "BA7DC" }, flows: buenosAires2037,
     source: "https://www.ec.gba.gov.ar/areas/finanzas/deuda/reestructuracion/Prospectus%20-%202021.pdf#page=128",
   },

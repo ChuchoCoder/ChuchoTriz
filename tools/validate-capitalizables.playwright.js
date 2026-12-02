@@ -257,6 +257,9 @@ async page => {
     const bondTable = curve.getByRole('region', { name: 'Tabla comparativa de bonos' });
     await bondDetail.getByText('60,00 USD MEP', { exact: true }).waitFor();
     check(await bondTable.getByRole('row').count() === 5, 'Los cuatro bonos cotizan por especie BYMA a 24 h');
+    check(JSON.stringify(await bondTable.locator('tbody tr td:nth-child(2)').allTextContents()) ===
+      JSON.stringify(['Soberano Hard Dollar', 'Soberano Hard Dollar', 'ON', 'Subsoberano']),
+      'La tabla identifica soberanos Hard Dollar, una ON y un subsoberano');
     await curve.getByRole('button', { name: /GD30D · Actual/ }).press('Enter');
     check(await bondTable.getByRole('button', { name: 'GD30D', exact: true }).getAttribute('aria-pressed') === 'true',
       'Punto, tabla y detalle comparten la selección');

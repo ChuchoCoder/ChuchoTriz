@@ -15,6 +15,8 @@ Validación del 2 de diciembre de 2026, hora de Buenos Aires. La validación en 
 
 El panel también mostró cuatro puntos al pasar a USD cable (AL30C, GD30C, YMCJC y BA7DC). En ARS mostró AL30, GD30, YMCJO y BA37D con precio y con la indicación de ingresar un MEP de referencia para obtener la TIR.
 
+La tabla identifica AL30 y GD30 como soberanos Hard Dollar, YPF Clase XVIII como ON y Buenos Aires Bono A USD 2037 como subsoberano. Las tres plazas usan la clasificación y el calendario del título de origen.
+
 ## Comparación con el cierre oficial de BYMA
 
 Se recalculó cada TIR con el precio en USD de la misma especie en el cierre PPT de BYMA del **1 de diciembre a 24 h**, liquidación el **2 de diciembre**. Los cuatro resultados coinciden con la precisión publicada. Los precios de la sección anterior corresponden a la rueda siguiente. [Resumen Diario de Mercado de BYMA](https://www.iamc.com.ar/informesmes/).

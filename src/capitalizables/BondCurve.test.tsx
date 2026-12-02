@@ -38,6 +38,8 @@ it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s"
     expect([...container.querySelectorAll(".ct-curve-grid > section")].map(el => el.getAttribute("aria-label")))
       .toEqual(["Curva de rendimientos", "Detalle del bono"]);
     expect(container.querySelectorAll(".ct-bond-comparison tbody tr")).toHaveLength(4);
+    expect([...container.querySelectorAll(".ct-bond-comparison tbody tr td:nth-child(2)")].map(cell => cell.textContent))
+      .toEqual(["Soberano Hard Dollar", "Soberano Hard Dollar", "ON", "Subsoberano"]);
     expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(4);
     const gd30 = get<SVGGElement>('[aria-label^="GD30D · Actual"]');
     await act(async () => gd30.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
@@ -48,8 +50,8 @@ it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s"
     expect(get(".ct-bond-flows table").textContent).toBe(flows);
     expect(get(".ct-bond-detail").textContent).toContain("Ingresá un MEP");
     await changeCurrency("EXT");
-    const provincial = [...container.querySelectorAll<HTMLButtonElement>("tbody button")].find(button => button.textContent === "BA7DC")!;
-    await act(async () => provincial.click());
+    const subsoberano = [...container.querySelectorAll<HTMLButtonElement>("tbody button")].find(button => button.textContent === "BA7DC")!;
+    await act(async () => subsoberano.click());
     expect(get(".ct-bond-detail").textContent).toContain("Especie 24 h fuera del catálogo");
     expect(get(".ct-bond-flows tbody tr").textContent).toContain("3,28");
     const readCount = call.mock.calls.length;
