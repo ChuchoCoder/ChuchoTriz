@@ -111,21 +111,24 @@ it.each([[4, 6], [-6, -4], [-2, 2]])("uses the visible spread bounds (%s to %s) 
   }
 });
 
-it("opens on today without quotes and lets the widget select a historical session", async () => {
+it("keeps Hoy empty without quotes and shows available history in 2D", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const today = Date.parse("2026-11-26T03:00:00Z");
+  const earlier = Object.fromEntries(Object.entries(history).map(([id, { points }]) => [id, {
+    points: [...points.map(point => ({ ...point, at: point.at - 86400000 })), ...points],
+  }]));
   call.mockImplementation((method: string) => Promise.resolve(method === "ratioIntradayQuotes"
     ? { revision: 1, start: today, connected: true, points: {} }
-    : { revision: 1, series: history }));
+    : { revision: 1, series: earlier }));
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   try {
     await act(async () => root.render(<IntradayChart pair={pair} view="dollar-spread" inWidget />));
-    const buttons = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Rueda del gráfico"] button')];
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Rango de ruedas del gráfico"] button')];
     const previous = buttons[3], current = buttons[4];
     expect(current.textContent).toBe("Hoy");
     expect(current.getAttribute("aria-pressed")).toBe("true");
-    expect(previous.title).toBe("25/11");
+    expect(previous.title).toContain("25/11");
     expect(host.querySelector("svg[role=img]")).toBeNull();
     expect(host.textContent).toContain("Sin cotizaciones coincidentes para esta rueda.");
     await act(async () => previous.click());
@@ -143,6 +146,65 @@ it("opens on today without quotes and lets the widget select a historical sessio
   }
 });
 
+it.each([true, false])("shows cumulative intraday ranges through the latest session (quotes today: %s)", async hasToday => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const sessions = ["24", "25", "26", "27", "30"].map(day => Date.parse(`2026-11-${day}T14:00:00Z`));
+  const today = Date.parse(hasToday ? "2026-11-30T03:00:00Z" : "2026-12-01T03:00:00Z");
+  const points = (value: number, latestValue: number) => sessions.flatMap((at, index) => index < 4 ? [
+    { at, value }, { at: at + 300000, value },
+  ] : hasToday ? [] : [{ at, value: latestValue }]);
+  call.mockImplementation((method: string) => Promise.resolve(method === "ratioIntradayQuotes"
+    ? { revision: 1, start: today, connected: true, points: hasToday ? {
+      a: { at: sessions[4], value: 85000 }, b: { at: sessions[4], value: 50 },
+    } : {} }
+    : { revision: 1, series: { a: { points: points(80000, 85000) }, b: { points: points(50, 50) } } }));
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<IntradayChart pair={{ a, b }} inWidget />));
+    const path = () => host.querySelector("svg .ct-intraday-line-ratio path")?.getAttribute("d");
+    const latest = () => host.querySelector(".ct-intraday-line-ratio strong")?.textContent;
+    expect(path()?.match(/M/g) ?? []).toHaveLength(hasToday ? 1 : 0);
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>(".ct-intraday-days button")];
+    for (const [index, button] of buttons.entries()) {
+      await act(async () => button.click());
+      expect(button.getAttribute("aria-pressed")).toBe("true");
+      expect(path()?.match(/M/g) ?? []).toHaveLength(!hasToday && index === 4 ? 0 : 5 - index);
+      expect(path()?.match(/L/g) ?? []).toHaveLength(4 - index);
+      expect(latest()).toBe(!hasToday && index === 4 ? "—" : "1.700,00");
+    }
+    expect(call.mock.calls.filter(([method]) => method === "ratioIntradayHistory")).toHaveLength(1);
+  } finally {
+    await act(async () => root.unmount()); host.remove();
+  }
+});
+
+it.each([true, false])("keeps the latest two wheels even across midnight (paired prior wheel: %s)", async priorPaired => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const today = Date.parse("2026-11-27T03:00:00Z");
+  const prior = today - 300000, older = prior - 86400000;
+  const points = (times: number[], value: number) => ({ points: times.map(at => ({ at, value })) });
+  call.mockImplementation((method: string) => Promise.resolve(method === "ratioIntradayQuotes"
+    ? { revision: 1, start: today, connected: true, points: {} }
+    : { revision: 1, series: {
+      a: points([older, prior, today], 80000), b: points(priorPaired ? [older, prior, today] : [older, today], 50),
+    } }));
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<IntradayChart pair={{ a, b }} inWidget />));
+    const control = host.querySelectorAll<HTMLButtonElement>(".ct-intraday-days button")[3];
+    await act(async () => control.click());
+    expect(control.title).toBe("26/11–27/11");
+    expect([...host.querySelectorAll(".ct-intraday-axis-time")].map(node => node.textContent)).toEqual(["26/11", "27/11"]);
+    const series = host.querySelector("svg .ct-intraday-line-ratio")!;
+    expect(series.querySelector("path")?.getAttribute("d")?.match(/M/g)).toHaveLength(priorPaired ? 2 : 1);
+    expect(series.querySelectorAll("circle")).toHaveLength(priorPaired ? 2 : 1);
+  } finally {
+    await act(async () => root.unmount()); host.remove();
+  }
+});
+
 it("keeps today selectable when there are no quotes for any session", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const start = Date.parse("2026-11-26T03:00:00Z");
@@ -153,7 +215,7 @@ it("keeps today selectable when there are no quotes for any session", async () =
   const root = createRoot(host);
   try {
     await act(async () => root.render(<IntradayChart pair={{ a, b }} inWidget />));
-    const buttons = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Rueda del gráfico"] button')];
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Rango de ruedas del gráfico"] button')];
     expect(buttons.map(button => button.textContent)).toEqual(["5D", "4D", "3D", "2D", "Hoy"]);
     expect(buttons.filter(button => !button.disabled)).toEqual([buttons[4]]);
     expect(buttons[4].getAttribute("aria-pressed")).toBe("true");
