@@ -54,6 +54,24 @@ por teclado, datos faltantes y ausencia de sondeo al salir. Se ejecuta en
 ambos temas. También verifica la tipografía del panel, la densidad de los controles, el tamaño de los rótulos del gráfico y el apilado en móvil. En Matriz, registrá qué especies y barras T+1 ofrece el catálogo
 del broker.
 
+### Curva y detalle de bonos USD
+
+El grupo `capitalizables` también abre **Curva y tabla → Bonos USD** en los
+temas claro y oscuro. Comprueba la disposición en escritorio y a 390 px, la
+selección por teclado desde el gráfico, el cambio de especie preservando el
+flujo USD, la conversión manual y una fila sin cotización. El fixture deja
+los bonos sin sondeo hasta abrir su vista. En Matriz, comparar las especies
+de los cuatro instrumentos, moneda, plazo, unidad y hora de último negocio.
+La vista valúa el precio de mercado con cupón devengado por VNO 100, al
+vencimiento contractual, con TIR efectiva ACT/365 y duración Macaulay.
+El precio en pesos usa el MEP de referencia ingresado para esa rueda.
+Cuando falta cobertura del calendario BYMA, la TIR requiere la fecha de
+liquidación 24 h informada por Matriz, ingresada para esa rueda. Al corte de
+un pago, contrastar fechas de registro y acreditación contra el aviso
+vigente. La vista muestra los vencimientos contractuales. [Convenciones de
+BYMA](https://www.iamc.com.ar/informesmes/), [calendario
+bursátil](https://www.byma.com.ar/mercado/calendario-bursatil).
+
 ## Ejecutar antes de un PR
 
 Desde el checkout del cambio, con dependencias instaladas (`npm ci --ignore-scripts --no-audit`):

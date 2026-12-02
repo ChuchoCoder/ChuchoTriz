@@ -126,6 +126,30 @@
 .ct-curve-instrument-list button { text-align: left; }
 .ct-curve-form label { display: grid; gap: 2px; color: var(--curve-muted); }
 .ct-curve-form :is(input, select) { max-width: 100%; width: 100%; font-size: 12px; }
+.ct-curve-families { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.ct-bond-curve {
+  --bond-company: #71d9c5;
+  --bond-province: #c4b0fb;
+}
+[data-color-scheme="light"] .ct-bond-curve {
+  --bond-company: #0b7669;
+  --bond-province: #7145a0;
+}
+.ct-bond-curve [data-category="on"] { --series: var(--bond-company); }
+.ct-bond-curve [data-category="provincial"] { --series: var(--bond-province); }
+.ct-bond-detail h3 small { margin-left: 5px; font-weight: 400; }
+.ct-bond-detail :is(.ct-bond-readings, .ct-bond-flows) { padding: 6px 8px; }
+.ct-bond-detail dl { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 3px; }
+.ct-bond-detail dt, .ct-bond-detail p { color: var(--curve-muted); }
+.ct-bond-detail dd { margin: 0; font-weight: 600; }
+.ct-bond-flows h4 { display: inline-block; margin-right: 8px; }
+.ct-bond-flows a { color: var(--curve-current); }
+.ct-bond-flows .ct-curve-table { margin: 4px 0; max-height: 190px; }
+.ct-bond-flows tbody tr { cursor: default; }
+.ct-bond-flows tbody tr:hover { background: transparent; }
+.ct-bond-comparison { margin-top: 8px; }
+.ct-bond-comparison th:last-child, .ct-bond-comparison td:last-child { text-align: left; }
+.ct-bond-curve .ct-bond-method { margin-top: 5px; }
 @container (max-width: 690px) {
   .ct-curve-grid { grid-template-columns: minmax(0, 1fr); }
 }

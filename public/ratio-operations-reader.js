@@ -197,6 +197,44 @@
       return [instrument.ticker, { value: value.last, at: value.tradedAt, issue: value.issue }];
     }));
   }
+  function bondCurveMarket(c, species) {
+    const symbol = ticker => typeof ticker === "string" && /^[A-Z][A-Z0-9]{1,15}$/.test(ticker);
+    const keyOf = (ticker, currency) => ticker + "/" + currency;
+    check(Array.isArray(species) && species.length > 0 && species.length <= 12 &&
+      species.every(item => symbol(item?.ticker) && ["ARS", "USD", "EXT"].includes(item.currency)),
+      "Selección de bonos inválida.");
+    if (!c.connected) return { connected: false, quotes: {} };
+    const selected = new Map(species.map(({ ticker, currency }) => [keyOf(ticker, currency), undefined]));
+    for (const security of c.ss.securities) {
+      if (security?.marketId !== "bm" || String(security.settlementType) !== "2" ||
+        security.isProduct || security.isPortfolio || !/^D[A-Z]{5}$/.test(security.cfiCode) || !text(security.id)) continue;
+      const rawTicker = security.symbolStr || security.symbol;
+      if (!text(rawTicker, 100)) continue;
+      const ticker = rawTicker.trim().toUpperCase();
+      // The catalog can report USD for the explicitly requested cable species.
+      const currencies = security.currency === "USD" ? ["USD", "EXT"] : [security.currency];
+      for (const currency of currencies) {
+        const code = keyOf(ticker, currency);
+        if (!selected.has(code)) continue;
+        const previous = selected.get(code);
+        if (previous === undefined) selected.set(code, security);
+        else if (previous?.id !== security.id) selected.set(code, null);
+      }
+    }
+    const fresh = [...new Set([...selected.values()].flatMap(security => security && !curveSubscribed.has(security.id) ? [security.id] : []))];
+    if (fresh.length) {
+      check(typeof c.ms.dmaWebSocket?.addSubscription === "function", "Cotizaciones 24 h no disponibles.");
+      c.ms.dmaWebSocket.addSubscription("md", fresh.map(id => "md." + id));
+      fresh.forEach(id => curveSubscribed.add(id));
+    }
+    return { connected: true, quotes: Object.fromEntries([...selected].map(([code, security]) => {
+      if (!security) return [code, { issue: security === null ? "Especie 24 h ambigua" : "Especie 24 h fuera del catálogo" }];
+      const instrument = descriptor(security);
+      if (!instrument) return [code, { issue: "Especie 24 h fuera del catálogo" }];
+      const value = quote(security, instrument);
+      return [code, { value: value.last, at: value.tradedAt, factor: instrument.priceFactor, issue: value.issue }];
+    })) };
+  }
   async function curveHistory(c, params, op, selected) {
     const { from, to } = params, market = dailyMarket(c);
     check(Number.isSafeInteger(from) && Number.isSafeInteger(to) && from % DAY === 0 && to % DAY === 0 &&
@@ -254,13 +292,20 @@
     let ownsRead = false;
     try {
       const daily = ["ratioDailyHistory", "curveHistory"].includes(m.method);
-      check(daily || ["ratioContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "curveMarket"].includes(m.method), "Método no permitido por el lector de ratios.");
+      check(daily || ["ratioContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "curveMarket", "bondCurveMarket"].includes(m.method), "Método no permitido por el lector de ratios.");
       const c = context(), p = m.params || {}, op = { channel: m.channel, id: m.id, contextId: c.contextId, deadline: Date.now() + (daily ? 20000 : 14000) };
       if (m.method === "ratioContext") {
         check(typeof p.storageSalt === "string" && /^[a-f0-9]{64}$/.test(p.storageSalt), "Guardado local de ratios no disponible.");
         const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([p.storageSalt, location.origin, c.ms.profileStore.activeAccount])));
         current(op);
         reply({ result: { contextId: c.contextId, storageScope: Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join(""), connected: c.connected } }); return;
+      }
+      if (m.method === "bondCurveMarket") {
+        check(!document.hidden, "Lectura de bonos pausada.");
+        const result = bondCurveMarket(c, p.species);
+        current(op);
+        reply({ result });
+        return;
       }
       if (m.method === "curveMarket" || m.method === "curveHistory") {
         const history = m.method === "curveHistory", tickers = p.tickers;

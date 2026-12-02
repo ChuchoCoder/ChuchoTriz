@@ -322,6 +322,33 @@ test('daily pagination continues for a shared active request and stops after the
   assert.equal(calls, 10);
 });
 
+test('bond curve scopes the subscribed book to one unambiguous matching currency and 24 h', async () => {
+  const f = fixture();
+  const base = { symbolStr: 'BA37D', marketId: 'bm', cfiCode: 'DBXXXX', currency: 'ARS', settlementType: '2',
+    refData: { factor: .01 }, md: { seq: 1, lst: 110000, lstdStr: '2026-10-01T15:00:00Z' } };
+  const cash = { ...base, id: 'BA37D-24h' };
+  const cable = { ...base, id: 'BA7DC', symbolStr: 'BA7DC', currency: 'USD', md: { lst: 76, seq: 1 } };
+  f.securities.push(cash, cable, { ...cash, id: 'BA37D-CI', settlementType: '1' }, { ...cash, id: 'BA37D-USD', currency: 'USD' },
+    { ...cash, id: 'other-exchange', marketId: 'rx' }, { ...cash, id: 'product', isProduct: true });
+  const selections = { species: [{ ticker: 'BA37D', currency: 'ARS' }, { ticker: 'BA7DD', currency: 'USD' }, { ticker: 'BA7DC', currency: 'EXT' }] };
+  const { result } = await f.request('bondCurveMarket', selections);
+  assert.equal(result.quotes['BA37D/ARS'].value, 110000);
+  assert.equal(result.quotes['BA37D/ARS'].factor, .01);
+  assert.equal(result.quotes['BA7DC/EXT'].value, 76);
+  assert.match(result.quotes['BA7DD/USD'].issue, /catálogo/);
+  assert.deepEqual(structuredClone(f.subscriptions), [['md', ['md.BA37D-24h', 'md.BA7DC']]]);
+  assert.equal((await f.request('bondCurveMarket', selections)).result.quotes['BA37D/ARS'].value, 110000);
+  assert.equal(f.subscriptions.length, 1);
+  f.securities.push({ ...cash, id: 'BA37D-duplicate' }, { ...cable, id: 'BA7DC-duplicate', currency: 'EXT' });
+  const ambiguous = (await f.request('bondCurveMarket', selections)).result.quotes;
+  assert.match(ambiguous['BA37D/ARS'].issue, /ambigua/);
+  assert.match(ambiguous['BA7DC/EXT'].issue, /ambigua/);
+  f.ms.webSocketConnectionStatus = false;
+  assert.deepEqual((await f.request('bondCurveMarket', selections)).result, { connected: false, quotes: {} });
+  f.document.hidden = true;
+  assert.match((await f.request('bondCurveMarket', selections)).error, /pausada/);
+});
+
 test('capitalizables project only unambiguous ARS debt at T+1 and strictly parse maturity and units', async () => {
   const f = fixture();
   const s = { id: 'S29E7-2', symbolStr: 'S29E7', currency: 'ARS', cfiCode: 'DYXTXR', marketId: 'bm', settlementType: '2',

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import ToolbarIcon from "../ToolbarIcon";
 import { installToolStyles } from "../toolStyles";
+import BondCurve from "./BondCurve";
 import { calendarStart, settlementDate, type ComparisonMode, type HistoricalSession } from "./calendar";
 import Configuration, { formatDate } from "./Configuration";
 import CurveChart from "./CurveChart";
@@ -28,6 +29,18 @@ function readings(value: Evaluation, priceName: string, average = false) {
 }
 
 export default function Capitalizables() {
+  const [showBonds, setShowBonds] = useState(false);
+  return <div className="ct-curve">
+    <nav className="ct-curve-families" aria-label="Familia de renta fija">
+      <button type="button" aria-pressed={!showBonds} onClick={() => setShowBonds(false)}>Letras y capitalizables</button>
+      <button type="button" aria-pressed={showBonds} onClick={() => setShowBonds(true)}>Bonos USD</button>
+    </nav>
+    <div hidden={showBonds}><CapitalizableCurve active={!showBonds} /></div>
+    {showBonds && <BondCurve />}
+  </div>;
+}
+
+function CapitalizableCurve({ active: marketActive }: { active: boolean }) {
   const { items, issue: storageIssue } = useCapitalizablesPreferences();
   const preferences = items ?? noPreferences;
   const [averageStart, setAverageStart] = useState<string>();
@@ -39,7 +52,7 @@ export default function Capitalizables() {
   const [configuring, setConfiguring] = useState(false);
   const [focusAfterNavigation, setFocusAfterNavigation] = useState(false);
   const viewFocus = useRef<HTMLHeadingElement>(null);
-  const view = useCapitalizableMarket(preferences, average ? averageStart : historicalDay, mode, comparing);
+  const view = useCapitalizableMarket(preferences, average ? averageStart : historicalDay, mode, comparing, marketActive);
   const currentSettlement = view.session && settlementDate(view.session);
   const historicalSessions = view.period?.sessions ?? noSessions;
   const comparisonSettlement = historicalSessions[0]?.settlement;
@@ -81,7 +94,7 @@ export default function Capitalizables() {
     document.querySelector(`.ct-curve-table [data-ticker="${ticker}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
-  return <div className="ct-curve">
+  return <>
     {storageIssue && <p role="alert">{storageIssue}</p>}
     {configuring ? <Configuration catalog={view.catalog} items={preferences}
       onBack={() => { setConfiguring(false); setFocusAfterNavigation(true); }} /> : <>
@@ -171,5 +184,5 @@ export default function Capitalizables() {
         </section>
       </>}
     </>}
-  </div>;
+  </>;
 }

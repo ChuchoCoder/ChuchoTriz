@@ -32,9 +32,18 @@ async page => {
         id: ticker + '-24h', marketId: 'bm', currency: 'ARS', cfiCode: 'DBXXXX', settlementType: '2', symbolStr: ticker,
         close, refData: { maturityDateStr, factor: .01 }, md: { lst: last, lstdStr: '2026-12-01T15:01:05Z' },
       })));
-      window.curveFixture = { daily: [], quotes: 0 };
+      securities.push(...[
+        ['AL30D', 'USD', 60], ['GD30D', 'USD', 62], ['YMCJD', 'USD', 98], ['BA7DD', 'USD', 76],
+        ['AL30', 'ARS', 90000], ['GD30', 'ARS', 94500], ['YMCJO', 'ARS', 150000], ['BA37D', 'ARS', 115000],
+        ['AL30C', 'EXT', 59.35], ['GD30C', 'EXT', 62.20], ['YMCJC', 'EXT', 99.30],
+      ].map(([ticker, currency, last]) => ({
+        id: ticker + '-24h', marketId: 'bm', currency, cfiCode: 'DBXXXX', settlementType: '2', symbolStr: ticker,
+        refData: { factor: .01 }, md: { lst: last, lstdStr: '2026-12-01T15:01:05Z' },
+      })));
+      window.curveFixture = { daily: [], quotes: 0, bonds: 0 };
       window.addEventListener('message', event => {
         if (event.data?.kind === 'request' && event.data.method === 'curveMarket') window.curveFixture.quotes++;
+        if (event.data?.kind === 'request' && event.data.method === 'bondCurveMarket') window.curveFixture.bonds++;
       });
       window.mainStore.seriesStore = { getDailySeries: async (id, from, to) => {
         window.curveFixture.daily.push([id, from, to]);
@@ -242,6 +251,47 @@ async page => {
     await curve.getByText('Cobertura TEM · Actual 2/8 · Histórica 3/8 · Comparables 2/8').waitFor();
     check(await page.evaluate(start => window.curveFixture.daily.length === start, callsBeforeAverage + 8),
       'Actualizar el promedio conserva la caché de la comparación de una rueda');
+    check(await page.evaluate(() => window.curveFixture.bonds === 0), 'Los bonos permanecen sin sondeo hasta abrir el panel');
+    await curve.getByRole('button', { name: 'Bonos USD', exact: true }).click();
+    const bondDetail = curve.getByRole('region', { name: 'Detalle del bono' });
+    const bondTable = curve.getByRole('region', { name: 'Tabla comparativa de bonos' });
+    await bondDetail.getByText('60,00 USD MEP', { exact: true }).waitFor();
+    check(await bondTable.getByRole('row').count() === 5, 'Los cuatro bonos cotizan por especie BYMA a 24 h');
+    await curve.getByRole('button', { name: /GD30D · Actual/ }).press('Enter');
+    check(await bondTable.getByRole('button', { name: 'GD30D', exact: true }).getAttribute('aria-pressed') === 'true',
+      'Punto, tabla y detalle comparten la selección');
+    const schedule = bondDetail.getByRole('table');
+    const expectedFlows = await schedule.innerText();
+    await curve.getByLabel('Cotización', { exact: true }).selectOption('ARS');
+    await bondDetail.getByText('94.500,00 ARS', { exact: true }).waitFor();
+    check(await schedule.innerText() === expectedFlows && (await bondDetail.innerText()).includes('Ingresá un MEP'),
+      'Pasar a ARS conserva el flujo USD y exige una referencia de esa rueda');
+    await curve.getByLabel('MEP de referencia de la rueda (ARS/USD)').fill('1500');
+    await bondDetail.getByText('Precio convertido 63,00 USD MEP').waitFor();
+    await curve.getByLabel('Cotización', { exact: true }).selectOption('EXT');
+    await bondTable.getByText('Especie 24 h fuera del catálogo').waitFor();
+    await bondTable.getByRole('button', { name: 'BA7DC', exact: true }).click();
+    check((await bondDetail.innerText()).includes('01/03/2027') && (await bondDetail.innerText()).includes('3,28'),
+      'La fila sin cotización mantiene el flujo provincial oficial');
+    const bondLayout = () => curve.evaluate(element => {
+      const chart = element.querySelector('.ct-bond-curve .ct-curve-grid > section').getBoundingClientRect();
+      const detail = element.querySelector('.ct-bond-detail').getBoundingClientRect();
+      const table = element.querySelector('.ct-bond-comparison').getBoundingClientRect();
+      return { alongside: detail.left >= chart.right && Math.abs(detail.top - chart.top) < 2,
+        stacked: detail.top >= chart.bottom, below: table.top >= detail.bottom, fits: element.scrollWidth <= element.clientWidth + 1,
+        scheme: getComputedStyle(element.querySelector('.ct-bond-curve')).colorScheme };
+    });
+    const desktop = await bondLayout();
+    check(desktop.alongside && desktop.below && desktop.scheme === (light ? 'light' : 'dark'),
+      'Curva y detalle lado a lado, tabla debajo y tema nativo en escritorio');
+    await page.setViewportSize({ width: 390, height: 850 });
+    await page.waitForFunction(() => document.querySelector('.ct-bond-curve').getBoundingClientRect().width < 400);
+    const narrow = await bondLayout();
+    check(narrow.stacked && narrow.below && narrow.fits, 'Curva, detalle y tabla en orden vertical a 390 px');
+    await page.setViewportSize(viewport);
+    await curve.getByRole('button', { name: 'Letras y capitalizables', exact: true }).click();
+    await curve.getByText(/Cobertura TEM · Actual 2\/8/).waitFor();
+    check(await mode.inputValue() === 'session', 'Volver a Letras conserva el modo de comparación anterior');
   } finally { page.off('request', observe); }
   return { checks };
 }

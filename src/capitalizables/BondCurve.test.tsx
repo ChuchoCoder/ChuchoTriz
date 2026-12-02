@@ -1,0 +1,81 @@
+// @vitest-environment jsdom
+// @vitest-environment-options {"url":"http://127.0.0.1/"}
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vitest";
+import BondCurve from "./BondCurve";
+import type { BondSpecies } from "./bonds";
+
+const { call } = vi.hoisted(() => ({ call: vi.fn() }));
+vi.mock("../optionsSimulator/market", () => ({
+  MarketReader: class { call = call; dispose() {} },
+}));
+
+it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s", async theme => {
+  vi.useFakeTimers();
+  let today = new Date("2026-12-01T17:00:00Z");
+  vi.setSystemTime(today);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("chrome", { runtime: { getURL: () => "" } });
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const container = document.createElement("div");
+  container.dataset.colorScheme = theme;
+  document.body.append(container);
+  const root = createRoot(container);
+  call.mockClear().mockImplementation(async (_method, { species }: { species: BondSpecies[] }) => ({
+    connected: true, quotes: Object.fromEntries(species.map(({ ticker, currency }) =>
+      [`${ticker}/${currency}`, currency === "EXT" && ticker === "BA7DC" ? { issue: "Especie 24 h fuera del catálogo" }
+        : { value: currency === "ARS" ? 90000 : 60, factor: .01, at: today.getTime() }])),
+  }));
+  const get = <T extends Element>(selector: string) => container.querySelector<T>(selector)!;
+  const changeCurrency = async (currency: string) => {
+    const select = get<HTMLSelectElement>("select");
+    await act(async () => { select.value = currency; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  };
+  try {
+    await act(async () => root.render(<BondCurve />));
+    expect([...container.querySelectorAll(".ct-curve-grid > section")].map(el => el.getAttribute("aria-label")))
+      .toEqual(["Curva de rendimientos", "Detalle del bono"]);
+    expect(container.querySelectorAll(".ct-bond-comparison tbody tr")).toHaveLength(4);
+    expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(4);
+    const gd30 = get<SVGGElement>('[aria-label^="GD30D · Actual"]');
+    await act(async () => gd30.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(get(".ct-bond-comparison tr[data-selected=true] button").textContent).toBe("GD30D");
+    const flows = get(".ct-bond-flows table").textContent;
+    await changeCurrency("ARS");
+    expect(get(".ct-bond-detail h3").textContent).toContain("GD30 ");
+    expect(get(".ct-bond-flows table").textContent).toBe(flows);
+    expect(get(".ct-bond-detail").textContent).toContain("Ingresá un MEP");
+    await changeCurrency("EXT");
+    const provincial = [...container.querySelectorAll<HTMLButtonElement>("tbody button")].find(button => button.textContent === "BA7DC")!;
+    await act(async () => provincial.click());
+    expect(get(".ct-bond-detail").textContent).toContain("Especie 24 h fuera del catálogo");
+    expect(get(".ct-bond-flows tbody tr").textContent).toContain("3,28");
+    const readCount = call.mock.calls.length;
+    hidden.mockReturnValue(true);
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    await act(async () => vi.advanceTimersByTimeAsync(6000));
+    expect(call).toHaveBeenCalledTimes(readCount);
+    expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(0);
+    today = new Date("2027-01-04T17:00:00Z");
+    vi.setSystemTime(today);
+    hidden.mockReturnValue(false);
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    await changeCurrency("USD");
+    expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(0);
+    const settlement = get<HTMLInputElement>('input[type="date"]');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(settlement, "2027-01-05");
+      settlement.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(4);
+    expect(get(".ct-curve-controls").textContent).toContain("05/01/2027 (ingresada)");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    hidden.mockRestore();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
