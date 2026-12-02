@@ -76,7 +76,7 @@ const HistoryPlot = memo(function HistoryPlot({ points, percent, label, symbolA,
   const tooltipId = useId();
   const container = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 300, height: 128 });
-  const [cursor, setCursor] = useState<number>();
+  const [cursorDay, setCursorDay] = useState<number>();
   useEffect(() => {
     if (!container.current || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {
@@ -92,21 +92,24 @@ const HistoryPlot = memo(function HistoryPlot({ points, percent, label, symbolA,
   const { x, y, top, bottom, left, right } = geometry;
   const last = points.length - 1;
   const clampIndex = (index: number) => Math.min(last, Math.max(0, index));
-  const index = clampIndex(cursor ?? last), shown = points[index], latest = points[last];
+  const cursorIndex = cursorDay === undefined ? -1 : points.findIndex(point => point.day === cursorDay);
+  const inspecting = cursorIndex >= 0;
+  const index = inspecting ? cursorIndex : last, shown = points[index], latest = points[last];
   return <>
     <div className="ct-ratio-history-plot" ref={container}>
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Gráfico diario de ${label}`} tabIndex={0}
-        aria-describedby={cursor !== undefined ? tooltipId : undefined}
-        onBlur={() => setCursor(undefined)} onPointerLeave={() => setCursor(undefined)}
+        aria-describedby={inspecting ? tooltipId : undefined}
+        onBlur={() => setCursorDay(undefined)} onPointerLeave={() => setCursorDay(undefined)}
         onPointerMove={event => {
           const box = event.currentTarget.getBoundingClientRect();
           const pointer = (event.clientX - box.left) * width / box.width;
-          setCursor(clampIndex(Math.round((pointer - left) * last / (right - left))));
+          const target = clampIndex(Math.round((pointer - left) * last / (right - left)));
+          setCursorDay(points[target].day);
         }}
         onKeyDown={event => {
           if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
           event.preventDefault();
-          setCursor(clampIndex(index + (event.key === "ArrowLeft" ? -1 : 1)));
+          setCursorDay(points[clampIndex(index + (event.key === "ArrowLeft" ? -1 : 1))].day);
         }}>
         {geometry.labels.map(({ value, label: tick }, index) => <g key={index}>
           <path className="ct-ratio-history-grid" d={`M${left},${y(value)}H${right}`} />
@@ -120,12 +123,12 @@ const HistoryPlot = memo(function HistoryPlot({ points, percent, label, symbolA,
         <path className="ct-ratio-history-line" d={geometry.actual} />
         <circle cx={x(last)} cy={y(latest.value)} r={latest.inProgress ? 4 : 2.5}
           className={latest.inProgress ? "ct-ratio-history-in-progress" : undefined} />
-        {cursor !== undefined && <>
+        {inspecting && <>
           <path className="ct-ratio-history-cursor" d={`M${x(index)},${top}V${bottom}`} />
           {index !== last && <circle cx={x(index)} cy={y(shown.value)} r={3.5} />}
         </>}
       </svg>
-      {cursor !== undefined && <div id={tooltipId} role="tooltip" className="ct-ratio-history-tooltip"
+      {inspecting && <div id={tooltipId} role="tooltip" className="ct-ratio-history-tooltip"
         style={x(index) > width / 2 ? { right: width - x(index) + 8 } : { left: x(index) + 8 }}>
         <strong><time dateTime={fieldDate(shown.day)}>{fullDate.format(shown.day)}</time>{shown.inProgress && " · En curso"}</strong>
         <dl>
@@ -171,6 +174,8 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   const range = useMemo(() => preset === "custom" && custom ? custom : monthRange(end, Number(preset)), [preset, custom, end]);
   const { from, to } = range;
   const closeTo = Math.min(to, end - dayMilliseconds), closeFrom = Math.min(from, closeTo);
+  const hasClosedDays = from <= closeTo;
+  const needsHistory = hasClosedDays || mode === "moving";
   const includesToday = to === end;
   const { value: todayValue, priceA, priceB, priceC } =
     (includesToday && quotes ? currentDailyPoint(pair, end, quotes, reverse) : undefined) ?? {};
@@ -182,10 +187,10 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   const key = JSON.stringify([contextId, pairId, ids, closeFrom, closeTo]);
   const attempt = retry?.key === key ? retry.attempt : 0;
   const requestKey = key + ":" + attempt;
-  const history = response?.key === requestKey ? response.history : undefined;
-  const error = response?.key === requestKey ? response.error : undefined;
+  const history = needsHistory && response?.key === requestKey ? response.history : undefined;
+  const error = needsHistory && response?.key === requestKey ? response.error : undefined;
   useEffect(() => {
-    if (!visible || document.hidden || response?.key === requestKey) return;
+    if (!needsHistory || !visible || document.hidden || response?.key === requestKey) return;
     const controller = new AbortController(), { signal } = controller;
     const refresh = attempt > usedRetry.current;
     if (refresh) usedRetry.current = attempt;
@@ -194,7 +199,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       error => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, error: error instanceof Error ? error.message : "No se pudo cargar el histórico diario." }); },
     );
     return () => controller.abort();
-  }, [visible, contextId, ids, closeFrom, closeTo, response?.key, requestKey, attempt, read]);
+  }, [needsHistory, visible, contextId, ids, closeFrom, closeTo, response?.key, requestKey, attempt, read]);
   const aligned = useMemo(() => history ? dailyRatioPoints({ a, b, c, priceFactor, format, reverse }, history) : [],
     [history, a, b, c, priceFactor, format, reverse]);
   const needsOlder = useMemo(() => mode === "moving" && !!history &&
@@ -222,12 +227,13 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     const todayBand = includesToday ? points.pop()?.band : undefined;
     return { matched: points.filter((point): point is MatchedPoint => point.value !== undefined), observed: points.length, todayBand };
   }, [aligned, range, mode, older?.history, a, b, c, priceFactor, format, reverse, includesToday, end]);
-  const points = useMemo<MatchedPoint[]>(() => todayValue !== undefined && (history || error)
+  const points = useMemo<MatchedPoint[]>(() => todayValue !== undefined
     ? [...matched, { day: end, value: todayValue, priceA, priceB, priceC, band: todayBand, inProgress: true }]
-    : matched, [matched, end, todayValue, priceA, priceB, priceC, todayBand, history, error]);
+    : matched, [matched, end, todayValue, priceA, priceB, priceC, todayBand]);
   const lastBand = points.at(-1)?.band;
   const hasBands = points.some(point => point.band);
   const count = matched.length;
+  const noCloses = hasClosedDays && !!history && !count;
 
   const issues = [pair.a, pair.b, ...(pair.c ? [pair.c] : [])].flatMap(({ id, symbol }) =>
     history?.[id]?.issue ? [`${symbol}: ${history[id].issue}`] : []);
@@ -278,10 +284,11 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       <button type="button" onClick={closeDates}>Cancelar</button>
       {dateIssue && <span role="alert">{dateIssue}</span>}
     </form>}
-    {!history && !error && <p className="ct-ratio-history-status" role="status">Cargando cierres diarios…</p>}
+    {needsHistory && !history && !error && <p className="ct-ratio-history-status" role="status">Cargando cierres diarios…</p>}
     {status && <p className="ct-ratio-history-status" role="status">{status}</p>}
-    {history && !count && <p className="ct-ratio-history-status" role="status">Sin cierres coincidentes en el rango.</p>}
-    {(status || history && !count) && <button type="button" className="ct-ratio-history-retry"
+    {noCloses && <p className="ct-ratio-history-status" role="status">Sin cierres coincidentes en el rango.</p>}
+    {!hasClosedDays && !hasToday && <p className="ct-ratio-history-status" role="status">Sin cotizaciones de hoy para todas las patas.</p>}
+    {(status || noCloses) && <button type="button" className="ct-ratio-history-retry"
       onClick={() => setRetry(previous => ({ key, attempt: (previous?.attempt ?? 0) + 1 }))}>Reintentar histórico</button>}
     {!!points.length && <>
       <div className="ct-ratio-history-legend" aria-label="Leyenda del histórico">
@@ -291,11 +298,11 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       </div>
       <HistoryPlot key={JSON.stringify([requestKey, from, to])} points={points} percent={percent} label={label}
         symbolA={pair.a.symbol} symbolB={pair.b.symbol} symbolC={pair.c?.symbol} />
-      <p className="ct-ratio-history-summary">
-        {count} {count === 1 ? "cierre coincidente" : "cierres coincidentes"}
+      {(history && hasClosedDays || lastBand) && <p className="ct-ratio-history-summary">
+        {hasClosedDays && `${count} ${count === 1 ? "cierre coincidente" : "cierres coincidentes"}`}
         {count < observed && ` de ${observed}`}
-        {lastBand && ` · Media ${display(lastBand.mean, percent)} · σ ${amount.format(lastBand.sigma)}${percent ? " p.p." : ""}`}
-      </p>
+        {lastBand && `${hasClosedDays ? " · " : ""}Media ${display(lastBand.mean, percent)} · σ ${amount.format(lastBand.sigma)}${percent ? " p.p." : ""}`}
+      </p>}
       {mode === "moving" && <p className="ct-ratio-history-summary">
         {needsOlder && !older ? "Buscando cierres previos…" : hasBands ? `Bandas de los ${movingCloseCount} cierres coincidentes previos.`
           : `Se necesitan ${movingCloseCount} cierres previos para las bandas móviles.`}
