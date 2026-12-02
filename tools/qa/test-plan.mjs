@@ -17,6 +17,7 @@ const dedicated = [
   { group: 'ratio-chart', file: 'validate-ratio-chart.playwright.js', fixture: 'ratios' },
   { group: 'ratio-futures', file: 'validate-ratio-futures.playwright.js', fixture: 'ratios' },
   { group: 'intraday', file: 'validate-intraday.playwright.js', fixture: 'ratios' },
+  { group: 'monitor-startup', file: 'validate-monitor-startup.playwright.js', fixture: 'ratios' },
 ];
 const baseline = { group: 'baseline', file: 'validate-options-simulator.playwright.js', fixture: 'preview', expectedChecks: 34 };
 

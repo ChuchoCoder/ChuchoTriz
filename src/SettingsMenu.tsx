@@ -52,6 +52,13 @@ function toolUrl(href: string, tool: MenuRoute) {
   return url.href;
 }
 
+function documentOpenedWithMonitor(native: URL) {
+  const entry = performance.getEntriesByType("navigation")[0];
+  if (!entry) return false;
+  const original = new URL(entry.name);
+  return requestedTool(original) === "ratios" && matrizUrl(original).href === native.href;
+}
+
 function bounds() {
   const [header, bar, tools, drawer, ticket, mobileHeader, mobileFooter] = boundarySelectors.map(selector => {
     const rect = document.querySelector(selector)?.getBoundingClientRect();
@@ -117,6 +124,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
   const [hostUrl, setHostUrl] = useState(() => matrizUrl(location.href).href);
   const observedUrl = useRef("");
   const chartUrlRepairs = useRef(0);
+  const monitorUrlRepairs = useRef(0);
   const [position, setPosition] = useState(bounds);
   const closeButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<PresetSettingsRequest["returnFocus"] | null>(null);
@@ -164,7 +172,17 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
       const native = matrizUrl(address);
       setHostUrl(native.href);
       const navigationType = (event as (Event & { navigationType?: string }) | undefined)?.navigationType;
-      if (navigationType !== "replace") chartUrlRepairs.current = 0;
+      if (navigationType !== "replace") {
+        chartUrlRepairs.current = 0;
+        monitorUrlRepairs.current = 0;
+      }
+      if (!previous && !requested && documentOpenedWithMonitor(native)) {
+        // The dashboard can canonicalize its address before this effect is mounted.
+        monitorUrlRepairs.current++;
+        openPanel("ratios");
+        updateUrl(toolUrl(native.href, "ratios"), "replaceState");
+        return;
+      }
       const previousTool = previous && requestedTool(previous);
       const previousNative = previous && matrizUrl(previous);
       const chartCanonicalization = navigationType === "replace" && native.pathname.startsWith("/security/")
@@ -177,9 +195,12 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
         closeFromNavigation();
         return;
       }
-      if (chartCanonicalization && !requested && previousTool && chartUrlRepairs.current < 2) {
-        // Allow the chart's startup rewrites without fighting a site that keeps removing the route.
-        chartUrlRepairs.current++;
+      const monitorCanonicalization = navigationType === "replace" && previousTool === "ratios"
+        && previousNative?.href === native.href;
+      const repairs = chartCanonicalization ? chartUrlRepairs : monitorCanonicalization ? monitorUrlRepairs : undefined;
+      if (!requested && previousTool && repairs && repairs.current < 2) {
+        // Allow startup rewrites without fighting a site that keeps removing the route.
+        repairs.current++;
         updateUrl(toolUrl(native.href, previousTool), "replaceState");
         return;
       }
@@ -320,7 +341,10 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
   function updateUrl(href: string, method: "pushState" | "replaceState") {
     observedUrl.current = href;
     if (href === location.href) return;
-    if (method === "pushState") chartUrlRepairs.current = 0;
+    if (method === "pushState") {
+      chartUrlRepairs.current = 0;
+      monitorUrlRepairs.current = 0;
+    }
     history[method](history.state, "", href);
   }
 

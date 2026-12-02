@@ -83,6 +83,7 @@
   "src/capitalizables/model.ts",
   "src/capitalizables/preferences.ts",
   "tools/validate-capitalizables.playwright.js",
+  "tools/validate-monitor-startup.playwright.js",
   "src/App.css",
   "src/App.tsx",
   "src/BookIntraday.css",
