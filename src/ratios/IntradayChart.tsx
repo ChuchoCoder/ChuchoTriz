@@ -297,8 +297,8 @@ function chartScale(values: number[], top: number, bottom: number) {
 // The SVG axis text uses 10px type. Allow six pixels per character plus the label gap.
 const axisWidth = (labels: string[]) => labels.length ? Math.max(...labels.map(label => label.length)) * 6 + 10 : 6;
 
-function Plot({ rows, lines, dual, label, ratioFormat }: {
-  rows: ReturnType<typeof intradayPoints>; lines: Line[]; dual: boolean; label: string; ratioFormat?: RatioFormat;
+function Plot({ rows, lines, dual, label, ratioFormat, multiSession }: {
+  rows: ReturnType<typeof intradayPoints>; lines: Line[]; dual: boolean; label: string; ratioFormat?: RatioFormat; multiSession: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 448, height: 195 });
@@ -331,15 +331,34 @@ function Plot({ rows, lines, dual, label, ratioFormat }: {
   });
   const left = axisWidth(hasSpread ? ticks.map(tick => tick.percent) : []);
   const right = Math.max(left + 12, width - axisWidth(spreadOnly ? [] : ticks.map(tick => tick.main)));
-  const from = rows[0].at, to = Math.max(rows[rows.length - 1].at, from + INTERVAL);
-  const x = (at: number) => left + (right - left) * (at - from) / (to - from);
+  const { offsets, starts } = useMemo(() => {
+    const offsets = new Map<number, number>(), starts = [rows[0].at];
+    if (multiSession) {
+      let day = sessionDay(rows[0].at), offset = 0;
+      for (let i = 1; i < rows.length; i++) {
+        const { at } = rows[i];
+        if (at < day + DAY) continue;
+        day = sessionDay(at);
+        offset += at - rows[i - 1].at - INTERVAL;
+        offsets.set(day, offset);
+        starts.push(at);
+      }
+    }
+    return { offsets, starts };
+  }, [multiSession, rows]);
+  const plotTime = (at: number) => multiSession ? at - (offsets.get(sessionDay(at)) ?? 0) : at;
+  const from = rows[0].at, last = rows[rows.length - 1].at, to = Math.max(plotTime(last), from + INTERVAL);
+  const x = (at: number) => left + (right - left) * (plotTime(at) - from) / (to - from);
+  const timeTicks = rows.length === 1 ? [from] : [from, bucket((from + to) / 2), to];
+  const axisTicks = multiSession ? starts : [...new Set(timeTicks)];
+  let lastLabelX = left;
   return <div className="ct-intraday-plot" ref={container}>
     <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} tabIndex={0}
       onBlur={() => setIndex(undefined)} onPointerLeave={() => setIndex(undefined)}
       onPointerMove={event => {
         const offset = event.clientX - event.currentTarget.getBoundingClientRect().left;
         const at = from + (offset - left) / (right - left) * (to - from);
-        const closest = rows.reduce((best, row, i) => Math.abs(row.at - at) < Math.abs(rows[best].at - at) ? i : best, 0);
+        const closest = rows.reduce((best, row, i) => Math.abs(plotTime(row.at) - at) < Math.abs(plotTime(rows[best].at) - at) ? i : best, 0);
         setIndex(closest);
       }}
       onKeyDown={event => {
@@ -352,14 +371,21 @@ function Plot({ rows, lines, dual, label, ratioFormat }: {
         {!spreadOnly && <text className="ct-intraday-axis-right" x={right + 4} y={y} dominantBaseline="middle">{main}</text>}
         {hasSpread && <text className="ct-intraday-axis-left" x={left - 4} y={y} textAnchor="end" dominantBaseline="middle">{percent}</text>}
       </g>)}
-      {(rows.length === 1 ? [from] : [from, bucket((from + to) / 2), to]).filter((at, i, ticks) => ticks.indexOf(at) === i).map(at =>
-        <g key={at}><path className="ct-intraday-grid" d={`M${x(at)},${top}V${bottom}`} /><text x={x(at)} y={bottom + 17} textAnchor={at === from ? "start" : at === to ? "end" : "middle"}>{time.format(at)}</text></g>)}
+      {axisTicks.map((at, i) => {
+        const gridX = x(at), first = i === 0, final = !first && i === axisTicks.length - 1;
+        const labelX = multiSession && final ? right : gridX;
+        const showLabel = !multiSession || first || final || labelX - lastLabelX >= 36 && right - labelX >= 36;
+        if (showLabel) lastLabelX = labelX;
+        return <g key={at}><path className="ct-intraday-grid" d={`M${gridX},${top}V${bottom}`} />
+          {showLabel && <text x={labelX} y={bottom + 17} textAnchor={first ? "start" : final ? "end" : "middle"}>
+            {multiSession ? date.format(at) : time.format(at)}</text>}</g>;
+      })}
       {hasSpread && spreadScale.min <= 0 && spreadScale.max >= 0 && <path className="ct-intraday-zero" d={`M${left},${spreadScale.y(0)}H${right}`} />}
       {lines.map(line => {
         const points = rows.filter(row => row[line.key] !== undefined);
         const { y } = line.key === "spread" ? spreadScale : mainScale;
         const path = points.map((point, i) => {
-          const op = i > 0 && point.at - points[i - 1].at === INTERVAL ? "L" : "M";
+          const op = i > 0 && point.at - points[i - 1].at === INTERVAL && sessionDay(point.at) === sessionDay(points[i - 1].at) ? "L" : "M";
           return `${op}${x(point.at)},${y(point[line.key]!)}`;
         }).join("");
         return <g key={line.key} className={`ct-intraday-line-${line.key}`}>
@@ -373,7 +399,7 @@ function Plot({ rows, lines, dual, label, ratioFormat }: {
       {active && <path className="ct-intraday-cursor" d={`M${x(active.at)},${top}V${bottom}`} />}
     </svg>
     {active && <div className="ct-intraday-tooltip" role="status">
-      <strong>{time.format(active.at)}</strong>{lines.map(line => <span key={line.key}>{line.label} {display(active[line.key], line.key, ratioFormat)}</span>)}
+      <strong>{multiSession ? `${date.format(active.at)} · ` : ""}{time.format(active.at)}</strong>{lines.map(line => <span key={line.key}>{line.label} {display(active[line.key], line.key, ratioFormat)}</span>)}
     </div>}
   </div>;
 }
@@ -383,6 +409,7 @@ export function IntradayChart({ pair, view = "ratio", inWidget = false, active =
   const ids = useMemo(() => [...new Set(c ? [a, b, c] : [a, b])], [a, b, c]);
   const market = useIntraday(ids, active, inWidget);
   const [chosenDay, setChosenDay] = useState<number>();
+  const [chosenRange, setChosenRange] = useState(1);
   const past = useMemo(() => inWidget ? [] : intradayPoints(pair, market.history), [a, b, c, pair.c?.priceFactor, market.history, inWidget]);
   const { points, ratioInputs } = useMemo(() => intradaySeries(pair, market.history, market.live),
     [a, b, c, pair.c?.priceFactor, market.history, market.live]);
@@ -394,27 +421,36 @@ export function IntradayChart({ pair, view = "ratio", inWidget = false, active =
       : view === "dollar-spread" ? [{ key: "spread" as const, label: `Brecha vs ${reference}` }] : [])];
   const available = points.filter(point => point.ratio !== undefined || point.reference !== undefined);
   const today = market.session?.start ?? sessionDay(Date.now());
-  const availableDays = new Set([today]);
+  const availableDays = new Set(inWidget ? [] : [today]);
   for (const point of available) {
-    if (!inWidget || (point.ratio !== undefined && point.at < today)) availableDays.add(sessionDay(point.at));
+    if (!inWidget || (point.ratio !== undefined && point.at < today + DAY)) availableDays.add(sessionDay(point.at));
   }
-  const sortedDays = [...availableDays].sort((x, y) => y - x);
-  const dates = inWidget ? sortedDays.slice(0, WIDGET_SESSION_LABELS.length) : sortedDays;
+  const dates = [...availableDays].sort((x, y) => y - x);
+  // With no ratio today, count backwards from the last wheel with A/B data.
+  const rangeStart = (range: number) => range === 1 ? today
+    : dates[range - 1] ?? (range === 2 && dates[0] < today ? dates[0] : undefined);
+  const activeStart = rangeStart(chosenRange);
+  const activeRange = activeStart === undefined ? 1 : chosenRange;
+  const multiSession = inWidget && activeRange > 1;
   const aligned = (row: ReturnType<typeof intradayPoints>[number]) => (pair.c ? row.spread : row.ratio) !== undefined;
   const current = available.filter(point => sessionDay(point.at) === today && aligned(point));
   // Charts opened from a Ratios row still look for a session with comparable history.
   const latest = current.length > 1 ? current.at(-1) : past.findLast(aligned) ?? available.findLast(aligned) ?? available.at(-1);
   const defaultDay = inWidget || !latest ? today : sessionDay(latest.at);
-  const activeDay = chosenDay !== undefined && dates.includes(chosenDay) ? chosenDay : defaultDay;
+  const activeDay = inWidget ? activeStart ?? today
+    : chosenDay !== undefined && dates.includes(chosenDay) ? chosenDay : defaultDay;
+  const endDay = multiSession ? dates[0] : activeDay;
+  const period = multiSession ? "este rango" : "esta rueda";
   const { historyGaps, session } = market;
   useEffect(() => {
-    const ranges = inWidget && activeDay === today && ratioInputs && ratioInputs.first >= today
+    const ranges = inWidget && ratioInputs && ratioInputs.first >= today
       ? ratioGaps(points, ratioInputs) : [];
     historyGaps.current = session && ranges.length ? { revision: session.revision, ranges } : undefined;
     return () => { historyGaps.current = undefined; };
-  }, [activeDay, historyGaps, inWidget, points, ratioInputs, session, today]);
-  const dayRows = available.filter(point => sessionDay(point.at) === activeDay);
-  const rows = dayRows.filter(point => lines.some(line => point[line.key] !== undefined));
+  }, [historyGaps, inWidget, points, ratioInputs, session, today]);
+  const periodRows = available.filter(point => inWidget
+    ? point.at >= activeDay && point.at < endDay + DAY : sessionDay(point.at) === activeDay);
+  const rows = periodRows.filter(point => lines.some(line => point[line.key] !== undefined));
   const instruments = [pair.a, pair.b, ...(pair.c ? [pair.c] : [])];
   const historyIssues = instruments.flatMap(i => market.history[i.id]?.issue ? [`${i.symbol} · ${market.history[i.id].issue}`] : []);
   if (c && pair.c?.priceFactor === undefined) historyIssues.push(missingPriceFactor);
@@ -424,20 +460,23 @@ export function IntradayChart({ pair, view = "ratio", inWidget = false, active =
   const description = view === "spread" ? `Brecha intradiaria de ${ratio} contra ${reference}` : `Gráfico intradiario de ${lines.map(line => line.label).join(" y ")}`;
   const legend = lines.map(line => {
     const last = rows.findLast(row => row[line.key] !== undefined);
-    return <span key={line.key} className={`ct-intraday-line-${line.key}`} title={last ? `${line.label} · ${time.format(last.at)}` : line.label}>
+    return <span key={line.key} className={`ct-intraday-line-${line.key}`} title={last ? `${line.label} · ${multiSession ? `${date.format(last.at)} · ` : ""}${time.format(last.at)}` : line.label}>
       <i aria-hidden="true" /><span className="ct-intraday-series-label">{line.label}</span> <strong>{display(last?.[line.key], line.key, ratioFormat)}</strong>
     </span>;
   });
   return <div className="ct-intraday-body NoDraggable" aria-busy={market.loading}>
     <div className="ct-intraday-legend">
       {inWidget ? <div className="ct-intraday-series">{legend}</div> : legend}
-      {inWidget ? <div className="ct-intraday-days" role="group" aria-label="Rueda del gráfico">
-        <time dateTime={new Date(activeDay).toISOString().slice(0, 10)}>{date.format(activeDay)}</time>
+      {inWidget ? <div className="ct-intraday-days" role="group" aria-label="Rango de ruedas del gráfico">
+        <span className="ct-intraday-range"><time dateTime={new Date(activeDay).toISOString().slice(0, 10)}>{date.format(activeDay)}</time>
+          {endDay !== activeDay && <>–<time dateTime={new Date(endDay).toISOString().slice(0, 10)}>{date.format(endDay)}</time></>}</span>
         {WIDGET_SESSION_LABELS.map((label, index) => {
-          const day = dates[WIDGET_SESSION_LABELS.length - 1 - index];
-          const detail = day === undefined ? "Sin histórico disponible" : date.format(day);
-          return <button key={label} type="button" disabled={day === undefined} aria-pressed={day === activeDay}
-            title={detail} onClick={() => setChosenDay(day === today ? undefined : day)}>{label}</button>;
+          const range = WIDGET_SESSION_LABELS.length - index;
+          const start = rangeStart(range);
+          const detail = start === undefined ? "Sin histórico disponible"
+            : range === 1 || start === dates[0] ? date.format(start) : `${date.format(start)}–${date.format(dates[0])}`;
+          return <button key={label} type="button" disabled={start === undefined} aria-pressed={range === activeRange}
+            title={detail} onClick={() => setChosenRange(range)}>{label}</button>;
         })}
       </div> : dates.length > 1 ? <label className="ct-intraday-session"><span>Rueda</span>
         <select aria-label="Rueda del gráfico" value={activeDay} onChange={event => setChosenDay(Number(event.target.value))}>
@@ -445,12 +484,12 @@ export function IntradayChart({ pair, view = "ratio", inWidget = false, active =
         </select>
       </label> : <time>{date.format(activeDay)}</time>}
     </div>
-    {rows.length > 0 ? <Plot key={`${view}-${activeDay}`} rows={rows} lines={plotLines} dual={dual} label={description} ratioFormat={ratioFormat} />
+    {rows.length > 0 ? <Plot key={`${view}-${activeDay}-${activeRange}`} rows={rows} lines={plotLines} dual={dual} label={description} ratioFormat={ratioFormat} multiSession={multiSession} />
       : <p className="ct-intraday-empty" role="status">{market.loading ? "Cargando histórico…"
-        : inWidget && view === "spread" && dayRows.some(row => row.ratio !== undefined)
-          ? `Sin cotizaciones coincidentes con ${reference} para calcular la brecha en esta rueda.`
-          : "Sin cotizaciones coincidentes para esta rueda."}</p>}
-    {(view === "comparison" || view === "dollar-spread") && rows.length > 0 && !hasComparison && <small>El ratio y la referencia aún no coinciden en un intervalo de 5 min en esta rueda.</small>}
+        : inWidget && view === "spread" && periodRows.some(row => row.ratio !== undefined)
+          ? `Sin cotizaciones coincidentes con ${reference} para calcular la brecha en ${period}.`
+          : `Sin cotizaciones coincidentes para ${period}.`}</p>}
+    {(view === "comparison" || view === "dollar-spread") && rows.length > 0 && !hasComparison && <small>El ratio y la referencia aún no coinciden en un intervalo de 5 min en {period}.</small>}
     {!market.loading && (market.historyIssue || historyIssues.length > 0) && <p className="ct-intraday-status" role="status">
       <span title={historyIssues.join(" · ")}>{market.historyIssue || historyIssues.join(" · ")}</span>
       <button type="button" onClick={market.retry}>Reintentar histórico</button>

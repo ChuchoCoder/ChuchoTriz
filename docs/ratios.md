@@ -35,7 +35,7 @@ Arrastrá la esquina inferior derecha o enfocala y usá las flechas para cambiar
 el tamaño. El gráfico se adapta al espacio y el dashboard conserva las dimensiones.
 Desde **+ Referencia C** se puede elegir una especie. El widget guarda esa
 referencia y dibuja A/B en el eje derecho y la brecha porcentual a la izquierda. **Sólo brecha** oculta la línea A/B
-en el widget actual y conserva la rueda seleccionada.
+en el widget actual y conserva el rango seleccionado.
 
 En una fila con Referencia C del widget Ratios o del Monitor, el botón de
 gráfico marcado **C** abre dos vistas. **Comparación** muestra A/B y la
@@ -50,11 +50,13 @@ semana y feriados. Los gráficos abiertos desde una fila de Ratios consultan
 siete días. Ambos muestran los precios en vivo con su hora de mercado argentina.
 El cálculo usa el último dato de cada pata dentro del mismo intervalo de
 cinco minutos. La brecha requiere también C en ese intervalo. En el widget,
-**5D**, **4D**, **3D**, **2D** y **Hoy** muestran una rueda a la vez, con la
-fecha seleccionada al lado. Los botones históricos corresponden a hasta cuatro
-ruedas anteriores con datos de A/B dentro de ese período. Los botones que no
-tienen una rueda disponible quedan deshabilitados. El widget abre en **Hoy**,
-incluso cuando está vacío. Los gráficos abiertos
+**5D**, **4D**, **3D** y **2D** muestran las últimas cinco, cuatro, tres o dos
+ruedas con datos coincidentes de A/B, respectivamente. El rango incluye la
+rueda de hoy cuando hay datos. Las fechas del rango aparecen al lado de los
+botones y el gráfico dibuja cada rueda como un tramo separado, omitiendo el
+tiempo entre ruedas. Con una sola rueda previa disponible y sin datos de hoy,
+**2D** permite ver esa rueda. El widget abre en **Hoy**, incluso cuando está
+vacío. Los gráficos abiertos
 desde una fila de Ratios pueden priorizar una rueda anterior con histórico
 coincidente. Los cierres históricos completados prevalecen
 sobre los ticks capturados de ese mismo minuto. Los faltantes quedan como

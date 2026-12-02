@@ -54,7 +54,8 @@
 .ct-intraday-legend time { margin-left: auto; }
 .ct-intraday-session { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
 .ct-intraday-days { display: flex; align-items: center; gap: 3px; margin-left: auto; }
-.ct-intraday-days time { margin: 0 3px 0 0; }
+.ct-intraday-range { margin-right: 3px; white-space: nowrap; }
+.ct-intraday-range time { margin: 0; }
 .ct-intraday-days button, .ct-intraday-session select,
 .ct-intraday-controls .ct-intraday-config, .ct-intraday-controls .ct-intraday-mode {
   border: 1px solid #8190a5;
