@@ -69,7 +69,7 @@ export function useMonitorAlerts(contextId: string | undefined, pairs: AlertPair
   const selection = JSON.stringify([...pairs].sort((a, b) => a.id.localeCompare(b.id)));
   const key = contextId && `${contextId}:${selection}`;
   const showNotice = useRef(popups); showNotice.current = popups;
-  const session = useRef<{ contextId: string; signals: MonitorAlertSignals }>();
+  const session = useRef<{ contextId: string; signals: MonitorAlertSignals } | undefined>(undefined);
   const [state, setState] = useState<WatchState>();
   useEffect(() => {
     if (!contextId || !key || selection === "[]") { session.current = undefined; setState(undefined); return; }

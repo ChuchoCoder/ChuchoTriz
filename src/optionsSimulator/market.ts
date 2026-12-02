@@ -40,8 +40,11 @@ export class MarketReader {
   onRatioAlertEvent?: (event: unknown) => void;
   private receive = (event: MessageEvent) => {
     const msg = event.data;
-    if (event.source !== window || event.origin !== location.origin || msg?.channel !== this.channel) return;
-    if (msg.kind === "ratioAlertQuotes" || msg.kind === "ratioAlertEnded") { this.onRatioAlertEvent?.(msg); return; }
+    if (event.source !== window || msg?.channel !== this.channel) return;
+    if (msg.kind === "ratioAlertQuotes" || msg.kind === "ratioAlertEnded") {
+      if (event.origin === location.origin) this.onRatioAlertEvent?.(msg);
+      return;
+    }
     if (msg.kind !== "response") return;
     const task = this.pending.get(msg.id);
     if (!task) return;
