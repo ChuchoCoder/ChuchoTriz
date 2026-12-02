@@ -58,9 +58,30 @@ export function dailyRatioPoints(pair: HistoryPair, history: DailyHistory): Dail
 
 function deviation(values: number[]): Deviation | undefined {
   if (values.length < 2) return;
+  if (values.every(value => value === values[0])) return { mean: values[0], sigma: 0 };
   const mean = values.reduce((sum, value) => sum + value / values.length, 0);
   const sigma = Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2 / values.length, 0));
   if (Number.isFinite(mean) && Number.isFinite(sigma) && Number.isFinite(mean + 2 * sigma) && Number.isFinite(mean - 2 * sigma)) return { mean, sigma };
+}
+
+export function latestCloseBand(points: DailyPoint[], today: number) {
+  const closes = points.flatMap(point => point.day < today ? point.value ?? [] : []).slice(-movingCloseCount);
+  return closes.length === movingCloseCount ? deviation(closes) : undefined;
+}
+
+export function ratioDeviation(value: number | undefined, band: Deviation) {
+  if (value === undefined || !(band.sigma > 0)) return;
+  const z = (value - band.mean) / band.sigma;
+  if (!Number.isFinite(z) || Math.abs(z) <= 1) return;
+  return { z, level: Math.abs(z) > 2 ? 2 : 1, arrow: z > 0 ? "↑" : "↓" };
+}
+
+const deviationFormat = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 6, signDisplay: "always" });
+const preciseDeviationFormat = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 20, signDisplay: "always" });
+export function formatRatioDeviation(z: number) {
+  const magnitude = Math.abs(z);
+  const nearThreshold = [1, 2].some(limit => Math.abs(magnitude - limit) < 0.000001);
+  return `${(nearThreshold ? preciseDeviationFormat : deviationFormat).format(z)}σ`;
 }
 
 export function historicalBands(points: DailyPoint[], { from, to }: DailyRange, mode: BandMode) {

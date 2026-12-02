@@ -1,11 +1,11 @@
-:where(.ct-sim, .ct-ratio-history) {
+:where(.ct-sim, .ct-ratio-history, .ro-deviation-chip) {
   --ct-sigma-one: #83d9a8;
   --ct-sigma-two: #f0ce70;
   --ct-sigma-one-dash: 6 4;
   --ct-sigma-two-dash: 2 4;
 }
 
-:where(.ct-free-settings-panel[data-color-scheme="light"] :is(.ct-sim, .ct-ratio-history)) {
+:where(.ct-free-settings-panel[data-color-scheme="light"] :is(.ct-sim, .ct-ratio-history, .ro-deviation-chip)) {
   --ct-sigma-one: #246346;
   --ct-sigma-two: #785b07;
 }
