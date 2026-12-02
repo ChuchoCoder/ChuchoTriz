@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { plotGeometry } from "./RatioHistory";
-import { dailyRatioPoints, dayMilliseconds, historicalBands, lastClosedDay, monthRange, type DailyPoint } from "./dailyRatioHistory";
+import { currentDailyPoint, dailyRatioPoints, dayMilliseconds, historicalBands, marketDay, monthRange, type DailyPoint } from "./dailyRatioHistory";
+import type { RatioInstrument, RatioPair } from "./model";
 
 const date = (day: number) => Date.UTC(2026, 0, day);
 const range = { from: date(2), to: date(6) };
@@ -8,10 +9,22 @@ const row = (day: number, value: number) => ({ day: date(day), value });
 
 describe("histórico diario de Ratios", () => {
   it("respeta las ruedas argentinas y los meses calendario", () => {
-    expect(lastClosedDay(Date.parse("2026-06-01T01:30:00Z"))).toBe(Date.parse("2026-05-30"));
-    expect(lastClosedDay(Date.parse("2026-06-01T03:00:00Z"))).toBe(Date.parse("2026-05-31"));
+    expect(marketDay(Date.parse("2026-06-01T01:30:00Z"))).toBe(Date.parse("2026-05-31"));
+    expect(marketDay(Date.parse("2026-06-01T03:00:00Z"))).toBe(Date.parse("2026-06-01"));
     expect(monthRange(Date.parse("2026-05-31"), 3)).toEqual({ from: Date.parse("2026-02-28"), to: Date.parse("2026-05-31") });
     expect(monthRange(Date.parse("2024-05-31"), 3).from).toBe(Date.parse("2024-02-29"));
+  });
+
+  it("usa las cotizaciones de la rueda argentina con el factor de C y descarta cotizaciones anteriores o inválidas", () => {
+    const instrument = (id: string): RatioInstrument => ({ id, symbol: id, market: "bm", currency: "ARS", settlement: "2" });
+    const pair: RatioPair = { id: "pair", a: instrument("a"), b: instrument("b"), c: { ...instrument("c"), priceFactor: .01 }, format: "percent" };
+    const tradedAt = Date.parse("2026-01-06T16:00:00Z");
+    const quotes = { a: { last: 120, tradedAt }, b: { last: 30, tradedAt }, c: { last: 200, tradedAt } };
+    expect(currentDailyPoint(pair, date(6), quotes)).toEqual({ ...row(6, 100), priceA: 120, priceB: 30, priceC: 200 });
+    expect(currentDailyPoint(pair, date(6), quotes, true)).toEqual({ ...row(6, -87.5), priceA: 120, priceB: 30, priceC: 200 });
+    expect(currentDailyPoint(pair, date(6), { ...quotes, c: { ...quotes.c, tradedAt: Date.parse("2026-01-06T02:59:59Z") } })).toBeUndefined();
+    expect(currentDailyPoint(pair, date(6), { ...quotes, c: { ...quotes.c, issue: "Mercado desconectado" } })).toBeUndefined();
+    expect(currentDailyPoint(pair, date(7), quotes)).toBeUndefined();
   });
 
   it("alinea A/B/C por rueda, mantiene faltantes y aplica el factor de precio y formato de la fila", () => {
@@ -21,8 +34,9 @@ describe("histórico diario de Ratios", () => {
       c: { points: [row(2, 200), row(3, 150), row(6, 200)] },
     };
     const series = dailyRatioPoints({ a: "a", b: "b", c: "c", priceFactor: .01, format: "percent" }, history);
-    expect(series).toEqual([row(2, 100), ...[3, 4, 5, 6].map(day => ({ day: date(day), value: undefined }))]);
-    expect(dailyRatioPoints({ a: "b", b: "a" }, history)[0]).toEqual(row(2, 0.25));
+    const prices = { priceA: 120, priceB: 30, priceC: 200 };
+    expect(series).toEqual([{ ...row(2, 100), ...prices }, ...[3, 4, 5, 6].map(day => ({ day: date(day), value: undefined }))]);
+    expect(dailyRatioPoints({ a: "a", b: "b", c: "c", priceFactor: .01, reverse: true }, history)[0]).toEqual({ ...row(2, 0.125), ...prices });
   });
 
   it("calcula la media y el desvío poblacional sólo con cierres del rango visible", () => {
@@ -36,7 +50,10 @@ describe("histórico diario de Ratios", () => {
 
   it("omite las fechas sin ningún cierre publicado", () => {
     const bars = [row(2, 15), row(6, 30)];
-    expect(dailyRatioPoints({ a: "a", b: "b" }, { a: { points: bars }, b: { points: bars } })).toEqual([row(2, 1), row(6, 1)]);
+    expect(dailyRatioPoints({ a: "a", b: "b" }, { a: { points: bars }, b: { points: bars } })).toEqual([
+      { ...row(2, 1), priceA: 15, priceB: 15 },
+      { ...row(6, 1), priceA: 30, priceB: 30 },
+    ]);
   });
 
   it("dibuja a la misma distancia el viernes, el lunes y la siguiente rueda", () => {
