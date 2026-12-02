@@ -37,7 +37,8 @@ Desde **+ Referencia C** se puede elegir una especie. El widget guarda esa
 referencia y dibuja A/B en el eje derecho y la brecha porcentual a la izquierda. **Sólo brecha** oculta la línea A/B
 en el widget actual y conserva el rango seleccionado.
 
-En una fila con Referencia C del widget Ratios o del Monitor, el botón de
+En el widget Ratios y en el Monitor, el botón **5m** abre el gráfico
+intradiario de una fila A/B en un popup. En una fila con Referencia C, el botón de
 gráfico marcado **C** abre dos vistas. **Comparación** muestra A/B y la
 referencia en una escala numérica común. **Brecha %** muestra
 `((A/B) / (precio C × factor C) − 1) × 100`. El eje porcentual usa el mínimo y

@@ -374,7 +374,8 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
       data-color-scheme={colorScheme}
       aria-label={activeShortcut ? `ChuchoTriz · ${activeShortcut.label}` : "Configuración de ChuchoTriz"} hidden={!open}
       onKeyDownCapture={event => {
-        if (event.key !== "Escape") return;
+        // A dialog rendered through a portal handles Escape outside this panel.
+        if (event.key !== "Escape" || !event.currentTarget.contains(event.target as Node)) return;
         const popover = typeof HTMLElement.prototype.hidePopover === "function"
           ? event.currentTarget.querySelector<HTMLElement>('[popover="hint"]:popover-open')
             ?? event.currentTarget.querySelector<HTMLElement>('[popover="auto"]:popover-open') : null;

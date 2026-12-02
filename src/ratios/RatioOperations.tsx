@@ -761,7 +761,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
           {showMonitor("updated") && <td className="ro-updated" title={`Hora de mercado del último precio de A/B${p.c ? "/C" : ""}: ${tradeLabel(updatedAt)}`}>{ratioTimeLabel(updatedAt)}</td>}
           <td><div className="ro-actions">
             <RatioChartLink pair={chartPair} />
-            {p.c && <IntradayChartButton pair={chartPair} />}
+            <IntradayChartButton pair={{ ...chartPair, format: defaultRatioFormat(chartPair.a, chartPair.b) }} />
             <button type="button" ref={selectedHistory ? historyButton : undefined} aria-pressed={selectedHistory}
               aria-controls={selectedHistory ? historyPanelId : undefined}
               aria-label={`Histórico diario de ${label}`} onClick={() => setHistoryPairId(selectedHistory ? undefined : p.id)}>Histórico</button>
