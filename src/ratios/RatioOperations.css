@@ -20,6 +20,25 @@
 .ro-monitor-table tbody tr{cursor:pointer}
 .ro-monitor-table .ro-monitor-operation{flex:1 0 auto}
 .ct-ratio-ops .ro-monitor-table .ct-opt-quote-value{display:inline-block;padding:1px 3px;margin:-1px -3px;border-radius:2px}
+.ct-ratio-ops .ro-monitor-ratio-value {
+  display: inline-grid;
+  grid-template-columns: auto 32px;
+  align-items: center;
+  gap: 6px;
+  color: #fff;
+}
+.ct-free-settings-panel[data-color-scheme=light] .ro-monitor-ratio-value { color: var(--ro-text); }
+.ro-deviation-chip {
+  --ro-deviation-color: var(--ct-sigma-one);
+  color: var(--ro-deviation-color);
+  background: color-mix(in srgb, var(--ro-deviation-color) 12%, var(--ro-input));
+  border: 1px solid color-mix(in srgb, var(--ro-deviation-color) 56%, var(--ro-input));
+  border-radius: 9px;
+  text-align: center;
+  font-size: 10px;
+  line-height: 14px;
+}
+.ro-deviation-chip[data-level="2"] { --ro-deviation-color: var(--ct-sigma-two); }
 .ct-ratio-ops .ct-opt-quote-up{--ct-opt-price-pulse:#65dca53d}
 .ct-ratio-ops .ct-opt-quote-down{--ct-opt-price-pulse:#ff8d993d}
 @keyframes ct-ro-quote-pulse{from{background-color:var(--ct-opt-price-pulse)}}

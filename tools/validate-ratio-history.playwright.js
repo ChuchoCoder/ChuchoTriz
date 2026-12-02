@@ -3,7 +3,15 @@ async page => {
   if (!/^http:\/\/127\.0\.0\.1:\d+\/fixture$/.test(page.url())) throw Error('Use the offline Ratios fixture.');
   const checks = [];
   const assert = (condition, detail) => { if (!condition) throw Error(detail); checks.push(detail); };
-  const requests = () => page.evaluate(() => window.ratiosFixture.dailySeriesCalls);
+  const today = await page.evaluate(() => new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(Date.now()));
+  const day = 86400, lastClose = Date.parse(today) / 1000 - day;
+  const recentFrom = lastClose - 90 * day, recentTo = lastClose + day - 1;
+  const calls = async () => page.evaluate(() => window.ratiosFixture.dailySeriesCalls);
+  const isMonitorRead = call => call.from === recentFrom && call.to === recentTo ||
+    call.from === lastClose - 365 * day && call.to === recentFrom - 1;
+  const requests = async () => (await calls()).filter(call => !isMonitorRead(call));
   const widget = page.getByRole('region', { name: 'Ratios de instrumentos' });
   const monitor = page.getByRole('region', { name: 'Operaciones de ratios' });
   const panel = monitor.locator('.ct-ratio-history');
@@ -41,22 +49,78 @@ async page => {
   await page.getByRole('button', { name: 'Panel de ratios - ChuchoTriz', exact: true }).click();
   await widget.getByText('MEP AL30', { exact: true }).click();
   assert(!await widget.getByRole('button', { name: /histórico diario/i }).count() &&
-    !await widget.locator('.ct-ratio-history').count() && !(await requests()).length, 'The dashboard widget has no daily history interaction');
+    !await widget.locator('.ct-ratio-history').count() && !(await calls()).length, 'The dashboard widget has no daily history interaction');
+  await page.evaluate(({ from, to }) => {
+    const store = window.mainStore.seriesStore, read = store.getDailySeries;
+    window.monitorCloses = {};
+    window.ratiosFixture.makeDailySeriesSparse('GD30-2');
+    store.getDailySeries = async function (id, start, end) {
+      const response = await read.call(this, id, start, end);
+      if (start === from && end === to) window.monitorCloses[id] = response.series;
+      return response;
+    };
+  }, { from: recentFrom, to: recentTo });
   await page.evaluate(() => chrome.storage.local.set({ ChuchoTrizSidebarShortcuts: true }));
   await page.locator('.DirectAccessBar').getByRole('link', { name: 'Ratios', exact: true }).click();
   await page.waitForURL(url => url.searchParams.get('chuchotriz') === 'ratios');
   await rowButton('MEP AL30').waitFor();
   await row('MEP AL30').getByRole('button', { name: 'Mover par MEP AL30', exact: true }).click();
-  assert(!await panel.count() && !(await requests()).length, 'Using the row handle does not select or fetch history');
+  assert(!await panel.count() && !(await requests()).length, 'Using the row handle does not select or fetch chart history');
+  await page.waitForFunction(from => window.ratiosFixture.dailySeriesCalls.some(call => call.from === from && call.id === 'GD30-2'), lastClose - 365 * day);
+  const yearly = (await calls()).filter(call => call.from === lastClose - 365 * day);
+  assert(yearly.length === 2 && yearly.every(call => ['GD30-2', 'AL30-2'].includes(call.id)),
+    'The Monitor extends the lookback only for legs of the sparse pair');
+  const { mean, sigma } = await page.evaluate(() => {
+    const a = window.monitorCloses['AL30-2'], b = window.monitorCloses['AL30D-2'];
+    const byDay = new Map(b.map(point => [+point.date, point.close]));
+    const values = a.flatMap(point => byDay.has(+point.date) ? [point.close / byDay.get(+point.date)] : []).slice(-20);
+    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+    return { mean, sigma: Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length) };
+  });
+  const monitorChip = row('MEP AL30').locator('.ro-deviation-chip');
+  const ratioValue = row('MEP AL30').locator('.ro-ratio .ct-opt-quote-value');
+  assert(await ratioValue.evaluate(value => {
+    const light = value.closest('.ct-free-settings-panel').dataset.colorScheme === 'light';
+    return getComputedStyle(value).color === (light ? 'rgb(24, 43, 58)' : 'rgb(255, 255, 255)');
+  }), 'The ratio uses neutral text in the current theme');
+  const beforeTicks = (await calls()).length;
+  const colors = [];
+  for (const [z, label] of [[1.25, '↑1σ'], [-2.25, '↓2σ']]) {
+    await page.evaluate(value => window.ratiosFixture.price('AL30-2', value), (mean + z * sigma) * 50);
+    await monitorChip.filter({ hasText: label }).waitFor();
+    await monitorChip.hover();
+    const title = (z > 0 ? '+' : '-') + Math.abs(z).toLocaleString('es-AR') + 'σ · 20 cierres coincidentes';
+    assert(await monitorChip.getAttribute('title') === title && await monitorChip.getAttribute('aria-label') === title,
+      'The Monitor shows ' + label + ' with its signed deviation in the tooltip');
+    colors.push(await monitorChip.evaluate(chip => {
+      const style = getComputedStyle(chip);
+      const context = document.createElement('canvas').getContext('2d');
+      const luminance = cssColor => {
+        context.clearRect(0, 0, 1, 1); context.fillStyle = cssColor; context.fillRect(0, 0, 1, 1);
+        const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data, value => value / 255)
+          .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+        return .2126 * r + .7152 * g + .0722 * b;
+      };
+      const light = luminance(style.color), dark = luminance(style.backgroundColor);
+      const box = chip.getBoundingClientRect(), cell = chip.closest('td').getBoundingClientRect();
+      return { color: style.color, contrast: (Math.max(light, dark) + .05) / (Math.min(light, dark) + .05), fits: box.left >= cell.left && box.right <= cell.right };
+    }));
+  }
+  assert(colors[0].color !== colors[1].color && colors.every(color => color.contrast >= 4.5 && color.fits),
+    'Green and yellow chips fit the ratio cell and exceed 4.5:1 in the current theme');
+  await page.evaluate(value => window.ratiosFixture.price('AL30-2', value), mean * 50);
+  await monitorChip.waitFor({ state: 'detached' });
+  const recentIds = (await calls()).filter(call => call.from === recentFrom).map(call => call.id);
+  assert((await calls()).length === beforeTicks && recentIds.length === new Set(recentIds).size,
+    'Live ticks clear the chip within one deviation without additional history reads, and rows share their instruments');
+  await page.evaluate(() => window.ratiosFixture.price('AL30-2', 70000));
   await holdDailySeries();
   await rowButton('MEP AL30').press('Enter');
   const mep = graph('MEP AL30');
   await mep.waitFor();
   const point = panel.locator('.ct-ratio-history-point time');
-  const today = await page.evaluate(() => new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(Date.now()));
   await mep.locator('.ct-ratio-history-in-progress').waitFor({ state: 'attached' });
+  await panel.getByText(/1\.400 · En curso/).waitFor();
   assert(await loading.isVisible() && await point.getAttribute('datetime') === today &&
     (await panel.locator('.ct-ratio-history-point').innerText()).includes('1.400 · En curso'),
   'Today’s Monitor ratio appears as in progress while the daily series response is held');
@@ -199,7 +263,9 @@ async page => {
   await holdDailySeries('bm_MERV_PESOS_');
   const beforeHidden = (await requests()).length;
   await rowButton('PESOS - 7D/PESOS - 1D').click();
-  await page.waitForFunction(count => window.ratiosFixture.dailySeriesCalls.length >= count + 2, beforeHidden);
+  await page.waitForFunction(({ count, from, to, olderFrom, olderTo }) => window.ratiosFixture.dailySeriesCalls
+    .filter(call => !(call.from === from && call.to === to || call.from === olderFrom && call.to === olderTo)).length >= count + 2,
+  { count: beforeHidden, from: recentFrom, to: recentTo, olderFrom: lastClose - 365 * day, olderTo: recentFrom - 1 });
   const movingBaseline = (await requests()).length;
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { value: true, configurable: true });
@@ -298,5 +364,17 @@ async page => {
   await bandButton('Móviles').click();
   await graph(future).locator('path[data-sigma="2"]').waitFor({ state: 'attached' });
   assert(await point.getAttribute('datetime') === today, 'A today-only moving range derives its bands from previous closes');
+  await page.evaluate(value => window.ratiosFixture.price('AL30-2', value), (mean + 2.5 * sigma) * 50);
+  await monitorChip.filter({ hasText: '↑2σ' }).waitFor();
+  const fixedDeviation = await monitorChip.getAttribute('title');
+  await rangeButton('1 mes').click();
+  await bandButton('Estáticas').click();
+  await loading.waitFor({ state: 'hidden' });
+  await monitorChip.scrollIntoViewIfNeeded();
+  assert(fixedDeviation === '+2,50σ · 20 cierres coincidentes' && await monitorChip.getAttribute('title') === fixedDeviation &&
+    await monitorChip.evaluate(chip => {
+      const { left, right, width } = chip.getBoundingClientRect();
+      return width > 0 && left >= 0 && right <= window.innerWidth;
+    }), 'The chip stays in view on a narrow Monitor and keeps its fixed window when the chart changes');
   return { count: checks.length, checks };
 };

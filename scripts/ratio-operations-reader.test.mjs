@@ -221,8 +221,10 @@ test('reads closed daily bars by exact catalog ID without a dashboard, follows n
   assert.equal(requested[2].end, (to - 3 * day) / 1000 - 1);
   await f.request('ratioDailyHistory', { ...params, ids: ['AL30', 'BMA'] });
   assert.deepEqual(requested.slice(4).map(call => call.id), ['BMA', 'BMA']);
+  assert.deepEqual((await f.request('ratioDailyHistory', { ...params, ids: ['AL30'] })).result, { AL30: answer.result.AL30 });
+  assert.equal(requested.length, 6, 'The Monitor may request just the remaining instrument');
   for (const invalid of [{ to: to + day }, { from: to - 367 * day }, { from: from + 1 },
-    { ids: ['AL30'] }, { ids: ['AL30', 'AL30'] }, { ids: ['AL30', 'AL30D', 'BMA', 'SPY'] }]) {
+    { ids: [] }, { ids: ['AL30', 'AL30'] }, { ids: ['AL30', 'AL30D', 'BMA', 'SPY'] }]) {
     assert.ok((await f.request('ratioDailyHistory', { ...params, ...invalid })).error);
   }
   const unknown = (await f.request('ratioDailyHistory', { ...params, ids: ['AL30', 'missing'] })).result;

@@ -12,6 +12,8 @@ import { formatOptionInput } from "../optionsSimulator/format";
 import { OptionQuoteValue } from "../optionsSimulator/OptionQuoteValue";
 import { numeric } from "../optionsSimulator/model";
 import { useRatioMarket } from "./tradingMarket";
+import { formatRatioDeviation, marketDay, movingCloseCount, ratioDeviation } from "./dailyRatioHistory";
+import { useMonitorCloseBands } from "./useMonitorCloseBands";
 import { readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
 import { applyDefaultWatch, bestBookPrice, closeOperation, closeOperationByQuantity, closeOperationIndependently, needsCloseReference, partialCloseQuantities, validateIndependentClose, closedQuantity, correctOperation, counterpart, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, invertWatchPair, isMonitorOnly, isRateInstrument, resolveDefaultWatch,
   canTradeReference, closeMetrics, currentSpread, dollarFuturePesoLeg, goalComparison, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, sameCurrency,
@@ -208,6 +210,20 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const monitorPreferences = useGridColumns(ready ? scope : undefined, "monitor", monitorColumns);
   const operationPreferences = useGridColumns(ready ? scope : undefined, "operations", operationColumns);
   const showMonitor = monitorPreferences.has, showOperation = operationPreferences.has;
+  const monitorRatios = ready && view === "monitor" && market.context?.connected && showMonitor("ratio");
+  const today = monitorRatios ? marketDay(Date.now()) : 0;
+  const tradedDays = new Map<number, number>();
+  const tradedToday = (tradedAt?: number) => {
+    if (tradedAt === undefined) return false;
+    const day = tradedDays.get(tradedAt) ?? marketDay(tradedAt);
+    tradedDays.set(tradedAt, day);
+    return day === today;
+  };
+  const showCloseBands = monitorRatios && Object.values(quotes).some(quote => tradedToday(quote.tradedAt));
+  const closeBands = useMonitorCloseBands(showCloseBands ? marketContextId : undefined, today,
+    showCloseBands ? watch.flatMap(p => p.c && p.c.priceFactor === undefined ? [] : [{
+      id: p.id, a: p.a.id, b: p.b.id, c: p.c?.id, priceFactor: p.c?.priceFactor, reverse: monitorChartPair(p) !== p,
+    }]) : [], market.readHistory);
   const hasReference = book.watch.some(p => p.c);
   useEffect(() => {
     const dialog = removeDialog.current;
@@ -749,6 +765,10 @@ export default function RatioOperations({ active }: { active: boolean }) {
         const [ratioA, ratioB] = reverse ? [b, a] : [a, b];
         const formula = reverse ? "B/A" : "A/B";
         const result = calculateRatio(ratioA, ratioB, c), reference = referenceCFormula(p.c), updatedAt = ratioUpdatedAt(ratioA, ratioB, c);
+        const band = closeBands.get(p.id);
+        const deviation = band && tradedToday(a?.tradedAt) && tradedToday(b?.tradedAt) &&
+          (!p.c || tradedToday(c?.tradedAt)) ? ratioDeviation(result.ratio, band) : undefined;
+        const deviationLabel = deviation && `${formatRatioDeviation(deviation.z)} · ${movingCloseCount} cierres coincidentes`;
         const selectedHistory = historyPair === p;
         return <tr key={p.id} data-row-id={p.id} {...rowDrop("watch", p.id)} onClick={event => {
           if (!(event.target as Element).closest("button,input,select,a")) setHistoryPairId(p.id);
@@ -756,7 +776,12 @@ export default function RatioOperations({ active }: { active: boolean }) {
           {showMonitor("a") && <td title={`Última operación A: ${tradeLabel(a?.tradedAt)}`}><OptionQuoteValue key={p.a.id} value={a?.issue ? undefined : a?.last} formatValue={n => numberLabel(n) + (isRateInstrument(p.a) ? "% TNA" : "")} /></td>}
           {showMonitor("b") && <td title={`Última operación B: ${tradeLabel(b?.tradedAt)}`}><OptionQuoteValue key={p.b.id} value={b?.issue ? undefined : b?.last} formatValue={n => numberLabel(n) + (isRateInstrument(p.b) ? "% TNA" : "")} /></td>}
           {showMonitor("c") && hasReference && <td title={p.c ? `${p.c.symbol} · ${reference} · ${tradeLabel(c?.tradedAt)}` : undefined}>{p.c ? <OptionQuoteValue key={p.c.id} value={c?.issue ? undefined : c?.last} formatValue={numberLabel} /> : "—"}</td>}
-          {showMonitor("ratio") && <td className="ro-ratio" title={result.issue || (p.c ? `((${formula}) ÷ ${reference} − 1) × 100. Diferencia absoluta |${formula} − ${reference}| entre paréntesis.` : undefined)}><OptionQuoteValue key={pairKey(p)} value={result.ratio} formatValue={n => p.c ? ratioLabel(n, "percent", result.absoluteDifference) : pairRatioLabel(n, p.a, p.b)} /></td>}
+          {showMonitor("ratio") && <td className="ro-ratio" title={result.issue || (p.c ? `((${formula}) ÷ ${reference} − 1) × 100. Diferencia absoluta |${formula} − ${reference}| entre paréntesis.` : undefined)}>
+            <span className="ro-monitor-ratio-value">
+              <OptionQuoteValue key={pairKey(p)} value={result.ratio} formatValue={n => p.c ? ratioLabel(n, "percent", result.absoluteDifference).replace(/^\+/, "") : pairRatioLabel(n, p.a, p.b)} />
+              {deviation && <span className="ro-deviation-chip" data-level={deviation.level} role="img" aria-label={deviationLabel} title={deviationLabel}>{deviation.arrow}{deviation.level}σ</span>}
+            </span>
+          </td>}
           {showMonitor("daily") && <td className={`ro-daily ${signed(result.change)}`} title={result.referenceIssue || result.issue || "(Ratio actual / ratio de referencia diaria − 1) × 100"}>{result.change === undefined ? "—" : dailyLabel(result.change)}</td>}
           {showMonitor("updated") && <td className="ro-updated" title={`Hora de mercado del último precio de A/B${p.c ? "/C" : ""}: ${tradeLabel(updatedAt)}`}>{ratioTimeLabel(updatedAt)}</td>}
           <td><div className="ro-actions">
