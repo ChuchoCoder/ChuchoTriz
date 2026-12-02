@@ -791,8 +791,10 @@ export default function RatioOperations({ active }: { active: boolean }) {
       </div>
       </div>
       {historyPair && marketContextId && <RatioHistory id={historyPanelId}
-        pair={{ ...monitorChartPair(historyPair), format: historyPair.c ? "percent" : defaultRatioFormat(historyPair.a, historyPair.b) }}
-        label={pairLabel(historyPair)} contextId={marketContextId} read={market.readHistory} onClose={() => {
+        pair={{ ...historyPair, format: historyPair.c ? "percent" : defaultRatioFormat(historyPair.a, historyPair.b) }}
+        reverse={monitorChartPair(historyPair) !== historyPair}
+        label={pairLabel(historyPair)} contextId={marketContextId} quotes={market.context?.connected ? quotes : undefined}
+        read={market.readHistory} onClose={() => {
           historyButton.current?.focus();
           setHistoryPairId(undefined);
         }} />}

@@ -411,7 +411,13 @@ y el tipo de bandas activos quedan resaltados al pasar a otra fila.
   con línea punteada, con los colores del simulador de Opciones.
 - Cada día usa los cierres de la misma rueda para los instrumentos del par,
   incluida C cuando corresponde. El cálculo respeta la fórmula, el factor de
-  conversión de C y el formato de la fila. La rueda en curso queda fuera de las estadísticas.
+  conversión de C y el formato de la fila. Si el rango incluye hoy y hay
+  cotizaciones de la rueda para todas las patas, el gráfico agrega el ratio
+  del Monitor como **En curso** y lo actualiza con las cotizaciones. Las
+  estadísticas se calculan con los cierres.
+  Al pasar el mouse por el gráfico se muestran la fecha, el ratio y la
+  cotización publicada de cada pata. También se puede recorrer el gráfico
+  con las flechas del teclado.
   El eje horizontal espacia por igual los cierres coincidentes. Los fines de
   semana, los feriados y las fechas sin cierres coincidentes quedan fuera de la
   línea. La disponibilidad de las series depende del broker.

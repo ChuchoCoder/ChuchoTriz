@@ -7,11 +7,37 @@ async page => {
   const widget = page.getByRole('region', { name: 'Ratios de instrumentos' });
   const monitor = page.getByRole('region', { name: 'Operaciones de ratios' });
   const panel = monitor.locator('.ct-ratio-history');
+  const loading = panel.getByText('Cargando cierres diarios…', { exact: true });
   const rowButton = name => monitor.getByRole('button', { name: 'Histórico diario de ' + name, exact: true });
   const row = name => monitor.locator('.ro-monitor-table tbody tr').filter({
     has: page.getByRole('button', { name: 'Histórico diario de ' + name, exact: true }),
   });
   const graph = name => panel.getByRole('img', { name: 'Gráfico diario de ' + name, exact: true });
+  const tooltip = panel.getByRole('tooltip');
+  const tooltipRows = () => tooltip.locator('dl > *').allTextContents();
+  async function holdDailySeries(prefix = '') {
+    await page.evaluate(prefix => {
+      const store = window.mainStore.seriesStore, original = store.getDailySeries;
+      let release;
+      const hold = new Promise(resolve => { release = resolve; });
+      store.getDailySeries = async function (id, from, to) {
+        const answer = await original.call(this, id, from, to);
+        if (id.startsWith(prefix)) await hold;
+        return answer;
+      };
+      window.ratiosFixture.releaseDaily = () => { store.getDailySeries = original; release(); };
+    }, prefix);
+  }
+  async function hoverPoint(chart, atEnd) {
+    await chart.scrollIntoViewIfNeeded();
+    const marker = atEnd ? chart.locator('circle').first() : chart.locator('.ct-ratio-history-line');
+    const { x, y } = await marker.evaluate(node => {
+      const point = node instanceof SVGCircleElement ? new DOMPoint(node.cx.baseVal.value, node.cy.baseVal.value) : node.getPointAtLength(0);
+      const screen = point.matrixTransform(node.getScreenCTM());
+      return { x: screen.x, y: screen.y };
+    });
+    await page.mouse.move(x, y);
+  }
   await page.getByRole('button', { name: 'Panel de ratios - ChuchoTriz', exact: true }).click();
   await widget.getByText('MEP AL30', { exact: true }).click();
   assert(!await widget.getByRole('button', { name: /histórico diario/i }).count() &&
@@ -22,9 +48,40 @@ async page => {
   await rowButton('MEP AL30').waitFor();
   await row('MEP AL30').getByRole('button', { name: 'Mover par MEP AL30', exact: true }).click();
   assert(!await panel.count() && !(await requests()).length, 'Using the row handle does not select or fetch history');
+  await holdDailySeries();
   await rowButton('MEP AL30').press('Enter');
   const mep = graph('MEP AL30');
   await mep.waitFor();
+  const point = panel.locator('.ct-ratio-history-point time');
+  const today = await page.evaluate(() => new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(Date.now()));
+  await mep.locator('.ct-ratio-history-in-progress').waitFor({ state: 'attached' });
+  assert(await loading.isVisible() && await point.getAttribute('datetime') === today &&
+    (await panel.locator('.ct-ratio-history-point').innerText()).includes('1.400 · En curso'),
+  'Today’s Monitor ratio appears as in progress while the daily series response is held');
+  assert(await mep.locator('.ct-ratio-history-in-progress').evaluate(dot => {
+    const style = getComputedStyle(dot);
+    return style.stroke === style.color && style.fill !== style.stroke;
+  }), 'The in-progress marker has a visible outline in the current theme');
+  await hoverPoint(mep, true);
+  assert(await tooltip.locator('time').getAttribute('datetime') === today &&
+    (await tooltip.innerText()).includes('En curso') &&
+    JSON.stringify(await tooltipRows()) === JSON.stringify(['Ratio', '1.400', 'A · AL30', '70.000,00', 'B · AL30D', '50,00']),
+  'Hovering over today shows its date, ratio and both live leg prices');
+  await page.evaluate(() => window.ratiosFixture.releaseDaily());
+  await loading.waitFor({ state: 'hidden' });
+  assert(await tooltip.locator('time').getAttribute('datetime') === today, 'Loading past points preserves the date selected in the tooltip');
+  await hoverPoint(mep, false);
+  assert(await tooltip.locator('time').getAttribute('datetime') < today &&
+    !(await tooltip.innerText()).includes('En curso') && await tooltip.evaluate(node => {
+      const box = node.getBoundingClientRect(), plot = node.parentElement.getBoundingClientRect();
+      const css = getComputedStyle(node);
+      return box.left >= plot.left && box.right <= plot.right && css.color !== css.backgroundColor &&
+        css.backgroundColor !== 'rgba(0, 0, 0, 0)';
+    }), 'Hovering over an earlier point updates the tooltip and keeps it visible in the current theme');
+  await panel.locator('header strong').hover();
+  assert(!await tooltip.count(), 'The tooltip closes when the pointer leaves the chart');
   assert(await panel.locator('header strong').evaluate(node => document.activeElement === node) &&
     await rowButton('MEP AL30').getAttribute('aria-controls') === await panel.getAttribute('id'),
   'Keyboard activation moves directly to the associated history panel');
@@ -68,19 +125,21 @@ async page => {
   assert((await requests()).length === 2 && await pressed(rangeButton('3 meses')) &&
     await pressed(bandButton('Móviles')) && !await pressed(bandButton('Estáticas')),
   'Keyboard band selection does not fetch again or change the period');
-  const point = panel.locator('.ct-ratio-history-point time'), latestDay = await point.getAttribute('datetime');
+  const latestDay = await point.getAttribute('datetime');
   await mep.press('ArrowLeft');
   assert(await point.getAttribute('datetime') < latestDay, 'Keyboard cursor inspects prior closes');
   await row('CCL AL30').locator('.ro-ratio').click();
   await graph('CCL AL30').waitFor();
+  await loading.waitFor({ state: 'hidden' });
   assert(await rowButton('CCL AL30').getAttribute('aria-pressed') === 'true' &&
     await rowButton('MEP AL30').getAttribute('aria-pressed') === 'false', 'Clicking a quote cell switches the chart and selected row');
   assert(await pressed(rangeButton('3 meses')) && await pressed(bandButton('Móviles')), 'Changing the row keeps the chosen period and band mode');
   assert(JSON.stringify((await requests()).map(call => call.id)) === JSON.stringify(['AL30-2','AL30D-2','AL30C-2']), 'The shared AL30 request is reused across rows');
   await rangeButton('6 meses').click();
-  await graph('CCL AL30').waitFor();
+  await loading.waitFor({ state: 'hidden' });
   const longer = await requests();
-  assert(longer.length === 5 && longer[3].from < longer[0].from, 'Changing the preset queries the larger period');
+  assert(longer.length === 5 && longer[3].from < longer[0].from &&
+    longer.every(call => call.to < Date.parse(today) / 1000), 'Changing the preset reads a larger period of closed sessions');
   await dates.press('Enter');
   const cancelDates = panel.getByRole('button', { name: 'Cancelar', exact: true });
   assert(await dates.getAttribute('aria-expanded') === 'true' && await pressed(rangeButton('6 meses')) &&
@@ -94,32 +153,41 @@ async page => {
   const start = new Date(Date.parse(end) - 20 * 86400000).toISOString().slice(0, 10);
   await since.fill(start); await until.fill(end);
   await panel.getByRole('button', { name: 'Aplicar', exact: true }).click();
-  await graph('CCL AL30').waitFor();
+  await loading.waitFor({ state: 'hidden' });
   assert(await pressed(dates) && !await pressed(rangeButton('6 meses')) &&
-    await dates.getAttribute('aria-expanded') === 'false' && (await requests()).length === 7, 'Custom dates become active only when applied');
+    await dates.getAttribute('aria-expanded') === 'false' && end === today && (await requests()).length === 7,
+  'Custom dates can end today and become active only when applied');
   await page.evaluate(() => window.ratiosFixture.failDailySeries('rx_DDF_DLR_SPOT', true));
   await rowButton('MEP AL30 vs DLR/SPOT').click();
-  await panel.getByText('Sin cierres coincidentes en el rango.', { exact: true }).waitFor();
+  await panel.getByText(/HTTP 401/).waitFor();
   assert((await requests()).at(-1).id === 'rx_DDF_DLR_SPOT' && await panel.getByText(/HTTP 401/).isVisible(),
     'Reference C is requested by exact ID and a failed leg reports that history is unavailable');
   await page.evaluate(() => window.ratiosFixture.failDailySeries('rx_DDF_DLR_SPOT', false));
   await panel.getByRole('button', { name: 'Reintentar histórico' }).click();
-  await graph('MEP AL30 vs DLR/SPOT').waitFor();
-  assert((await panel.locator('.ct-ratio-history-point').innerText()).includes('%'), 'Retry recovers C and applies the selected row’s percent format');
+  await loading.waitFor({ state: 'hidden' });
+  assert(!await panel.getByText(/HTTP 401/).count() &&
+    (await panel.locator('.ct-ratio-history-point').innerText()).includes('%'), 'Retry recovers C and applies the selected row’s percent format');
+  await bandButton('Estáticas').click();
   const beforeIdle = (await requests()).length;
+  const fixedSummary = await panel.locator('.ct-ratio-history-summary').innerText();
   await page.evaluate(() => window.ratiosFixture.price('AL30-2', 71000));
   await page.waitForFunction(() => document.querySelector('.ro-monitor-table tbody tr td:nth-child(2)')?.textContent.includes('71.000'), null, { timeout: 5000 });
-  assert((await requests()).length === beforeIdle, 'A live quote update does not refetch daily history');
+  assert((await panel.locator('.ct-ratio-history-point').innerText()).includes('-9,697933% · En curso') &&
+    (await requests()).length === beforeIdle &&
+    await panel.locator('.ct-ratio-history-summary').innerText() === fixedSummary,
+  'A live quote updates today’s ratio without refetching or changing close statistics');
   await page.evaluate(() => window.ratiosFixture.makeDailySeriesSparse('ALUA-2'));
   await bandButton('Estáticas').click();
   await rowButton('ALUA/TXAR').click();
   await graph('ALUA/TXAR').waitFor();
+  await loading.waitFor({ state: 'hidden' });
   const beforeOlder = (await requests()).length;
   await bandButton('Móviles').click();
   await panel.getByText('Bandas de los 20 cierres coincidentes previos.', { exact: true }).waitFor();
   const older = (await requests()).slice(beforeOlder);
   assert(older.length === 2 && older.every(call => call.to < Date.parse(start) / 1000 - 90 * 86400),
     'Sparse moving bands look farther back and use 20 prior coincident closes');
+  await graph('ALUA/TXAR').press('ArrowLeft');
   const singleDay = await point.getAttribute('datetime');
   await dates.click();
   await since.fill(singleDay); await until.fill(singleDay);
@@ -127,16 +195,8 @@ async page => {
   await graph('ALUA/TXAR').locator('path[data-sigma="2"]').waitFor({ state: 'attached' });
   const dayBands = await graph('ALUA/TXAR').locator('path[data-sigma]').evaluateAll(lines => lines.map(line => line.getTotalLength()));
   assert(dayBands.length === 4 && dayBands.every(length => length > 0), 'Moving bands remain visible in a one-close range');
-  await page.evaluate(() => {
-    const store = window.mainStore.seriesStore, original = store.getDailySeries;
-    window.ratiosFixture.makeDailySeriesSparse('bm_MERV_PESOS_7D');
-    const hold = new Promise(resolve => { window.ratiosFixture.releaseDaily = resolve; });
-    store.getDailySeries = async function (id, from, to) {
-      const answer = await original.call(this, id, from, to);
-      if (id.startsWith('bm_MERV_PESOS_')) await hold;
-      return answer;
-    };
-  });
+  await page.evaluate(() => window.ratiosFixture.makeDailySeriesSparse('bm_MERV_PESOS_7D'));
+  await holdDailySeries('bm_MERV_PESOS_');
   const beforeHidden = (await requests()).length;
   await rowButton('PESOS - 7D/PESOS - 1D').click();
   await page.waitForFunction(count => window.ratiosFixture.dailySeriesCalls.length >= count + 2, beforeHidden);
@@ -186,17 +246,57 @@ async page => {
   const future = 'AL30D/AL30 vs DLR/DIC26';
   await rowButton(future).click();
   await graph(future).waitFor();
+  await graph(future).locator('.ct-ratio-history-in-progress').waitFor({ state: 'attached' });
+  await loading.waitFor({ state: 'hidden' });
+  await graph(future).press('ArrowLeft');
   const displayedDay = await point.getAttribute('datetime');
-  const expected = await page.evaluate(async day => {
+  const { expected, quotes } = await page.evaluate(async day => {
     const store = window.mainStore.seriesStore;
     const start = Date.parse(day) / 1000;
     const [pesos, dollars, reference] = await Promise.all(['AL30-2', 'AL30D-2', 'rx_DDF_DLR_DIC26'].map(async id =>
       (await store.getDailySeries(id, start, start + 86399)).series[0].close));
     const factor = window.mainStore.securityStore.securities.find(s => s.id === 'rx_DDF_DLR_DIC26').refData.factor;
-    return ((pesos / dollars) / (reference * factor) - 1) * 100;
+    const amount = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+    return { expected: ((pesos / dollars) / (reference * factor) - 1) * 100,
+      quotes: [dollars, pesos, reference].map(value => amount.format(value)) };
   }, displayedDay);
   const text = (await panel.locator('.ct-ratio-history-point').innerText()).split(' · ').at(-1);
   const shown = Number(text.replaceAll('.', '').replace(',', '.').replace('%', ''));
   assert(Math.abs(shown - expected) <= .000001, 'The chart follows the Monitor B/A formula with the published reference factor of 1');
+  assert(await tooltip.locator('time').getAttribute('datetime') === displayedDay &&
+    JSON.stringify(await tooltipRows()) === JSON.stringify(['Ratio', text, 'A · AL30D', quotes[0], 'B · AL30', quotes[1], 'C · DLR/DIC26', quotes[2]]),
+  'The keyboard tooltip shows all three historical quotes in the Monitor leg order');
+  await dates.focus();
+  assert(!await tooltip.count(), 'The keyboard tooltip closes when the chart loses focus');
+  await dates.click();
+  await since.fill(displayedDay); await until.fill(displayedDay);
+  await panel.getByRole('button', { name: 'Aplicar', exact: true }).click();
+  await graph(future).waitFor();
+  assert(await point.getAttribute('datetime') === displayedDay && !await graph(future).locator('.ct-ratio-history-in-progress').count(),
+    'A past-only range omits the in-progress point');
+  await dates.click();
+  await since.fill(today); await until.fill(today);
+  const beforeTodayOnly = (await requests()).length;
+  await panel.getByRole('button', { name: 'Aplicar', exact: true }).click();
+  await graph(future).waitFor();
+  assert(await point.getAttribute('datetime') === today &&
+    (await panel.locator('.ct-ratio-history-point').innerText()).includes('-13,939394% · En curso') &&
+    (await requests()).length === beforeTodayOnly && !await loading.count() &&
+    !await panel.getByRole('button', { name: 'Reintentar histórico' }).count() &&
+    !await panel.getByText('Sin cierres coincidentes en el rango.').count(),
+  'A today-only static range shows the live B/A ratio without fetching or reporting missing closes');
+  await page.setViewportSize({ width: 420, height: 1000 });
+  await hoverPoint(graph(future), true);
+  assert(await tooltip.locator('time').getAttribute('datetime') === today && JSON.stringify(await tooltipRows()) ===
+    JSON.stringify(['Ratio', '-13,939394%', 'A · AL30D', '50,00', 'B · AL30', '71.000,00', 'C · DLR/DIC26', '1.650,00']),
+  'Hovering over the live point shows the three current quotes with their original leg labels');
+  assert(await tooltip.evaluate(node => {
+    const box = node.getBoundingClientRect(), plot = node.parentElement.getBoundingClientRect();
+    return box.left >= plot.left && box.right <= plot.right && box.top >= plot.top &&
+      box.bottom <= plot.bottom && node.scrollWidth <= node.clientWidth;
+  }), 'The three-leg tooltip fits a narrow plot');
+  await bandButton('Móviles').click();
+  await graph(future).locator('path[data-sigma="2"]').waitFor({ state: 'attached' });
+  assert(await point.getAttribute('datetime') === today, 'A today-only moving range derives its bands from previous closes');
   return { count: checks.length, checks };
 };

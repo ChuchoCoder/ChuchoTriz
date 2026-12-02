@@ -1,4 +1,4 @@
-import { calculateRatio, referencePrice, type RatioFormat } from "./model";
+import { calculateRatio, referenceCQuote, referencePrice, type RatioFormat, type RatioPair, type RatioQuote } from "./model";
 
 export const dayMilliseconds = 86400000;
 export const movingCloseCount = 20;
@@ -11,13 +11,13 @@ export interface DailyHistoryRequest extends DailyRange {
   contextId: string; ids: string[]; refresh: boolean; older?: true;
 }
 export type ReadDailyHistory = (request: DailyHistoryRequest, signal: AbortSignal) => Promise<DailyHistory>;
-export interface HistoryPair { a: string; b: string; c?: string; priceFactor?: number; format?: RatioFormat }
+export interface HistoryPair { a: string; b: string; c?: string; priceFactor?: number; format?: RatioFormat; reverse?: boolean }
 export type BandMode = "static" | "moving";
-export interface DailyPoint { day: number; value?: number }
+export interface DailyPoint { day: number; value?: number; priceA?: number; priceB?: number; priceC?: number }
 export interface Deviation { mean: number; sigma: number }
 
-export function lastClosedDay(now: number) {
-  return Date.parse(marketDate.format(now)) - dayMilliseconds;
+export function marketDay(now: number) {
+  return Date.parse(marketDate.format(now));
 }
 
 export function monthRange(to: number, months: number): DailyRange {
@@ -29,16 +29,30 @@ export function monthRange(to: number, months: number): DailyRange {
   return { from: end.getTime(), to };
 }
 
+function displayValue(ratio: number | undefined, format?: RatioFormat) {
+  if (ratio === undefined) return;
+  const value = format === "percent" ? (ratio - 1) * 100 : ratio;
+  return Number.isFinite(value) ? value : undefined;
+}
+
+export function currentDailyPoint(pair: RatioPair, today: number, quotes: Record<string, RatioQuote>, reverse = false): DailyPoint | undefined {
+  const a = quotes[pair.a.id], b = quotes[pair.b.id], c = referenceCQuote(quotes, pair);
+  const inputs = pair.c ? [a, b, c] : [a, b];
+  if (!inputs.every(quote => quote?.tradedAt !== undefined && marketDay(quote.tradedAt) === today)) return;
+  const value = displayValue(calculateRatio(reverse ? b : a, reverse ? a : b, c).ratio, pair.format);
+  if (value !== undefined) return { day: today, value, priceA: a?.last, priceB: b?.last, priceC: pair.c && quotes[pair.c.id]?.last };
+}
+
 export function dailyRatioPoints(pair: HistoryPair, history: DailyHistory): DailyPoint[] {
   const closes = (id: string) => new Map((history[id]?.points ?? []).map(point => [point.day, point.value]));
   const a = closes(pair.a), b = closes(pair.b), c = pair.c ? closes(pair.c) : undefined;
   const days = [...new Set([...a.keys(), ...b.keys(), ...(c?.keys() ?? [])])].sort((left, right) => left - right);
   return days.map(day => {
-    const reference = c?.get(day);
-    const ratio = calculateRatio({ last: a.get(day) }, { last: b.get(day) },
-      c ? { last: referencePrice(reference, pair.priceFactor) } : undefined).ratio;
-    const shown = ratio !== undefined && pair.format === "percent" ? (ratio - 1) * 100 : ratio;
-    return { day, value: shown !== undefined && Number.isFinite(shown) ? shown : undefined };
+    const priceA = a.get(day), priceB = b.get(day), priceC = c?.get(day);
+    const ratio = calculateRatio({ last: pair.reverse ? priceB : priceA }, { last: pair.reverse ? priceA : priceB },
+      c ? { last: referencePrice(priceC, pair.priceFactor) } : undefined).ratio;
+    const value = displayValue(ratio, pair.format);
+    return value === undefined ? { day, value } : { day, value, priceA, priceB, priceC };
   });
 }
 
