@@ -78,6 +78,11 @@ async page => {
     return { mean, sigma: Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length) };
   });
   const monitorChip = row('MEP AL30').locator('.ro-deviation-chip');
+  const ratioValue = row('MEP AL30').locator('.ro-ratio .ct-opt-quote-value');
+  assert(await ratioValue.evaluate(value => {
+    const light = value.closest('.ct-free-settings-panel').dataset.colorScheme === 'light';
+    return getComputedStyle(value).color === (light ? 'rgb(24, 43, 58)' : 'rgb(255, 255, 255)');
+  }), 'The ratio uses neutral text in the current theme');
   const beforeTicks = (await calls()).length;
   const colors = [];
   for (const [z, label] of [[1.25, '↑1σ'], [-2.25, '↓2σ']]) {

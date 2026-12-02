@@ -119,13 +119,14 @@ export function numberLabel(value?: number) {
     ? value.toLocaleString("es-AR", { maximumSignificantDigits: 7 })
     : value.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
 }
-export function ratioLabel(value?: number, format: RatioFormat = "number", absoluteDifference?: number) {
+export function ratioLabel(value?: number, format: RatioFormat = "number", absoluteDifference?: number,
+  signDisplay: Intl.NumberFormatOptions["signDisplay"] = format === "percent" && absoluteDifference !== undefined ? "exceptZero" : "auto") {
   if (!finite(value)) return "—";
   if (absoluteDifference !== undefined && !finite(absoluteDifference)) return "—";
   const shown = format === "percent" ? (value - 1) * 100 : value;
   if (!finite(shown)) return "—";
   const label = format === "percent" || Math.abs(shown) >= 100
-    ? shown.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: format === "percent" && absoluteDifference !== undefined ? "exceptZero" : "auto" })
+    ? shown.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay })
     : numberLabel(shown);
   const formatted = format === "percent" ? label + "%" : label;
   return absoluteDifference === undefined ? formatted : `${formatted} (${Math.abs(absoluteDifference).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`;

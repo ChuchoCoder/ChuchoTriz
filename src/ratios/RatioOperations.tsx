@@ -778,7 +778,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
           {showMonitor("c") && hasReference && <td title={p.c ? `${p.c.symbol} · ${reference} · ${tradeLabel(c?.tradedAt)}` : undefined}>{p.c ? <OptionQuoteValue key={p.c.id} value={c?.issue ? undefined : c?.last} formatValue={numberLabel} /> : "—"}</td>}
           {showMonitor("ratio") && <td className="ro-ratio" title={result.issue || (p.c ? `((${formula}) ÷ ${reference} − 1) × 100. Diferencia absoluta |${formula} − ${reference}| entre paréntesis.` : undefined)}>
             <span className="ro-monitor-ratio-value">
-              <OptionQuoteValue key={pairKey(p)} value={result.ratio} formatValue={n => p.c ? ratioLabel(n, "percent", result.absoluteDifference) : pairRatioLabel(n, p.a, p.b)} />
+              <OptionQuoteValue key={pairKey(p)} value={result.ratio} formatValue={n => p.c ? ratioLabel(n, "percent", result.absoluteDifference, "auto") : pairRatioLabel(n, p.a, p.b)} />
               {deviation && <span className="ro-deviation-chip" data-level={deviation.level} role="img" aria-label={deviationLabel} title={deviationLabel}>{deviation.arrow}{deviation.level}σ</span>}
             </span>
           </td>}

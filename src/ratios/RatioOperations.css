@@ -25,7 +25,9 @@
   grid-template-columns: auto 32px;
   align-items: center;
   gap: 6px;
+  color: #fff;
 }
+.ct-free-settings-panel[data-color-scheme=light] .ro-monitor-ratio-value { color: var(--ro-text); }
 .ro-deviation-chip {
   --ro-deviation-color: var(--ct-sigma-one);
   color: var(--ro-deviation-color);
