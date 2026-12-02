@@ -114,9 +114,12 @@ it.each([[4, 6], [-6, -4], [-2, 2]])("uses the visible spread bounds (%s to %s) 
 it("keeps Hoy empty without quotes and shows available history in 2D", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const today = Date.parse("2026-11-26T03:00:00Z");
+  const earlier = Object.fromEntries(Object.entries(history).map(([id, { points }]) => [id, {
+    points: [...points.map(point => ({ ...point, at: point.at - 86400000 })), ...points],
+  }]));
   call.mockImplementation((method: string) => Promise.resolve(method === "ratioIntradayQuotes"
     ? { revision: 1, start: today, connected: true, points: {} }
-    : { revision: 1, series: history }));
+    : { revision: 1, series: earlier }));
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   try {
@@ -171,6 +174,32 @@ it.each([true, false])("shows cumulative intraday ranges through the latest sess
       expect(latest()).toBe(!hasToday && index === 4 ? "—" : "1.700,00");
     }
     expect(call.mock.calls.filter(([method]) => method === "ratioIntradayHistory")).toHaveLength(1);
+  } finally {
+    await act(async () => root.unmount()); host.remove();
+  }
+});
+
+it.each([true, false])("keeps the latest two wheels even across midnight (paired prior wheel: %s)", async priorPaired => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const today = Date.parse("2026-11-27T03:00:00Z");
+  const prior = today - 300000, older = prior - 86400000;
+  const points = (times: number[], value: number) => ({ points: times.map(at => ({ at, value })) });
+  call.mockImplementation((method: string) => Promise.resolve(method === "ratioIntradayQuotes"
+    ? { revision: 1, start: today, connected: true, points: {} }
+    : { revision: 1, series: {
+      a: points([older, prior, today], 80000), b: points(priorPaired ? [older, prior, today] : [older, today], 50),
+    } }));
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<IntradayChart pair={{ a, b }} inWidget />));
+    const control = host.querySelectorAll<HTMLButtonElement>(".ct-intraday-days button")[3];
+    await act(async () => control.click());
+    expect(control.title).toBe("26/11–27/11");
+    expect([...host.querySelectorAll(".ct-intraday-axis-time")].map(node => node.textContent)).toEqual(["26/11", "27/11"]);
+    const series = host.querySelector("svg .ct-intraday-line-ratio")!;
+    expect(series.querySelector("path")?.getAttribute("d")?.match(/M/g)).toHaveLength(priorPaired ? 2 : 1);
+    expect(series.querySelectorAll("circle")).toHaveLength(priorPaired ? 2 : 1);
   } finally {
     await act(async () => root.unmount()); host.remove();
   }

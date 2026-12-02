@@ -51,12 +51,12 @@ siete días. Ambos muestran los precios en vivo con su hora de mercado argentina
 El cálculo usa el último dato de cada pata dentro del mismo intervalo de
 cinco minutos. La brecha requiere también C en ese intervalo. En el widget,
 **5D**, **4D**, **3D** y **2D** muestran las últimas cinco, cuatro, tres o dos
-ruedas con datos coincidentes de A/B, respectivamente. El rango incluye la
+ruedas con datos de al menos una pata, respectivamente. El rango incluye la
 rueda de hoy cuando hay datos. Las fechas del rango aparecen al lado de los
-botones y el gráfico dibuja cada rueda como un tramo separado, omitiendo el
-tiempo entre ruedas. Con una sola rueda previa disponible y sin datos de hoy,
-**2D** permite ver esa rueda. El widget abre en **Hoy**, incluso cuando está
-vacío. Los gráficos abiertos
+botones y el gráfico omite el tiempo entre ruedas. Cuando falta una pata o la
+referencia en un intervalo, la serie correspondiente queda sin trazo. Cada
+botón se habilita cuando hay suficientes ruedas en el histórico cargado. El
+widget abre en **Hoy**, incluso cuando está vacío. Los gráficos abiertos
 desde una fila de Ratios pueden priorizar una rueda anterior con histórico
 coincidente. Los cierres históricos completados prevalecen
 sobre los ticks capturados de ese mismo minuto. Los faltantes quedan como

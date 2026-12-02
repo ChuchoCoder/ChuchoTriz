@@ -224,7 +224,20 @@ async (page, screenshots) => {
     assert(await widget.locator('.ct-intraday-legend .ct-intraday-line-ratio strong').textContent() === latestRatio,
       `${day} includes the latest ratio from today`);
     dates.push(date);
-    if (day === '5D') await screenshot('widget-five-sessions', widget);
+    if (day === '5D') {
+      const closedGap = await ratioLine.evaluate(line => {
+        const points = [...line.getAttribute('d').matchAll(/([ML])([\d.]+),/g)];
+        const step = Number(points[1][2]) - Number(points[0][2]);
+        return points.every(([_, op, x], index) => index === 0 || op !== 'M' || Math.abs(Number(x) - Number(points[index - 1][2]) - step) < .01);
+      });
+      assert(closedGap, 'The axis skips the time between trading sessions');
+      const x = await ratioLine.evaluate(line => Number(line.getAttribute('d').match(/^M([\d.]+),/)[1]));
+      const plot = widget.getByRole('img');
+      await plot.hover({ position: { x: x + 1, y: 15 } });
+      assert((await widget.locator('.ct-intraday-tooltip strong').textContent()).startsWith(date.split('–')[0] + ' · '),
+        'The pointer identifies the first session on the compressed timeline');
+      await screenshot('widget-five-sessions', widget);
+    }
   }
   assert(JSON.stringify(dates) === JSON.stringify(expectedDates),
     'Cumulative ranges skip reference-only sessions and can reach past one calendar week');
@@ -255,6 +268,8 @@ async (page, screenshots) => {
   await screenshot('widget-with-reference', widget);
   const chosenDay = await selectedDay();
   const bothTicks = await widget.locator('.ct-intraday-axis-left').allTextContents();
+  const timeTicks = widget.locator('.ct-intraday-axis-time');
+  const rangeDates = await timeTicks.allTextContents();
   const plotCoverage = () => widget.locator('svg[role="img"]').evaluate(svg =>
     svg.querySelector('.ct-intraday-grid').getBBox().width / svg.viewBox.baseVal.width);
   assert(await plotCoverage() > 0.75, 'Both axes leave most of the widget width for the data');
@@ -264,6 +279,8 @@ async (page, screenshots) => {
   'Sólo brecha hides the dollar line, legend and right axis');
   assert(await selectedDay() === chosenDay && JSON.stringify(await widget.locator('.ct-intraday-axis-left').allTextContents()) === JSON.stringify(bothTicks),
     'Sólo brecha keeps the selected session and spread scale');
+  assert(rangeDates.length === 2 && JSON.stringify(await timeTicks.allTextContents()) === JSON.stringify(rangeDates),
+    'Sólo brecha keeps the same date axis when the latest session has no reference quotes');
   const controls = await widget.locator('.ct-intraday-controls').boundingBox();
   assert(controls.height <= 32, 'Controls fit on one compact row at the default width');
   assert(await plotCoverage() > 0.85, 'Sólo brecha reclaims the right axis margin');
@@ -317,6 +334,13 @@ async (page, screenshots) => {
   });
   assert(smallPlot[0] < originalPlot[0] && smallPlot[1] < originalPlot[1] && await compactOverflow() <= 1,
     'The plot and five session buttons fit inside the minimum widget size');
+  await dayButton('5D').click();
+  await widget.locator('.ct-intraday-axis-time').first().waitFor();
+  assert(await timeTicks.evaluateAll(labels => labels.length > 2 && labels.every((label, i) => {
+    const box = label.getBoundingClientRect(), plot = label.closest('svg').getBoundingClientRect();
+    return box.left >= plot.left && box.right <= plot.right && (!i || box.left >= labels[i - 1].getBoundingClientRect().right);
+  })) && await compactOverflow() <= 1, 'The 5D date labels fit without overlap at the minimum widget size');
+  await dayButton(chosenDay).click();
   await screenshot('widget-minimum', widget);
   const storedInstruments = await page.evaluate(() => {
     const dashboard = window.mainStore.dashboardStore.currentDashboard;
