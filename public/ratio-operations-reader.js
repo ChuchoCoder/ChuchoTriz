@@ -4,6 +4,7 @@
   if (!channel) return;
   if (window.__chuchotrizRatioOperations) { window.__chuchotrizRatioOperations.attach(channel); return; }
   const channels = new Set([channel]), retired = new Set(), subscribed = new Set(), sequences = new Map();
+  const alertWatches = new Map();
   let identity, contextId, reading = false;
   const DAY = 86400000, DAILY_LOOKBACK = 90 * DAY, DAILY_MAX_LOOKBACK = 365 * DAY, DAILY_MAX_RANGE = 366 * DAY;
   const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
@@ -18,7 +19,7 @@
   function context() {
     const ms = window.mainStore, ss = ms?.securityStore;
     check(ss && Array.isArray(ss.securities) && ss.securities.length <= 30000 && typeof ss.getSecurity === "function" && text(ms.profileStore?.activeAccount), "Esperando el catálogo y la cuenta activa de Matriz.");
-    const next = [ms, ss, ms.profileStore.activeAccount, ms.dmaWebSocket, ms.webSocketConnectionStatus];
+    const next = [ms, ss, ms.profileStore.activeAccount, ms.dmaWebSocket, ms.webSocketConnectionStatus, ms.dmaWebSocket?.socket];
     if (!identity || next.some((x, i) => x !== identity[i])) { identity = next; contextId = crypto.randomUUID(); subscribed.clear(); curveSubscribed.clear(); sequences.clear(); }
     return { ms, ss, contextId, connected: !!ms.webSocketConnectionStatus };
   }
@@ -236,6 +237,79 @@
       tradedAt: finite(at) && at <= Date.now() ? at : undefined,
       amountFactor: instrument.amountFactor, priceFactor: instrument.priceFactor };
   }
+  function watchAlertQuotes(c, channel, ids, references = []) {
+    const socket = c.ms.dmaWebSocket?.socket;
+    check(socket?.readyState === 1 && typeof socket.addEventListener === "function" &&
+      typeof socket.removeEventListener === "function", "Este sitio todavía no ofrece actualizaciones de puntas para las alertas.");
+    check(Array.isArray(ids) && ids.length > 0 && ids.length <= 300 && new Set(ids).size === ids.length &&
+      ids.every(id => text(id)), "Selección inválida para las alertas de ratios.");
+    const selected = new Set(ids);
+    check(Array.isArray(references) && references.length <= 100 && new Set(references).size === references.length &&
+      references.every(id => selected.has(id)), "Referencias inválidas para las alertas de ratios.");
+    const wanted = new Set(c.ss.securities.filter(s => selected.has(s?.id) && descriptor(s)).map(s => s.id));
+    const lastSequence = new Map();
+    let day;
+    const publish = (at, quotes) => window.postMessage({ channel, kind: "ratioAlertQuotes", contextId: c.contextId, at, quotes }, location.origin);
+    const positiveValue = value => positive(Number(value)) ? Number(value) : undefined;
+    const level = (price, size) => price && size ? { price, size } : undefined;
+    const stop = () => {
+      socket.removeEventListener("message", message);
+      socket.removeEventListener("close", end);
+      if (alertWatches.get(channel) === stop) alertWatches.delete(channel);
+    };
+    const end = () => {
+      stop();
+      window.postMessage({ channel, kind: "ratioAlertEnded", contextId: c.contextId }, location.origin);
+    };
+    const message = event => {
+      const raw = event.data;
+      // Read only market-data frames from the socket Matriz already owns.
+      if (typeof raw !== "string" || raw.length > 2000000 || !(raw.startsWith("M") || raw.startsWith('["M'))) return;
+      try {
+        const now = context();
+        if (!now.connected || now.contextId !== c.contextId || now.ms.dmaWebSocket?.socket !== socket) { end(); return; }
+        const at = Date.now(), today = marketDate.format(at), ticks = raw[0] === "[" ? JSON.parse(raw) : [raw], quotes = new Map();
+        if (!Array.isArray(ticks)) return;
+        if (day !== today) { day = today; lastSequence.clear(); }
+        const flush = () => {
+          if (!quotes.size) return;
+          publish(at, [...quotes.values()]);
+          quotes.clear();
+        };
+        for (const tick of ticks) {
+          if (typeof tick !== "string" || tick[0] !== "M") continue;
+          const fields = tick.slice(2).split("|", 8);
+          if (fields.length < 6) continue;
+          const [id, rawSeq, bsz, bid, ask, asz, last, trade] = fields;
+          if (!wanted.has(id) || !/^\d+$/.test(rawSeq ?? "")) continue;
+          const seq = Number(rawSeq);
+          if (!Number.isSafeInteger(seq) || seq <= (lastSequence.get(id) ?? -1)) continue;
+          lastSequence.set(id, seq);
+          // A second tick for this same instrument may undo a short-lived book change.
+          if (quotes.has(id)) flush();
+          const tradedAt = Date.parse(trade);
+          quotes.set(id, { id, seq, bid: level(positiveValue(bid), positiveValue(bsz)), ask: level(positiveValue(ask), positiveValue(asz)),
+            last: positiveValue(last), tradedAt: finite(tradedAt) && tradedAt <= at ? tradedAt : undefined });
+        }
+        flush();
+      } catch { /* A malformed frame does not affect Matriz or the last valid quote. */ }
+    };
+    alertWatches.get(channel)?.();
+    alertWatches.set(channel, stop);
+    socket.addEventListener("message", message);
+    socket.addEventListener("close", end);
+    // A reference can publish once a day. Its stored trade timestamp is usable,
+    // unlike a cached top-of-book level with no market timestamp.
+    const referenceIds = new Set(references.filter(id => wanted.has(id)));
+    const at = Date.now();
+    const referenceQuotes = c.ss.securities.flatMap(s => {
+      if (!referenceIds.has(s?.id)) return [];
+      const last = s.md?.lst, rawTime = s.md?.lstdStr || s.md?.lstd;
+      const tradedAt = rawTime instanceof Date ? rawTime.getTime() : Date.parse(rawTime);
+      return positive(last) && finite(tradedAt) && tradedAt <= at ? [{ id: s.id, last, tradedAt, referenceSeed: true }] : [];
+    });
+    if (referenceQuotes.length) publish(at, referenceQuotes);
+  }
   async function lookup(ss, id) {
     let timer;
     try {
@@ -247,14 +321,14 @@
   window.addEventListener("message", async event => {
     const m = event.data;
     if (event.source !== window || !channels.has(m?.channel)) return;
-    if (m.kind === "detach") { channels.delete(m.channel); if (!channels.size) { subscribed.clear(); curveSubscribed.clear(); sequences.clear(); } return; }
+    if (m.kind === "detach") { alertWatches.get(m.channel)?.(); channels.delete(m.channel); if (!channels.size) { subscribed.clear(); curveSubscribed.clear(); sequences.clear(); } return; }
     if (m.kind === "retire") { if (text(m.id)) { retired.add(m.id); if (retired.size > 1000) retired.delete(retired.values().next().value); } return; }
     if (m.kind !== "request" || !text(m.id)) return;
     const reply = payload => { if (channels.has(m.channel) && !retired.has(m.id)) window.postMessage({ channel: m.channel, kind: "response", id: m.id, ...payload }, location.origin); };
     let ownsRead = false;
     try {
       const daily = ["ratioDailyHistory", "curveHistory"].includes(m.method);
-      check(daily || ["ratioContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "curveMarket"].includes(m.method), "Método no permitido por el lector de ratios.");
+      check(daily || ["ratioContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "ratioWatchAlerts", "curveMarket"].includes(m.method), "Método no permitido por el lector de ratios.");
       const c = context(), p = m.params || {}, op = { channel: m.channel, id: m.id, contextId: c.contextId, deadline: Date.now() + (daily ? 20000 : 14000) };
       if (m.method === "ratioContext") {
         check(typeof p.storageSalt === "string" && /^[a-f0-9]{64}$/.test(p.storageSalt), "Guardado local de ratios no disponible.");
@@ -289,6 +363,11 @@
         return;
       }
       check(p.contextId === c.contextId, "Cambió la cuenta o conexión. Esperá la actualización de ratios.");
+      if (m.method === "ratioWatchAlerts") {
+        check(c.connected, "Mercado desconectado.");
+        watchAlertQuotes(c, m.channel, p.ids, p.references);
+        reply({ result: true }); return;
+      }
       if (daily) { reply({ result: await ratioDailyHistory(c, p, op) }); return; }
       if (m.method === "ratioSearch") {
         check(typeof p.query === "string" && p.query.length <= 60, "Búsqueda de instrumento inválida.");

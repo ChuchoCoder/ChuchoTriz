@@ -74,6 +74,25 @@ manual local. Abrir o cerrar un registro no manda órdenes al broker.
 El lector de este tab admite también Matriz 4.24.5, con las mismas verificaciones
 de cuenta, instrumentos y unidades de cotización.
 
+### Alertas dinámicas del Monitor
+
+**Detectar saltos intradiarios** activa la observación de todos los pares del
+Monitor mientras está abierto y Matriz está conectado. La preferencia se guarda
+por sitio y cuenta. Cada par se calibra con sus propias puntas de compra y venta
+de la rueda, en una ventana móvil de 20 minutos. El indicador de calibración
+cuenta los pares con suficientes observaciones. La detección espera puntas
+recientes con cantidad visible en ambas patas y una referencia C vigente cuando
+la fila la usa. Un salto breve puede dejar una marca aunque el precio se recupere
+antes de la siguiente lectura de la grilla.
+
+El icono de alerta de la fila guarda el último salto de la sesión de monitoreo.
+Al pasar el puntero muestra la hora, el movimiento y las puntas observadas. El
+aviso emergente muestra esos datos y el botón **Ver intradiario**. Tanto el aviso
+como el icono abren el mismo gráfico del par. Con **Mostrar aviso emergente**
+desactivado, el icono sigue disponible para abrirlo. El aviso se muestra dentro
+de Matriz y comprueba el libro mediante la conexión de mercado abierta por
+Matriz. El gráfico usa precios operados en intervalos de cinco minutos.
+
 ## Futuros como referencia C
 
 En el Monitor y en el widget podés buscar **DLR/NOV26**, **DLR/DIC26** u otro

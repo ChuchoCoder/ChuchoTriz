@@ -18,6 +18,26 @@
 .ct-ratio-ops .ro-monitor-table td:last-child,.ct-ratio-ops .ro-monitor-table th:last-child{text-align:right}
 .ro-monitor-table .ro-actions{align-items:center}
 .ro-monitor-table .ct-intraday-chart-button{display:inline-grid;grid-template-columns:16px 15px;justify-items:center;width:36px;padding-inline:1px}
+.ro-alert-controls{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding:6px 0 10px}
+.ct-ratio-ops .ro-alert-controls label{display:inline-flex;align-items:center;color:var(--ro-text)}
+.ct-ratio-ops .ro-alert-controls input{width:auto;margin:0 3px 0 0}
+.ct-ratio-ops .ro-alert-controls input[role=switch]{appearance:none;position:relative;width:28px;height:16px;
+  padding:0;border-radius:9px;border-color:currentColor;color:var(--ro-muted);cursor:pointer}
+.ro-alert-controls input[role=switch]::before{content:"";position:absolute;inset-block-start:2px;inset-inline-start:2px;
+  width:10px;height:10px;border-radius:50%;background:currentColor}
+.ct-ratio-ops .ro-alert-controls input[role=switch]:checked{color:var(--ro-text);background:#16816a}
+.ro-alert-controls input[role=switch]:checked::before{inset-inline-start:14px;background:#fff}
+.ro-alert-controls input[role=switch]:disabled{opacity:.55;cursor:default}
+.ct-ratio-ops .ro-alert-marker{display:inline-grid;place-items:center;flex:0 0 25px;width:25px;height:25px;padding:0;color:var(--ro-alert-color);border-color:currentColor;background:transparent}
+.ro-monitor{--ro-alert-color:#ffce79}
+[data-color-scheme=light] .ro-monitor{--ro-alert-color:#825000}
+.ro-alert-toast{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  width:fit-content;max-width:100%;margin:0 0 8px;padding:8px 10px;border:1px solid var(--ro-line);border-inline-start:3px solid var(--ro-alert-color);
+  border-radius:5px;background:var(--ro-input);box-shadow:0 4px 12px #0002}
+.ro-alert-toast>div{flex:1 1 240px}
+.ro-alert-toast strong{display:flex;align-items:center;gap:6px;font-size:12px}
+.ro-alert-toast strong svg{color:var(--ro-alert-color)}
+.ro-alert-toast small{display:block;margin-top:3px}
 .ro-monitor-table tbody tr{cursor:pointer}
 .ro-monitor-table .ro-monitor-operation{flex:1 0 auto}
 .ct-ratio-ops .ro-monitor-table .ct-opt-quote-value{display:inline-block;padding:1px 3px;margin:-1px -3px;border-radius:2px}

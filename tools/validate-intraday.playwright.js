@@ -436,6 +436,70 @@ async (page, screenshots) => {
   await monitorReferenceDialog.getByRole('img', { name: 'Brecha intradiaria de MEP AL30 contra DLR/SPOT', exact: true }).waitFor();
   await page.keyboard.press('Escape');
   checks.push('Monitor opens the chart for its own row reference');
+
+  const detection = page.getByRole('switch', { name: 'Detectar saltos intradiarios', exact: true });
+  const popups = page.getByRole('checkbox', { name: 'Mostrar aviso emergente', exact: true });
+  const notice = page.getByRole('complementary', { name: 'Aviso de salto intradiario', exact: true });
+  const marker = monitorTable.getByRole('button', { name: 'Ver alerta de BMA/GGAL', exact: true });
+  assert(!await detection.isChecked() && await popups.isChecked(), 'The Monitor starts with global detection disabled');
+  const started = await page.evaluateHandle(() => ({ result: new Promise(resolve => {
+    let requestId;
+    const listen = ({ data }) => {
+      if (data?.kind === 'request' && data.method === 'ratioWatchAlerts') requestId = data.id;
+      if (requestId && data?.kind === 'response' && data.id === requestId) {
+        window.removeEventListener('message', listen);
+        resolve(data.result === true);
+      }
+    };
+    window.addEventListener('message', listen);
+    setTimeout(() => { window.removeEventListener('message', listen); resolve(false); }, 5000);
+  }) }));
+  await detection.click();
+  assert(await started.evaluate(handle => handle.result), 'Global activation attaches to the existing Matriz fixture socket');
+  await started.dispose();
+  const testStart = await page.evaluate(() => Date.now());
+  const frame = async (seconds, books) => {
+    await page.clock.setFixedTime(testStart + seconds * 1000);
+    await page.evaluate(levels => new Promise((resolve, reject) => {
+      const listen = ({ data }) => {
+        if (data?.kind !== 'ratioAlertQuotes' || !data.quotes.some(quote => quote.id === levels[0][0])) return;
+        window.removeEventListener('message', listen);
+        clearTimeout(timeout);
+        resolve();
+      };
+      const timeout = setTimeout(() => { window.removeEventListener('message', listen); reject(Error('Missing alert quote event')); }, 4000);
+      window.addEventListener('message', listen);
+      window.ratiosFixture.bookTicks(levels);
+    }), books);
+  };
+  const normalBooks = [['BMA-2', 11998, 12000, 100], ['GGAL-2', 10998, 11000, 100]];
+  const jump = [['BMA-2', 11880, 11900, 3000]];
+  for (let i = 0; i < 12; i++) await frame(i * 10, normalBooks);
+  await page.getByText(/^Calibrados 1\//).waitFor();
+  await frame(111, [...jump, ...normalBooks]);
+  await notice.getByText('BMA/GGAL', { exact: true }).waitFor();
+  assert(await marker.isVisible() && (await marker.getAttribute('title')).includes('Tamaño destacado'),
+    'A transient book change leaves a marker with the observed size after the price recovers');
+  await notice.getByRole('button', { name: 'Ver intradiario' }).click();
+  await monitorRatioDialog.getByRole('img').waitFor();
+  await page.keyboard.press('Escape');
+  await monitorRatioDialog.waitFor({ state: 'hidden' });
+  await popups.click();
+  await notice.waitFor({ state: 'hidden' });
+  await page.locator('.ro-alert-controls input[type="checkbox"]:not([role]):enabled:not(:checked)').waitFor();
+  await frame(113, [['BMA-2', 11780, 11800, 350000]]);
+  await page.waitForFunction(() => document.querySelector('.ro-alert-marker')?.getAttribute('title')?.includes('350.000'));
+  assert(!await notice.count() && await marker.isVisible(), 'Icon-only mode keeps detecting jumps and does not show an emergent notice');
+  await marker.click();
+  await monitorRatioDialog.getByRole('img').waitFor();
+  await page.keyboard.press('Escape');
+  await monitorRatioDialog.waitFor({ state: 'hidden' });
+  await detection.click();
+  await marker.waitFor({ state: 'hidden' });
+  await page.locator('.ro-alert-controls input[role="switch"]:enabled:not(:checked)').waitFor();
+  await page.reload();
+  await page.locator('.ro-alert-controls input[role="switch"]:enabled').waitFor();
+  assert(!await detection.isChecked() && !await popups.isChecked() && !await marker.count(), 'Both controls persist, with markers cleared when monitoring is disabled');
   assert(errors.length === 0, 'No browser exceptions: ' + errors.join(', '));
   assert(blocked.length === 0, 'All requests stayed on the loopback fixture');
   return { passed: checks.length, checks };

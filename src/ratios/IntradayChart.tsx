@@ -527,9 +527,9 @@ export function IntradayChart({ pair, view = "ratio", inWidget = false, active =
   </div>;
 }
 
-function IntradayDialog({ pair, close }: { pair: IntradayPair; close(): void }) {
+export function IntradayDialog({ pair, close, initialView = "comparison" }: { pair: IntradayPair; close(): void; initialView?: "comparison" | "spread" }) {
   const dialog = useRef<HTMLDialogElement>(null), heading = useId();
-  const [view, setView] = useState<"comparison" | "spread">("comparison");
+  const [view, setView] = useState(initialView);
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();

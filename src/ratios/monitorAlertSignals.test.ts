@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import { MonitorAlertSignals } from "./monitorAlertSignals";
+
+const start = Date.parse("2026-12-02T14:00:00-03:00");
+const pair = { id: "ab", a: "A", b: "B" };
+const book = (id: string, price: number, size = 100) => ({ id, bid: { price: price - .01, size }, ask: { price, size } });
+const ref = (id: string, last: number, tradedAt: number) => ({ id, last, tradedAt });
+const normal = [book("A", 100), book("B", 50)];
+
+function learn(signals: MonitorAlertSignals) {
+  for (let i = 0; i < 12; i++) expect(signals.update(start + i * 10_000, normal).alerts).toEqual([]);
+}
+
+describe("dynamic Monitor alerts", () => {
+  it("marks a brief executable move and a relative size outlier only once, then rearms", () => {
+    const signals = new MonitorAlertSignals([pair]);
+    learn(signals);
+    const jump = book("A", 99.5, 1000);
+    const first = signals.update(start + 111_000, [jump]);
+    expect(first.calibrated).toBe(1);
+    expect(first.alerts).toMatchObject([{ pairId: "ab", direction: "buy", driver: "A", large: true, a: jump.ask, b: normal[1].bid }]);
+    expect(first.alerts[0].move).toBeLessThan(-40);
+    expect(signals.update(start + 112_000, [jump]).alerts).toEqual([]);
+    expect(signals.update(start + 113_000, normal).alerts).toEqual([]);
+    expect(signals.update(start + 114_000, [jump]).alerts).toHaveLength(1);
+  });
+
+  it("adapts the threshold to each pair and does not alert on a gradual drift", () => {
+    const signals = new MonitorAlertSignals([pair, { id: "cd", a: "C", b: "D" }]);
+    for (let i = 0; i < 12; i++) {
+      signals.update(start + i * 10_000, [...normal, book("C", i % 2 ? 101 : 99), book("D", 50)]);
+    }
+    const update = signals.update(start + 111_000, [book("A", 99.5), book("C", 99.5)]);
+    expect(update.calibrated).toBe(2);
+    expect(update.alerts.map(alert => alert.pairId)).toEqual(["ab"]);
+    const drift = new MonitorAlertSignals([pair]);
+    learn(drift);
+    for (let i = 1; i < 40; i++) {
+      expect(drift.update(start + (11 + i) * 10_000, [book("A", 100 - i * .004), normal[1]]).alerts).toEqual([]);
+    }
+  });
+
+  it("preserves unchanged calibrations and detects a direct reversal as a new opposite episode", () => {
+    const signals = new MonitorAlertSignals([pair]);
+    learn(signals);
+    signals.configure([{ ...pair }, { id: "cb", a: "C", b: "B" }]);
+    expect(signals.calibrated).toBe(1);
+    expect(signals.update(start + 111_000, [book("A", 99)]).alerts).toMatchObject([{ direction: "buy" }]);
+    expect(signals.update(start + 112_000, [book("A", 101)]).alerts).toMatchObject([{ direction: "sell" }]);
+    signals.configure([{ ...pair, a: "B", b: "A" }]);
+    expect(signals.calibrated).toBe(0);
+  });
+
+  it("checks the age and quantity of both books and resets at a new market day", () => {
+    const signals = new MonitorAlertSignals([pair]);
+    learn(signals);
+    expect(signals.update(start + 111_000, [book("A", 99, 0)]).alerts).toEqual([]);
+    expect(signals.update(start + 201_000, [book("A", 99)]).alerts).toEqual([]);
+    const nextDay = signals.update(start + 86_400_000, normal);
+    expect(nextDay).toMatchObject({ changedDay: true, calibrated: 0, alerts: [] });
+    expect(signals.update(start + 202_000, normal).alerts).toEqual([]);
+  });
+
+  it("uses the converted live C reference and can attribute a sell-side jump to C", () => {
+    const signals = new MonitorAlertSignals([{ ...pair, c: "REF", factor: .01 }]);
+    for (let i = 0; i < 12; i++) {
+      const at = start + i * 10_000;
+      signals.update(at, [...normal, ref("REF", 200, at)]);
+    }
+    expect(signals.update(start + 111_000, [ref("REF", 199, start - 60 * 60_000)]).alerts).toEqual([]);
+    const resumed = signals.update(start + 112_000, [ref("REF", 199, start + 112_000)]);
+    expect(resumed.alerts).toMatchObject([{ direction: "sell", reference: 1.99, driver: "C", large: false }]);
+  });
+});
