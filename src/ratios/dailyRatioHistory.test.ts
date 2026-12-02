@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { plotGeometry } from "./RatioHistory";
-import { currentDailyPoint, dailyRatioPoints, dayMilliseconds, historicalBands, marketDay, monthRange, type DailyPoint } from "./dailyRatioHistory";
+import { currentDailyPoint, dailyRatioPoints, dayMilliseconds, historicalBands, latestCloseBand, marketDay, monthRange, ratioDeviation, type DailyPoint } from "./dailyRatioHistory";
 import type { RatioInstrument, RatioPair } from "./model";
 
 const date = (day: number) => Date.UTC(2026, 0, day);
@@ -71,6 +71,27 @@ describe("histórico diario de Ratios", () => {
     expect(result[1].band?.mean).toBeCloseTo(10.25);
     expect(result[2].band?.mean).toBeCloseTo(11.30);
     expect(result[2].day - result[1].day).toBe(dayMilliseconds);
+  });
+
+  it("usa sólo los últimos 20 cierres coincidentes anteriores a hoy en el Monitor", () => {
+    const points = [row(1, 99), ...Array.from({ length: 20 }, (_, i) => row(i + 3, i + 1)), { day: date(23) }, row(24, 99)];
+    const band = latestCloseBand(points, date(24));
+    expect(band).toEqual(historicalBands(points, { from: date(24), to: date(24) }, "moving")[0].band);
+    expect(band?.mean).toBeCloseTo(10.5);
+    expect(latestCloseBand(points.slice(2), date(24))).toBeUndefined();
+    expect(latestCloseBand(points.map(point => ({ ...point, value: 0.1 })), date(24))).toEqual({ mean: 0.1, sigma: 0 });
+  });
+
+  it("clasifica los dos umbrales estrictos en ambas direcciones y omite el desvío indefinido", () => {
+    const band = { mean: 100, sigma: 4 };
+    expect(ratioDeviation(105, band)).toEqual({ z: 1.25, level: 1, arrow: "↑" });
+    expect(ratioDeviation(92, band)).toEqual({ z: -2, level: 1, arrow: "↓" });
+    expect(ratioDeviation(109, band)).toEqual({ z: 2.25, level: 2, arrow: "↑" });
+    expect(ratioDeviation(91, band)).toEqual({ z: -2.25, level: 2, arrow: "↓" });
+    expect(ratioDeviation(104, band)).toBeUndefined();
+    expect(ratioDeviation(96, band)).toBeUndefined();
+    expect(ratioDeviation(undefined, band)).toBeUndefined();
+    expect(ratioDeviation(109, { ...band, sigma: 0 })).toBeUndefined();
   });
 
   it("traza un segmento donde un único punto visible llega a tener bandas móviles", () => {
