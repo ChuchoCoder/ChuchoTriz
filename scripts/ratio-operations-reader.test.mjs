@@ -349,6 +349,35 @@ test('bond curve scopes the subscribed book to one unambiguous matching currency
   assert.match((await f.request('bondCurveMarket', selections)).error, /pausada/);
 });
 
+test('bond curve distinguishes Matriz MEP and cable relations and verifies the reference pair', async () => {
+  const f = fixture();
+  const base = { marketId: 'bm', cfiCode: 'DBXXXX', currency: 'ARS', settlementType: '2',
+    refData: { factor: .01 }, md: { seq: 1, lst: 60, lstdStr: '2026-10-01T15:00:00Z' } };
+  f.securities.splice(2, 2);
+  const peso = { ...base, id: 'AL30-24h', symbolStr: 'AL30', securityMepId: 'AL30D-24h', securityCableId: 'AL30C-24h' };
+  f.securities.push(peso, { ...base, id: 'AL30D-24h', symbolStr: 'AL30D', currency: 'USD' },
+    { ...base, id: 'AL30C-24h', symbolStr: 'AL30C', currency: 'USD' });
+  const species = [
+    { ticker: 'AL30', currency: 'ARS' }, { ticker: 'AL30D', currency: 'USD' }, { ticker: 'AL30C', currency: 'EXT' },
+    { ticker: 'AL30D', currency: 'EXT' }, { ticker: 'AL30C', currency: 'USD' },
+  ];
+  const { result } = await f.request('bondCurveMarket', { species, reference: { ars: 'AL30', usd: 'AL30D' } });
+  assert.equal(result.referenceIssue, undefined);
+  assert.equal(result.quotes['AL30D/USD'].value, 60);
+  assert.equal(result.quotes['AL30C/EXT'].value, 60);
+  assert.match(result.quotes['AL30D/EXT'].issue, /catálogo/);
+  assert.match(result.quotes['AL30C/USD'].issue, /catálogo/);
+  const wrong = await f.request('bondCurveMarket', { species, reference: { ars: 'AL30', usd: 'AL30C' } });
+  assert.match(wrong.result.referenceIssue, /especies únicas/);
+  f.securities.push({ ...base, id: 'BA37D-24h', symbolStr: 'BA37D', description: 'BONO A USD 2037' },
+    { ...base, id: 'BA7DD-24h', symbolStr: 'BA7DD', currency: 'USD', description: 'BONO A USD 2037' });
+  const province = await f.request('bondCurveMarket', {
+    species: [{ ticker: 'BA37D', currency: 'ARS' }, { ticker: 'BA7DD', currency: 'USD' }],
+    reference: { ars: 'BA37D', usd: 'BA7DD' },
+  });
+  assert.equal(province.result.referenceIssue, undefined);
+});
+
 test('capitalizables project only unambiguous ARS debt at T+1 and strictly parse maturity and units', async () => {
   const f = fixture();
   const s = { id: 'S29E7-2', symbolStr: 'S29E7', currency: 'ARS', cfiCode: 'DYXTXR', marketId: 'bm', settlementType: '2',

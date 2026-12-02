@@ -1,23 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MarketReader } from "../optionsSimulator/market";
-import { bonds, bondCategoryLabels, bondCurrencies, evaluateBond, type BondCurrency, type BondQuote } from "./bonds";
+import { bondCategoryLabels, bondCurrencies, bondMarkets, defaultMepPair, evaluateBond, evaluateMep, quoteKey,
+  type Bond, type BondCurrency, type BondQuote, type BondSpecies, type MepPair } from "./bonds";
+import BondConfiguration from "./BondConfiguration";
+import { useBondPreferences } from "./bondPreferences";
 import { calendarEnd, calendarStart, dayMilliseconds, marketDay, previousSession, settlementDate, tradingDay, validDate } from "./calendar";
 import { formatDate } from "./Configuration";
 import { YieldChart } from "./CurveChart";
 import { positive } from "./model";
 
-const markets: BondCurrency[] = ["USD", "ARS", "EXT"];
+const noBonds: Bond[] = [];
 const numbers = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const amount = (value?: number, suffix = "") => value === undefined ? "—" : numbers.format(value) + suffix;
 const clock = new Intl.DateTimeFormat("es-AR", { timeStyle: "medium", timeZone: "America/Argentina/Buenos_Aires" });
 const supportedHost = /^(?:.+\.)?xoms\.com\.ar$|^remarkets\.matriz\.com\.ar$|^127\.0\.0\.1$/;
-type Snapshot = { currency: BondCurrency; quotes: Record<string, BondQuote>; at: number; issue?: string };
+type Snapshot = { key: string; quotes: Record<string, BondQuote>; at: number; issue?: string; referenceIssue?: string };
 
-function useBondMarket(currency: BondCurrency) {
+function useBondMarket(species: BondSpecies[], reference: MepPair | undefined, active: boolean) {
   const [result, setResult] = useState<Snapshot>();
   const [visible, setVisible] = useState(() => !document.hidden);
   const reader = useRef<MarketReader>(null);
   const supported = supportedHost.test(location.hostname) && typeof globalThis.chrome?.runtime?.getURL === "function";
+  const key = JSON.stringify([species, reference]);
   useEffect(() => {
     const update = () => {
       if (document.hidden) setResult(undefined);
@@ -27,25 +31,24 @@ function useBondMarket(currency: BondCurrency) {
     return () => document.removeEventListener("visibilitychange", update);
   }, []);
   useEffect(() => {
-    if (!supported || !visible) return;
+    if (!supported || !visible || !active) return;
     const client = new MarketReader("ratio-operations-reader.js");
     reader.current = client;
     return () => { reader.current = null; client.dispose(); };
-  }, [supported, visible]);
+  }, [supported, visible, active]);
   useEffect(() => {
     const client = reader.current;
-    if (!client || !visible) return;
+    if (!client || !visible || !active || !species.length) return;
     setResult(undefined);
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
-    const species = bonds.map(bond => ({ ticker: bond.species[currency], currency }));
     const read = async () => {
       try {
-        const { quotes, connected } = await client.call<{ connected: boolean; quotes: Record<string, BondQuote> }>(
-          "bondCurveMarket", { species }, { signal: controller.signal, canDispatch: () => !document.hidden });
-        if (!controller.signal.aborted) setResult({ currency, quotes, at: Date.now(), issue: connected ? undefined : "Mercado desconectado." });
+        const { quotes, connected, referenceIssue } = await client.call<{ connected: boolean; quotes: Record<string, BondQuote>; referenceIssue?: string }>(
+          "bondCurveMarket", { species, reference }, { signal: controller.signal, canDispatch: () => !document.hidden });
+        if (!controller.signal.aborted) setResult({ key, quotes, referenceIssue, at: Date.now(), issue: connected ? undefined : "Mercado desconectado." });
       } catch (error) {
-        if (!controller.signal.aborted) setResult({ currency, quotes: {}, at: Date.now(),
+        if (!controller.signal.aborted) setResult({ key, quotes: {}, at: Date.now(),
           issue: error instanceof Error ? error.message : "No se pudo leer el mercado." });
       } finally {
         if (!controller.signal.aborted) timer = setTimeout(() => void read(), 5000);
@@ -53,18 +56,40 @@ function useBondMarket(currency: BondCurrency) {
     };
     void read();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [currency, supported, visible]);
-  const snapshot = result?.currency === currency && visible ? result : undefined;
+  }, [key, species, reference, supported, visible, active]);
+  const snapshot = result?.key === key && visible && active ? result : undefined;
   return { snapshot, supported };
 }
 
 export default function BondCurve() {
+  const { data, issue: storageIssue } = useBondPreferences();
+  const items = data?.items ?? noBonds;
+  const pair = data?.mep ?? defaultMepPair;
+  const [configuring, setConfiguring] = useState(false);
+  const [returning, setReturning] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
   const [currency, setCurrency] = useState<BondCurrency>("USD");
-  const [selected, setSelected] = useState(bonds[0].id);
+  const [selected, setSelected] = useState("AL30");
   const [expanded, setExpanded] = useState(false);
-  const [reference, setReference] = useState({ session: "", value: "" });
+  const [reference, setReference] = useState({ session: "", pair: "", value: "" });
   const [manual, setManual] = useState({ session: "", value: "" });
-  const { snapshot, supported } = useBondMarket(currency);
+  const mepPair = currency === "ARS" && items.length ? pair : undefined;
+  const species = useMemo(() => {
+    const wanted = new Map<string, BondSpecies>();
+    for (const item of items) {
+      const ticker = item.species[currency];
+      if (ticker) wanted.set(quoteKey(ticker, currency), { ticker, currency });
+    }
+    if (mepPair) {
+      wanted.set(quoteKey(mepPair.ars, "ARS"), { ticker: mepPair.ars, currency: "ARS" });
+      wanted.set(quoteKey(mepPair.usd, "USD"), { ticker: mepPair.usd, currency: "USD" });
+    }
+    return [...wanted.values()];
+  }, [currency, items, mepPair]);
+  const { snapshot, supported } = useBondMarket(species, mepPair, !configuring && !!data && !!species.length);
+  useEffect(() => {
+    if (returning) { heading.current?.focus(); setReturning(false); }
+  }, [returning, configuring]);
   const now = snapshot?.at ?? Date.now();
   const today = marketDay(now);
   const covered = today >= calendarStart && today <= calendarEnd;
@@ -74,15 +99,19 @@ export default function BondCurve() {
   const weekday = new Date(enteredDate).getUTCDay();
   const nextDay = new Date(Date.parse(session) + dayMilliseconds).toISOString().slice(0, 10);
   const settlement = calendarSettlement ?? (validDate(enteredDate) && enteredDate > session && weekday > 0 && weekday < 6 ? enteredDate : undefined);
-  const mepInput = reference.session === session ? reference.value : "";
-  const mep = /^\d+(?:[.,]\d+)?$/.test(mepInput.trim()) ? Number(mepInput.trim().replace(",", ".")) : undefined;
-  const rows = useMemo(() => bonds.map(bond => ({
-    bond, ...evaluateBond(bond, currency, snapshot?.quotes[`${bond.species[currency]}/${currency}`], session, now, settlement, mep),
-  })), [currency, snapshot, session, now, settlement, mep]);
+  const pairName = `${pair.ars}/${pair.usd}`;
+  const mepInput = reference.session === session && reference.pair === pairName ? reference.value : "";
+  const automatic = mepPair && !snapshot?.referenceIssue ? evaluateMep(mepPair, snapshot?.quotes, session, now) : undefined;
+  const manualMep = /^\d+(?:[.,]\d+)?$/.test(mepInput.trim()) ? Number(mepInput.trim().replace(",", ".")) : undefined;
+  const mep = mepInput.trim() ? manualMep : automatic?.rate;
+  const rows = useMemo(() => items.map(bond => {
+    const ticker = bond.species[currency];
+    return { bond, ...evaluateBond(bond, currency, ticker ? snapshot?.quotes[quoteKey(ticker, currency)] : undefined, session, now, settlement, mep) };
+  }), [items, currency, snapshot, session, now, settlement, mep]);
   const active = rows.find(row => row.bond.id === selected) ?? rows[0];
   const points = rows.flatMap(row => row.duration === undefined || row.tir === undefined ? []
     : [{ ticker: row.bond.id, label: row.ticker, x: row.duration, y: row.tir, category: row.bond.category }]);
-  const issue = !supported ? "Abrí Curva y tabla dentro de Matriz para ver cotizaciones."
+  const issue = !species.length ? undefined : !supported ? "Abrí Curva y tabla dentro de Matriz para ver cotizaciones."
     : !snapshot ? "Esperando cotizaciones de Matriz…" : snapshot.issue;
   const tirLabel = currency === "ARS" ? "TIR USD estimada" : "TIR USD";
   function select(id: string) {
@@ -91,20 +120,35 @@ export default function BondCurve() {
     setExpanded(false);
   }
 
+  if (configuring && data) return <BondConfiguration items={items} mep={pair}
+    onBack={() => { setConfiguring(false); setReturning(true); }} />;
+
   return <div className="ct-bond-curve">
     <div className="ct-curve-heading">
-      <div><h2>Curva y detalle</h2><p className="ct-curve-muted">Bonos en USD · BYMA 24 h · Último operado</p></div>
+      <div><h2 ref={heading} tabIndex={-1}>Curva y detalle</h2><p className="ct-curve-muted">Bonos en USD · BYMA 24 h · Último operado</p></div>
+      <button type="button" disabled={!data || !!storageIssue} onClick={() => setConfiguring(true)}>Configurar instrumentos</button>
     </div>
+    {storageIssue && <p role="alert">{storageIssue}</p>}
+    {!data && <p role="status">Cargando configuración de bonos…</p>}
+    {data && !active && <p className="ct-curve-empty">Incluí instrumentos desde Configurar instrumentos.</p>}
+    {active && <>
     <div className="ct-curve-controls">
       <label>Cotización
         <select aria-label="Cotización" value={currency} onChange={event => setCurrency(event.currentTarget.value as BondCurrency)}>
-          {markets.map(market => <option value={market} key={market}>{bondCurrencies[market]}</option>)}
+          {bondMarkets.map(market => <option value={market} key={market}>{bondCurrencies[market]}</option>)}
         </select>
       </label>
-      {currency === "ARS" && <label>MEP de referencia de la rueda (ARS/USD)
-        <input type="text" inputMode="decimal" size={9} value={mepInput}
-          onChange={event => setReference({ session, value: event.currentTarget.value })} />
-      </label>}
+      {currency === "ARS" && <>
+        <label>MEP manual de la rueda (ARS/USD)
+          <input type="text" inputMode="decimal" size={9} value={mepInput} placeholder={automatic ? numbers.format(automatic.rate) : undefined}
+            onChange={event => setReference({ session, pair: pairName, value: event.currentTarget.value })} />
+        </label>
+        <p className="ct-curve-muted" aria-label="MEP de referencia">
+          {mepInput.trim() ? (positive(manualMep) ? `MEP manual · ${amount(manualMep, " ARS/USD")}` : "MEP manual pendiente")
+            : automatic ? `MEP ${pairName} · ${amount(automatic.rate, " ARS/USD")} · ${clock.format(automatic.arsAt)} / ${clock.format(automatic.usdAt)}`
+            : `MEP ${pairName} · ${snapshot?.referenceIssue ?? "Esperando precios de ambas patas de la rueda"}`}
+        </p>
+      </>}
       {!calendarSettlement && <label>Liquidación 24 h según Matriz
         <input type="date" min={nextDay} value={enteredDate} onChange={event => setManual({ session, value: event.currentTarget.value })} />
       </label>}
@@ -132,7 +176,7 @@ export default function BondCurve() {
         </div>
         <div className="ct-bond-flows">
           <h4>Flujo contractual · USD por VNO 100</h4>
-          <a href={active.bond.source} target="_blank" rel="noreferrer">Condiciones oficiales</a>
+          {active.bond.source && <a href={active.bond.source} target="_blank" rel="noreferrer">Condiciones oficiales</a>}
           {active.flows.length ? <>
             <div className="ct-curve-table">
               <table aria-label="Calendario de pagos">
@@ -145,7 +189,7 @@ export default function BondCurve() {
             {active.flows.length > 3 && <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
               {expanded ? "Mostrar próximos 3" : `Ver los ${active.flows.length} pagos`}
             </button>}
-          </> : <p>Sin pagos futuros.</p>}
+          </> : <p>{active.bond.flows.length ? "Sin pagos futuros." : "Cargá los flujos en Configurar instrumentos."}</p>}
         </div>
       </section>
     </div>
@@ -166,5 +210,6 @@ export default function BondCurve() {
       </div>
     </section>
     <p className="ct-bond-method ct-curve-muted">TIR efectiva anual bruta al vencimiento, ACT/365, con fechas contractuales y sin costos ni canje entre plazas.</p>
+    </>}
   </div>;
 }

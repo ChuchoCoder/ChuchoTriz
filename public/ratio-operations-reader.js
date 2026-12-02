@@ -197,28 +197,53 @@
       return [instrument.ticker, { value: value.last, at: value.tradedAt, issue: value.issue }];
     }));
   }
-  function bondCurveMarket(c, species) {
+  function bondCurveMarket(c, species, reference) {
     const symbol = ticker => typeof ticker === "string" && /^[A-Z][A-Z0-9]{1,15}$/.test(ticker);
     const keyOf = (ticker, currency) => ticker + "/" + currency;
-    check(Array.isArray(species) && species.length > 0 && species.length <= 12 &&
+    check(Array.isArray(species) && species.length > 0 && species.length <= 82 &&
       species.every(item => symbol(item?.ticker) && ["ARS", "USD", "EXT"].includes(item.currency)),
       "Selección de bonos inválida.");
     if (!c.connected) return { connected: false, quotes: {} };
+    const tickers = new Set(species.map(item => item.ticker));
     const selected = new Map(species.map(({ ticker, currency }) => [keyOf(ticker, currency), undefined]));
+    const mepIds = new Set(), cableIds = new Set(), candidates = new Map();
     for (const security of c.ss.securities) {
       if (security?.marketId !== "bm" || String(security.settlementType) !== "2" ||
         security.isProduct || security.isPortfolio || !/^D[A-Z]{5}$/.test(security.cfiCode) || !text(security.id)) continue;
       const rawTicker = security.symbolStr || security.symbol;
       if (!text(rawTicker, 100)) continue;
       const ticker = rawTicker.trim().toUpperCase();
-      // The catalog can report USD for the explicitly requested cable species.
-      const currencies = security.currency === "USD" ? ["USD", "EXT"] : [security.currency];
-      for (const currency of currencies) {
-        const code = keyOf(ticker, currency);
-        if (!selected.has(code)) continue;
-        const previous = selected.get(code);
-        if (previous === undefined) selected.set(code, security);
-        else if (previous?.id !== security.id) selected.set(code, null);
+      if (security.currency === "ARS") {
+        if (text(security.securityMepId)) mepIds.add(security.securityMepId);
+        if (text(security.securityCableId)) cableIds.add(security.securityCableId);
+      }
+      if (tickers.has(ticker)) candidates.set(security, ticker);
+    }
+    for (const [security, ticker] of candidates) {
+      const mep = mepIds.has(security.id), cable = cableIds.has(security.id);
+      if (security.currency !== "ARS" && mep && (cable || security.currency === "EXT")) continue;
+      // Prefer the catalog's relations when Matriz uses USD for both venues.
+      const currency = security.currency === "USD" && !mep && (cable || ticker.endsWith("C")) ? "EXT" : security.currency;
+      const code = keyOf(ticker, currency);
+      if (!selected.has(code)) continue;
+      const previous = selected.get(code);
+      if (previous === undefined) selected.set(code, security);
+      else if (previous?.id !== security.id) selected.set(code, null);
+    }
+    let referenceIssue;
+    if (reference !== undefined) {
+      const { ars, usd } = reference || {};
+      check(symbol(ars) && symbol(usd) && ars !== usd && selected.has(keyOf(ars, "ARS")) &&
+        selected.has(keyOf(usd, "USD")), "Selección de referencia MEP inválida.");
+      const pesos = selected.get(keyOf(ars, "ARS")), dollars = selected.get(keyOf(usd, "USD"));
+      if (!pesos || !dollars) referenceIssue = "El par MEP no tiene dos especies únicas a 24 h.";
+      else {
+        const sameMep = pesos.securityMepId === dollars.id || dollars.securityMepId === pesos.id;
+        const cable = pesos.securityCableId === dollars.id || dollars.securityCableId === pesos.id;
+        // Some ONs and provincials expose only matching descriptions in Matriz.
+        const byDescription = !pesos.securityMepId && !dollars.securityMepId && usd.endsWith("D") &&
+          text(pesos.description) && pesos.description === dollars.description;
+        if (cable || (!sameMep && !byDescription)) referenceIssue = "Matriz no identifica el par como pesos y USD MEP del mismo título.";
       }
     }
     const fresh = [...new Set([...selected.values()].flatMap(security => security && !curveSubscribed.has(security.id) ? [security.id] : []))];
@@ -227,7 +252,7 @@
       c.ms.dmaWebSocket.addSubscription("md", fresh.map(id => "md." + id));
       fresh.forEach(id => curveSubscribed.add(id));
     }
-    return { connected: true, quotes: Object.fromEntries([...selected].map(([code, security]) => {
+    return { connected: true, ...(referenceIssue ? { referenceIssue } : {}), quotes: Object.fromEntries([...selected].map(([code, security]) => {
       if (!security) return [code, { issue: security === null ? "Especie 24 h ambigua" : "Especie 24 h fuera del catálogo" }];
       const instrument = descriptor(security);
       if (!instrument) return [code, { issue: "Especie 24 h fuera del catálogo" }];
@@ -302,7 +327,7 @@
       }
       if (m.method === "bondCurveMarket") {
         check(!document.hidden, "Lectura de bonos pausada.");
-        const result = bondCurveMarket(c, p.species);
+        const result = bondCurveMarket(c, p.species, p.reference);
         current(op);
         reply({ result });
         return;

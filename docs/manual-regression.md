@@ -64,7 +64,18 @@ los bonos sin sondeo hasta abrir su vista. En Matriz, comparar las especies
 de los cuatro instrumentos, moneda, plazo, unidad y hora de último negocio.
 La vista valúa el precio de mercado con cupón devengado por VNO 100, al
 vencimiento contractual, con TIR efectiva ACT/365 y duración Macaulay.
-El precio en pesos usa el MEP de referencia ingresado para esa rueda.
+En **Bonos USD → Configurar instrumentos**, los cuatro títulos iniciales se
+pueden incluir o quitar. Los nuevos instrumentos necesitan su nombre, tipo y
+al menos una especie a 24 h. Los flujos en USD por VNO 100 se pueden pegar
+como `fecha;interés;capital`, también con tabulaciones. La tabla conserva
+los títulos que todavía requieren sus flujos.
+
+La cotización en pesos usa el MEP implícito de AL30/AL30D a 24 h por
+defecto. En **Referencia MEP** se puede seleccionar o guardar otro par.
+La pantalla muestra el precio implícito y las horas de los dos últimos
+negocios, de la misma rueda. Si hace falta, se puede indicar un MEP manual
+para esa rueda. La regresión comprueba los guardados, el par de referencia y
+que una pata de otra rueda deje la TIR pendiente.
 Cuando falta cobertura del calendario BYMA, la TIR requiere la fecha de
 liquidación 24 h informada por Matriz, ingresada para esa rueda. Al corte de
 un pago, contrastar fechas de registro y acreditación contra el aviso

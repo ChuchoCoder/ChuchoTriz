@@ -5,13 +5,18 @@ export const bondCurrencies = { USD: "USD MEP", ARS: "ARS", EXT: "USD cable" } a
 export type BondCurrency = keyof typeof bondCurrencies;
 export type BondSpecies = { ticker: string; currency: BondCurrency };
 export type BondQuote = { value?: number; at?: number; factor?: number; issue?: string };
+export type MepPair = { ars: string; usd: string };
+export const defaultMepPair: MepPair = { ars: "AL30", usd: "AL30D" };
 export const bondCategoryLabels = { soberano: "Soberano Hard Dollar", on: "ON", subsoberano: "Subsoberano" } as const;
 export type BondCategory = keyof typeof bondCategoryLabels;
-type CashFlow = { date: string; interest: number; principal: number };
-type Bond = {
+export type CashFlow = { date: string; interest: number; principal: number };
+export type Bond = {
   id: string; issuer: string; category: BondCategory;
-  species: Record<BondCurrency, string>; flows: CashFlow[]; source: string;
+  species: Partial<Record<BondCurrency, string>>; flows: CashFlow[]; source?: string;
 };
+export const bondMarkets: BondCurrency[] = ["USD", "ARS", "EXT"];
+export const maximumBonds = 80;
+export const quoteKey = (ticker: string, currency: BondCurrency) => `${ticker}/${currency}`;
 
 // Scheduled flows from 2026, expressed in USD per 100 original face value.
 // For each full six-month 30/360 period, interest accrues on the opening balance.
@@ -80,16 +85,33 @@ export function bondValue(flows: CashFlow[], settlement: string, price: number) 
   };
 }
 
+function currentTrade(quote: BondQuote | undefined, session: string, now: number) {
+  return quote && !quote.issue && positive(quote.value) && positive(quote.at) && quote.at <= now && marketDay(quote.at) === session
+    ? { ...quote, at: quote.at } : undefined;
+}
+
+function pricePerHundred(quote?: BondQuote) {
+  const price = positive(quote?.value) && positive(quote?.factor) ? quote.value * quote.factor * 100 : undefined;
+  return positive(price) ? price : undefined;
+}
+
+export function evaluateMep(pair: MepPair, quotes: Record<string, BondQuote> | undefined, session: string, now: number) {
+  const ars = currentTrade(quotes?.[quoteKey(pair.ars, "ARS")], session, now);
+  const usd = currentTrade(quotes?.[quoteKey(pair.usd, "USD")], session, now);
+  const numerator = pricePerHundred(ars), denominator = pricePerHundred(usd);
+  const rate = numerator !== undefined && denominator !== undefined ? numerator / denominator : undefined;
+  return positive(rate) && ars && usd ? { rate, arsAt: ars.at, usdAt: usd.at } : undefined;
+}
+
 export function evaluateBond(bond: Bond, currency: BondCurrency, quote: BondQuote | undefined, today: string,
   now: number, settlement: string | undefined, mep?: number) {
-  const ticker = bond.species[currency];
+  const species = bond.species[currency];
+  const ticker = species ?? bond.id;
   const maturity = bond.flows.at(-1)?.date;
   const displayDate = marketDay(now);
   const flows = bond.flows.filter(flow => flow.date >= displayDate);
-  const hasCurrentTrade = !quote?.issue && positive(quote?.value) && positive(quote?.at) && quote.at <= now && marketDay(quote.at) === today;
-  const raw = hasCurrentTrade ? quote?.value : undefined;
-  const normalizedPrice = raw !== undefined && positive(quote?.factor) ? raw * quote.factor * 100 : undefined;
-  const price = positive(normalizedPrice) ? normalizedPrice : undefined;
+  const trade = currentTrade(quote, today, now);
+  const price = pricePerHundred(trade);
   const converted = currency === "ARS" ? (price !== undefined && positive(mep) ? price / mep : undefined) : price;
   const priceInUsd = positive(converted) ? converted : undefined;
   // A local custodian cutoff can differ from the contractual record date.
@@ -105,13 +127,15 @@ export function evaluateBond(bond: Bond, currency: BondCurrency, quote: BondQuot
   });
   const eligible = settlement ? bond.flows.filter(flow => flow.date > settlement) : [];
   const metrics = settlement && !nearPayment && positive(priceInUsd) ? bondValue(eligible, settlement, priceInUsd) : undefined;
-  const issue = quote?.issue ?? (raw === undefined ? "Sin operaciones en la rueda"
+  const issue = quote?.issue ?? (!species ? `Falta especie en ${bondCurrencies[currency]}`
+    : !trade ? "Sin operaciones en la rueda"
     : !positive(price) ? "Unidad de precio sin confirmar"
+    : !bond.flows.length ? "Faltan flujos contractuales"
     : !settlement ? "Liquidación 24 h sin confirmar"
     : nearPayment ? "Liquidación próxima al corte de un pago"
     : !eligible.length ? "Sin pagos posteriores a liquidación"
-    : currency === "ARS" && !positive(mep) ? "Ingresá un MEP de referencia para esta rueda"
+    : currency === "ARS" && !positive(mep) ? "MEP de referencia no disponible"
     : !metrics ? "TIR no disponible" : undefined);
-  return { ticker, maturity, flows, price, priceInUsd, at: hasCurrentTrade ? quote?.at : undefined,
+  return { ticker, maturity, flows, price, priceInUsd, at: trade?.at,
     issue, tir: metrics?.tir, duration: metrics?.duration };
 }

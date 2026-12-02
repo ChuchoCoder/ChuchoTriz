@@ -150,10 +150,23 @@
 .ct-bond-comparison { margin-top: 8px; }
 .ct-bond-comparison th:last-child, .ct-bond-comparison td:last-child { text-align: left; }
 .ct-bond-curve .ct-bond-method { margin-top: 5px; }
+.ct-bond-config .ct-curve-config-layout { grid-template-columns: minmax(120px, 150px) minmax(0, 1.25fr) minmax(0, 1fr); }
+.ct-bond-config .ct-curve-instrument-list label { display: flex; align-items: center; gap: 5px; }
+.ct-bond-config input[type="checkbox"] { min-height: 0; accent-color: var(--curve-current); }
+.ct-bond-config-species { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 5px; }
+.ct-bond-config textarea {
+  width: 100%; resize: vertical; font: inherit; padding: 4px 6px;
+  border: 1px solid var(--curve-border); border-radius: 3px; color: var(--curve-ink); background: var(--curve-field);
+}
+.ct-bond-config textarea:focus-visible { outline: 2px solid var(--curve-current); outline-offset: 1px; }
 @container (max-width: 690px) {
   .ct-curve-grid { grid-template-columns: minmax(0, 1fr); }
+  .ct-bond-config .ct-curve-config-layout { grid-template-columns: minmax(105px, 140px) minmax(0, 1fr); }
+  .ct-bond-config form:last-child { grid-column: 2; }
 }
 @container (max-width: 430px) {
   .ct-curve-config-layout { grid-template-columns: minmax(0, 1fr); }
   .ct-curve-instrument-list { display: flex; flex-wrap: wrap; }
+  .ct-bond-config .ct-curve-config-layout { grid-template-columns: minmax(0, 1fr); }
+  .ct-bond-config form:last-child { grid-column: 1; }
 }

@@ -48,7 +48,8 @@ it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s"
     await changeCurrency("ARS");
     expect(get(".ct-bond-detail h3").textContent).toContain("GD30 ");
     expect(get(".ct-bond-flows table").textContent).toBe(flows);
-    expect(get(".ct-bond-detail").textContent).toContain("Ingresá un MEP");
+    expect(get('[aria-label="MEP de referencia"]').textContent).toContain("MEP AL30/AL30D · 1.500,00 ARS/USD");
+    expect(get(".ct-bond-detail").textContent).toContain("Precio convertido 60,00 USD MEP");
     await changeCurrency("EXT");
     const subsoberano = [...container.querySelectorAll<HTMLButtonElement>("tbody button")].find(button => button.textContent === "BA7DC")!;
     await act(async () => subsoberano.click());

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bonds, bondValue, evaluateBond } from "./bonds";
+import { bonds, bondValue, defaultMepPair, evaluateBond, evaluateMep } from "./bonds";
 import { settlementDate } from "./calendar";
 
 const [al30, gd30, ypf, buenosAires] = bonds;
@@ -7,6 +7,14 @@ const today = "2026-12-01";
 const settled = "2026-12-02";
 const at = Date.parse(`${today}T15:12:00Z`);
 const quote = { value: 60, factor: .01, at };
+
+it("calcula el MEP con precios normalizados de la misma rueda", () => {
+  const quotes = { "AL30/ARS": { value: 900, factor: 1, at }, "AL30D/USD": quote };
+  expect(evaluateMep(defaultMepPair, quotes, today, at)).toEqual({ rate: 1500, arsAt: at, usdAt: at });
+  for (const leg of [{ ...quote, at: at - 86400000 }, { ...quote, factor: undefined }, { ...quote, at: at + 1 }]) {
+    expect(evaluateMep(defaultMepPair, { ...quotes, "AL30D/USD": leg }, today, at)).toBeUndefined();
+  }
+});
 
 describe("flujos contractuales USD por VNO 100", () => {
   it("liquida el residual del AL30 y GD30 y aplica el nuevo cupón a partir del período que inicia en julio de 2027", () => {

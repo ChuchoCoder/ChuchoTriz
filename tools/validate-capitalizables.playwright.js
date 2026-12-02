@@ -35,9 +35,10 @@ async page => {
       securities.push(...[
         ['AL30D', 'USD', 60], ['GD30D', 'USD', 62], ['YMCJD', 'USD', 98], ['BA7DD', 'USD', 76],
         ['AL30', 'ARS', 90000], ['GD30', 'ARS', 94500], ['YMCJO', 'ARS', 150000], ['BA37D', 'ARS', 115000],
-        ['AL30C', 'EXT', 59.35], ['GD30C', 'EXT', 62.20], ['YMCJC', 'EXT', 99.30],
+        ['AL30C', 'EXT', 59.35], ['GD30C', 'EXT', 62.20], ['YMCJC', 'EXT', 99.30], ['DEMO30D', 'USD', 93],
       ].map(([ticker, currency, last]) => ({
         id: ticker + '-24h', marketId: 'bm', currency, cfiCode: 'DBXXXX', settlementType: '2', symbolStr: ticker,
+        securityMepId: /^(AL30|GD30)$/.test(ticker) ? ticker + 'D-24h' : undefined,
         refData: { factor: .01 }, md: { lst: last, lstdStr: '2026-12-01T15:01:05Z' },
       })));
       window.curveFixture = { daily: [], quotes: 0, bonds: 0 };
@@ -267,10 +268,14 @@ async page => {
     const expectedFlows = await schedule.innerText();
     await curve.getByLabel('Cotización', { exact: true }).selectOption('ARS');
     await bondDetail.getByText('94.500,00 ARS', { exact: true }).waitFor();
-    check(await schedule.innerText() === expectedFlows && (await bondDetail.innerText()).includes('Ingresá un MEP'),
-      'Pasar a ARS conserva el flujo USD y exige una referencia de esa rueda');
-    await curve.getByLabel('MEP de referencia de la rueda (ARS/USD)').fill('1500');
-    await bondDetail.getByText('Precio convertido 63,00 USD MEP').waitFor();
+    const mepStatus = curve.locator('[aria-label="MEP de referencia"]');
+    await mepStatus.filter({ hasText: /AL30\/AL30D · 1\.500,00/ }).waitFor();
+    check(await schedule.innerText() === expectedFlows && (await bondDetail.innerText()).includes('Precio convertido 63,00 USD MEP'),
+      'Pasar a ARS conserva el flujo USD y convierte con el implícito AL30/AL30D a 24 h');
+    const manualMep = curve.getByLabel('MEP manual de la rueda (ARS/USD)');
+    await manualMep.fill('1575');
+    await bondDetail.getByText('Precio convertido 60,00 USD MEP').waitFor();
+    await manualMep.fill('');
     await curve.getByLabel('Cotización', { exact: true }).selectOption('EXT');
     await bondTable.getByText('Especie 24 h fuera del catálogo').waitFor();
     await bondTable.getByRole('button', { name: 'BA7DC', exact: true }).click();
@@ -292,9 +297,42 @@ async page => {
     const narrow = await bondLayout();
     check(narrow.stacked && narrow.below && narrow.fits, 'Curva, detalle y tabla en orden vertical a 390 px');
     await page.setViewportSize(viewport);
+    const configButton = curve.locator('.ct-bond-curve').getByRole('button', { name: 'Configurar instrumentos', exact: true });
+    await configButton.click();
+    const config = curve.getByRole('region', { name: 'Configurar instrumentos de Bonos USD' });
+    const included = config.getByRole('checkbox');
+    check(await included.count() === 4 && await included.evaluateAll(boxes => boxes.every(box => box.checked)),
+      'El editor carga incluidos los cuatro bonos iniciales');
+    const beforeEditing = await page.evaluate(() => window.curveFixture.bonds);
+    await config.getByLabel('Pares sugeridos').selectOption('GD30/GD30D');
+    await config.getByRole('button', { name: 'Guardar referencia' }).click();
+    await config.getByText('Referencia MEP guardada.').waitFor();
+    await config.getByRole('checkbox', { name: 'AL30D', exact: true }).uncheck();
+    await config.getByText('Instrumento quitado.').waitFor();
+    const form = config.getByRole('form', { name: 'Datos del bono' });
+    await form.getByLabel('Nombre del título').fill('ON de prueba');
+    await form.getByLabel('Tipo', { exact: true }).selectOption('on');
+    await form.getByLabel('Especie en USD MEP', { exact: true }).fill('DEMO30D');
+    await form.getByLabel('Flujos contractuales (USD por VNO 100)').fill('2028-06-30;3,50;0\n2028-12-30;3,50;100');
+    await form.getByRole('button', { name: 'Incluir instrumento' }).click();
+    await config.getByText('Instrumento guardado.').waitFor();
+    await page.waitForTimeout(5100);
+    check(await page.evaluate(() => window.curveFixture.bonds) === beforeEditing,
+      'El editor pausa el sondeo de bonos durante todo un intervalo, incluso tras guardar los cambios');
+    await config.getByRole('button', { name: 'Volver a Curva y detalle' }).click();
     await curve.getByRole('button', { name: 'Letras y capitalizables', exact: true }).click();
     await curve.getByText(/Cobertura TEM · Actual 2\/8/).waitFor();
     check(await mode.inputValue() === 'session', 'Volver a Letras conserva el modo de comparación anterior');
+    await curve.getByRole('button', { name: 'Bonos USD', exact: true }).click();
+    await bondTable.getByRole('button', { name: 'DEMO30D', exact: true }).click();
+    check(await bondTable.getByRole('button', { name: 'AL30D', exact: true }).count() === 0 &&
+      (await bondDetail.innerText()).includes('3,50'), 'Reabrir conserva el bono con sus flujos y la exclusión de AL30');
+    await curve.getByLabel('Cotización', { exact: true }).selectOption('ARS');
+    await mepStatus.filter({ hasText: /GD30\/GD30D · 1\.524,19/ }).waitFor();
+    await page.evaluate(() => { window.mainStore.securityStore.securities.find(s => s.id === 'GD30D-24h').md.lstdStr = '2026-11-30T15:01:05Z'; });
+    await mepStatus.filter({ hasText: /Esperando precios de ambas patas/ }).waitFor({ timeout: 9000 });
+    check(await bondTable.getByText('MEP de referencia no disponible').count() > 0,
+      'La TIR queda pendiente con una pata de la referencia en otra rueda');
   } finally { page.off('request', observe); }
   return { checks };
 }
