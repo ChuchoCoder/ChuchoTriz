@@ -24,12 +24,14 @@ it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s"
   document.body.append(container);
   const root = createRoot(container);
   const quoted = new Set(["AL30","AL30D","AL30C","GD30","GD30D","GD30C","YMCJO","YMCJD","YMCJC","BA37D","BA7DD","BA7DC"]);
+  let al30Reference = 50;
   const emptyQuotes = { connected: true, quotes: {} };
   call.mockClear().mockResolvedValueOnce(emptyQuotes).mockResolvedValueOnce(emptyQuotes).mockResolvedValueOnce(emptyQuotes)
     .mockImplementation(async (_method, { species }: { species: BondSpecies[] }) => ({
     connected: true, quotes: Object.fromEntries(species.filter(({ ticker }) => quoted.has(ticker)).map(({ ticker, currency }) =>
       [`${ticker}/${currency}`, currency === "EXT" && ticker === "BA7DC" ? { issue: "Especie 24 h fuera del catálogo" }
-        : { value: currency === "ARS" ? 90000 : 60, factor: .01, at: today.getTime() }])),
+        : { value: currency === "ARS" ? 90000 : 60, reference: ticker === "AL30D" ? al30Reference : ticker === "GD30D" ? 75 : undefined,
+          factor: .01, at: today.getTime() }])),
   }));
   const get = <T extends Element>(selector: string) => container.querySelector<T>(selector)!;
   const changeCurrency = async (currency: string) => {
@@ -50,12 +52,25 @@ it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s"
     await act(async () => vi.advanceTimersByTimeAsync(5000));
     expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(4);
     expect(container.querySelectorAll(".ct-curve-fit")).toHaveLength(0);
-    const visibility = get<HTMLInputElement>('input[aria-label="Mostrar AL30D en el gráfico"]');
     const initialReads = call.mock.calls.length;
+    const changeSort = get<HTMLButtonElement>(".ct-bond-comparison thead th:nth-child(4) button");
+    const firstInstrument = () => get(".ct-bond-comparison tbody tr:first-child th").textContent;
+    expect(firstInstrument()).toBe("AL30D");
+    await act(async () => changeSort.click());
+    expect(firstInstrument()).toBe("GD30D");
+    await act(async () => changeSort.click());
+    expect(firstInstrument()).toBe("AL30D");
+    expect(call).toHaveBeenCalledTimes(initialReads);
+    al30Reference = 80;
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(firstInstrument()).toBe("GD30D");
+    expect(get(".ct-bond-detail h3").textContent).toContain("AL30D");
+    const visibility = get<HTMLInputElement>('input[aria-label="Mostrar AL30D en el gráfico"]');
+    const readsBeforeVisibility = call.mock.calls.length;
     await act(async () => visibility.click());
     expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(3);
     expect(get(".ct-bond-detail h3").textContent).toContain("AL30D");
-    expect(call).toHaveBeenCalledTimes(initialReads);
+    expect(call).toHaveBeenCalledTimes(readsBeforeVisibility);
     await act(async () => visibility.click());
     expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(4);
     const types = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="Tipo de bono"] button')];

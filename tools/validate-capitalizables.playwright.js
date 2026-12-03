@@ -286,6 +286,32 @@ async page => {
       await changeFor('YMCJD').innerText() === '0,00 %' && await changeFor('BA7DD').innerText() === '—' &&
       await page.evaluate(previous => window.curveFixture.daily.length === previous, dailyRequestsBeforeBonds),
       'La tabla muestra variación positiva, negativa, nula y sin referencia sin nuevas consultas históricas');
+    const colorOf = ticker => changeFor(ticker).evaluate(cell => getComputedStyle(cell).color);
+    check(await colorOf('AL30D') === (light ? 'rgb(7, 93, 54)' : 'rgb(129, 225, 182)') &&
+      await colorOf('GD30D') === (light ? 'rgb(162, 24, 52)' : 'rgb(255, 164, 175)') &&
+      await colorOf('YMCJD') === await colorOf('BA7DD'), 'La variación positiva es verde y la negativa roja, con cero y faltantes neutros');
+    check(await bondTable.locator('thead th button').count() === 9 && !await bondTable.locator('thead th[aria-sort]').count(),
+      'Todos los encabezados permiten ordenar y el catálogo conserva su orden inicial');
+    const ordered = (index, descending) => bondTable.evaluate((region, {index, descending}) => {
+      const values = [...region.querySelectorAll('tbody tr')].map(row => {
+        const text = row.cells[index].textContent.trim();
+        return text === '—' ? undefined : parseFloat(text.replaceAll('.', '').replace(',', '.'));
+      });
+      const known = values.filter(value => value !== undefined);
+      return known.length >= 2 && known.every(Number.isFinite) && values.slice(known.length).every(value => value === undefined) &&
+        known.slice(1).every((value, i) => descending ? value <= known[i] : value >= known[i]);
+    }, {index,descending});
+    for (const [label, index] of [['Var. diaria %', 3], ['TIR USD', 4], ['Duración', 5]]) {
+      const header = bondTable.getByRole('columnheader', {name:label,exact:true});
+      const button = header.getByRole('button');
+      await button.press('Enter');
+      check(await header.getAttribute('aria-sort') === 'ascending' && await ordered(index, false),
+        `Orden ascendente de ${label} por teclado con faltantes al final`);
+      await button.click();
+      check(await header.getAttribute('aria-sort') === 'descending' && await ordered(index, true) &&
+        await bondTable.locator('thead th[aria-sort]').count() === 1,
+        `Segundo clic en ${label} invierte el orden con faltantes al final`);
+    }
     const bondFamilies = curve.getByRole('group', { name: 'Tipo de bono', exact: true });
     const lawAr = bondFamilies.getByRole('button', { name: 'HD Ley Arg.', exact: true });
     const lawNy = bondFamilies.getByRole('button', { name: 'HD Ley NY', exact: true });

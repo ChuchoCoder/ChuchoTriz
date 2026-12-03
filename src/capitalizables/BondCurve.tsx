@@ -13,10 +13,17 @@ import { positive } from "./model";
 const noBonds: Bond[] = [];
 const numbers = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const changes = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" });
+const bondOrder = new Intl.Collator("es-AR", { numeric: true, sensitivity: "base" });
 const amount = (value?: number, suffix = "") => value === undefined ? "—" : numbers.format(value) + suffix;
 const clock = new Intl.DateTimeFormat("es-AR", { timeStyle: "medium", timeZone: "America/Argentina/Buenos_Aires" });
 const supportedHost = /^(?:.+\.)?xoms\.com\.ar$|^remarkets\.matriz\.com\.ar$|^127\.0\.0\.1$/;
 type Snapshot = { key: string; quotes: Record<string, BondQuote>; at: number; attempt: number; issue?: string; referenceIssue?: string };
+const bondColumns = [
+  ["show", "Gráfico"], ["ticker", "Especie"], ["price", "Precio por VNO 100"], ["change", "Var. diaria %"],
+  ["tir", "TIR USD"], ["duration", "Duración"], ["nextPayment", "Próximo pago"], ["maturity", "Vencimiento"], ["status", "Estado"],
+] as const;
+type BondColumn = (typeof bondColumns)[number][0];
+type BondSort = { column: BondColumn; direction: "asc" | "desc" };
 
 function useBondMarket(species: BondSpecies[], reference: MepPair | undefined, active: boolean) {
   const [result, setResult] = useState<Snapshot>();
@@ -76,6 +83,7 @@ export default function BondCurve() {
   const [currency, setCurrency] = useState<BondCurrency>("USD");
   const [groups, setGroups] = useState<BondGroup[]>(() => [...bondGroups]);
   const [hiddenBonds, setHiddenBonds] = useState<Set<string>>(() => new Set());
+  const [sort, setSort] = useState<BondSort>();
   const [selected, setSelected] = useState("AL30");
   const [expanded, setExpanded] = useState(false);
   const [reference, setReference] = useState({ session: "", pair: "", value: "" });
@@ -127,6 +135,25 @@ export default function BondCurve() {
   // A subscription can return an empty book before Matriz delivers its first market update.
   const loadingQuotes = supported && species.length > 0 && (!snapshot ||
     !snapshot.issue && snapshot.attempt < 3 && !rows.some(row => row.at !== undefined));
+  const tableRows = useMemo(() => {
+    if (!sort) return rows;
+    const value = (row: (typeof rows)[number]) => {
+      switch (sort.column) {
+        case "show": return Number(!hiddenBonds.has(row.bond.id));
+        case "nextPayment": return row.flows[0]?.date;
+        case "status": return issue ?? (loadingQuotes ? undefined : row.issue);
+        default: return row[sort.column];
+      }
+    };
+    return [...rows].sort((a, b) => {
+      const left = value(a), right = value(b);
+      if (left === right) return 0;
+      if (left === undefined) return 1;
+      if (right === undefined) return -1;
+      const difference = typeof left === "number" && typeof right === "number" ? left - right : bondOrder.compare(String(left), String(right));
+      return sort.direction === "asc" ? difference : -difference;
+    });
+  }, [rows, sort, hiddenBonds, issue, loadingQuotes]);
   const tirLabel = currency === "ARS" ? "TIR USD estimada" : "TIR USD";
   function select(id: string) {
     if (id === selected) return;
@@ -248,20 +275,34 @@ export default function BondCurve() {
         <h3>Instrumentos</h3>
         <div className="ct-curve-table">
           <table>
-            <thead><tr><th scope="col" className="ct-bond-visibility">Gráfico</th><th scope="col">Especie</th><th scope="col">Precio por VNO 100</th>
-              <th scope="col">Var. diaria %</th><th scope="col">{tirLabel}</th><th scope="col">Duración</th><th scope="col">Próximo pago</th>
-              <th scope="col">Vencimiento</th><th scope="col">Estado</th></tr></thead>
-            <tbody>{rows.map(row => <tr key={row.bond.id} data-selected={row.bond.id === active.bond.id} onClick={() => select(row.bond.id)}>
-              <td className="ct-bond-visibility" onClick={event => event.stopPropagation()}>
-                <input type="checkbox" aria-label={`Mostrar ${row.ticker} en el gráfico`} checked={!hiddenBonds.has(row.bond.id)}
-                  onChange={event => showBond(row.bond.id, event.currentTarget.checked)} />
-              </td>
-              <th scope="row"><button type="button" aria-pressed={row.bond.id === active.bond.id}>{row.ticker}</button></th>
-              <td>{amount(row.price, ` ${bondCurrencies[currency]}`)}</td>
-              <td title="Variación frente a la referencia diaria de la especie en Matriz">{row.change === undefined ? "—" : `${changes.format(row.change)} %`}</td>
-              <td>{amount(row.tir, " %")}</td><td>{amount(row.duration, " a")}</td>
-              <td>{formatDate(row.flows[0]?.date)}</td><td>{formatDate(row.maturity)}</td><td>{issue ?? (loadingQuotes ? "—" : row.issue ?? "—")}</td>
-            </tr>)}</tbody>
+            <thead><tr>{bondColumns.map(([column, label]) => {
+              const direction = sort?.column === column ? sort.direction : undefined;
+              return <th scope="col" key={column} className={column === "show" ? "ct-bond-visibility" : undefined}
+                aria-sort={direction && (direction === "asc" ? "ascending" : "descending")}>
+                <button type="button" className="ct-bond-sort" onClick={() => setSort(previous => ({
+                  column, direction: previous?.column === column && previous.direction === "asc" ? "desc" : "asc",
+                }))}>
+                  {column === "tir" ? tirLabel : label}<span aria-hidden="true">{direction === "asc" ? "↑" : direction === "desc" ? "↓" : "↕"}</span>
+                </button>
+              </th>;
+            })}</tr></thead>
+            <tbody>{tableRows.map(row => {
+              const change = row.change === undefined ? undefined : changes.format(row.change);
+              return <tr key={row.bond.id} data-selected={row.bond.id === active.bond.id} onClick={() => select(row.bond.id)}>
+                <td className="ct-bond-visibility" onClick={event => event.stopPropagation()}>
+                  <input type="checkbox" aria-label={`Mostrar ${row.ticker} en el gráfico`} checked={!hiddenBonds.has(row.bond.id)}
+                    onChange={event => showBond(row.bond.id, event.currentTarget.checked)} />
+                </td>
+                <th scope="row"><button type="button" aria-pressed={row.bond.id === active.bond.id}>{row.ticker}</button></th>
+                <td>{amount(row.price, ` ${bondCurrencies[currency]}`)}</td>
+                <td title="Variación frente a la referencia diaria de la especie en Matriz"
+                  data-change={change?.startsWith("+") ? "positive" : change?.startsWith("-") ? "negative" : undefined}>
+                  {change === undefined ? "—" : `${change} %`}
+                </td>
+                <td>{amount(row.tir, " %")}</td><td>{amount(row.duration, " a")}</td>
+                <td>{formatDate(row.flows[0]?.date)}</td><td>{formatDate(row.maturity)}</td><td>{issue ?? (loadingQuotes ? "—" : row.issue ?? "—")}</td>
+              </tr>;
+            })}</tbody>
           </table>
         </div>
       </section>

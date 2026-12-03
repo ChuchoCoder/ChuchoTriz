@@ -70,6 +70,10 @@ Al abrir Bonos USD se muestra el indicador de búsqueda mientras se esperan
 las primeras cotizaciones. La columna **Var. diaria %** compara el último
 operado con la referencia diaria de Matriz para la especie de la moneda
 seleccionada y muestra `—` cuando falta un dato.
+La variación positiva va en verde y la negativa en rojo. Cualquier encabezado
+ordena la grilla de menor a mayor al activarlo. Volvé a activarlo para invertir
+el orden. Los valores faltantes quedan al final y el bono seleccionado conserva
+su detalle.
 **HD Ley Arg.**, **HD Ley NY**, **Subsoberanos** y **ONs** se pueden
 combinar junto a **Cotización**. Cada grupo con al menos dos duraciones
 distintas tiene su propio ajuste logarítmico dentro del rango observado.

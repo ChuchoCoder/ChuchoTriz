@@ -130,10 +130,14 @@
 .ct-bond-curve {
   --bond-company: #71d9c5;
   --bond-province: #c4b0fb;
+  --bond-positive: #81e1b6;
+  --bond-negative: #ffa4af;
 }
 [data-color-scheme="light"] .ct-bond-curve {
   --bond-company: #0b7669;
   --bond-province: #7145a0;
+  --bond-positive: #075d36;
+  --bond-negative: #a21834;
 }
 .ct-bond-curve [data-bond-series="on"] { --series: var(--bond-company); }
 .ct-bond-curve [data-bond-series="subsoberano"] { --series: var(--bond-province); }
@@ -161,6 +165,15 @@
 .ct-bond-flows tbody tr:hover { background: transparent; }
 .ct-bond-comparison :is(th[scope="row"], th:nth-child(2), th:last-child, td:last-child) { text-align: left; }
 .ct-bond-comparison :is(th, td).ct-bond-visibility { width: 1%; text-align: center; }
+.ct-bond-comparison table thead th { padding: 0; }
+.ct-bond-comparison .ct-bond-sort {
+  display: block; width: 100%; min-height: 24px; padding: 3px 7px; border: 0; background: transparent;
+  color: inherit; text-align: inherit; font-weight: inherit;
+}
+.ct-bond-sort span { margin-inline-start: 4px; opacity: .65; }
+.ct-bond-comparison th[aria-sort] .ct-bond-sort span { color: var(--curve-current); opacity: 1; }
+.ct-bond-comparison [data-change="positive"] { color: var(--bond-positive); }
+.ct-bond-comparison [data-change="negative"] { color: var(--bond-negative); }
 .ct-bond-visibility input {
   min-height: 0; margin: 0; padding: 0; vertical-align: middle; cursor: pointer; accent-color: var(--curve-current);
 }
