@@ -24,10 +24,6 @@ body:has(.MobileFooterDma) .ct-free-settings-panel { z-index: 101; }
 .ct-tools .ct-sidebar-preference input:focus-visible { outline: 2px solid currentColor; }
 .ct-sidebar-preference [role="alert"] { flex-basis: 100%; color: #ffb1ba; }
 .ct-free-settings-panel[data-color-scheme="light"] .ct-sidebar-preference [role="alert"] { color: #a3212d; }
-.ct-sync-snapshot { flex: none; padding: 8px 16px; color: var(--settings-text); }
-.ct-sync-snapshot summary { cursor: pointer; }
-.ct-sync-snapshot p { margin: 8px 0; }
-.ct-sync-snapshot button { margin: 0 8px 4px 0; }
 /* Keep complete, tested color pairs instead of mixing host colors with dark-only text. */
 .ct-free-settings-panel .options-embedded { display: flex; flex-direction: column; flex: 1; min-height: 0; margin: 0; font: inherit; color-scheme: dark; --options-background: #212936; --options-panel: #2b3648; --options-field: #19222e; --options-text: #ededed; --options-muted: #b2b6bc; --options-border: #8190a5; --options-accent: #4bb9ec; --options-selected: #173a4a; }
 .ct-free-settings-panel[data-color-scheme="light"] .options-embedded { color-scheme: light; --options-background: #f5f6fa; --options-panel: #e9edf3; --options-field: #ffffff; --options-text: #202837; --options-muted: #505c70; --options-border: #7b8494; --options-accent: #28136e; --options-selected: #e5e0f4; --options-error: #b42332; --options-on-accent: #ffffff; --options-accent-hover: #3b248b; }

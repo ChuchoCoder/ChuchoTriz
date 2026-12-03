@@ -3,7 +3,7 @@ import type { PresetBook } from "./PresetBook";
 
 const plainKeys = ["InstrumentPresets", "TicketPositionVisible", "ChuchoTrizSidebarShortcuts",
   "OptionsOperationsLocale", "OptionsOperationsNumberLocale", "OptionsOperationsDateLocale"];
-const autocomplete = /^AutocompleteInstrument:[^\s\u0000-\u001f]{1,100}$/;
+const autocomplete = /^AutocompleteInstrument:.+$/s;
 const applies = (key: string) => plainKeys.includes(key) || autocomplete.test(key);
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -12,13 +12,14 @@ const positiveInteger = (value: unknown) => typeof value === "number" && Number.
 function validBook(value: unknown): value is PresetBook {
   if (!object(value)) return false;
   return Object.entries(value).every(([ticker, entries]) =>
-    /^[^\s\u0000-\u001f]{1,100}$/.test(ticker) && !["__proto__", "constructor", "prototype"].includes(ticker) &&
-    Array.isArray(entries) && entries.every(item => {
+    /^[^+\d/\s]\S*$/.test(ticker) &&
+    Array.isArray(entries) && entries.length > 0 && entries.every(item => {
       if (!object(item) || !positiveInteger(item.cantidad) ||
           Object.keys(item).some(key => key !== "cantidad" && key !== "mostrar" && key !== "sumar")) return false;
       if (item.sumar === true) return item.mostrar === 0;
       if (item.sumar !== undefined) return false;
-      return (typeof item.mostrar === "number" && Number.isSafeInteger(item.mostrar) && item.mostrar >= 0) ||
+      return (typeof item.mostrar === "number" && Number.isSafeInteger(item.mostrar) && item.mostrar >= 0 &&
+          item.mostrar <= Number(item.cantidad)) ||
         (typeof item.mostrar === "string" && /^R\d+$/.test(item.mostrar) &&
           positiveInteger(Number(item.mostrar.slice(1))) && Number(item.mostrar.slice(1)) >= 2);
     }));
@@ -36,14 +37,20 @@ function validate(value: unknown): Record<string, unknown> {
 
 export async function backupPreferences() {
   const values = await chrome.storage.local.get(null);
-  const selected = Object.fromEntries(Object.entries(values).filter(([key]) => applies(key)));
+  const selected = Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== null && applies(key)));
   await writeSyncSnapshot("preferences", validate(selected));
 }
 
 export async function restorePreferences() {
-  const restored = validate(await readSyncSnapshot("preferences"));
-  const local = await chrome.storage.local.get(null);
-  const absent = Object.keys(local).filter(key => applies(key) && !Object.hasOwn(restored, key));
-  if (Object.keys(restored).length) await chrome.storage.local.set(restored);
-  if (absent.length) await chrome.storage.local.remove(absent);
+  const restore = async () => {
+    const restored = validate(await readSyncSnapshot("preferences"));
+    const local = await chrome.storage.local.get(null);
+    const absent = Object.keys(local).filter(key => applies(key) && !Object.hasOwn(restored, key));
+    // The readers interpret null as unset. Apply values and removals together so
+    // a storage error cannot leave half of the source snapshot installed.
+    const update = { ...Object.fromEntries(absent.map(key => [key, null])), ...restored };
+    if (Object.keys(update).length) await chrome.storage.local.set(update);
+  };
+  if (navigator.locks) await navigator.locks.request("ChuchoTriz:restore-preferences", restore);
+  else await restore();
 }

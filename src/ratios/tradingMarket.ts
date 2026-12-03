@@ -108,16 +108,20 @@ export function useRatioMarket(active: boolean, ids: string[], loadedScope: stri
     const next = await reader.current.call<RatioContext>("ratioContext", { storageSalt: await positionStorageSalt() });
     if (current.current.context?.storageScope !== expected.storageScope || next.storageScope !== expected.storageScope || next.contextId !== expected.contextId) throw Error("Cambió la cuenta o conexión. Volvé a intentar el cambio.");
   }, []);
-  const monitorSyncScope = useCallback(async (expected: RatioContext, syncSalt: string) => {
+  const monitorSyncScopes = useCallback(async (expected: RatioContext, syncSalts: string[]) => {
     const client = reader.current;
     await verify(expected);
     if (!client || reader.current !== client) throw Error("Lectura de ratios cerrada.");
-    const next = await client.call<RatioContext>("ratioContext", { storageSalt: syncSalt });
-    await verify(expected);
-    if (reader.current !== client || next.contextId !== expected.contextId || !/^[a-f0-9]{64}$/.test(next.storageScope)) {
-      throw Error("Cambió la cuenta de Matriz. Volvé a intentar.");
+    const scopes: string[] = [];
+    for (const storageSalt of syncSalts) {
+      const next = await client.call<RatioContext>("ratioContext", { storageSalt });
+      if (reader.current !== client || next.contextId !== expected.contextId || !/^[a-f0-9]{64}$/.test(next.storageScope)) {
+        throw Error("Cambió la cuenta de Matriz. Volvé a intentar.");
+      }
+      scopes.push(next.storageScope);
     }
-    return next.storageScope;
+    await verify(expected);
+    return scopes;
   }, [verify]);
   const search = useCallback(async (query: string) => {
     const context = current.current.context;
@@ -131,5 +135,5 @@ export function useRatioMarket(active: boolean, ids: string[], loadedScope: stri
       signal, canDispatch: () => !document.hidden && current.current.context?.contextId === request.contextId,
     });
   }, []);
-  return { ...market, search, verify, monitorSyncScope, readHistory, referenceFactors: legacyFactors?.contextId === contextId ? legacyFactors?.factors ?? noFactors : noFactors };
+  return { ...market, search, verify, monitorSyncScopes, readHistory, referenceFactors: legacyFactors?.contextId === contextId ? legacyFactors?.factors ?? noFactors : noFactors };
 }

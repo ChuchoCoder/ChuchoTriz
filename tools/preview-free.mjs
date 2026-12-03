@@ -52,9 +52,15 @@ function installMarketFixture(regression) {
     sync: {
       get: async key => {
         const data = readRemote();
-        return typeof key === 'string' ? Object.fromEntries(Object.entries(data).filter(([name]) => name === key)) : data;
+        const keys = key === null ? null : [key].flat();
+        return keys === null ? data : Object.fromEntries(Object.entries(data).filter(([name]) => keys.includes(name)));
       },
       set: async value => { localStorage.setItem(remoteKey, JSON.stringify({ ...readRemote(), ...value })); },
+      remove: async keys => {
+        const data = readRemote();
+        for (const key of [keys].flat()) delete data[key];
+        localStorage.setItem(remoteKey, JSON.stringify(data));
+      },
     },
     onChanged: { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) },
   } };

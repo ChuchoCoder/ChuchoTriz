@@ -6,9 +6,7 @@ import { RatioChartLink } from "./RatioChart";
 import { RatioHistory } from "./RatioHistory";
 import { IntradayChartButton, IntradayDialog } from "./IntradayChart";
 import ToolbarIcon from "../ToolbarIcon";
-import { monitorSyncSeed } from "../chromeSyncSnapshot";
 import { SyncSnapshotControls } from "../SyncSnapshotControls";
-import { backupMonitor, readMonitor, replaceMonitor } from "./monitorSync";
 import { GridActionIcon, GridColumnPicker, GridRowHandle, GridSortHeader, monitorColumns, operationColumns, useGridColumns, nextGridSort, reorderGridRows, sortGridRows, type GridSort, type GridValue } from "./RatioGrid";
 import { calculateRatio, currencyLabel, currentPriceFactor, defaultRatioFormat, missingPriceFactor, numberLabel, pairKey, pairLabel, ratioLabel, ratioTimeLabel, ratioUpdatedAt, referenceCFormula, referenceCQuote, tradeLabel } from "./model";
 import { formatOptionInput } from "../optionsSimulator/format";
@@ -385,8 +383,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
     pending.current = true; setBusy(true);
     try {
       await market.verify(context);
-      const seed = await monitorSyncSeed(direction === "save");
-      const remoteScope = await market.monitorSyncScope(context, seed);
+      const [{ monitorSyncSeeds }, { backupMonitor, monitorCopyScope, readMonitor, replaceMonitor }] =
+        await Promise.all([import("../chromeSyncSnapshot"), import("./monitorSync")]);
+      const seeds = await monitorSyncSeeds(direction === "save");
+      const scopes = await market.monitorSyncScopes(context, seeds);
+      const remoteScope = await monitorCopyScope(scopes, direction === "save");
       const key = tradingStorageKey(source.scope);
       if (direction === "save") {
         const book = await readTradingBook(key);

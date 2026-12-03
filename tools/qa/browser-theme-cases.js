@@ -56,15 +56,15 @@ async (page, group) => {
     await panel.getByRole('button', { name: 'Cantidades rápidas' }).click();
     await contrast('TH-06', 'Instrumento del editor de presets', panel.locator('#selected-instrument'));
     const prefsSync = panel.locator('.ct-sync-snapshot').filter({ hasText: 'Copia de preferencias en Chrome' });
-    await contrast('TH-33', 'Control de copia de preferencias', prefsSync.locator('summary'));
+    await contrast('TH-34', 'Control de copia de preferencias', prefsSync.locator('summary'));
     await prefsSync.locator('summary').press('Enter');
     await prefsSync.getByRole('button', { name: 'Recuperar de Chrome' }).click();
     await prefsSync.getByRole('button', { name: 'Confirmar recuperación' }).click();
-    await contrast('TH-34', 'Aviso de copia inexistente', prefsSync.getByRole('alert'));
+    await contrast('TH-35', 'Aviso de copia inexistente', prefsSync.getByRole('alert'));
     await page.evaluate(() => chrome.storage.local.set({ OptionsOperationsDateLocale: 'en-US' }));
     await prefsSync.getByRole('button', { name: 'Guardar en Chrome' }).click();
     await prefsSync.getByRole('button', { name: 'Confirmar guardado' }).click();
-    await contrast('TH-35', 'Confirmación de copia de preferencias', prefsSync.getByRole('status'));
+    await contrast('TH-36', 'Confirmación de copia de preferencias', prefsSync.getByRole('status'));
     await page.evaluate(() => chrome.storage.local.set({ OptionsOperationsDateLocale: 'es-AR' }));
     await prefsSync.getByRole('button', { name: 'Recuperar de Chrome' }).click();
     await prefsSync.getByRole('button', { name: 'Cancelar' }).click();
@@ -97,7 +97,7 @@ async (page, group) => {
     await panel.getByRole('button', { name: 'Ratios', exact: true }).click();
     await contrast('TH-08', 'Texto auxiliar del registro de Ratios', panel.locator('.ro-heading small'));
     const monitorSync = panel.locator('.ct-sync-snapshot').filter({ hasText: 'Copia de pares del Monitor en Chrome' });
-    await contrast('TH-36', 'Control de copia del Monitor', monitorSync.locator('summary'));
+    await contrast('TH-37', 'Control de copia del Monitor', monitorSync.locator('summary'));
     await monitorSync.locator('summary').click();
     const storedWatch = await page.waitForFunction(async () => {
       const entries = Object.entries(await chrome.storage.local.get(null));

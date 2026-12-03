@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { readSyncSnapshot, writeSyncSnapshot } from "./chromeSyncSnapshot";
+import { monitorSyncSeeds, readSyncSnapshot, writeSyncSnapshot } from "./chromeSyncSnapshot";
 import { backupPreferences, restorePreferences } from "./preferencesSync";
-import { backupMonitor, readMonitor, replaceMonitor } from "./ratios/monitorSync";
+import { backupMonitor, monitorCopyScope, readMonitor, replaceMonitor } from "./ratios/monitorSync";
+import { defaultBook, parse } from "./PresetBook";
 import { emptyBook, type TradingBook, type TradingInstrument } from "./ratios/trading";
 
 function storage(initial: Record<string, unknown> = {}) {
   const values = { ...initial };
   return {
     values,
-    get: vi.fn(async (key: string | null) => key === null ? { ...values } : Object.hasOwn(values, key) ? { [key]: values[key] } : {}),
+    get: vi.fn(async (key: string | string[] | null) => key === null ? { ...values } :
+      Object.fromEntries([key].flat().filter(name => Object.hasOwn(values, name)).map(name => [name, values[name]]))),
     set: vi.fn(async (update: Record<string, unknown>) => { Object.assign(values, update); }),
     remove: vi.fn(async (keys: string[]) => { for (const key of keys) delete values[key]; }),
   };
@@ -38,7 +40,9 @@ it("recovers the selected preferences across local profiles and leaves other dat
     OptionsOperationsNumberLocale: "es-AR" });
   vi.stubGlobal("chrome", { storage: { local: destination, sync } });
   await restorePreferences();
-  expect(destination.values).toEqual({ ...wanted, "RatioOperationsV1:private": "DESTINATION" });
+  expect(destination.values).toEqual({ ...wanted, "RatioOperationsV1:private": "DESTINATION",
+    "AutocompleteInstrument:GGAL": null, OptionsOperationsNumberLocale: null });
+  expect(destination.set).toHaveBeenCalledTimes(1);
   expect(JSON.stringify(sync.values)).not.toContain("POSITION");
 });
 
@@ -47,14 +51,50 @@ it("rejects incomplete, corrupted and oversized copies before changing the desti
     InstrumentPresets: Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`T${i}`, [{ cantidad: 27, mostrar: 0 }]])),
   });
   expect(Object.keys(sync.values).length).toBeGreaterThan(2);
-  const part = "ChuchoTrizSyncV1:preferences:0";
-  sync.values[part] += "changed";
+  const part = Object.keys(sync.values).find(key => key.endsWith(":0"))!;
+  sync.values[part] = String(sync.values[part]) + "changed";
   await expect(restorePreferences()).rejects.toThrow("copia completa");
   expect(local.set).not.toHaveBeenCalled();
   expect(local.remove).not.toHaveBeenCalled();
   sync.set.mockClear();
   await expect(writeSyncSnapshot("too-big", "á".repeat(60000))).rejects.toThrow("Chrome Sync está lleno");
   expect(sync.set).not.toHaveBeenCalled();
+});
+
+it("preserves a preset book made by the existing parser including long custom symbols", async () => {
+  const ticker = "A".repeat(101);
+  const { book, errors } = parse(`${ticker} 200/R5 +100`);
+  expect(errors).toEqual([]);
+  const wanted = { ...defaultBook, ...book };
+  local.values.InstrumentPresets = wanted;
+  await backupPreferences();
+  expect(await readSyncSnapshot("preferences")).toEqual({ InstrumentPresets: wanted });
+});
+
+it("keeps independent payloads from concurrent publishers and verifies the winning index", async () => {
+  await writeSyncSnapshot("preferences", { content: "A".repeat(1300) + "B".repeat(1300) });
+  const first = sync, second = storage(first.values);
+  await writeSyncSnapshot("preferences", { content: "C".repeat(1300) + "B".repeat(1300) });
+  vi.stubGlobal("chrome", { storage: { local, sync: second } });
+  const secondPayload = { content: "A".repeat(1300) + "D".repeat(1300) + "🐶" };
+  await writeSyncSnapshot("preferences", secondPayload);
+  const delivered = storage({ ...first.values, ...second.values });
+  vi.stubGlobal("chrome", { storage: { local, sync: delivered } });
+  expect(await readSyncSnapshot("preferences")).toEqual(secondPayload);
+});
+
+it("retains both initial Monitor seeds when two replicas publish independently", async () => {
+  const [firstSeed] = await monitorSyncSeeds(true);
+  const first = sync, second = storage();
+  vi.stubGlobal("chrome", { storage: { local, sync: second } });
+  const [secondSeed] = await monitorSyncSeeds(true);
+  expect(secondSeed).not.toBe(firstSeed);
+  await backupMonitor(secondSeed, []);
+  const delivered = storage({ ...first.values, ...second.values });
+  vi.stubGlobal("chrome", { storage: { local, sync: delivered } });
+  const seeds = await monitorSyncSeeds(false);
+  expect(seeds).toEqual([firstSeed, secondSeed].sort());
+  expect(await monitorCopyScope(seeds, false)).toBe(secondSeed);
 });
 
 it("applies only the ordered watchlist of the requested opaque account", async () => {

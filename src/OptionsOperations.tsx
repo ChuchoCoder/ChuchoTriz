@@ -23,8 +23,8 @@ type LocaleField = keyof typeof localeKeys;
 const localeFields = ["numbers", "dates"] as const;
 const allLocaleKeys = [localeKey, ...Object.values(localeKeys)];
 const localesFrom = (values: Record<string, unknown>): Record<LocaleField, ExecutionLocale> => ({
-  numbers:normalizeExecutionLocale(values[localeKeys.numbers] === undefined ? values[localeKey] : values[localeKeys.numbers]),
-  dates:normalizeExecutionLocale(values[localeKeys.dates] === undefined ? values[localeKey] : values[localeKeys.dates]),
+  numbers:normalizeExecutionLocale(values[localeKeys.numbers] ?? values[localeKey]),
+  dates:normalizeExecutionLocale(values[localeKeys.dates] ?? values[localeKey]),
 });
 const contextChanged = "Cambió la cuenta o la sesión de Matriz. Volvé a cargar las operaciones.";
 

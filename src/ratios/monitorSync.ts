@@ -1,9 +1,17 @@
-import { readSyncSnapshot, writeSyncSnapshot } from "../chromeSyncSnapshot";
+import { latestSyncSnapshot, readSyncSnapshot, writeSyncSnapshot } from "../chromeSyncSnapshot";
 import { emptyBook, tradingBookSchema, validateBook, type TradingBook, type TradingInstrument, type TradingPair } from "./trading";
 
 function name(scope: string) {
   if (!/^[0-9a-f]{64}$/.test(scope)) throw Error("No se pudo vincular la cuenta de Matriz.");
   return "monitor-" + scope;
+}
+
+export async function monitorCopyScope(scopes: string[], create: boolean) {
+  const names = scopes.map(name);
+  const existing = await latestSyncSnapshot(names);
+  if (existing !== undefined) return scopes[names.indexOf(existing)];
+  if (create && scopes[0]) return scopes[0];
+  throw Error("Todavía no hay una copia del Monitor para esta cuenta y sitio.");
 }
 
 export async function backupMonitor(scope: string, watch: TradingPair[]) {
