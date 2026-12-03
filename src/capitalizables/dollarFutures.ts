@@ -39,6 +39,7 @@ export function parseDollarReferences(text: string) {
     const [enteredDate, raw = "", ...extra] = line.split(/[;\t]/).map(field => field.trim());
     const local = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(enteredDate);
     const date = local ? `${local[3]}-${local[2].padStart(2, "0")}-${local[1].padStart(2, "0")}` : enteredDate;
+    if (/^\d{1,3}\.\d{3}$/.test(raw)) throw Error(`Revisá el valor de la fila ${index + 1}. Para los enteros, omití el separador de miles.`);
     const normalized = /^\d{1,3}(?:\.\d{3})+,\d+$/.test(raw) ? raw.replaceAll(".", "") : raw;
     const value = /^\d+(?:[.,]\d+)?$/.test(normalized) ? Number(normalized.replace(",", ".")) : undefined;
     if (extra.length || !validDate(date) || !positive(value) || values.has(date)) {

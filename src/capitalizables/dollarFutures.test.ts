@@ -16,6 +16,7 @@ it("lee el A 3500 publicado y permite actualizar solo las fechas cargadas", () =
   expect(rates.get(Date.parse("2026-12-02"))).toBe(1617.5855);
   expect(rates.get(Date.parse("2026-12-03"))).toBe(1618.5);
   expect(() => parseDollarReferences("2026-02-30;1600")).toThrow(/fila 1/);
+  expect(() => parseDollarReferences("2026-12-02;1.619")).toThrow(/separador de miles/);
   expect(() => parseDollarReferences("2026-12-02;1600\n2026-12-02;1601")).toThrow(/fila 2/);
 });
 

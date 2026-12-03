@@ -17,7 +17,7 @@ export default function DollarFuturesCurve() {
   const [visible, setVisible] = useState(() => !document.hidden);
   const [refresh, setRefresh] = useState(0);
   const appliedRefresh = useRef(0);
-  const [contracts, setContracts] = useState<DollarFuture[]>();
+  const [historyData, setHistoryData] = useState<{ contracts: DollarFuture[]; from: number }>();
   const [issue, setIssue] = useState("");
   const [loading, setLoading] = useState(supported);
   const [comparing, setComparing] = useState(true);
@@ -68,7 +68,7 @@ export default function DollarFuturesCurve() {
       { signal, canDispatch: () => !document.hidden }).then(result => {
       if (signal.aborted) return;
       appliedRefresh.current = refresh;
-      setContracts(result);
+      setHistoryData({ contracts: result, from });
     }).catch(error => {
       if (!signal.aborted) setIssue(error instanceof Error ? error.message : "No se pudieron consultar los futuros de Matriz.");
     }).finally(() => { if (!signal.aborted) setLoading(false); });
@@ -76,13 +76,15 @@ export default function DollarFuturesCurve() {
   }, [refresh, supported, visible]);
 
   const spot = useMemo(() => dollarReferenceSeries(references), [references]);
+  const contracts = historyData?.contracts;
   const dates = useMemo(() => contracts && sessionDates(contracts, spot), [contracts, spot]);
   const latest = dates?.latest;
   const older = dates && latest !== undefined ? dates.available.filter(day => day < latest) : [];
   const latestPrevious = older.at(-1);
   const previous = older.find(day => isoDay(day) === comparison) ?? latestPrevious;
-  const defaultStart = latest === undefined ? "" : isoDay(latest - averageDays * dayMilliseconds);
-  const startDay = start || defaultStart;
+  const oldestAvailable = historyData ? isoDay(historyData.from) : "";
+  const defaultStart = latest === undefined ? "" : isoDay(Math.max(historyData!.from, latest - averageDays * dayMilliseconds));
+  const startDay = start && start >= oldestAvailable ? start : defaultStart;
   const history = !comparing ? [] : mode === "average" ? older.filter(day => day >= Date.parse(startDay))
     : previous === undefined ? [] : [previous];
   const rows = contracts && latest !== undefined ? contracts
@@ -160,7 +162,7 @@ export default function DollarFuturesCurve() {
           </select>
         </div>
         {comparing && mode === "average" && <label>Desde
-          <input type="date" disabled={!older.length} min={isoDay(latest - (futuresLookback - 1) * dayMilliseconds)}
+          <input type="date" disabled={!older.length} min={oldestAvailable}
             max={latestPrevious === undefined ? undefined : isoDay(latestPrevious)}
             value={startDay} onChange={event => setStart(event.currentTarget.value)} />
         </label>}
