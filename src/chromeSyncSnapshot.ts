@@ -80,7 +80,8 @@ export async function writeSyncSnapshot(name: string, value: unknown) {
     const retired = new Set(published.flatMap(({ generation, count }) => [
       prefix + "index:" + generation, ...Array.from({ length: count }, (_, i) => prefix + generation + ":" + i),
     ]));
-    const obsolete = Object.keys(current).filter(key => retired.has(key) || key.startsWith(prefix) && current[key] === "");
+    const obsolete = [...new Set([...retired,
+      ...Object.keys(current).filter(key => key.startsWith(prefix) && current[key] === "")])];
     for (const key of obsolete) update[key] = "";
     const projected = Object.entries({ ...current, ...update });
     if (projected.length > 512 || projected.reduce((total, [key, entry]) => total + itemBytes(key, entry), 0) > 102400) {

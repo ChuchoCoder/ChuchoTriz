@@ -120,6 +120,17 @@ it("retains both initial Monitor seeds when two replicas publish independently",
   expect(await monitorCopyScope(seeds, false)).toBe(secondSeed);
 });
 
+it("retires all parts declared by a previous index even when some have not arrived", async () => {
+  await writeSyncSnapshot("preferences", { content: "A".repeat(14000) });
+  const latePart = Object.keys(sync.values).find(key => key.endsWith(":2"))!;
+  delete sync.values[latePart];
+  sync.set.mockClear();
+  await writeSyncSnapshot("preferences", { content: "B" });
+  expect(sync.set.mock.calls[0][0][latePart]).toBe("");
+  expect(sync.remove).toHaveBeenCalledWith(expect.arrayContaining([latePart]));
+  expect(await readSyncSnapshot("preferences")).toEqual({ content: "B" });
+});
+
 it("keeps the selected Monitor copy newest when the publishing clock moves backwards", async () => {
   const first = "a".repeat(64), second = "b".repeat(64);
   const now = vi.spyOn(Date, "now");
