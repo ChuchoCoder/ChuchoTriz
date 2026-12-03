@@ -6,12 +6,46 @@ const pair = { id: "ab", a: "A", b: "B" };
 const book = (id: string, price: number, size = 100) => ({ id, bid: { price: price - .01, size }, ask: { price, size } });
 const ref = (id: string, last: number, tradedAt: number) => ({ id, last, tradedAt });
 const normal = [book("A", 100), book("B", 50)];
+const levels = (id: string, bid: number, ask: number, size = 100) => ({ id, bid: { price: bid, size }, ask: { price: ask, size } });
 
 function learn(signals: MonitorAlertSignals) {
   for (let i = 0; i < 12; i++) expect(signals.update(start + i * 10_000, normal).alerts).toEqual([]);
 }
 
 describe("dynamic Monitor alerts", () => {
+  it.each([
+    ["BMA/GGAL", levels("A", 8745, 8750), levels("B", 4592.5, 4610), levels("B", 4600, 4602.5)],
+    ["PESOS 7D/1D", levels("A", 24, 24.1), levels("B", 21.9, 22.7), levels("B", 22.1, 22.5)],
+  ])("ignores a tighter book at ordinary size when the midpoint of %s stays unchanged", (_label, a, b, tighter) => {
+    const signals = new MonitorAlertSignals([pair]);
+    for (let i = 0; i < 12; i++) signals.update(start + i * 10_000, [a, b]);
+    expect(signals.calibrated).toBe(1);
+    expect(signals.update(start + 111_000, [tighter]).alerts).toEqual([]);
+  });
+
+  it("keeps a transitory size outlier even when only one side of the book improves", () => {
+    const signals = new MonitorAlertSignals([pair]);
+    const a = levels("A", 99.5, 100), b = normal[1];
+    for (let i = 0; i < 12; i++) signals.update(start + i * 10_000, [a, b]);
+    const ordinary = { ...a, ask: { price: 99.75, size: 220 } };
+    expect(signals.update(start + 111_000, [ordinary]).alerts).toEqual([]);
+    const block = { ...a, ask: { price: 99.75, size: 1000 } };
+    expect(signals.update(start + 112_000, [block]).alerts).toMatchObject([{ direction: "buy", evidence: "size", large: true, a: block.ask }]);
+    expect(signals.update(start + 113_000, [a, b]).alerts).toEqual([]);
+  });
+
+  it("keeps an exceptional size on the other leg when both executable prices improve", () => {
+    const signals = new MonitorAlertSignals([pair]);
+    const a = levels("A", 99, 100), b = levels("B", 50, 50.5);
+    for (let i = 0; i < 12; i++) signals.update(start + i * 10_000, [a, b]);
+    const ordinary = { ...a, ask: { price: 99.70, size: 100 } };
+    const block = { ...b, bid: { price: 50.13, size: 1000 } };
+    expect(signals.update(start + 111_000, [ordinary]).alerts).toEqual([]);
+    expect(signals.update(start + 112_000, [block]).alerts).toMatchObject([
+      { direction: "buy", driver: "A", evidence: "size", sizeLeg: "b", large: true, b: block.bid },
+    ]);
+  });
+
   it("marks a brief executable move and a relative size outlier only once, then rearms", () => {
     const signals = new MonitorAlertSignals([pair]);
     learn(signals);
@@ -32,7 +66,7 @@ describe("dynamic Monitor alerts", () => {
     }
     const update = signals.update(start + 111_000, [book("A", 99.5), book("C", 99.5)]);
     expect(update.calibrated).toBe(2);
-    expect(update.alerts.map(alert => alert.pairId)).toEqual(["ab"]);
+    expect(update.alerts).toMatchObject([{ pairId: "ab", evidence: "midpoint" }]);
     const drift = new MonitorAlertSignals([pair]);
     learn(drift);
     for (let i = 1; i < 40; i++) {
@@ -57,8 +91,9 @@ describe("dynamic Monitor alerts", () => {
     for (let i = 0; i < 12; i++) signals.update(start + i * 10_000, [a, b]);
     const crossed = book("A", 99);
     expect(signals.update(start + 111_000, [{ ...crossed, bid: normal[0].bid }]).alerts).toEqual([]);
-    expect(signals.update(start + 112_000, [{ id: "A", ask: crossed.ask }]).alerts)
-      .toMatchObject([{ direction: "buy", a: crossed.ask, b: b.bid }]);
+    expect(signals.update(start + 112_000, [{ id: "A", ask: { price: 99.85, size: 100 } }]).alerts).toEqual([]);
+    expect(signals.update(start + 113_000, [{ id: "A", ask: crossed.ask }]).alerts)
+      .toMatchObject([{ direction: "buy", evidence: "one-sided", a: crossed.ask, b: b.bid }]);
   });
 
   it("does not let a gradual move on one side hide a jump on the other", () => {
@@ -68,7 +103,9 @@ describe("dynamic Monitor alerts", () => {
       const ask = 103 - Math.max(0, i - 59) * .012;
       expect(signals.update(start + i * 10_000, [levels(97, ask), normal[1]]).alerts).toEqual([]);
     }
-    expect(signals.update(start + 741_000, [levels(97.12, 102.82)]).alerts).toMatchObject([{ direction: "sell" }]);
+    const rebound = levels(97.3, 102.82);
+    rebound.bid.size = 1000;
+    expect(signals.update(start + 741_000, [rebound]).alerts).toMatchObject([{ direction: "sell", evidence: "size" }]);
   });
 
   it("checks the age and quantity of both books and resets at a new market day", () => {

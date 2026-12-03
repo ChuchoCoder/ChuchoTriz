@@ -82,8 +82,10 @@ por sitio y cuenta. Cada par calibra ambos sentidos por separado con las puntas
 de la rueda, en una ventana móvil de 20 minutos. El indicador de calibración
 cuenta los pares con suficientes observaciones. La detección espera puntas
 recientes con cantidad visible en ambas patas y una referencia C vigente cuando
-la fila la usa. Un salto breve puede dejar una marca aunque el precio se recupere
-antes de la siguiente lectura de la grilla.
+la fila la usa. El salto de las puntas debe venir acompañado por un movimiento
+del punto medio o por un tamaño excepcional en la pata que mejora. Si falta la
+punta opuesta, se exige un movimiento mayor. Un salto breve puede dejar una marca
+aunque el precio se recupere antes de la siguiente lectura de la grilla.
 
 El icono de alerta de la fila guarda el último salto de la sesión de monitoreo.
 Al pasar el puntero muestra la hora, el movimiento y las puntas observadas. El
