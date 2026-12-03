@@ -14,7 +14,7 @@ import { numeric } from "../optionsSimulator/model";
 import { useRatioMarket } from "./tradingMarket";
 import { useMonitorAlerts, useMonitorAlertPreferences } from "./useMonitorAlerts";
 import type { AlertPair, RatioAlert } from "./monitorAlertSignals";
-import { formatRatioDeviation, marketDay, movingCloseCount, ratioDeviation } from "./dailyRatioHistory";
+import { formatRatioDeviation, marketDay, movingCloseCount, ratioDeviation, type CloseBand } from "./dailyRatioHistory";
 import { useMonitorCloseBands } from "./useMonitorCloseBands";
 import { readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
 import { applyDefaultWatch, bestBookPrice, closeOperation, closeOperationByQuantity, closeOperationIndependently, needsCloseReference, partialCloseQuantities, validateIndependentClose, closedQuantity, correctOperation, counterpart, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, invertWatchPair, isMonitorOnly, isRateInstrument, resolveDefaultWatch,
@@ -33,6 +33,11 @@ const views = [
 ] as const;
 
 type GridKind = "watch" | "operations";
+interface HistorySelection {
+  pairId: string;
+  sample?: { band: CloseBand; contextId: string; pair: TradingPair };
+  trigger?: HTMLButtonElement;
+}
 interface GridDrag { kind: GridKind; scope: string; revision: string; ids: string[]; from: string }
 interface CloseDraft { id: string; snapshot: string; leg: TradingLegIndex; value: string }
 interface ClosePrice { value: string; fromMarket?: boolean }
@@ -175,7 +180,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const [pickerSession, setPickerSession] = useState(0);
   const [loadingDefaults, setLoadingDefaults] = useState(false), defaultsAttempt = useRef<string | undefined>(undefined), defaultsGeneration = useRef(0);
   const [monitorSort, setMonitorSort] = useState<GridSort>(), [operationsSort, setOperationsSort] = useState<GridSort>();
-  const [historyPairId, setHistoryPairId] = useState<string>();
+  const [historySelection, setHistorySelection] = useState<HistorySelection>();
   const [alertChart, setAlertChart] = useState<{ contextId: string; pairId: string; signature: string; trigger: HTMLButtonElement }>();
   const historyButton = useRef<HTMLButtonElement>(null);
   const historyPanelId = useId();
@@ -203,8 +208,12 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const ready = active && !!scope && session?.scope === scope && !session.error;
   const available = ready && !busy && !loadingDefaults;
   const operationToRemove = ready && removeRequest?.scope === scope ? removeRequest?.operation : undefined;
-  const historyPair = ready && view === "monitor" && watch.find(pair => pair.id === historyPairId);
+  const historyPair = ready && view === "monitor" && watch.find(pair => pair.id === historySelection?.pairId);
   const marketContextId = market.context?.contextId;
+  const selectedSample = historySelection?.sample;
+  const historySample = historyPair && selectedSample && selectedSample.contextId === marketContextId &&
+    pairKey(historyPair) === pairKey(selectedSample.pair) && historyPair.c?.priceFactor === selectedSample.pair.c?.priceFactor
+    ? selectedSample.band : undefined;
   const alertPreferences = useMonitorAlertPreferences(ready ? scope : undefined);
   const alertContext = ready && view === "monitor" && market.context?.connected && alertPreferences.enabled ? marketContextId : undefined;
   const alertPairs = useMemo(() => !alertContext ? noAlertPairs : watch.map(p => {
@@ -280,7 +289,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
     setMonitorSort(undefined); setOperationsSort(undefined); setPnlCurrency("ARS"); clearGridDrag();
     setSession(undefined); setSelected(undefined); setEdit(undefined); setDeleted(undefined); setRemoveRequest(undefined); setRemovalFocus(undefined); setDraft(emptyDraft()); setWatchA(undefined); setWatchB(undefined); setWatchC(undefined); setCompare(false); setFocusReference(false);
     defaultsGeneration.current++; defaultsAttempt.current = undefined; setLoadingDefaults(false);
-    setView("monitor"); setHistoryPairId(undefined); setIssue(""); setNotice(""); setPickerSession(n => n + 1);
+    setView("monitor"); setHistorySelection(undefined); setIssue(""); setNotice(""); setPickerSession(n => n + 1);
     if (!active || !scope) return;
     let closed = false;
     const key = tradingStorageKey(scope);
@@ -826,7 +835,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
         const selectedHistory = historyPair === p;
         const alert = monitorAlerts.markers.get(p.id);
         return <tr key={p.id} data-row-id={p.id} {...rowDrop("watch", p.id)} onClick={event => {
-          if (!(event.target as Element).closest("button,input,select,a")) setHistoryPairId(p.id);
+          if (!(event.target as Element).closest("button,input,select,a")) setHistorySelection({ pairId: p.id });
         }} className={dropTarget === `watch:${p.id}` ? "ro-drop-target" : gridDrag?.from === p.id ? "ro-dragging" : selectedHistory ? "ro-selected" : undefined}><td><div className="ro-pair-cell">{rowHandle("watch", p.id, `par ${label}`, monitorRowIds)}<div><strong title={`${p.a.symbol}/${p.b.symbol}`}>{label}</strong><small>{currencyLabel(p.a.currency)} / {currencyLabel(p.b.currency)}{p.c ? ` · brecha (${formula} ÷ ${reference} − 1) × 100` : rate ? " · tasas TNA" : ""}</small></div>
           {alert && <button type="button" className="ro-alert-marker" aria-haspopup="dialog" aria-label={`Ver alerta de ${label}`}
             title={monitorAlertDetail(alert, p)} onClick={event => openAlertChart(p, event.currentTarget)}><ToolbarIcon name="alert" /></button>}</div></td>
@@ -836,7 +845,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
           {showMonitor("ratio") && <td className="ro-ratio" title={result.issue || (p.c ? `((${formula}) ÷ ${reference} − 1) × 100. Diferencia absoluta |${formula} − ${reference}| entre paréntesis.` : undefined)}>
             <span className="ro-monitor-ratio-value">
               <OptionQuoteValue key={pairKey(p)} value={result.ratio} formatValue={n => p.c ? ratioLabel(n, "percent", result.absoluteDifference).replace(/^\+/, "") : pairRatioLabel(n, p.a, p.b)} />
-              {deviation && <span className="ro-deviation-chip" data-level={deviation.level} role="img" aria-label={deviationLabel} title={deviationLabel}>{deviation.arrow}{deviation.level}σ</span>}
+              {deviation && band && marketContextId && <button type="button" className="ro-deviation-chip" data-level={deviation.level}
+                title={deviationLabel} aria-label={`Ver histórico de ${label} · ${deviationLabel}`}
+                aria-controls={selectedHistory && historySample ? historyPanelId : undefined}
+                onClick={event => setHistorySelection({ pairId: p.id, trigger: event.currentTarget,
+                  sample: { band: { ...band }, contextId: marketContextId, pair: p } })}>{deviation.arrow}{deviation.level}σ</button>}
             </span>
           </td>}
           {showMonitor("daily") && <td className={`ro-daily ${signed(result.change)}`} title={result.referenceIssue || result.issue || "(Ratio actual / ratio de referencia diaria − 1) × 100"}>{result.change === undefined ? "—" : dailyLabel(result.change)}</td>}
@@ -846,7 +859,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
             <IntradayChartButton pair={{ ...chartPair, format: defaultRatioFormat(chartPair.a, chartPair.b) }} />
             <button type="button" ref={selectedHistory ? historyButton : undefined} aria-pressed={selectedHistory}
               aria-controls={selectedHistory ? historyPanelId : undefined}
-              aria-label={`Histórico diario de ${label}`} onClick={() => setHistoryPairId(selectedHistory ? undefined : p.id)}>Histórico</button>
+              aria-label={`Histórico diario de ${label}`} onClick={() => setHistorySelection(selectedHistory ? undefined : { pairId: p.id })}>Histórico</button>
             <button type="button" className="ro-monitor-operation" disabled={!available || monitorOnly} title={monitorOnly ? "A y B deben admitir el registro de una posición." : undefined} onClick={() => begin(p)}>{monitorOnly ? "Sólo monitor" : "Abrir operación"}</button>
             <button type="button" disabled={!available || !!p.c} aria-label={`Invertir ${label}`} title={p.c ? "Comparación (A/B)/C; agregá otra fórmula para cambiar el sentido" : "Invertir A/B"} onClick={() => void commit(base => invertWatchPair(base, p.id))}>⇄</button>
             <button type="button" disabled={!available} aria-label={`Quitar par ${label}`} onClick={() => void commit(base => ({ ...base, watch: base.watch.filter(x => x.id !== p.id) }))}>×</button>
@@ -876,9 +889,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
         pair={{ ...historyPair, format: historyPair.c ? "percent" : defaultRatioFormat(historyPair.a, historyPair.b) }}
         reverse={monitorChartPair(historyPair) !== historyPair}
         label={pairLabel(historyPair)} contextId={marketContextId} quotes={market.context?.connected ? quotes : undefined}
-        read={market.readHistory} onClose={() => {
-          historyButton.current?.focus();
-          setHistoryPairId(undefined);
+        read={market.readHistory} closeWindow={historySample}
+        onLeaveCloseWindow={() => setHistorySelection(selection => selection && { ...selection, sample: undefined })} onClose={() => {
+          const trigger = historySelection?.trigger;
+          (trigger?.isConnected ? trigger : historyButton.current)?.focus();
+          setHistorySelection(undefined);
         }} />}
       </div>
     </div>}
