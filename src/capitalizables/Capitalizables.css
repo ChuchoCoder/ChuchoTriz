@@ -129,6 +129,7 @@
 .ct-curve-form :is(input, select) { max-width: 100%; width: 100%; font-size: 12px; }
 .ct-curve-families { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
 .ct-futures-table { margin-top: 8px; }
+.ct-futures-curve .ct-curve-ticker-labels { overflow: clip; }
 .ct-futures-curve .ct-futures-method { margin-top: 5px; }
 .ct-futures-method a { color: var(--curve-current); }
 .ct-bond-curve {

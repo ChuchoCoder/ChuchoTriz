@@ -178,7 +178,7 @@
     const contracts = [...catalog.values()].sort((a, b) => a.maturity.localeCompare(b.maturity)).slice(0, 24);
     const rows = contracts.map(({ ticker, maturity }) => ({ ticker, maturity, points: [], issue: "Matriz no completó los cierres del contrato." }));
     const spotId = "rx_DDF_DLR_SPOT";
-    const spot = c.ss.securities.find(security => security?.id === spotId && descriptor(security));
+    const spot = c.ss.securities.find(security => security?.id === spotId && descriptor(security)?.settlement === "Referencia");
     const spotPoints = new Map();
     let spotReady;
     if (spot && contracts.length && c.connected && !subscribed.has(spotId) && typeof c.ms.dmaWebSocket?.addSubscription === "function") {

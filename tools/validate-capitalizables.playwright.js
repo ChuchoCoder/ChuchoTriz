@@ -613,6 +613,10 @@ async page => {
     check(await futures.locator('.ct-curve-point').count() === 2 &&
       !await contracts.getByRole('columnheader', {name:'TNA comparada'}).count(), 'Se puede quitar la comparación de curva y tabla');
     await page.setViewportSize({width:390,height:850});
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('.ct-curve');
+      return panel && panel.scrollWidth <= panel.clientWidth + 1;
+    }, undefined, {timeout:3000});
     check(await curve.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Los controles y la curva de futuros caben a 390 px');
     await page.setViewportSize(viewport);
     await futures.getByRole('button', {name:'Cargar referencia',exact:true}).click();
