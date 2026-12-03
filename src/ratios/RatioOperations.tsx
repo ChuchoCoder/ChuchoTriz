@@ -35,8 +35,15 @@ const views = [
 type GridKind = "watch" | "operations";
 interface HistorySelection {
   pairId: string;
-  sample?: { band: CloseBand; contextId: string; pair: TradingPair };
+  sample?: { band: CloseBand; scope: string; pair: TradingPair };
   trigger?: HTMLButtonElement;
+}
+
+function focusHistoryWhenChipIsRemoved(chip: HTMLButtonElement | null) {
+  if (!chip) return;
+  return () => {
+    if (document.activeElement === chip) chip.closest("tr")?.querySelector<HTMLButtonElement>(".ro-history-button")?.focus();
+  };
 }
 interface GridDrag { kind: GridKind; scope: string; revision: string; ids: string[]; from: string }
 interface CloseDraft { id: string; snapshot: string; leg: TradingLegIndex; value: string }
@@ -211,9 +218,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const historyPair = ready && view === "monitor" && watch.find(pair => pair.id === historySelection?.pairId);
   const marketContextId = market.context?.contextId;
   const selectedSample = historySelection?.sample;
-  const historySample = historyPair && selectedSample && selectedSample.contextId === marketContextId &&
-    pairKey(historyPair) === pairKey(selectedSample.pair) && historyPair.c?.priceFactor === selectedSample.pair.c?.priceFactor
-    ? selectedSample.band : undefined;
+  const historySample = historyPair && selectedSample && selectedSample.scope === scope &&
+    pairKey(historyPair) === pairKey(selectedSample.pair) ? selectedSample : undefined;
+  const historyChartPair = historySample?.pair ?? historyPair;
+  const historyQuotes = market.context?.connected && (!historySample ||
+    (historyPair && historyPair.c?.priceFactor === historySample.pair.c?.priceFactor)) ? quotes : undefined;
   const alertPreferences = useMonitorAlertPreferences(ready ? scope : undefined);
   const alertContext = ready && view === "monitor" && market.context?.connected && alertPreferences.enabled ? marketContextId : undefined;
   const alertPairs = useMemo(() => !alertContext ? noAlertPairs : watch.map(p => {
@@ -845,11 +854,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
           {showMonitor("ratio") && <td className="ro-ratio" title={result.issue || (p.c ? `((${formula}) ÷ ${reference} − 1) × 100. Diferencia absoluta |${formula} − ${reference}| entre paréntesis.` : undefined)}>
             <span className="ro-monitor-ratio-value">
               <OptionQuoteValue key={pairKey(p)} value={result.ratio} formatValue={n => p.c ? ratioLabel(n, "percent", result.absoluteDifference).replace(/^\+/, "") : pairRatioLabel(n, p.a, p.b)} />
-              {deviation && band && marketContextId && <button type="button" className="ro-deviation-chip" data-level={deviation.level}
+              {deviation && band && scope && <button type="button" className="ro-deviation-chip" data-level={deviation.level} ref={focusHistoryWhenChipIsRemoved}
                 title={deviationLabel} aria-label={`Ver histórico de ${label} · ${deviationLabel}`}
                 aria-controls={selectedHistory && historySample ? historyPanelId : undefined}
                 onClick={event => setHistorySelection({ pairId: p.id, trigger: event.currentTarget,
-                  sample: { band: { ...band }, contextId: marketContextId, pair: p } })}>{deviation.arrow}{deviation.level}σ</button>}
+                  sample: { band: { ...band }, scope, pair: p } })}>{deviation.arrow}{deviation.level}σ</button>}
             </span>
           </td>}
           {showMonitor("daily") && <td className={`ro-daily ${signed(result.change)}`} title={result.referenceIssue || result.issue || "(Ratio actual / ratio de referencia diaria − 1) × 100"}>{result.change === undefined ? "—" : dailyLabel(result.change)}</td>}
@@ -857,7 +866,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
           <td><div className="ro-actions">
             <RatioChartLink pair={chartPair} />
             <IntradayChartButton pair={{ ...chartPair, format: defaultRatioFormat(chartPair.a, chartPair.b) }} />
-            <button type="button" ref={selectedHistory ? historyButton : undefined} aria-pressed={selectedHistory}
+            <button type="button" className="ro-history-button" ref={selectedHistory ? historyButton : undefined} aria-pressed={selectedHistory}
               aria-controls={selectedHistory ? historyPanelId : undefined}
               aria-label={`Histórico diario de ${label}`} onClick={() => setHistorySelection(selectedHistory ? undefined : { pairId: p.id })}>Histórico</button>
             <button type="button" className="ro-monitor-operation" disabled={!available || monitorOnly} title={monitorOnly ? "A y B deben admitir el registro de una posición." : undefined} onClick={() => begin(p)}>{monitorOnly ? "Sólo monitor" : "Abrir operación"}</button>
@@ -885,11 +894,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
         <button type="button" className="ro-defaults" disabled={!available} onClick={() => void loadDefaults(true)}>{loadingDefaults ? "Cargando pares…" : "Agregar pares predeterminados"}</button>
       </div>
       </div>
-      {historyPair && marketContextId && <RatioHistory id={historyPanelId}
-        pair={{ ...historyPair, format: historyPair.c ? "percent" : defaultRatioFormat(historyPair.a, historyPair.b) }}
-        reverse={monitorChartPair(historyPair) !== historyPair}
-        label={pairLabel(historyPair)} contextId={marketContextId} quotes={market.context?.connected ? quotes : undefined}
-        read={market.readHistory} closeWindow={historySample}
+      {historyChartPair && marketContextId && <RatioHistory id={historyPanelId}
+        pair={{ ...historyChartPair, format: historyChartPair.c ? "percent" : defaultRatioFormat(historyChartPair.a, historyChartPair.b) }}
+        reverse={monitorChartPair(historyChartPair) !== historyChartPair}
+        label={pairLabel(historyChartPair)} contextId={marketContextId} quotes={historyQuotes}
+        read={market.readHistory} closeWindow={historySample?.band}
         onLeaveCloseWindow={() => setHistorySelection(selection => selection && { ...selection, sample: undefined })} onClose={() => {
           const trigger = historySelection?.trigger;
           (trigger?.isConnected ? trigger : historyButton.current)?.focus();

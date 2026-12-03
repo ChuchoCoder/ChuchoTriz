@@ -64,6 +64,7 @@
 }
 .ct-ratio-ops button.ro-deviation-chip[data-level="2"] { --ro-deviation-color: var(--ct-sigma-two); }
 .ct-ratio-ops button.ro-deviation-chip:hover { border-color: var(--ro-deviation-color); }
+.ct-ratio-ops button.ro-deviation-chip:focus-visible { outline-color: var(--ro-grid-accent); }
 .ct-ratio-ops .ct-opt-quote-up{--ct-opt-price-pulse:#65dca53d}
 .ct-ratio-ops .ct-opt-quote-down{--ct-opt-price-pulse:#ff8d993d}
 @keyframes ct-ro-quote-pulse{from{background-color:var(--ct-opt-price-pulse)}}
