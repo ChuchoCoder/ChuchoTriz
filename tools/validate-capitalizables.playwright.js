@@ -598,6 +598,13 @@ async page => {
       'La referencia automática prefiere A 3500 y marca el Δ si el promedio incluye una referencia manual');
     await dollarSource.selectOption('matriz');
     await dec.getByText('24,33 %', {exact:true}).waitFor();
+    const decemberLabel = futures.locator('.ct-curve-ticker-labels > span').filter({hasText:'DLR/DIC26'});
+    const decemberRate = decemberLabel.locator('.ct-curve-ticker-rate');
+    await decemberRate.waitFor();
+    check(await decemberLabel.evaluate(label => {
+      const rate = label.querySelector('.ct-curve-ticker-rate');
+      return rate.textContent === '24,33 %' && rate.getBoundingClientRect().top > label.getBoundingClientRect().top;
+    }), 'La TNA vigente de futuros aparece debajo del ticker al comparar');
     check(await futures.getByText('Rueda 30/11/2026', {exact:true}).isVisible() && await dec.getByText('2/2', {exact:true}).isVisible() &&
       await futures.locator('.ct-curve-point').count() === 4, 'Futuros muestra TNA ACT/365 y promedio de las ruedas emparejadas');
     check(await futures.getByText('1.600,00 ARS/USD · DLR/SPOT · Matriz', {exact:true}).isVisible(),
@@ -616,6 +623,7 @@ async page => {
     await futures.getByRole('checkbox', {name:'Comparar',exact:true}).uncheck();
     check(await futures.locator('.ct-curve-point').count() === 2 &&
       !await contracts.getByRole('columnheader', {name:'TNA comparada'}).count(), 'Se puede quitar la comparación de curva y tabla');
+    check(await decemberRate.textContent() === '24,33 %', 'La etiqueta conserva la TNA al ocultar la comparación');
     await page.setViewportSize({width:390,height:850});
     await page.waitForFunction(() => {
       const panel = document.querySelector('.ct-curve');

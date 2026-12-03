@@ -4,10 +4,12 @@ import { dayMilliseconds } from "./calendar";
 import { dayAxis, logFit, type Point } from "./model";
 
 const format = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
+const rateFormat = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const month = new Intl.DateTimeFormat("es-AR", { month: "short", year: "2-digit", timeZone: "UTC" });
 const position = (value: number) => `${value}%`;
 
-const labelHeight = 15;
+const tickerLineHeight = 15;
+const rateLineHeight = 13;
 type Box = { left: number; top: number; width: number; height: number };
 type ChartPoint = { ticker: string; label?: string; x: number; y: number; bondSeries?: BondSeries };
 type ChartProps = { comparisonName?: string; selected: string; onSelect: (ticker: string) => void };
@@ -18,23 +20,29 @@ function overlaps(a: Box, b: Box) {
 }
 
 function tickerLabels(current: ChartPoint[], historical: ChartPoint[], selected: string, width: number, height: number,
-  x: (value: number) => number, y: (value: number) => number) {
+  x: (value: number) => number, y: (value: number) => number, showRate: boolean) {
   if (!width || !height) return [];
-  const anchor = (point: ChartPoint) => ({ ticker: point.ticker, label: point.label ?? point.ticker, x: x(point.x) * width / 100, y: y(point.y) * height / 100 });
+  const anchor = (point: ChartPoint) => ({
+    ticker: point.ticker, label: point.label ?? point.ticker, rate: point.y, x: x(point.x) * width / 100, y: y(point.y) * height / 100,
+  });
   const markers = [...historical, ...current].map(anchor);
   // With both series available, the current point supplies the only label for the ticker.
   const byTicker = new Map(markers.map(point => [point.ticker, point]));
   const ordered = [...byTicker.values()].sort((a, b) => Number(b.ticker === selected) - Number(a.ticker === selected) || a.x - b.x);
   const occupied: Box[] = markers.map(point => ({ left: point.x - 6, top: point.y - 6, width: 12, height: 12 }));
+  const labelHeight = tickerLineHeight + (showRate ? rateLineHeight : 0);
+  const offsets = Array.from({ length: 3 }, (_, row) => 8 + row * (labelHeight + 2))
+    .flatMap(distance => [-distance - labelHeight, distance]);
   return ordered.flatMap(point => {
-    const labelWidth = Math.min(width, point.label.length * 8 + 4);
+    const rate = showRate ? rateFormat.format(point.rate) + " %" : undefined;
+    const labelWidth = Math.min(width, Math.max(point.label.length * 8 + 4, (rate?.length ?? 0) * 7));
     const left = Math.max(0, Math.min(width - labelWidth, point.x - labelWidth / 2));
-    const box = [-23, 8, -40, 25, -57, 42].map(offset => ({ left, top: point.y + offset, width: labelWidth, height: labelHeight }))
+    const box = offsets.map(offset => ({ left, top: point.y + offset, width: labelWidth, height: labelHeight }))
       .find(candidate => candidate.top >= 0 && candidate.top + candidate.height <= height &&
         occupied.every(other => !overlaps(candidate, other)));
     if (!box) return [];
     occupied.push(box);
-    return [{ ticker: point.ticker, label: point.label, box }];
+    return [{ ticker: point.ticker, label: point.label, rate, box }];
   });
 }
 
@@ -89,7 +97,7 @@ export function YieldChart({ current, historical = noPoints, currentName = "Actu
   const x = (days: number) => (days - axis.start) / (axis.end - axis.start) * 100;
   const y = (tem: number) => 100 - (tem - minTEM) / (maxTEM - minTEM) * 100;
   const yieldTicks = Array.from({ length: 5 }, (_, tick) => minTEM + tick * (maxTEM - minTEM) / 4);
-  const labels = tickerLabels(current, historical, selected, size.width, size.height, x, y);
+  const labels = tickerLabels(current, historical, selected, size.width, size.height, x, y, futures);
 
   return <figure className="ct-curve-figure">
     <div className="ct-curve-chart">
@@ -132,8 +140,10 @@ export function YieldChart({ current, historical = noPoints, currentName = "Actu
           </g>)}
         </svg>
         <div className="ct-curve-ticker-labels" aria-hidden="true">
-          {labels.map(({ ticker, label, box }) => <span key={ticker} data-selected={ticker === selected}
-            style={{ left: box.left, top: box.top, width: box.width }}>{label}</span>)}
+          {labels.map(({ ticker, label, rate, box }) => <span key={ticker} data-selected={ticker === selected}
+            style={{ left: box.left, top: box.top, width: box.width }}>
+            {label}{rate !== undefined && <small className="ct-curve-ticker-rate">{rate}</small>}
+          </span>)}
         </div>
       </div>
       <div className="ct-curve-x-axis" aria-hidden="true">

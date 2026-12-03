@@ -92,6 +92,7 @@
   color: var(--curve-ink); text-shadow: 1px 0 var(--curve-bg), -1px 0 var(--curve-bg), 0 1px var(--curve-bg), 0 -1px var(--curve-bg);
 }
 .ct-curve-ticker-labels span[data-selected="true"] { color: var(--curve-current); font-weight: 700; }
+.ct-curve-ticker-labels .ct-curve-ticker-rate { display: block; color: inherit; font-size: 10px; line-height: 13px; }
 .ct-curve-fit { fill: none; stroke: var(--series); stroke-width: 1.5; }
 .ct-curve-fit.ct-curve-historical { stroke-dasharray: 5 4; }
 .ct-curve-point { cursor: pointer; }

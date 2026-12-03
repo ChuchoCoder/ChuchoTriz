@@ -72,6 +72,7 @@ del 04/05/2026 al 02/12/2026. **Importar A 3500 del BCRA** admite el JSON
 de la serie para ampliar su cobertura y sustituye la referencia provisoria
 cuando llega el dato de esa fecha. La leyenda muestra las fuentes de las
 dos curvas y el Δ lleva un asterisco cuando compara fuentes distintas.
+El gráfico muestra debajo del ticker la TNA del punto etiquetado.
 Si ninguna fecha tiene una referencia, se muestran los últimos cierres
 sin calcular tasas. El grupo
 `capitalizables` valida apertura, comparación, falta de datos, y ancho de 390 px
