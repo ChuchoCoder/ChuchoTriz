@@ -26,6 +26,11 @@ it("recupera la ley del catálogo para un soberano guardado antes de incorporar 
   expect(saved).toMatchObject({ law, issuer: "Mi GD30" });
   await saveBond({ ...saved, law: null }, saved);
   expect(readBondPreferences(stored).items.find(bond => bond.id === gd30.id)?.law).toBeNull();
+  const replaced = readBondPreferences({
+    "BondCurve:instrument:GD30": { ...legacy, species: { USD: "NUEVOD" } },
+  }).items.find(bond => bond.id === gd30.id)!;
+  expect(replaced).toMatchObject({ species: { USD: "NUEVOD" } });
+  expect(replaced.law).toBeUndefined();
 });
 
 it("conserva inclusiones, exclusiones y configuración del par al volver a leer el almacenamiento", async () => {

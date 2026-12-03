@@ -65,7 +65,9 @@ function readBond(value: unknown, id: string): Bond | undefined {
     return typeof ticker === "string" && isTicker(ticker) ? [[market, ticker] as const] : [];
   }));
   if (!Object.keys(species).length || bondMarkets.some(market => item.species?.[market] && !species[market])) return;
-  const law = item.law === "argentina" || item.law === "nueva-york" || item.law === null ? item.law : defaults.get(id)?.law;
+  const preset = defaults.get(id);
+  const law = item.law === "argentina" || item.law === "nueva-york" || item.law === null ? item.law
+    : preset && overlapsSpecies({ species }, preset) ? preset.law : undefined;
   return { id, issuer: item.issuer, category: item.category!, ...(item.category === "soberano" && law !== undefined ? { law } : {}),
     species, flows: item.flows, source: item.source || undefined };
 }
@@ -118,7 +120,7 @@ export function readBondPreferences(values: Record<string, unknown>): Preference
   return { items, excluded, mep: readMep(values[mepKey]) ?? defaultMepPair };
 }
 
-function overlapsSpecies(a: Bond, b: Bond) {
+function overlapsSpecies(a: Pick<Bond, "species">, b: Pick<Bond, "species">) {
   return bondMarkets.some(market => a.species[market] && a.species[market] === b.species[market]);
 }
 
