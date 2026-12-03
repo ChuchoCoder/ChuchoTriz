@@ -62,8 +62,11 @@ selección por teclado desde el gráfico, el cambio de especie preservando el
 flujo USD, la conversión manual y una fila sin cotización. El fixture deja
 los bonos sin sondeo hasta abrir su vista. En Matriz, comparar las especies
 de los instrumentos de referencia, moneda, plazo, unidad y hora de último negocio.
-**Soberanos**, **Subsoberanos** y **ONs** se pueden combinar junto a
-**Cotización**. Limitan la tabla, la curva y las especies consultadas.
+**HD Ley Arg.**, **HD Ley NY**, **Subsoberanos** y **ONs** se pueden
+combinar junto a **Cotización**. Cada grupo con al menos dos duraciones
+distintas tiene su propio ajuste logarítmico dentro del rango observado.
+Los soberanos guardados con ley sin indicar aparecen cuando ambas leyes
+están activas y quedan fuera de los ajustes hasta que se les asigne una ley.
 El [catálogo y sus fuentes](qa/fuentes-catalogo-bonos-usd.md) documenta el
 corte de los soberanos Hard Dollar, subsoberanos USD y ONs seleccionadas.
 La vista valúa el precio de mercado con cupón devengado por VNO 100, al

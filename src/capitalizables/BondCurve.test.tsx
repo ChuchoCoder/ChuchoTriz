@@ -43,8 +43,9 @@ it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s"
       const name = cell.textContent ?? "";
       counts[name] = (counts[name] ?? 0) + 1;
       return counts;
-    }, {})).toEqual({ "Soberano Hard Dollar": 17, "Subsoberano": 22, "ON": 21 });
+    }, {})).toEqual({ "Soberano Hard Dollar · Ley argentina": 9, "Soberano Hard Dollar · Ley Nueva York": 8, "Subsoberano": 22, "ON": 21 });
     expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(4);
+    expect(container.querySelectorAll(".ct-curve-fit")).toHaveLength(0);
     const types = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="Tipo de bono"] button')];
     await act(async () => types.forEach(button => button.click()));
     const withoutTypes = call.mock.calls.length;

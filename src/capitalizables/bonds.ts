@@ -9,12 +9,31 @@ export type BondQuote = { value?: number; at?: number; factor?: number; issue?: 
 export type MepPair = { ars: string; usd: string };
 export const defaultMepPair: MepPair = { ars: "AL30", usd: "AL30D" };
 export const bondCategoryLabels = { soberano: "Soberano Hard Dollar", on: "ON", subsoberano: "Subsoberano" } as const;
+export const bondLawLabels = { argentina: "Ley argentina", "nueva-york": "Ley Nueva York" } as const;
+export type BondLaw = keyof typeof bondLawLabels;
 export type BondCategory = keyof typeof bondCategoryLabels;
+export const bondGroups = ["argentina", "nueva-york", "subsoberano", "on"] as const;
+export type BondGroup = typeof bondGroups[number];
+export type BondSeries = BondGroup | "sin-ley";
+export const bondSeriesLabels = {
+  argentina: { label: "HD Ley Arg.", compact: "Ley Arg.", mark: "●" },
+  "nueva-york": { label: "HD Ley NY", compact: "Ley NY", mark: "▲" },
+  subsoberano: { label: "Subsoberanos", compact: "Subsob.", mark: "◆" },
+  on: { label: "ONs", compact: "ONs", mark: "■" },
+  "sin-ley": { label: "HD sin ley indicada", compact: "Sin ley", mark: "○" },
+} as const;
 export type CashFlow = { date: string; interest: number; principal: number };
 export type Bond = {
-  id: string; issuer: string; category: BondCategory;
+  id: string; issuer: string; category: BondCategory; law?: BondLaw | null;
   species: Partial<Record<BondCurrency, string>>; flows: CashFlow[]; source?: string;
 };
+export function getBondSeries({ category, law }: Bond): BondSeries {
+  return category === "soberano" ? law ?? "sin-ley" : category;
+}
+export function bondTypeLabel({ category, law }: Bond) {
+  const label = bondCategoryLabels[category];
+  return category === "soberano" ? `${label} · ${law ? bondLawLabels[law] : "Ley sin indicar"}` : label;
+}
 export const bondMarkets: BondCurrency[] = ["USD", "ARS", "EXT"];
 export const maximumBonds = 80;
 export const quoteKey = (ticker: string, currency: BondCurrency) => `${ticker}/${currency}`;
@@ -43,12 +62,12 @@ const buenosAires2037 = semiannualFlows(2026, ["03-01", "09-01"], 91.84,
 
 export const initialBonds: readonly Bond[] = [
   {
-    id: "AL30", issuer: "Argentina 2030 · Ley argentina", category: "soberano",
+    id: "AL30", issuer: "Argentina 2030 · Ley argentina", category: "soberano", law: "argentina",
     species: { ARS: "AL30", USD: "AL30D", EXT: "AL30C" }, flows: usd2030,
     source: "https://www.argentina.gob.ar/normativa/341172_res381-1_pdf/archivo#page=15",
   },
   {
-    id: "GD30", issuer: "Argentina 2030 · Ley Nueva York", category: "soberano",
+    id: "GD30", issuer: "Argentina 2030 · Ley Nueva York", category: "soberano", law: "nueva-york",
     species: { ARS: "GD30", USD: "GD30D", EXT: "GD30C" }, flows: usd2030,
     source: "https://www.sec.gov/Archives/edgar/data/914021/000119312520221606/d68512d424b5.htm",
   },
@@ -64,8 +83,8 @@ export const initialBonds: readonly Bond[] = [
   },
 ];
 
-const marketBonds = listedBonds.map(({ id, issuer, category, species, flows, source }): Bond => ({
-  id, issuer, category: category as BondCategory, species, source,
+const marketBonds = listedBonds.map(({ id, issuer, category, law, species, flows, source }): Bond => ({
+  id, issuer, category: category as BondCategory, ...(law ? { law: law as BondLaw } : {}), species, source,
   flows: (flows as [string, number, number][]).map(([date, interest, principal]) => ({ date, interest, principal })),
 }));
 

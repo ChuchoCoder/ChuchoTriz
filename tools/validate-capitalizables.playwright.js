@@ -34,6 +34,7 @@ async page => {
       })));
       securities.push(...[
         ['AL30D', 'USD', 60], ['GD30D', 'USD', 62], ['YMCJD', 'USD', 98], ['BA7DD', 'USD', 76],
+        ['AL35D', 'USD', 66], ['GD35D', 'USD', 68], ['TTCAD', 'USD', 95], ['BB7DD', 'USD', 72],
         ['AL30', 'ARS', 90000], ['GD30', 'ARS', 94500], ['YMCJO', 'ARS', 150000], ['BA37D', 'ARS', 115000],
         ['AL30C', 'EXT', 59.35], ['GD30C', 'EXT', 62.20], ['YMCJC', 'EXT', 99.30], ['DEMO30D', 'USD', 93],
       ].map(([ticker, currency, last]) => ({
@@ -262,7 +263,8 @@ async page => {
     await bondDetail.getByText('60,00 USD MEP', { exact: true }).waitFor();
     check(await bondTable.getByRole('row').count() === 61, 'El catálogo de Bonos USD carga los 60 títulos con sus especies');
     const bondFamilies = curve.getByRole('group', { name: 'Tipo de bono', exact: true });
-    const sovereigns = bondFamilies.getByRole('button', { name: 'Soberanos', exact: true });
+    const lawAr = bondFamilies.getByRole('button', { name: 'HD Ley Arg.', exact: true });
+    const lawNy = bondFamilies.getByRole('button', { name: 'HD Ley NY', exact: true });
     const provinces = bondFamilies.getByRole('button', { name: 'Subsoberanos', exact: true });
     const companies = bondFamilies.getByRole('button', { name: 'ONs', exact: true });
     const filtersOnOneLine = () => bondFamilies.evaluate(group => {
@@ -270,8 +272,20 @@ async page => {
       const center = node => { const rect = node.getBoundingClientRect(); return rect.top + rect.height / 2; };
       return [...group.querySelectorAll('button')].every(button => Math.abs(center(button) - center(currency)) < 2);
     });
-    check(await filtersOnOneLine() && await bondFamilies.getByRole('button', { pressed: true }).count() === 3,
-      'Los tres tipos arrancan activos en la misma línea que Cotización');
+    const yieldCurves = curve.locator('.ct-bond-curve .ct-curve-fit');
+    await yieldCurves.last().waitFor();
+    check(await filtersOnOneLine() && await bondFamilies.getByRole('button', { pressed: true }).count() === 4,
+      'Los cuatro grupos arrancan activos en la misma línea que Cotización');
+    check(JSON.stringify(await yieldCurves.evaluateAll(lines => lines.map(line => line.dataset.bondSeries))) ===
+      JSON.stringify(['argentina', 'nueva-york', 'subsoberano', 'on']),
+      'El gráfico dibuja cuatro curvas independientes cuando hay observaciones suficientes');
+    check(await yieldCurves.evaluateAll(lines => lines.every(line => {
+      const x = [...line.closest('svg[role=group]').querySelectorAll(`[role=button][data-bond-series="${line.dataset.bondSeries}"] svg`)]
+        .map(marker => parseFloat(marker.getAttribute('x')));
+      const fit = line.getAttribute('points').split(' ').map(point => point.split(',').map(Number));
+      return x.length >= 2 && fit.every(point => point.every(Number.isFinite)) &&
+        Math.abs(fit[0][0] - Math.min(...x)) < 0.0001 && Math.abs(fit.at(-1)[0] - Math.max(...x)) < 0.0001;
+    })), 'Cada curva usa sólo el rango de duraciones de su propio grupo');
     await companies.press('Space');
     await page.waitForFunction(() => window.curveFixture.bondSpecies.length === 38);
     check(await bondTable.getByRole('row').count() === 40 && await companies.getAttribute('aria-pressed') === 'false',
@@ -279,10 +293,24 @@ async page => {
     await provinces.click();
     await page.waitForFunction(() => window.curveFixture.bondSpecies.length === 16);
     check(await bondTable.getByRole('row').count() === 18, 'El filtro soberano acota la tabla y la consulta al catálogo Hard Dollar');
-    await sovereigns.click();
+    await lawNy.click();
+    await page.waitForFunction(() => window.curveFixture.bondSpecies.length === 9);
+    check(await bondTable.getByRole('row').count() === 10 &&
+      await bondTable.getByRole('button', { name: 'AL30D', exact: true }).isVisible() &&
+      !await bondTable.getByRole('button', { name: 'GD30D', exact: true }).count(),
+      'Ley argentina muestra sólo sus bonos y suscribe únicamente sus especies');
+    await lawAr.click();
     check(await curve.getByText('Seleccioná al menos un tipo de bono.').isVisible() &&
       !await bondTable.count() && await curve.getByLabel('Cotización', { exact: true }).isVisible(),
       'Al desactivar todos los tipos se conserva la fila de filtros para volver a seleccionar');
+    await lawNy.click();
+    await page.waitForFunction(() => window.curveFixture.bondSpecies.length === 7);
+    await yieldCurves.first().waitFor();
+    check(await bondTable.getByRole('row').count() === 9 && await yieldCurves.count() === 1 &&
+      await yieldCurves.first().getAttribute('data-bond-series') === 'nueva-york' &&
+      await bondTable.getByRole('button', { name: 'PAY5', exact: true }).isVisible(),
+      'Ley Nueva York conserva PAY5 y muestra únicamente su curva');
+    await lawNy.click();
     await provinces.click();
     await page.waitForFunction(() => window.curveFixture.bondSpecies.length === 22);
     check(await bondTable.getByRole('row').count() === 23, 'El filtro subsoberano acota la tabla y las especies de la consulta');
@@ -292,7 +320,8 @@ async page => {
     await provinces.click();
     await page.waitForFunction(() => window.curveFixture.bondSpecies.length === 21);
     check(await bondTable.getByRole('row').count() === 22, 'El filtro ON conserva YMCJD junto a las 20 ONs del ranking');
-    await sovereigns.click();
+    await lawAr.click();
+    await lawNy.click();
     await provinces.click();
     await curve.getByRole('button', { name: /GD30D · Actual/ }).press('Enter');
     check(await bondTable.getByRole('button', { name: 'GD30D', exact: true }).getAttribute('aria-pressed') === 'true',

@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { bondCategoryLabels, type BondCategory } from "./bonds";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { bondGroups, bondSeriesLabels, type BondSeries } from "./bonds";
 import { dayAxis, logFit, type Point } from "./model";
 
 const format = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
@@ -7,7 +7,7 @@ const position = (value: number) => `${value}%`;
 
 const labelHeight = 15;
 type Box = { left: number; top: number; width: number; height: number };
-type ChartPoint = { ticker: string; label?: string; x: number; y: number; category?: BondCategory };
+type ChartPoint = { ticker: string; label?: string; x: number; y: number; bondSeries?: BondSeries };
 type ChartProps = { comparisonName?: string; selected: string; onSelect: (ticker: string) => void };
 
 function overlaps(a: Box, b: Box) {
@@ -37,6 +37,11 @@ function tickerLabels(current: ChartPoint[], historical: ChartPoint[], selected:
 }
 
 const noPoints: ChartPoint[] = [];
+const bondSeriesOrder = [...bondGroups, "sin-ley"] as const;
+function plotSeries(name: string, style: "actual" | "historical", points: ChartPoint[], bondSeries?: BondSeries) {
+  const fit = bondSeries === "sin-ley" ? [] : logFit(points.map(point => ({ ticker: point.ticker, days: point.x, tem: point.y })));
+  return { name, style, points, fit, bondSeries, key: bondSeries ?? style };
+}
 export default function CurveChart({ current, historical, ...props }: ChartProps & { current: Point[]; historical: Point[] }) {
   const points = (values: Point[]) => values.map(({ ticker, days, tem }) => ({ ticker, x: days, y: tem }));
   return <YieldChart {...props} current={points(current)} historical={points(historical)} />;
@@ -58,11 +63,13 @@ export function YieldChart({ current, historical = noPoints, comparisonName, sel
     observer.observe(element);
     return () => observer.disconnect();
   }, [hasPoints]);
-  const fit = (values: ChartPoint[]) => bonds ? [] : logFit(values.map(point => ({ ticker: point.ticker, days: point.x, tem: point.y })));
-  const data = [
-    { name: "Actual", style: "actual", points: current, fit: fit(current) },
-    ...(comparisonName ? [{ name: comparisonName, style: "historical", points: historical, fit: fit(historical) }] : []),
-  ];
+  const data = useMemo(() => bonds ? bondSeriesOrder.flatMap(series => {
+    const members = current.filter(point => point.bondSeries === series);
+    return members.length ? [plotSeries("Actual", "actual", members, series)] : [];
+  }) : [
+    plotSeries("Actual", "actual", current),
+    ...(comparisonName ? [plotSeries(comparisonName, "historical", historical)] : []),
+  ], [bonds, comparisonName, current, historical]);
   if (!hasPoints) return <p className="ct-curve-empty">{bonds ? "La curva aparecerá cuando haya TIR calculadas." : "La curva aparecerá cuando haya TEM calculadas."}</p>;
   const xs = [...current, ...historical].map(point => point.x);
   const durationEnd = bonds ? Math.max(1, Math.ceil(Math.max(...xs) * 1.12)) : 0;
@@ -91,14 +98,15 @@ export function YieldChart({ current, historical = noPoints, comparisonName, sel
             {axis.ticks.map(days => <line key={days} x1={position(x(days))} x2={position(x(days))} y1="0" y2="100%" />)}
           </g>
           <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-            {data.map(({ style, fit }) => fit.length > 0 &&
-              <polyline key={style} className={`ct-curve-fit ct-curve-${style}`}
+            {data.map(({ key, style, bondSeries, fit }) => fit.length > 0 &&
+              <polyline key={key} data-bond-series={bondSeries} className={`ct-curve-fit ct-curve-${style}`}
                 points={fit.map(point => `${x(point.days)},${y(point.tem)}`).join(" ")} vectorEffect="non-scaling-stroke" />)}
           </svg>
-          {data.map(({ name, style, points }) => <g key={style} className={`ct-curve-${style}`}>
-            {points.map(({ ticker, label: displayed = ticker, x: horizontal, y: rate, category }) => {
-              const label = `${displayed} · ${name} · ${format.format(horizontal)} ${bonds ? "años · TIR USD" : "días · TEM"} ${format.format(rate)} %`;
-              return <g className="ct-curve-point" key={ticker} role="button" aria-label={label} data-category={category}
+          {data.map(({ key, name, style, points, bondSeries }) => <g key={key} className={`ct-curve-${style}`}>
+            {points.map(({ ticker, label: displayed = ticker, x: horizontal, y: rate }) => {
+              const group = bondSeries ? ` · ${bondSeriesLabels[bondSeries].label}` : "";
+              const label = `${displayed} · ${name} · ${format.format(horizontal)} ${bonds ? "años · TIR USD" : "días · TEM"} ${format.format(rate)} %${group}`;
+              return <g className="ct-curve-point" key={ticker} role="button" aria-label={label} data-bond-series={bondSeries}
                 aria-pressed={selected === ticker} tabIndex={0}
                 onClick={() => onSelect(ticker)} onKeyDown={event => {
                   if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(ticker); }
@@ -106,8 +114,9 @@ export function YieldChart({ current, historical = noPoints, comparisonName, sel
                 <title>{label}</title>
                 <svg x={position(x(horizontal))} y={position(y(rate))} width="1" height="1" aria-hidden="true">
                   <circle className="ct-curve-hit" r={10} />
-                  {category === "on" ? <rect className="ct-curve-mark" x={-4.5} y={-4.5} width={9} height={9} />
-                    : category === "subsoberano" || style === "historical" ? <path className="ct-curve-mark" d="M0 -5 5 0 0 5 -5 0Z" />
+                  {bondSeries === "on" ? <rect className="ct-curve-mark" x={-4.5} y={-4.5} width={9} height={9} />
+                    : bondSeries === "subsoberano" || style === "historical" ? <path className="ct-curve-mark" d="M0 -5 5 0 0 5 -5 0Z" />
+                    : bondSeries === "nueva-york" ? <path className="ct-curve-mark" d="M0 -6 5 4 -5 4Z" />
                     : <circle className="ct-curve-mark" r={4.5} />}
                 </svg>
               </g>;
@@ -125,13 +134,12 @@ export function YieldChart({ current, historical = noPoints, comparisonName, sel
       <div className="ct-curve-x-title">{bonds ? "Duración en años (Macaulay)" : "Días corridos desde liquidación T+1"}</div>
     </div>
     <figcaption>
-      {bonds ? <>
-        <span className="ct-curve-key ct-curve-actual">● {bondCategoryLabels.soberano}</span>
-        <span className="ct-curve-key" data-category="on">■ {bondCategoryLabels.on}</span>
-        <span className="ct-curve-key" data-category="subsoberano">◆ {bondCategoryLabels.subsoberano}</span>
-      </> : <span className="ct-curve-key ct-curve-actual">● Actual</span>}
+      {bonds ? data.map(({ bondSeries }) => bondSeries && <span key={bondSeries} className="ct-curve-key ct-curve-actual" data-bond-series={bondSeries}>
+        {bondSeriesLabels[bondSeries].mark} {bondSeriesLabels[bondSeries].label}
+      </span>) : <span className="ct-curve-key ct-curve-actual">● Actual</span>}
       {comparisonName && <span className="ct-curve-key ct-curve-historical">◆ {comparisonName}</span>}
       {!bonds && <span>Líneas · ajuste logarítmico</span>}
+      {bonds && data.some(series => series.fit.length > 0) && <span>Líneas · ajuste logarítmico por grupo</span>}
     </figcaption>
   </figure>;
 }

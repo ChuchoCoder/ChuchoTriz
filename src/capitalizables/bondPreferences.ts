@@ -65,7 +65,9 @@ function readBond(value: unknown, id: string): Bond | undefined {
     return typeof ticker === "string" && isTicker(ticker) ? [[market, ticker] as const] : [];
   }));
   if (!Object.keys(species).length || bondMarkets.some(market => item.species?.[market] && !species[market])) return;
-  return { id, issuer: item.issuer, category: item.category!, species, flows: item.flows, source: item.source || undefined };
+  const law = item.law === "argentina" || item.law === "nueva-york" || item.law === null ? item.law : defaults.get(id)?.law;
+  return { id, issuer: item.issuer, category: item.category!, ...(item.category === "soberano" && law !== undefined ? { law } : {}),
+    species, flows: item.flows, source: item.source || undefined };
 }
 
 function readMep(value: unknown): MepPair | undefined {
@@ -136,7 +138,7 @@ function checkSpecies(item: Bond, { items, excluded }: Preferences) {
 }
 
 function sameBond(a: Bond, b: Bond) {
-  return a.issuer === b.issuer && a.category === b.category && a.source === b.source &&
+  return a.issuer === b.issuer && a.category === b.category && a.law === b.law && a.source === b.source &&
     bondMarkets.every(market => a.species[market] === b.species[market]) && a.flows.length === b.flows.length &&
     a.flows.every((flow, index) => flow.date === b.flows[index].date && flow.interest === b.flows[index].interest &&
       flow.principal === b.flows[index].principal);

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MarketReader } from "../optionsSimulator/market";
-import { bondCategoryLabels, bondCurrencies, bondMarkets, defaultMepPair, evaluateBond, evaluateMep, quoteKey,
-  type Bond, type BondCategory, type BondCurrency, type BondQuote, type BondSpecies, type MepPair } from "./bonds";
+import { bondCurrencies, bondGroups, bondMarkets, bondSeriesLabels, bondTypeLabel, defaultMepPair, evaluateBond, evaluateMep, getBondSeries, quoteKey,
+  type Bond, type BondGroup, type BondCurrency, type BondQuote, type BondSpecies, type MepPair } from "./bonds";
 import BondConfiguration from "./BondConfiguration";
 import BondMepConfiguration from "./BondMepConfiguration";
 import { useBondPreferences } from "./bondPreferences";
@@ -11,7 +11,6 @@ import { YieldChart } from "./CurveChart";
 import { positive } from "./model";
 
 const noBonds: Bond[] = [];
-const bondTypes = [["soberano", "Soberanos"], ["subsoberano", "Subsoberanos"], ["on", "ONs"]] as const;
 const numbers = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const amount = (value?: number, suffix = "") => value === undefined ? "—" : numbers.format(value) + suffix;
 const clock = new Intl.DateTimeFormat("es-AR", { timeStyle: "medium", timeZone: "America/Argentina/Buenos_Aires" });
@@ -72,12 +71,15 @@ export default function BondCurve() {
   const [returning, setReturning] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const [currency, setCurrency] = useState<BondCurrency>("USD");
-  const [categories, setCategories] = useState<BondCategory[]>(() => bondTypes.map(([category]) => category));
+  const [groups, setGroups] = useState<BondGroup[]>(() => [...bondGroups]);
   const [selected, setSelected] = useState("AL30");
   const [expanded, setExpanded] = useState(false);
   const [reference, setReference] = useState({ session: "", pair: "", value: "" });
   const [manual, setManual] = useState({ session: "", value: "" });
-  const visibleItems = useMemo(() => items.filter(bond => categories.includes(bond.category)), [categories, items]);
+  const visibleItems = useMemo(() => items.filter(bond => {
+    const series = getBondSeries(bond);
+    return series === "sin-ley" ? groups.includes("argentina") && groups.includes("nueva-york") : groups.includes(series);
+  }), [groups, items]);
   const mepPair = currency === "ARS" && visibleItems.length ? pair : undefined;
   const species = useMemo(() => {
     const wanted = new Map<string, BondSpecies>();
@@ -114,8 +116,8 @@ export default function BondCurve() {
     return { bond, ...evaluateBond(bond, currency, ticker ? snapshot?.quotes[quoteKey(ticker, currency)] : undefined, session, now, settlement, mep) };
   }), [visibleItems, currency, snapshot, session, now, settlement, mep]);
   const active = rows.find(row => row.bond.id === selected) ?? rows[0];
-  const points = rows.flatMap(row => row.duration === undefined || row.tir === undefined ? []
-    : [{ ticker: row.bond.id, label: row.ticker, x: row.duration, y: row.tir, category: row.bond.category }]);
+  const points = useMemo(() => rows.flatMap(row => row.duration === undefined || row.tir === undefined ? []
+    : [{ ticker: row.bond.id, label: row.ticker, x: row.duration, y: row.tir, bondSeries: getBondSeries(row.bond) }]), [rows]);
   const issue = !species.length ? undefined : !supported ? "Abrí Curva y tabla dentro de Matriz para ver cotizaciones."
     : !snapshot ? "Esperando cotizaciones de Matriz…" : snapshot.issue;
   const tirLabel = currency === "ARS" ? "TIR USD estimada" : "TIR USD";
@@ -125,8 +127,8 @@ export default function BondCurve() {
     setExpanded(false);
   }
 
-  function toggleCategory(category: BondCategory) {
-    setCategories(current => current.includes(category) ? current.filter(type => type !== category) : [...current, category]);
+  function toggleGroup(group: BondGroup) {
+    setGroups(current => current.includes(group) ? current.filter(type => type !== group) : [...current, group]);
     setExpanded(false);
   }
 
@@ -152,8 +154,12 @@ export default function BondCurve() {
     {!data && <p role="status">Cargando configuración de bonos…</p>}
     {data && !!items.length && <div className="ct-curve-controls ct-bond-controls">
       <div role="group" aria-label="Tipo de bono" className="ct-bond-types">
-        {bondTypes.map(([type, label]) => <button key={type} type="button" aria-pressed={categories.includes(type)}
-          onClick={() => toggleCategory(type)}>{label}</button>)}
+        {bondGroups.map(group => {
+          const { label, compact } = bondSeriesLabels[group];
+          return <button key={group} type="button" aria-label={label} aria-pressed={groups.includes(group)} onClick={() => toggleGroup(group)}>
+            <span className="ct-bond-type-label">{label}</span><span className="ct-bond-type-compact">{compact}</span>
+          </button>;
+        })}
       </div>
       <label><span className="ct-bond-currency-label">Cotización</span>
         <select aria-label="Cotización" value={currency} onChange={event => setCurrency(event.currentTarget.value as BondCurrency)}>
@@ -177,7 +183,7 @@ export default function BondCurve() {
       {active && <p className="ct-curve-muted">Rueda {formatDate(session)} · Liquida {formatDate(settlement)}{settlement && !calendarSettlement ? " (ingresada)" : ""}</p>}
     </div>}
     {data && !active && <p className="ct-curve-empty">{!items.length ? "Incluí instrumentos desde Configurar instrumentos."
-      : !categories.length ? "Seleccioná al menos un tipo de bono." : "No hay bonos de los tipos seleccionados."}</p>}
+      : !groups.length ? "Seleccioná al menos un tipo de bono." : "No hay bonos de los tipos seleccionados."}</p>}
     {active && <>
     {currency === "ARS" && mepInput && !positive(mep) && <p role="alert">Ingresá un MEP mayor que cero, sin separador de miles.</p>}
     {issue && <p role="status">{issue}</p>}
@@ -227,7 +233,7 @@ export default function BondCurve() {
             <th scope="col">Vencimiento</th><th scope="col">Estado</th></tr></thead>
           <tbody>{rows.map(row => <tr key={row.bond.id} data-selected={row.bond.id === active.bond.id} onClick={() => select(row.bond.id)}>
             <th scope="row"><button type="button" aria-pressed={row.bond.id === active.bond.id}>{row.ticker}</button></th>
-            <td>{bondCategoryLabels[row.bond.category]}</td><td>USD</td><td>{amount(row.price, ` ${bondCurrencies[currency]}`)}</td>
+            <td>{bondTypeLabel(row.bond)}</td><td>USD</td><td>{amount(row.price, ` ${bondCurrencies[currency]}`)}</td>
             <td>{amount(row.tir, " %")}</td><td>{amount(row.duration, " a")}</td>
             <td>{formatDate(row.flows[0]?.date)}</td><td>{formatDate(row.maturity)}</td><td>{issue ?? row.issue ?? "—"}</td>
           </tr>)}</tbody>

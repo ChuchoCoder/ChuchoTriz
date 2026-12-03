@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { bondCategoryLabels, bondCurrencies, bondMarkets, type Bond, type BondCategory, type CashFlow } from "./bonds";
+import { bondCategoryLabels, bondCurrencies, bondLawLabels, bondMarkets, bondTypeLabel, type Bond, type BondCategory, type BondLaw, type CashFlow } from "./bonds";
 import { readCashFlowRows, readCashFlows, removeBond, restoreBond, saveBond, type CashFlowRow } from "./bondPreferences";
 
 const ticker = (bond: Bond) => bond.species.USD ?? bond.species.ARS ?? bond.species.EXT ?? bond.id;
@@ -10,6 +10,7 @@ function BondForm({ existing, saving, onSave, onCancel }: {
 }) {
   const [issuer, setIssuer] = useState(existing?.issuer ?? "");
   const [category, setCategory] = useState<BondCategory>(existing?.category ?? "soberano");
+  const [law, setLaw] = useState<BondLaw | "">(existing?.law ?? "");
   const [species, setSpecies] = useState(existing?.species ?? {});
   const [source, setSource] = useState(existing?.source ?? "");
   const nextRow = useRef(existing?.flows.length ?? 0);
@@ -43,7 +44,8 @@ function BondForm({ existing, saving, onSave, onCancel }: {
     onSave(() => {
       const rows = payments.map(payment => payment.values);
       if (paste.trim()) rows.push(...readCashFlows(paste).map(toRow));
-      return { issuer, category, species, source: source.trim() || undefined, flows: readCashFlowRows(rows) };
+      return { issuer, category, ...(category === "soberano" ? { law: law || null } : {}),
+        species, source: source.trim() || undefined, flows: readCashFlowRows(rows) };
     });
   }
 
@@ -58,6 +60,12 @@ function BondForm({ existing, saving, onSave, onCancel }: {
               {Object.entries(bondCategoryLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select>
           </label>
+          {category === "soberano" && <label>Ley aplicable
+            <select aria-label="Ley aplicable" value={law} onChange={event => setLaw(event.currentTarget.value as BondLaw | "")}>
+              <option value="">Sin indicar</option>
+              {Object.entries(bondLawLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>}
         </div>
         <label>Enlace a la fuente de los flujos (opcional)
           <input type="url" maxLength={1000} value={source} onChange={event => setSource(event.currentTarget.value)} />
@@ -212,8 +220,8 @@ export default function BondConfiguration({ items, excluded, pairLabel, onBack, 
         <table aria-label="Bonos configurados">
           <thead><tr><th scope="col">Instrumento</th><th scope="col" className="ct-bond-catalog-type">Tipo</th><th scope="col">Acciones</th></tr></thead>
           <tbody>{items.map(bond => <tr key={bond.id}>
-            <th scope="row">{ticker(bond)}<small>{bond.issuer}</small><small className="ct-bond-catalog-compact">{bondCategoryLabels[bond.category]}</small></th>
-            <td className="ct-bond-catalog-type">{bondCategoryLabels[bond.category]}</td>
+            <th scope="row">{ticker(bond)}<small>{bond.issuer}</small><small className="ct-bond-catalog-compact">{bondTypeLabel(bond)}</small></th>
+            <td className="ct-bond-catalog-type">{bondTypeLabel(bond)}</td>
             <td><div className="ct-curve-actions">
               <button type="button" aria-label={`Editar ${ticker(bond)}`} disabled={saving || unavailable} onClick={() => openEditor(bond)}>Editar</button>
               <button type="button" className="ct-bond-delete" aria-label={`Eliminar ${ticker(bond)}`} disabled={saving || unavailable} onClick={event => {

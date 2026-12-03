@@ -18,6 +18,16 @@ it("preselecciona los cuatro bonos y el par oficial configurado por defecto", ()
   expect(readBondPreferences({ "BondCurve:mep": { ars: "AL30", usd: "AL30" } }).mep).toEqual(defaultMepPair);
 });
 
+it("recupera la ley del catálogo para un soberano guardado antes de incorporar ese campo", async () => {
+  const gd30 = bonds.find(bond => bond.id === "GD30")!;
+  const { law, ...legacy } = gd30;
+  const stored = mockStorage({ "BondCurve:instrument:GD30": { ...legacy, issuer: "Mi GD30" } });
+  const saved = readBondPreferences(stored).items.find(bond => bond.id === gd30.id)!;
+  expect(saved).toMatchObject({ law, issuer: "Mi GD30" });
+  await saveBond({ ...saved, law: null }, saved);
+  expect(readBondPreferences(stored).items.find(bond => bond.id === gd30.id)?.law).toBeNull();
+});
+
 it("conserva inclusiones, exclusiones y configuración del par al volver a leer el almacenamiento", async () => {
   const stored = mockStorage();
   const al30 = await removeBond("AL30");

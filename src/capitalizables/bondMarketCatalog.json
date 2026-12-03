@@ -1,5 +1,5 @@
 [
-  {"id":"AE38","issuer":"Argentina 2038 · Ley argentina","category":"soberano","species":{"ARS":"AE38","USD":"AE38D","EXT":"AE38C"},"isin":"ARARGE3209U2","source":"https://www.argentina.gob.ar/normativa/341172_res381-1_pdf/archivo","flows":[
+  {"id":"AE38","issuer":"Argentina 2038 · Ley argentina","category":"soberano","law":"argentina","species":{"ARS":"AE38","USD":"AE38D","EXT":"AE38C"},"isin":"ARARGE3209U2","source":"https://www.argentina.gob.ar/normativa/341172_res381-1_pdf/archivo","flows":[
     ["2027-01-09",2.5,0],
     ["2027-07-09",2.5,4.545454545],
     ["2028-01-09",2.386363636,4.545454545],
@@ -24,7 +24,7 @@
     ["2037-07-09",0.227272727,4.545454545],
     ["2038-01-09",0.113636364,4.545454545]
   ]},
-  {"id":"AL29","issuer":"Argentina 2029 · Ley argentina","category":"soberano","species":{"ARS":"AL29","USD":"AL29D","EXT":"AL29C"},"isin":"ARARGE3209Y4","source":"https://www.argentina.gob.ar/normativa/341172_res381-1_pdf/archivo","flows":[
+  {"id":"AL29","issuer":"Argentina 2029 · Ley argentina","category":"soberano","law":"argentina","species":{"ARS":"AL29","USD":"AL29D","EXT":"AL29C"},"isin":"ARARGE3209Y4","source":"https://www.argentina.gob.ar/normativa/341172_res381-1_pdf/archivo","flows":[
     ["2027-01-09",0.3,10],
     ["2027-07-09",0.25,10],
     ["2028-01-09",0.2,10],
@@ -32,7 +32,7 @@
     ["2029-01-09",0.1,10],
     ["2029-07-09",0.05,10]
   ]},
-  {"id":"AL35","issuer":"Argentina 2035 · Ley argentina","category":"soberano","species":{"ARS":"AL35","USD":"AL35D","EXT":"AL35C"},"isin":"ARARGE3209T4","source":"https://www.argentina.gob.ar/normativa/341172_res381-1_pdf/archivo","flows":[
+  {"id":"AL35","issuer":"Argentina 2035 · Ley argentina","category":"soberano","law":"argentina","species":{"ARS":"AL35","USD":"AL35D","EXT":"AL35C"},"isin":"ARARGE3209T4","source":"https://www.argentina.gob.ar/normativa/341172_res381-1_pdf/archivo","flows":[
     ["2027-01-09",2.0625,0],
     ["2027-07-09",2.0625,0],
     ["2028-01-09",2.375,0],
@@ -52,7 +52,7 @@
     ["2035-01-09",0.5,10],
     ["2035-07-09",0.25,10]
   ]},
-  {"id":"AL41","issuer":"Argentina 2041 · Ley argentina","category":"soberano","species":{"ARS":"AL41","USD":"AL41D","EXT":"AL41C"},"isin":"ARARGE3209V0","source":"https://www.argentina.gob.ar/normativa/341172_res381-1_pdf/archivo","flows":[
+  {"id":"AL41","issuer":"Argentina 2041 · Ley argentina","category":"soberano","law":"argentina","species":{"ARS":"AL41","USD":"AL41D","EXT":"AL41C"},"isin":"ARARGE3209V0","source":"https://www.argentina.gob.ar/normativa/341172_res381-1_pdf/archivo","flows":[
     ["2027-01-09",1.75,0],
     ["2027-07-09",1.75,0],
     ["2028-01-09",1.75,3.571428571],
@@ -84,7 +84,7 @@
     ["2041-01-09",0.174107143,3.571428571],
     ["2041-07-09",0.087053571,3.571428571]
   ]},
-  {"id":"AN29","issuer":"Argentina 2029 · Ley argentina","category":"soberano","species":{"ARS":"AN29","USD":"AN29D","EXT":"AN29C"},"isin":"AR0963787574","source":"https://www.argentina.gob.ar/normativa/nacional/resoluci%C3%B3n-62-2025-421284/texto","flows":[
+  {"id":"AN29","issuer":"Argentina 2029 · Ley argentina","category":"soberano","law":"argentina","species":{"ARS":"AN29","USD":"AN29D","EXT":"AN29C"},"isin":"AR0963787574","source":"https://www.argentina.gob.ar/normativa/nacional/resoluci%C3%B3n-62-2025-421284/texto","flows":[
     ["2027-05-30",3.25,0],
     ["2027-11-30",3.25,0],
     ["2028-05-30",3.25,0],
@@ -92,7 +92,7 @@
     ["2029-05-30",3.25,0],
     ["2029-11-30",3.25,100]
   ]},
-  {"id":"AO27","issuer":"Argentina 2027 · Ley argentina","category":"soberano","species":{"ARS":"AO27","USD":"AO27D","EXT":"AO27C"},"isin":"AR0676997536","source":"https://www.argentina.gob.ar/normativa/nacional/resoluci%C3%B3n-11-2026-423406/texto","flows":[
+  {"id":"AO27","issuer":"Argentina 2027 · Ley argentina","category":"soberano","law":"argentina","species":{"ARS":"AO27","USD":"AO27D","EXT":"AO27C"},"isin":"AR0676997536","source":"https://www.argentina.gob.ar/normativa/nacional/resoluci%C3%B3n-11-2026-423406/texto","flows":[
     ["2026-12-30",0.5,0],
     ["2027-01-29",0.483333333,0],
     ["2027-02-26",0.45,0],
@@ -105,7 +105,7 @@
     ["2027-09-30",0.5,0],
     ["2027-10-29",0.483333333,100]
   ]},
-  {"id":"AO28","issuer":"Argentina 2028 · Ley argentina","category":"soberano","species":{"ARS":"AO28","USD":"AO28D","EXT":"AO28C"},"isin":"AR0474258297","source":"https://www.argentina.gob.ar/normativa/nacional/norma-424419/texto","flows":[
+  {"id":"AO28","issuer":"Argentina 2028 · Ley argentina","category":"soberano","law":"argentina","species":{"ARS":"AO28","USD":"AO28D","EXT":"AO28C"},"isin":"AR0474258297","source":"https://www.argentina.gob.ar/normativa/nacional/norma-424419/texto","flows":[
     ["2026-12-30",0.5,0],
     ["2027-01-29",0.483333333,0],
     ["2027-02-26",0.45,0],
@@ -130,7 +130,7 @@
     ["2028-09-29",0.483333333,0],
     ["2028-10-31",0.533333333,100]
   ]},
-  {"id":"AO29","issuer":"Argentina 2029 · Ley argentina","category":"soberano","species":{"ARS":"AO29","USD":"AO29D","EXT":"AO29C"},"isin":"AR0550263393","source":"https://www.argentina.gob.ar/normativa/nacional/norma-427741/texto","flows":[
+  {"id":"AO29","issuer":"Argentina 2029 · Ley argentina","category":"soberano","law":"argentina","species":{"ARS":"AO29","USD":"AO29D","EXT":"AO29C"},"isin":"AR0550263393","source":"https://www.argentina.gob.ar/normativa/nacional/norma-427741/texto","flows":[
     ["2026-12-30",0.5,0],
     ["2027-01-29",0.483333333,0],
     ["2027-02-26",0.45,0],
@@ -167,7 +167,7 @@
     ["2029-09-28",0.466666667,0],
     ["2029-10-31",0.55,100]
   ]},
-  {"id":"GD29","issuer":"Argentina 2029 · Ley Nueva York","category":"soberano","species":{"ARS":"GD29","USD":"GD29D","EXT":"GD29C"},"isin":"US040114HX11","source":"https://www.sec.gov/Archives/edgar/data/914021/000119312520221606/d68512d424b5.htm","flows":[
+  {"id":"GD29","issuer":"Argentina 2029 · Ley Nueva York","category":"soberano","law":"nueva-york","species":{"ARS":"GD29","USD":"GD29D","EXT":"GD29C"},"isin":"US040114HX11","source":"https://www.sec.gov/Archives/edgar/data/914021/000119312520221606/d68512d424b5.htm","flows":[
     ["2027-01-09",0.3,10],
     ["2027-07-09",0.25,10],
     ["2028-01-09",0.2,10],
@@ -175,7 +175,7 @@
     ["2029-01-09",0.1,10],
     ["2029-07-09",0.05,10]
   ]},
-  {"id":"GD35","issuer":"Argentina 2035 · Ley Nueva York","category":"soberano","species":{"ARS":"GD35","USD":"GD35D","EXT":"GD35C"},"isin":"US040114HT09","source":"https://www.sec.gov/Archives/edgar/data/914021/000119312520221606/d68512d424b5.htm","flows":[
+  {"id":"GD35","issuer":"Argentina 2035 · Ley Nueva York","category":"soberano","law":"nueva-york","species":{"ARS":"GD35","USD":"GD35D","EXT":"GD35C"},"isin":"US040114HT09","source":"https://www.sec.gov/Archives/edgar/data/914021/000119312520221606/d68512d424b5.htm","flows":[
     ["2027-01-09",2.0625,0],
     ["2027-07-09",2.0625,0],
     ["2028-01-09",2.375,0],
@@ -195,7 +195,7 @@
     ["2035-01-09",0.5,10],
     ["2035-07-09",0.25,10]
   ]},
-  {"id":"GD38","issuer":"Argentina 2038 · Ley Nueva York","category":"soberano","species":{"ARS":"GD38","USD":"GD38D","EXT":"GD38C"},"isin":"US040114HU71","source":"https://www.sec.gov/Archives/edgar/data/914021/000119312520221606/d68512d424b5.htm","flows":[
+  {"id":"GD38","issuer":"Argentina 2038 · Ley Nueva York","category":"soberano","law":"nueva-york","species":{"ARS":"GD38","USD":"GD38D","EXT":"GD38C"},"isin":"US040114HU71","source":"https://www.sec.gov/Archives/edgar/data/914021/000119312520221606/d68512d424b5.htm","flows":[
     ["2027-01-09",2.5,0],
     ["2027-07-09",2.5,4.545454545],
     ["2028-01-09",2.386363636,4.545454545],
@@ -220,7 +220,7 @@
     ["2037-07-09",0.227272727,4.545454545],
     ["2038-01-09",0.113636364,4.545454545]
   ]},
-  {"id":"GD41","issuer":"Argentina 2041 · Ley Nueva York","category":"soberano","species":{"ARS":"GD41","USD":"GD41D","EXT":"GD41C"},"isin":"US040114HV54","source":"https://www.sec.gov/Archives/edgar/data/914021/000119312520221606/d68512d424b5.htm","flows":[
+  {"id":"GD41","issuer":"Argentina 2041 · Ley Nueva York","category":"soberano","law":"nueva-york","species":{"ARS":"GD41","USD":"GD41D","EXT":"GD41C"},"isin":"US040114HV54","source":"https://www.sec.gov/Archives/edgar/data/914021/000119312520221606/d68512d424b5.htm","flows":[
     ["2027-01-09",1.75,0],
     ["2027-07-09",1.75,0],
     ["2028-01-09",1.75,3.571428571],
@@ -252,7 +252,7 @@
     ["2041-01-09",0.174107143,3.571428571],
     ["2041-07-09",0.087053571,3.571428571]
   ]},
-  {"id":"GD46","issuer":"Argentina 2046 · Ley Nueva York","category":"soberano","species":{"ARS":"GD46","USD":"GD46D","EXT":"GD46C"},"isin":"US040114HW38","source":"https://www.sec.gov/Archives/edgar/data/914021/000119312520221606/d68512d424b5.htm","flows":[
+  {"id":"GD46","issuer":"Argentina 2046 · Ley Nueva York","category":"soberano","law":"nueva-york","species":{"ARS":"GD46","USD":"GD46D","EXT":"GD46C"},"isin":"US040114HW38","source":"https://www.sec.gov/Archives/edgar/data/914021/000119312520221606/d68512d424b5.htm","flows":[
     ["2027-01-09",1.875,2.272727273],
     ["2027-07-09",1.828125,2.272727273],
     ["2028-01-09",1.889204545,2.272727273],
@@ -294,7 +294,7 @@
     ["2046-01-09",0.113636364,2.272727273],
     ["2046-07-09",0.056818182,2.272727273]
   ]},
-  {"id":"PAY0","issuer":"Argentina 2038 · Par USD","category":"soberano","species":{"ARS":"PAY0","USD":"PAY0D","EXT":"PAY0C"},"isin":"XS0501195647","source":"https://www.sec.gov/Archives/edgar/data/914021/000090342310000538/roa-posam3exc7_0900.htm","flows":[
+  {"id":"PAY0","issuer":"Argentina 2038 · Par USD","category":"soberano","law":"nueva-york","species":{"ARS":"PAY0","USD":"PAY0D","EXT":"PAY0C"},"isin":"XS0501195647","source":"https://www.sec.gov/Archives/edgar/data/914021/000090342310000538/roa-posam3exc7_0900.htm","flows":[
     ["2027-03-31",1.875,0],
     ["2027-09-30",1.875,0],
     ["2028-03-31",1.875,0],
@@ -321,7 +321,7 @@
     ["2038-09-30",0.2625,5],
     ["2038-12-31",0.065625,5]
   ]},
-  {"id":"PAY5","issuer":"Argentina 2038 · Par USD","category":"soberano","species":{"ARS":"PAY5"},"isin":"XS0501195720","source":"https://www.sec.gov/Archives/edgar/data/914021/000090342310000538/roa-posam3exc7_0900.htm","flows":[
+  {"id":"PAY5","issuer":"Argentina 2038 · Par USD","category":"soberano","law":"nueva-york","species":{"ARS":"PAY5"},"isin":"XS0501195720","source":"https://www.sec.gov/Archives/edgar/data/914021/000090342310000538/roa-posam3exc7_0900.htm","flows":[
     ["2027-03-31",1.875,0],
     ["2027-09-30",1.875,0],
     ["2028-03-31",1.875,0],
