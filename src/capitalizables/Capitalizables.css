@@ -152,7 +152,12 @@
 .ct-bond-curve .ct-bond-method { margin-top: 5px; }
 .ct-bond-curve .ct-bond-controls { column-gap: 9px; }
 .ct-bond-curve .ct-bond-controls > .ct-bond-types { gap: 4px; }
+.ct-bond-controls label > .ct-bond-currency-label { color: inherit; font: inherit; }
 .ct-curve .ct-bond-types button[aria-pressed="true"] { border-color: var(--curve-current); }
+@container (max-width: 400px) {
+  .ct-bond-controls .ct-bond-currency-label { display: none; }
+  .ct-bond-types button { padding-inline: 5px; }
+}
 .ct-bond-config[hidden] { display: none; }
 .ct-bond-page-title { display: grid; gap: 4px; justify-items: start; }
 .ct-curve button.ct-bond-primary { background: var(--curve-selected); border-color: var(--curve-current); font-weight: 700; }

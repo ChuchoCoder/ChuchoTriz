@@ -155,7 +155,7 @@ export default function BondCurve() {
         {bondTypes.map(([type, label]) => <button key={type} type="button" aria-pressed={categories.includes(type)}
           onClick={() => toggleCategory(type)}>{label}</button>)}
       </div>
-      <label>Cotización
+      <label><span className="ct-bond-currency-label">Cotización</span>
         <select aria-label="Cotización" value={currency} onChange={event => setCurrency(event.currentTarget.value as BondCurrency)}>
           {bondMarkets.map(market => <option value={market} key={market}>{bondCurrencies[market]}</option>)}
         </select>
