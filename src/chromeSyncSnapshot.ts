@@ -22,6 +22,19 @@ function itemBytes(key: string, value: unknown) {
   return encoder.encode(key + JSON.stringify(value)).length;
 }
 
+function splitSnapshot(raw: string) {
+  const parts: string[] = [];
+  for (let from = 0; from < raw.length;) {
+    let end = Math.min(from + 6000, raw.length);
+    while (itemBytes("", raw.slice(from, end)) > 7600) end = from + Math.floor((end - from) * .75);
+    const last = raw.charCodeAt(end - 1);
+    if (end < raw.length && last >= 0xd800 && last <= 0xdbff) end--;
+    parts.push(raw.slice(from, end));
+    from = end;
+  }
+  return parts;
+}
+
 function snapshotIndex(value: unknown): Index {
   const index = value as Partial<Index> | null;
   if (typeof index?.generation !== "string" || !/^[0-9a-f-]{36}$/.test(index.generation) ||
@@ -37,27 +50,37 @@ function partsFor(values: Record<string, unknown>, prefix: string, index: Index)
   return Array.from({ length: index.count }, (_, i) => values[prefix + index.generation + ":" + i]);
 }
 
+function indexesFor(values: Record<string, unknown>, prefix: string): Index[] {
+  const indexPrefix = prefix + "index:";
+  return Object.entries(values).flatMap(([key, value]) => {
+    if (!key.startsWith(indexPrefix) || value === "") return [];
+    const index = snapshotIndex(value);
+    if (key !== indexPrefix + index.generation) throw Error("La copia de Chrome Sync tiene un formato inválido.");
+    return [index];
+  }).sort((a, b) => b.savedAt - a.savedAt || b.generation.localeCompare(a.generation));
+}
+
 export async function writeSyncSnapshot(name: string, value: unknown) {
   const sync = area(), prefix = namespace(name);
   const write = async () => {
     const raw = JSON.stringify(value);
-    // 1,200 code points fit within the per-item quota even with JSON escaping.
-    const parts = raw.match(/[\s\S]{1,1200}/gu) ?? [];
+    const parts = splitSnapshot(raw);
     if (!parts.length || parts.length > maxParts) throw Error("La configuración supera el espacio de Chrome Sync.");
-    const current = await sync.get(null), indexKey = prefix + "index";
+    const current = await sync.get(null);
     const digest = await checksum(raw);
     // Only retire a generation that was actually published. Chrome can deliver
     // parts of another device's new generation before delivering its index.
-    const previous = current[indexKey] === undefined ? undefined : snapshotIndex(current[indexKey]);
-    if (previous?.digest === digest && partsFor(current, prefix, previous).join("") === raw) return;
+    const published = indexesFor(current, prefix), previous = published[0];
+    if (published.length === 1 && previous.digest === digest && partsFor(current, prefix, previous).join("") === raw) return;
     const generation = crypto.randomUUID();
     const update: Record<string, unknown> = {
-      [indexKey]: { generation, count: parts.length, digest, savedAt: Math.max(Date.now(), (previous?.savedAt ?? 0) + 1) },
+      [prefix + "index:" + generation]: { generation, count: parts.length, digest, savedAt: Math.max(Date.now(), (previous?.savedAt ?? 0) + 1) },
     };
     parts.forEach((part, index) => { update[prefix + generation + ":" + index] = part; });
-    const obsolete = Object.keys(current).filter(key => key !== indexKey &&
-      (previous !== undefined && key.startsWith(prefix + previous.generation + ":") ||
-        key.startsWith(prefix) && current[key] === ""));
+    const retired = new Set(published.flatMap(({ generation, count }) => [
+      prefix + "index:" + generation, ...Array.from({ length: count }, (_, i) => prefix + generation + ":" + i),
+    ]));
+    const obsolete = Object.keys(current).filter(key => retired.has(key) || key.startsWith(prefix) && current[key] === "");
     for (const key of obsolete) update[key] = "";
     const projected = Object.entries({ ...current, ...update });
     if (projected.length > 512 || projected.reduce((total, [key, entry]) => total + itemBytes(key, entry), 0) > 102400) {
@@ -74,8 +97,8 @@ export async function writeSyncSnapshot(name: string, value: unknown) {
 export async function readSyncSnapshot(name: string): Promise<unknown> {
   const prefix = namespace(name);
   const values = await area().get(null);
-  if (values[prefix + "index"] === undefined) throw Error("Todavía no hay una copia para recuperar.");
-  const index = snapshotIndex(values[prefix + "index"]);
+  const index = indexesFor(values, prefix)[0];
+  if (!index) throw Error("Todavía no hay una copia para recuperar.");
   const parts = partsFor(values, prefix, index);
   if (parts.some(part => typeof part !== "string") || await checksum(parts.join("")) !== index.digest) {
     throw Error("Chrome Sync todavía no entregó una copia completa. Volvé a intentar.");
@@ -84,13 +107,11 @@ export async function readSyncSnapshot(name: string): Promise<unknown> {
 }
 
 export async function latestSyncSnapshot(names: string[]): Promise<string | undefined> {
-  const keys = names.map(name => namespace(name) + "index");
-  const values = await area().get(keys);
+  const values = await area().get(null);
   let best: { name: string; savedAt: number } | undefined;
-  for (const [i, key] of keys.entries()) {
-    if (values[key] === undefined) continue;
-    const savedAt = snapshotIndex(values[key]).savedAt;
-    if (!best || best.savedAt < savedAt) best = { name: names[i], savedAt };
+  for (const name of names) {
+    const newest = indexesFor(values, namespace(name))[0];
+    if (newest && (!best || best.savedAt < newest.savedAt)) best = { name, savedAt: newest.savedAt };
   }
   return best?.name;
 }

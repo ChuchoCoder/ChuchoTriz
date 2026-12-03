@@ -59,7 +59,7 @@ it("reconciles an unseen Autocomplete key written from another origin before rep
 
 it("rejects incomplete, corrupted and oversized copies before changing the destination", async () => {
   await writeSyncSnapshot("preferences", {
-    InstrumentPresets: Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`T${i}`, [{ cantidad: 27, mostrar: 0 }]])),
+    InstrumentPresets: Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`T${i}`, [{ cantidad: 27, mostrar: 0 }]])),
   });
   expect(Object.keys(sync.values).length).toBeGreaterThan(2);
   const part = Object.keys(sync.values).find(key => key.endsWith(":0"))!;
@@ -83,15 +83,27 @@ it("preserves a preset book made by the existing parser including long custom sy
 });
 
 it("keeps independent payloads from concurrent publishers and verifies the winning index", async () => {
-  await writeSyncSnapshot("preferences", { content: "A".repeat(1300) + "B".repeat(1300) });
-  const first = sync, second = storage(first.values);
-  await writeSyncSnapshot("preferences", { content: "C".repeat(1300) + "B".repeat(1300) });
-  vi.stubGlobal("chrome", { storage: { local, sync: second } });
-  const secondPayload = { content: "A".repeat(1300) + "D".repeat(1300) + "🐶" };
-  await writeSyncSnapshot("preferences", secondPayload);
-  const delivered = storage({ ...first.values, ...second.values });
-  vi.stubGlobal("chrome", { storage: { local, sync: delivered } });
-  expect(await readSyncSnapshot("preferences")).toEqual(secondPayload);
+  const now = vi.spyOn(Date, "now");
+  try {
+    now.mockReturnValue(100);
+    await writeSyncSnapshot("preferences", { content: "A".repeat(7000) + "B".repeat(7000) });
+    const first = sync, second = storage(first.values);
+    now.mockReturnValue(110);
+    await writeSyncSnapshot("preferences", { content: "C".repeat(7000) + "B".repeat(7000) });
+    vi.stubGlobal("chrome", { storage: { local, sync: second } });
+    const secondPayload = { content: "A".repeat(7000) + "D".repeat(7000) + "🐶" };
+    now.mockReturnValue(120);
+    await writeSyncSnapshot("preferences", secondPayload);
+    const delivered = storage({ ...first.values, ...second.values });
+    vi.stubGlobal("chrome", { storage: { local, sync: delivered } });
+    expect(await readSyncSnapshot("preferences")).toEqual(secondPayload);
+    expect(Object.keys(delivered.values).filter(key => key.includes(":index:"))).toHaveLength(2);
+    await writeSyncSnapshot("preferences", secondPayload);
+    expect(Object.keys(delivered.values).filter(key => key.includes(":index:"))).toHaveLength(1);
+    expect(await readSyncSnapshot("preferences")).toEqual(secondPayload);
+  } finally {
+    now.mockRestore();
+  }
 });
 
 it("retains both initial Monitor seeds when two replicas publish independently", async () => {
