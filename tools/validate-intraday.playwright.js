@@ -480,11 +480,14 @@ async (page, screenshots) => {
       window.ratiosFixture.bookTicks(levels);
     }), books);
   };
-  const normalBooks = [['BMA-2', 11998, 12000, 100], ['GGAL-2', 10998, 11000, 100], ['ALUA-2', 775, 776, 100]];
+  const normalBooks = [['BMA-2', 11950, 12000, 100], ['GGAL-2', 10998, 11000, 100], ['ALUA-2', 775, 776, 100]];
   const jump = [['BMA-2', 11880, 11900, 3000]];
   for (let i = 0; i < 12; i++) await frame(i * 10, normalBooks);
   await page.getByText(/^Calibrados 2\//).waitFor();
-  await frame(111, [...jump, ...normalBooks]);
+  await frame(111, [['BMA-2', 11970, 11980, 100]]);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert(!await notice.count() && !await marker.count(), 'A tighter spread with a steady midpoint and ordinary size leaves no alert');
+  await frame(112, [...jump, ...normalBooks]);
   await notice.getByText('2 avisos pendientes', { exact: true }).waitFor();
   assert(await marker.isVisible() && (await marker.getAttribute('title')).includes('Tamaño destacado'),
     'A transient book change leaves a marker with the observed size after the price recovers');
@@ -494,9 +497,12 @@ async (page, screenshots) => {
   const openNotice = notice.getByRole('button', { name: 'Ver intradiario', exact: true });
   for (const name of [first, pairs.find(pair => pair !== first)]) {
     await notice.getByText(name, { exact: true }).waitFor();
+    const detail = await notice.getByRole('status').locator('small').first().textContent();
     await openNotice.press('Enter');
     const dialog = page.getByRole('dialog', { name, exact: true });
     await dialog.getByRole('img').waitFor();
+    assert(detail.includes('Puntas') && await dialog.getByText(detail, { exact: false }).isVisible() &&
+      await dialog.getByText(/El gráfico agrupa precios operados en intervalos de 5 min/).isVisible(), 'The chart preserves the alert details and identifies the five-minute trade series');
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     await page.waitForFunction(() => document.activeElement?.matches('.ro-alert-toast button[aria-haspopup="dialog"]'));
@@ -511,6 +517,7 @@ async (page, screenshots) => {
   assert(!await notice.count() && await marker.isVisible(), 'Icon-only mode keeps detecting jumps and does not show an emergent notice');
   await marker.click();
   await monitorRatioDialog.getByRole('img').waitFor();
+  assert(await monitorRatioDialog.getByText(/Puntas.*350\.000/).isVisible(), 'The icon-only chart shows the actual alert quotes and size');
   await page.keyboard.press('Escape');
   await monitorRatioDialog.waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.activeElement?.matches('.ro-alert-marker[aria-label="Ver alerta de BMA/GGAL"]'));
