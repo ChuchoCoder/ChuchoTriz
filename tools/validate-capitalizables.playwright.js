@@ -261,17 +261,39 @@ async page => {
     const bondTable = curve.getByRole('region', { name: 'Tabla comparativa de bonos' });
     await bondDetail.getByText('60,00 USD MEP', { exact: true }).waitFor();
     check(await bondTable.getByRole('row').count() === 61, 'El catálogo de Bonos USD carga los 60 títulos con sus especies');
-    const bondFamilies = curve.getByLabel('Tipo de bono', { exact: true });
-    await bondFamilies.selectOption('soberano');
+    const bondFamilies = curve.getByRole('group', { name: 'Tipo de bono', exact: true });
+    const sovereigns = bondFamilies.getByRole('button', { name: 'Soberanos', exact: true });
+    const provinces = bondFamilies.getByRole('button', { name: 'Subsoberanos', exact: true });
+    const companies = bondFamilies.getByRole('button', { name: 'ONs', exact: true });
+    const filtersOnOneLine = () => bondFamilies.evaluate(group => {
+      const currency = group.parentElement.querySelector('select[aria-label="Cotización"]');
+      const center = node => { const rect = node.getBoundingClientRect(); return rect.top + rect.height / 2; };
+      return [...group.querySelectorAll('button')].every(button => Math.abs(center(button) - center(currency)) < 2);
+    });
+    check(await filtersOnOneLine() && await bondFamilies.getByRole('button', { pressed: true }).count() === 3,
+      'Los tres tipos arrancan activos en la misma línea que Cotización');
+    await companies.press('Space');
+    await page.waitForFunction(() => window.curveFixture.bondSpecies.length === 38);
+    check(await bondTable.getByRole('row').count() === 40 && await companies.getAttribute('aria-pressed') === 'false',
+      'Desactivar ONs por teclado conserva soberanos y subsoberanos en la tabla y en la consulta');
+    await provinces.click();
     await page.waitForFunction(() => window.curveFixture.bondSpecies.length === 16);
     check(await bondTable.getByRole('row').count() === 18, 'El filtro soberano acota la tabla y la consulta al catálogo Hard Dollar');
-    await bondFamilies.selectOption('subsoberano');
+    await sovereigns.click();
+    check(await curve.getByText('Seleccioná al menos un tipo de bono.').isVisible() &&
+      !await bondTable.count() && await curve.getByLabel('Cotización', { exact: true }).isVisible(),
+      'Al desactivar todos los tipos se conserva la fila de filtros para volver a seleccionar');
+    await provinces.click();
     await page.waitForFunction(() => window.curveFixture.bondSpecies.length === 22);
     check(await bondTable.getByRole('row').count() === 23, 'El filtro subsoberano acota la tabla y las especies de la consulta');
-    await bondFamilies.selectOption('on');
+    await companies.click();
+    await page.waitForFunction(() => window.curveFixture.bondSpecies.length === 43);
+    check(await bondTable.getByRole('row').count() === 44, 'Subsoberanos y ONs se combinan en la tabla y en la consulta');
+    await provinces.click();
     await page.waitForFunction(() => window.curveFixture.bondSpecies.length === 21);
     check(await bondTable.getByRole('row').count() === 22, 'El filtro ON conserva YMCJD junto a las 20 ONs del ranking');
-    await bondFamilies.selectOption('all');
+    await sovereigns.click();
+    await provinces.click();
     await curve.getByRole('button', { name: /GD30D · Actual/ }).press('Enter');
     check(await bondTable.getByRole('button', { name: 'GD30D', exact: true }).getAttribute('aria-pressed') === 'true',
       'Punto, tabla y detalle comparten la selección');
@@ -308,6 +330,7 @@ async page => {
     await page.waitForFunction(() => document.querySelector('.ct-bond-curve').getBoundingClientRect().width < 400);
     const narrow = await bondLayout();
     check(narrow.stacked && narrow.below && narrow.fits, 'Curva, detalle y tabla en orden vertical a 390 px');
+    check(await filtersOnOneLine(), 'Tipos de bono y Cotización comparten la línea a 390 px');
     await page.setViewportSize(viewport);
     const referenceButton = curve.getByRole('button', { name: /^Referencia MEP/ });
     await referenceButton.click();

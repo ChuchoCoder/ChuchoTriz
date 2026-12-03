@@ -45,6 +45,13 @@ it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s"
       return counts;
     }, {})).toEqual({ "Soberano Hard Dollar": 17, "Subsoberano": 22, "ON": 21 });
     expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(4);
+    const types = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="Tipo de bono"] button')];
+    await act(async () => types.forEach(button => button.click()));
+    const withoutTypes = call.mock.calls.length;
+    await act(async () => vi.advanceTimersByTimeAsync(6000));
+    expect(call).toHaveBeenCalledTimes(withoutTypes);
+    expect(container.querySelectorAll(".ct-bond-comparison tbody tr")).toHaveLength(0);
+    await act(async () => types.forEach(button => button.click()));
     const gd30 = get<SVGGElement>('[aria-label^="GD30D · Actual"]');
     await act(async () => gd30.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     expect(get(".ct-bond-comparison tr[data-selected=true] button").textContent).toBe("GD30D");

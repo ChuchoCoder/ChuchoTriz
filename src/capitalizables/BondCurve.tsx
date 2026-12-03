@@ -11,6 +11,7 @@ import { YieldChart } from "./CurveChart";
 import { positive } from "./model";
 
 const noBonds: Bond[] = [];
+const bondTypes = [["soberano", "Soberanos"], ["subsoberano", "Subsoberanos"], ["on", "ONs"]] as const;
 const numbers = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const amount = (value?: number, suffix = "") => value === undefined ? "—" : numbers.format(value) + suffix;
 const clock = new Intl.DateTimeFormat("es-AR", { timeStyle: "medium", timeZone: "America/Argentina/Buenos_Aires" });
@@ -71,12 +72,12 @@ export default function BondCurve() {
   const [returning, setReturning] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const [currency, setCurrency] = useState<BondCurrency>("USD");
-  const [category, setCategory] = useState<BondCategory | "all">("all");
+  const [categories, setCategories] = useState<BondCategory[]>(() => bondTypes.map(([category]) => category));
   const [selected, setSelected] = useState("AL30");
   const [expanded, setExpanded] = useState(false);
   const [reference, setReference] = useState({ session: "", pair: "", value: "" });
   const [manual, setManual] = useState({ session: "", value: "" });
-  const visibleItems = useMemo(() => category === "all" ? items : items.filter(bond => bond.category === category), [category, items]);
+  const visibleItems = useMemo(() => items.filter(bond => categories.includes(bond.category)), [categories, items]);
   const mepPair = currency === "ARS" && visibleItems.length ? pair : undefined;
   const species = useMemo(() => {
     const wanted = new Map<string, BondSpecies>();
@@ -124,6 +125,11 @@ export default function BondCurve() {
     setExpanded(false);
   }
 
+  function toggleCategory(category: BondCategory) {
+    setCategories(current => current.includes(category) ? current.filter(type => type !== category) : [...current, category]);
+    setExpanded(false);
+  }
+
   if ((configuring || configuringMep) && data) return <>
     {configuring && <BondConfiguration items={items} excluded={data.excluded} pairLabel={pairName}
       hidden={configuringMep} unavailable={!!storageIssue} onMep={() => setConfiguringMep(true)}
@@ -144,26 +150,17 @@ export default function BondCurve() {
     </div>
     {storageIssue && <p role="alert">{storageIssue}</p>}
     {!data && <p role="status">Cargando configuración de bonos…</p>}
-    {data && !!items.length && <div className="ct-curve-controls">
-      <label>Tipo de bono
-        <select aria-label="Tipo de bono" value={category} onChange={event => {
-          setCategory(event.currentTarget.value as BondCategory | "all");
-          setExpanded(false);
-        }}>
-          <option value="all">Todos</option>
-          {Object.entries(bondCategoryLabels).map(([type, label]) => <option key={type} value={type}>{label}</option>)}
-        </select>
-      </label>
-    </div>}
-    {data && !active && <p className="ct-curve-empty">{items.length ? "No hay bonos de este tipo en la curva." : "Incluí instrumentos desde Configurar instrumentos."}</p>}
-    {active && <>
-    <div className="ct-curve-controls">
+    {data && !!items.length && <div className="ct-curve-controls ct-bond-controls">
+      <div role="group" aria-label="Tipo de bono" className="ct-bond-types">
+        {bondTypes.map(([type, label]) => <button key={type} type="button" aria-pressed={categories.includes(type)}
+          onClick={() => toggleCategory(type)}>{label}</button>)}
+      </div>
       <label>Cotización
         <select aria-label="Cotización" value={currency} onChange={event => setCurrency(event.currentTarget.value as BondCurrency)}>
           {bondMarkets.map(market => <option value={market} key={market}>{bondCurrencies[market]}</option>)}
         </select>
       </label>
-      {currency === "ARS" && <>
+      {active && currency === "ARS" && <>
         <label>MEP manual de la rueda (ARS/USD)
           <input type="text" inputMode="decimal" size={9} value={mepInput} placeholder={automatic ? numbers.format(automatic.rate) : undefined}
             onChange={event => setReference({ session, pair: pairName, value: event.currentTarget.value })} />
@@ -174,11 +171,14 @@ export default function BondCurve() {
             : `MEP ${pairName} · ${snapshot?.referenceIssue ?? "Esperando precios de ambas patas de la rueda"}`}
         </p>
       </>}
-      {!calendarSettlement && <label>Liquidación 24 h según Matriz
+      {active && !calendarSettlement && <label>Liquidación 24 h según Matriz
         <input type="date" min={nextDay} value={enteredDate} onChange={event => setManual({ session, value: event.currentTarget.value })} />
       </label>}
-      <p className="ct-curve-muted">Rueda {formatDate(session)} · Liquida {formatDate(settlement)}{settlement && !calendarSettlement ? " (ingresada)" : ""}</p>
-    </div>
+      {active && <p className="ct-curve-muted">Rueda {formatDate(session)} · Liquida {formatDate(settlement)}{settlement && !calendarSettlement ? " (ingresada)" : ""}</p>}
+    </div>}
+    {data && !active && <p className="ct-curve-empty">{!items.length ? "Incluí instrumentos desde Configurar instrumentos."
+      : !categories.length ? "Seleccioná al menos un tipo de bono." : "No hay bonos de los tipos seleccionados."}</p>}
+    {active && <>
     {currency === "ARS" && mepInput && !positive(mep) && <p role="alert">Ingresá un MEP mayor que cero, sin separador de miles.</p>}
     {issue && <p role="status">{issue}</p>}
     {!settlement && <p role="status">El calendario BYMA disponible no confirma la liquidación de esta rueda. Ingresá la fecha informada por Matriz para calcular la TIR.</p>}

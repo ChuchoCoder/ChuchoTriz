@@ -150,6 +150,9 @@
 .ct-bond-comparison { margin-top: 8px; }
 .ct-bond-comparison th:last-child, .ct-bond-comparison td:last-child { text-align: left; }
 .ct-bond-curve .ct-bond-method { margin-top: 5px; }
+.ct-bond-curve .ct-bond-controls { column-gap: 9px; }
+.ct-bond-curve .ct-bond-controls > .ct-bond-types { gap: 4px; }
+.ct-curve .ct-bond-types button[aria-pressed="true"] { border-color: var(--curve-current); }
 .ct-bond-config[hidden] { display: none; }
 .ct-bond-page-title { display: grid; gap: 4px; justify-items: start; }
 .ct-curve button.ct-bond-primary { background: var(--curve-selected); border-color: var(--curve-current); font-weight: 700; }

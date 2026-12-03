@@ -62,7 +62,8 @@ selección por teclado desde el gráfico, el cambio de especie preservando el
 flujo USD, la conversión manual y una fila sin cotización. El fixture deja
 los bonos sin sondeo hasta abrir su vista. En Matriz, comparar las especies
 de los instrumentos de referencia, moneda, plazo, unidad y hora de último negocio.
-**Tipo de bono** limita la tabla, la curva y las especies consultadas.
+**Soberanos**, **Subsoberanos** y **ONs** se pueden combinar junto a
+**Cotización**. Limitan la tabla, la curva y las especies consultadas.
 El [catálogo y sus fuentes](qa/fuentes-catalogo-bonos-usd.md) documenta el
 corte de los soberanos Hard Dollar, subsoberanos USD y ONs seleccionadas.
 La vista valúa el precio de mercado con cupón devengado por VNO 100, al
