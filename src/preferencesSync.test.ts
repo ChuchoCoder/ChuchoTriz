@@ -1,0 +1,80 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { readSyncSnapshot, writeSyncSnapshot } from "./chromeSyncSnapshot";
+import { backupPreferences, restorePreferences } from "./preferencesSync";
+import { backupMonitor, readMonitor, replaceMonitor } from "./ratios/monitorSync";
+import { emptyBook, type TradingBook, type TradingInstrument } from "./ratios/trading";
+
+function storage(initial: Record<string, unknown> = {}) {
+  const values = { ...initial };
+  return {
+    values,
+    get: vi.fn(async (key: string | null) => key === null ? { ...values } : Object.hasOwn(values, key) ? { [key]: values[key] } : {}),
+    set: vi.fn(async (update: Record<string, unknown>) => { Object.assign(values, update); }),
+    remove: vi.fn(async (keys: string[]) => { for (const key of keys) delete values[key]; }),
+  };
+}
+
+let local: ReturnType<typeof storage>, sync: ReturnType<typeof storage>;
+beforeEach(() => {
+  local = storage(); sync = storage();
+  vi.stubGlobal("chrome", { storage: { local, sync } });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+it("recovers the selected preferences across local profiles and leaves other data out", async () => {
+  const wanted = {
+    InstrumentPresets: { AL: [{ cantidad: 400, mostrar: "R5" }], AL30: [{ cantidad: 200, mostrar: 0, sumar: true }] },
+    "AutocompleteInstrument:AL30": false,
+    TicketPositionVisible: false, ChuchoTrizSidebarShortcuts: true,
+    OptionsOperationsLocale: "en-US", OptionsOperationsDateLocale: "auto",
+  };
+  Object.assign(local.values, wanted, {
+    "OptionsPositionAccountingV1:private": "POSITION", "RatioOperationsV1:private": "SOURCE", Autocomplete: true,
+  });
+  await backupPreferences();
+  expect(await readSyncSnapshot("preferences")).toEqual(wanted);
+
+  const destination = storage({ "RatioOperationsV1:private": "DESTINATION", "AutocompleteInstrument:GGAL": true,
+    OptionsOperationsNumberLocale: "es-AR" });
+  vi.stubGlobal("chrome", { storage: { local: destination, sync } });
+  await restorePreferences();
+  expect(destination.values).toEqual({ ...wanted, "RatioOperationsV1:private": "DESTINATION" });
+  expect(JSON.stringify(sync.values)).not.toContain("POSITION");
+});
+
+it("rejects incomplete, corrupted and oversized copies before changing the destination", async () => {
+  await writeSyncSnapshot("preferences", {
+    InstrumentPresets: Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`T${i}`, [{ cantidad: 27, mostrar: 0 }]])),
+  });
+  expect(Object.keys(sync.values).length).toBeGreaterThan(2);
+  const part = "ChuchoTrizSyncV1:preferences:0";
+  sync.values[part] += "changed";
+  await expect(restorePreferences()).rejects.toThrow("copia completa");
+  expect(local.set).not.toHaveBeenCalled();
+  expect(local.remove).not.toHaveBeenCalled();
+  sync.set.mockClear();
+  await expect(writeSyncSnapshot("too-big", "á".repeat(60000))).rejects.toThrow("Chrome Sync está lleno");
+  expect(sync.set).not.toHaveBeenCalled();
+});
+
+it("applies only the ordered watchlist of the requested opaque account", async () => {
+  const instrument = (ticker: string): TradingInstrument =>
+    ({ id: ticker, symbol: ticker, market: "bm", currency: "ARS", settlement: "2", cfi: "ESXXXX", quantityUnit: "nominales" });
+  const a = instrument("AL30"), b = instrument("GD30"), c = { ...instrument("REF"), priceFactor: 100 };
+  const scope = "a".repeat(64);
+  const watch = [{ id: "second", a, b, c }, { id: "first", a: b, b: a }];
+  await backupMonitor(scope, watch);
+  await expect(readMonitor("b".repeat(64))).rejects.toThrow("Todavía no hay una copia");
+  const operations: TradingBook["operations"] = [{
+    id: "manual", openedAt: "2026-01-01T13:00:00.000Z", direction: 1, commission: 0, fx: 1,
+    targetRatio: null, legs: [
+      { instrument: a, side: 1, quantity: 10, entry: 100, factor: 1, step: 1, ddmm: 0, exits: [] },
+      { instrument: b, side: -1, quantity: 10, entry: 100, factor: 1, step: 1, ddmm: 0, exits: [] },
+    ],
+  }];
+  const next = replaceMonitor({ ...emptyBook(), operations }, await readMonitor(scope));
+  expect(next.watch).toEqual(watch);
+  expect(next.operations).toBe(operations);
+  expect(next.watchDefaults).toBe(1);
+  expect(JSON.stringify(sync.values)).not.toContain("manual");
+});

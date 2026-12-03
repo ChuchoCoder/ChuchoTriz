@@ -212,7 +212,24 @@ La extensión valida las cantidades y permite recuperar el borrador ante errores
 al guardar. Si otra vista actualiza las preferencias mientras editás, avisa del
 conflicto con los cambios pendientes.
 
+### Copia de configuración entre equipos
+
+En **Cantidades rápidas → Copia de preferencias en Chrome** podés guardar
+presets, Autocompletar por instrumento, la visibilidad de la franja de tenencia,
+los accesos de la barra izquierda y los formatos de números y fechas. Para
+trasladarlos, abrí esa sección en el otro equipo y elegí **Recuperar de Chrome**.
+Verificá en `chrome://extensions` que ambas instalaciones tengan el mismo ID y
+que Chrome esté sincronizando con la misma cuenta de Google. Confirmar el guardado
+crea la copia en el navegador de origen. La llegada al otro equipo puede demorar.
+
+En **Ratios → Monitor → Copia de pares del Monitor en Chrome**, las mismas
+acciones permiten trasladar los pares, las referencias y el orden de las filas
+entre instalaciones con el mismo sitio y cuenta activa de Matriz. Esta copia
+abarca la lista del Monitor. El registro de aperturas y cierres sigue disponible
+en el perfil que lo guardó.
+
 ### Modos de preset
+
 
 | Modo | Ejemplo en RAW | Resultado |
 | --- | --- | --- |

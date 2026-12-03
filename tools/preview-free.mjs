@@ -36,11 +36,27 @@ function installMarketFixture(regression) {
   const listeners = new Set();
   const storageKey = regression ? 'ct-demo-regression' : 'ct-demo-ggal';
   const readStorage = () => JSON.parse(localStorage.getItem(storageKey) || '{}');
+  const remoteKey = storageKey + '-sync';
+  const readRemote = () => JSON.parse(localStorage.getItem(remoteKey) || '{}');
   window.chrome = { runtime: { getURL: path => '/' + path }, storage: {
     local: {
       get: async key => { const data = readStorage(); return typeof key === 'string' ? { [key]: data[key] } : data; },
       set: async value => { localStorage.setItem(storageKey, JSON.stringify({ ...readStorage(), ...value })); listeners.forEach(listener => listener(Object.fromEntries(Object.entries(value).map(([key, newValue]) => [key, { newValue }])), 'local')); },
-    }, onChanged: { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) },
+      remove: async keys => {
+        const data = readStorage(), changes = {};
+        for (const key of [keys].flat()) { changes[key] = { oldValue: data[key] }; delete data[key]; }
+        localStorage.setItem(storageKey, JSON.stringify(data));
+        listeners.forEach(listener => listener(changes, 'local'));
+      },
+    },
+    sync: {
+      get: async key => {
+        const data = readRemote();
+        return typeof key === 'string' ? Object.fromEntries(Object.entries(data).filter(([name]) => name === key)) : data;
+      },
+      set: async value => { localStorage.setItem(remoteKey, JSON.stringify({ ...readRemote(), ...value })); },
+    },
+    onChanged: { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) },
   } };
   const expiry = new Date(); expiry.setDate(expiry.getDate() + 30);
   const maturityDateStr = `${expiry.getFullYear()}${String(expiry.getMonth() + 1).padStart(2, '0')}${String(expiry.getDate()).padStart(2, '0')}`;

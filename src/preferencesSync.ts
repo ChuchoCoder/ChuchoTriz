@@ -1,0 +1,49 @@
+import { readSyncSnapshot, writeSyncSnapshot } from "./chromeSyncSnapshot";
+import type { PresetBook } from "./PresetBook";
+
+const plainKeys = ["InstrumentPresets", "TicketPositionVisible", "ChuchoTrizSidebarShortcuts",
+  "OptionsOperationsLocale", "OptionsOperationsNumberLocale", "OptionsOperationsDateLocale"];
+const autocomplete = /^AutocompleteInstrument:[^\s\u0000-\u001f]{1,100}$/;
+const applies = (key: string) => plainKeys.includes(key) || autocomplete.test(key);
+const object = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const positiveInteger = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+
+function validBook(value: unknown): value is PresetBook {
+  if (!object(value)) return false;
+  return Object.entries(value).every(([ticker, entries]) =>
+    /^[^\s\u0000-\u001f]{1,100}$/.test(ticker) && !["__proto__", "constructor", "prototype"].includes(ticker) &&
+    Array.isArray(entries) && entries.every(item => {
+      if (!object(item) || !positiveInteger(item.cantidad) ||
+          Object.keys(item).some(key => key !== "cantidad" && key !== "mostrar" && key !== "sumar")) return false;
+      if (item.sumar === true) return item.mostrar === 0;
+      if (item.sumar !== undefined) return false;
+      return (typeof item.mostrar === "number" && Number.isSafeInteger(item.mostrar) && item.mostrar >= 0) ||
+        (typeof item.mostrar === "string" && /^R\d+$/.test(item.mostrar) &&
+          positiveInteger(Number(item.mostrar.slice(1))) && Number(item.mostrar.slice(1)) >= 2);
+    }));
+}
+
+function validate(value: unknown): Record<string, unknown> {
+  if (!object(value) || !Object.entries(value).every(([key, entry]) => {
+    if (!applies(key)) return false;
+    if (key === "InstrumentPresets") return validBook(entry);
+    if (key.startsWith("OptionsOperations")) return entry === "auto" || entry === "es-AR" || entry === "en-US";
+    return typeof entry === "boolean";
+  })) throw Error("La copia de preferencias tiene un formato inválido.");
+  return value;
+}
+
+export async function backupPreferences() {
+  const values = await chrome.storage.local.get(null);
+  const selected = Object.fromEntries(Object.entries(values).filter(([key]) => applies(key)));
+  await writeSyncSnapshot("preferences", validate(selected));
+}
+
+export async function restorePreferences() {
+  const restored = validate(await readSyncSnapshot("preferences"));
+  const local = await chrome.storage.local.get(null);
+  const absent = Object.keys(local).filter(key => applies(key) && !Object.hasOwn(restored, key));
+  if (Object.keys(restored).length) await chrome.storage.local.set(restored);
+  if (absent.length) await chrome.storage.local.remove(absent);
+}

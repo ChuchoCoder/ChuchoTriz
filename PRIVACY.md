@@ -66,10 +66,21 @@ intradiarios de las filas de Ratios consultan precios recientes y series
 históricas de esos instrumentos en Matriz. ChuchoTriz mantiene las series
 en memoria en la pestaña abierta.
 
-La extensión no incorpora analítica, servidores propios, cuentas de usuario,
-pagos ni transmisión de esos datos a terceros. No lee contraseñas, cookies ni
-tokens de autenticación. Las comunicaciones de Matriz con su broker son
-independientes de esta extensión.
+La extensión no incorpora analítica, servidores propios, cuentas de usuario ni
+pagos. No lee contraseñas, cookies ni tokens de autenticación. Las comunicaciones
+de Matriz con su broker son independientes de esta extensión.
+
+Las acciones **Guardar en Chrome** y **Recuperar de Chrome** son voluntarias.
+La copia de preferencias incluye presets, Autocompletar por instrumento,
+visibilidad de la franja de tenencia, accesos de la barra izquierda y formatos
+de números y fechas. La copia del Monitor incluye pares, referencias y orden
+de filas. Chrome almacena estas copias mediante Chrome Sync. Si está habilitado,
+Google puede sincronizarlas entre instalaciones con la misma cuenta de Chrome
+y el mismo ID de extensión. La copia del Monitor usa una semilla específica de
+Chrome Sync para reconocer el sitio y la cuenta activa mediante una clave opaca.
+El identificador de cuenta no se guarda en la copia. Los registros manuales
+de aperturas y cierres, las posiciones y los saldos quedan fuera de ambas copias.
+El usuario administra la sincronización y sus datos desde la configuración de Chrome.
 
 La pestaña **Ratios** de Configuración lee el catálogo, el tipo de instrumento,
 las unidades de cotización y las puntas/últimos precios desde Matriz. El monitor
