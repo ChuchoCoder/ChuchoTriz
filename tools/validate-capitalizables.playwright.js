@@ -592,14 +592,18 @@ async page => {
     const futures = curve.locator('.ct-futures-curve');
     const contracts = futures.getByRole('region', { name: 'Contratos de futuros' });
     const dec = contracts.getByRole('row').filter({hasText:'DLR/DIC26'});
+    const dollarSource = futures.getByRole('combobox', {name:'Referencia de dólar',exact:true});
+    await futures.getByText('1.608,47 ARS/USD · A 3500 · BCRA', {exact:true}).waitFor();
+    check(await dollarSource.inputValue() === 'auto' && await dec.locator('sup[aria-label="Referencias distintas"]').count() === 1,
+      'La referencia automática prefiere A 3500 y marca el Δ si el promedio incluye una referencia manual');
+    await dollarSource.selectOption('matriz');
     await dec.getByText('24,33 %', {exact:true}).waitFor();
     check(await futures.getByText('Rueda 30/11/2026', {exact:true}).isVisible() && await dec.getByText('2/2', {exact:true}).isVisible() &&
       await futures.locator('.ct-curve-point').count() === 4, 'Futuros muestra TNA ACT/365 y promedio de las ruedas emparejadas');
-    const dollarSource = futures.getByRole('combobox', {name:'Referencia de dólar',exact:true});
-    check(await dollarSource.inputValue() === 'matriz' && await futures.getByText('1.600,00 ARS/USD', {exact:true}).isVisible(),
-      'Usa por defecto el DLR/SPOT fechado de Matriz');
+    check(await futures.getByText('1.600,00 ARS/USD · DLR/SPOT · Matriz', {exact:true}).isVisible(),
+      'La fuente Matriz usa el DLR/SPOT fechado de esa rueda');
     await dollarSource.selectOption('bcra');
-    await futures.getByText('1.608,47 ARS/USD', {exact:true}).waitFor();
+    await futures.getByText('1.608,47 ARS/USD · A 3500 · BCRA', {exact:true}).waitFor();
     check(await futures.getByRole('link', {name:'Serie A 3500 del BCRA'}).isVisible(),
       'A 3500 se puede elegir explícitamente para usar su serie histórica');
     await dollarSource.selectOption('matriz');
@@ -625,13 +629,26 @@ async page => {
     await futures.getByRole('button', {name:'Guardar referencias',exact:true}).click();
     await dec.getByText('40,04 %', {exact:true}).waitFor();
     check(await page.evaluate(async () => (await chrome.storage.local.get('DollarFutures:A3500:2026-11-26'))['DollarFutures:A3500:2026-11-26']) === 1580 &&
-      await futures.getByText('1.580,00 ARS/USD · referencia manual', {exact:true}).isVisible(),
+      await futures.getByText('1.580,00 ARS/USD · Referencia manual', {exact:true}).isVisible(),
       'Cargar una referencia recalcula la TNA sin borrar referencias anteriores');
     await page.evaluate(() => { window.curveFixture.futures.onlyWithoutReference = true; });
     await futures.getByRole('button', {name:'Actualizar cierres',exact:true}).click();
     await futures.getByText('Cargá una referencia para calcular la TNA de esta rueda.').waitFor();
     check(await dec.getByText('1.632,00', {exact:true}).isVisible() && !await futures.locator('.ct-curve-point').count(),
       'La falta de referencia conserva los precios sin simular una TNA');
+    await page.evaluate(() => {
+      window.mainStore.securityStore.securities.find(s => s.id === 'rx_DDF_DLR_SPOT').md = { refp: 1601, refdStr: '2026-11-29' };
+    });
+    await dollarSource.selectOption('auto');
+    await futures.getByRole('button', {name:'Actualizar cierres',exact:true}).click();
+    await futures.getByText('1.601,00 ARS/USD · DLR/SPOT · Matriz (provisoria)', {exact:true}).waitFor();
+    await futures.getByRole('button', {name:'Cargar referencia',exact:true}).click();
+    await futures.getByLabel('Tipo de carga').selectOption('bcra');
+    await futures.getByRole('textbox', {name:'Respuesta JSON del BCRA',exact:true}).fill(
+      JSON.stringify({status:200,results:[{idVariable:5,detalle:[{fecha:'2026-11-29',valor:1610}]}]}));
+    await futures.getByRole('button', {name:'Guardar referencias',exact:true}).click();
+    await futures.getByText('1.610,00 ARS/USD · A 3500 · BCRA', {exact:true}).waitFor();
+    check(await futures.getByText(/provisoria/).count() === 0, 'Importar el A 3500 reemplaza el DLR/SPOT provisorio para la misma fecha');
   } finally { page.off('request', observe); }
   return { checks };
 }

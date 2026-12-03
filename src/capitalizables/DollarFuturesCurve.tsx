@@ -4,8 +4,9 @@ import { MarketReader } from "../optionsSimulator/market";
 import { averageDays, dayMilliseconds, marketDay, type ComparisonMode } from "./calendar";
 import { formatDate } from "./Configuration";
 import { YieldChart } from "./CurveChart";
-import { dollarReferencePrefix, dollarReferenceSeries, futureRow, futuresLookback, isoDay, officialDollarSource,
-  parseDollarReferences, readDollarReferences, sessionDates, type DollarFuturesHistory, type DollarReferenceSource } from "./dollarFutures";
+import { closeDates, dollarReferencePrefix, dollarReferenceSeries, futureRow, futuresLookback, isoDay, officialDollarPrefix,
+  officialDollarSource, parseDollarReferences, parseOfficialDollar, readDollarReferences, referenceLabels, sessionDates,
+  type DollarFuturesHistory, type DollarReferenceMode } from "./dollarFutures";
 
 const supportedHost = /^(?:.+\.)?xoms\.com\.ar$|^remarkets\.matriz\.com\.ar$|^127\.0\.0\.1$/;
 const numbers = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -25,9 +26,10 @@ export default function DollarFuturesCurve() {
   const [comparison, setComparison] = useState("");
   const [start, setStart] = useState("");
   const [selected, setSelected] = useState("");
-  const [source, setSource] = useState<DollarReferenceSource>("matriz");
-  const [references, setReferences] = useState<Record<string, number>>({});
+  const [source, setSource] = useState<DollarReferenceMode>("auto");
+  const [references, setReferences] = useState<{ manual: Record<string, number>; official: Record<string, number> }>({ manual: {}, official: {} });
   const [editingReferences, setEditingReferences] = useState(false);
+  const [importingOfficial, setImportingOfficial] = useState(false);
   const [referenceText, setReferenceText] = useState("");
   const [referenceIssue, setReferenceIssue] = useState("");
   const [savingReferences, setSavingReferences] = useState(false);
@@ -40,11 +42,13 @@ export default function DollarFuturesCurve() {
     const read = () => {
       const current = ++version;
       void chrome.storage.local.get(null).then(items => {
-        if (subscribed && current === version) setReferences(readDollarReferences(items));
+        if (subscribed && current === version) setReferences({
+          manual: readDollarReferences(items, dollarReferencePrefix), official: readDollarReferences(items, officialDollarPrefix),
+        });
       }).catch(() => { if (subscribed && current === version) setReferenceIssue("No se pudieron leer las referencias guardadas."); });
     };
     const update = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
-      if (area === "local" && Object.keys(changes).some(key => key.startsWith(dollarReferencePrefix))) read();
+      if (area === "local" && Object.keys(changes).some(key => key.startsWith(dollarReferencePrefix) || key.startsWith(officialDollarPrefix))) read();
     };
     chrome.storage.onChanged.addListener(update);
     read();
@@ -77,10 +81,16 @@ export default function DollarFuturesCurve() {
   }, [refresh, supported, visible]);
 
   const marketSpot = historyData?.spot;
-  const spot = useMemo(() => dollarReferenceSeries(source, marketSpot ?? [], references), [source, marketSpot, references]);
   const contracts = historyData?.contracts;
-  const dates = useMemo(() => contracts && sessionDates(contracts, spot), [contracts, spot]);
+  const closes = useMemo(() => contracts && closeDates(contracts), [contracts]);
+  const latestClose = closes?.at(-1);
+  const spot = useMemo(() => dollarReferenceSeries(source, marketSpot ?? [], latestClose, references.official, references.manual),
+    [source, marketSpot, latestClose, references]);
+  const dates = useMemo(() => closes && sessionDates(closes, spot), [closes, spot]);
   const latest = dates?.latest;
+  const current = latest === undefined ? undefined : spot.get(latest);
+  const provisional = source === "auto" && current?.source === "matriz";
+  const currentLabel = current && referenceLabels[current.source] + (provisional ? " (provisoria)" : "");
   const older = dates && latest !== undefined ? dates.available.filter(day => day < latest) : [];
   const latestPrevious = older.at(-1);
   const previous = older.find(day => isoDay(day) === comparison) ?? latestPrevious;
@@ -99,13 +109,19 @@ export default function DollarFuturesCurve() {
   const comparisonLabel = comparing && history.length > 0
     ? mode === "average" ? `Promedio · ${history.length} ruedas` : date(previous)
     : undefined;
-  const isManual = (day: number) => Object.hasOwn(references, isoDay(day));
-  const comparisonName = comparisonLabel && history.some(isManual)
-    ? `${comparisonLabel} · ${history.every(isManual) ? "referencia manual" : "incluye referencia manual"}` : comparisonLabel;
+  const historicalLabels = [...new Set(history.flatMap(day => {
+    const reference = spot.get(day);
+    return reference ? [referenceLabels[reference.source]] : [];
+  }))];
+  const comparisonName = comparisonLabel && [comparisonLabel, ...historicalLabels].join(" · ");
+  const mixedSources = rows.some(row => row.mixedSources);
+  const today = marketDay(Date.now());
+  const bcraApi = `https://api.bcra.gob.ar/estadisticas/v4.0/monetarias/5?desde=${oldestAvailable || today}&hasta=${today}`;
 
   function toggleReferences() {
-    if (!editingReferences && !referenceText && dates?.latestClose !== undefined && !spot.has(dates.latestClose)) {
-      setReferenceText(isoDay(dates.latestClose) + ";");
+    if (!editingReferences && !importingOfficial && !referenceText && latestClose !== undefined &&
+      (!spot.has(latestClose) || provisional)) {
+      setReferenceText(isoDay(latestClose) + ";");
     }
     setEditingReferences(value => !value);
   }
@@ -117,8 +133,9 @@ export default function DollarFuturesCurve() {
     setSavingReferences(true);
     setReferenceIssue("");
     try {
-      const input = parseDollarReferences(referenceText);
-      await chrome.storage.local.set(Object.fromEntries(Object.entries(input).map(([date, value]) => [dollarReferencePrefix + date, value])));
+      const input = importingOfficial ? parseOfficialDollar(referenceText) : parseDollarReferences(referenceText);
+      const prefix = importingOfficial ? officialDollarPrefix : dollarReferencePrefix;
+      await chrome.storage.local.set(Object.fromEntries(Object.entries(input).map(([date, value]) => [prefix + date, value])));
       setReferenceText("");
       setEditingReferences(false);
     } catch (error) {
@@ -143,9 +160,19 @@ export default function DollarFuturesCurve() {
       </div>
     </div>
     {referenceIssue && <p role="alert">{referenceIssue}</p>}
-    {editingReferences && <form className="ct-curve-form ct-bond-mep-form ct-futures-reference" onSubmit={saveReferences} aria-label="Cargar referencias manuales">
-      <label>Fecha y valor en ARS/USD separados por punto y coma o tabulación
-        <textarea rows={3} maxLength={16_000} value={referenceText} placeholder="DD/MM/AAAA;valor"
+    {editingReferences && <form className="ct-curve-form ct-bond-mep-form ct-futures-reference" onSubmit={saveReferences} aria-label="Cargar referencias">
+      <label>Tipo de carga
+        <select value={importingOfficial ? "bcra" : "manual"} onChange={event => {
+          setImportingOfficial(event.currentTarget.value === "bcra"); setReferenceText(""); setReferenceIssue("");
+        }} disabled={savingReferences}>
+          <option value="manual">Referencia manual</option>
+          <option value="bcra">Importar A 3500 del BCRA</option>
+        </select>
+      </label>
+      {importingOfficial && <p>Abrí y copiá la <a href={bcraApi} target="_blank" rel="noreferrer">respuesta JSON del BCRA</a>.</p>}
+      <label>{importingOfficial ? "Respuesta JSON del BCRA" : "Fecha y valor en ARS/USD separados por punto y coma o tabulación"}
+        <textarea rows={3} maxLength={importingOfficial ? 65_000 : 16_000} value={referenceText}
+          placeholder={importingOfficial ? undefined : "DD/MM/AAAA;valor"}
           onChange={event => setReferenceText(event.currentTarget.value)} />
       </label>
       <button type="submit" className="ct-tool-icon-button ct-bond-primary" disabled={!referenceText.trim() || savingReferences}>
@@ -160,10 +187,11 @@ export default function DollarFuturesCurve() {
     </p>}
     {contracts && latest !== undefined && <>
       <div className="ct-curve-controls">
-        <div><strong>Rueda {date(latest)}</strong><span>{display(spot.get(latest), " ARS/USD")}
-          {isManual(latest) ? " · referencia manual" : ""}</span></div>
+        <div><strong>Rueda {date(latest)}</strong><span>{display(current?.value, " ARS/USD")}
+          {currentLabel ? ` · ${currentLabel}` : ""}</span></div>
         <label>Referencia
-          <select aria-label="Referencia de dólar" value={source} onChange={event => setSource(event.currentTarget.value as DollarReferenceSource)}>
+          <select aria-label="Referencia de dólar" value={source} onChange={event => setSource(event.currentTarget.value as DollarReferenceMode)}>
+            <option value="auto">Automática</option>
             <option value="matriz">DLR/SPOT · Matriz</option>
             <option value="bcra">A 3500 · BCRA</option>
           </select>
@@ -197,7 +225,7 @@ export default function DollarFuturesCurve() {
       </p>}
       <section className="ct-curve-card" aria-label="Curva de futuros de dólar">
         <h3>TNA implícita</h3>
-        <YieldChart futures current={points("rate")} historical={points("prior")} comparisonName={comparisonName}
+        <YieldChart futures current={points("rate")} historical={points("prior")} currentName={currentLabel ? `Actual · ${currentLabel}` : undefined} comparisonName={comparisonName}
           selected={active?.ticker ?? ""} onSelect={setSelected} />
       </section>
       <section className="ct-curve-card ct-futures-table" aria-label="Contratos de futuros">
@@ -213,15 +241,17 @@ export default function DollarFuturesCurve() {
               <th scope="row"><button type="button" onClick={() => setSelected(row.ticker)}
                 aria-pressed={row.ticker === active?.ticker}>{row.ticker}</button></th>
               <td>{formatDate(row.expiry)}</td><td>{row.days}</td><td>{display(row.price)}</td><td>{display(row.rate, " %")}</td>
-              {comparing && <><td>{display(row.prior, " %")}</td><td>{row.change === undefined ? "—" : differences.format(row.change)}</td>
-                {mode === "average" && <td>{row.samples}/{history.length}</td>}</>}
+              {comparing && <><td>{display(row.prior, " %")}</td><td>{row.change === undefined ? "—" : differences.format(row.change)}
+                {row.mixedSources && <sup aria-label="Referencias distintas">*</sup>}</td>
+                {mode === "average" && <td>{history.length ? `${row.samples}/${history.length}` : "—"}</td>}</>}
               {historyIssue && <td>{row.issue ?? "—"}</td>}
             </tr>)}</tbody>
           </table>
         </div>
       </section>
+      {mixedSources && <p className="ct-curve-muted ct-futures-method">* El Δ también refleja la diferencia entre referencias.</p>}
       <p className="ct-curve-muted ct-futures-method">TNA implícita ACT/365. Cada cierre usa la referencia de su rueda. La carga manual tiene prioridad.
-        {source === "bcra" && <> <a href={officialDollarSource} target="_blank" rel="noreferrer">Serie A 3500 del BCRA</a>.</>}</p>
+        {source !== "matriz" && <> <a href={officialDollarSource} target="_blank" rel="noreferrer">Serie A 3500 del BCRA</a>.</>}</p>
     </>}
   </div>;
 }

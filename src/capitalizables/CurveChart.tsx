@@ -50,8 +50,8 @@ export default function CurveChart({ current, historical, ...props }: ChartProps
   return <YieldChart {...props} current={points(current)} historical={points(historical)} />;
 }
 
-export function YieldChart({ current, historical = noPoints, comparisonName, selected, onSelect, bonds = false, futures = false }:
-  ChartProps & { current: ChartPoint[]; historical?: ChartPoint[]; bonds?: boolean; futures?: boolean }) {
+export function YieldChart({ current, historical = noPoints, currentName = "Actual", comparisonName, selected, onSelect, bonds = false, futures = false }:
+  ChartProps & { current: ChartPoint[]; historical?: ChartPoint[]; currentName?: string; bonds?: boolean; futures?: boolean }) {
   const id = useId();
   const plot = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -70,9 +70,9 @@ export function YieldChart({ current, historical = noPoints, comparisonName, sel
     const members = current.filter(point => point.bondSeries === series);
     return members.length ? [plotSeries("Actual", "actual", members, series)] : [];
   }) : [
-    plotSeries("Actual", "actual", current, undefined, futures),
+    plotSeries(currentName, "actual", current, undefined, futures),
     ...(comparisonName ? [plotSeries(comparisonName, "historical", historical, undefined, futures)] : []),
-  ], [bonds, comparisonName, current, futures, historical]);
+  ], [bonds, comparisonName, current, currentName, futures, historical]);
   const metric = futures ? "TNA" : bonds ? "TIR USD" : "TEM";
   if (!hasPoints) return <p className="ct-curve-empty">La curva aparecerá cuando haya {metric} calculadas.</p>;
   const xs = [...current, ...historical].map(point => point.x);
@@ -146,7 +146,7 @@ export function YieldChart({ current, historical = noPoints, comparisonName, sel
     <figcaption>
       {bonds ? data.map(({ bondSeries }) => bondSeries && <span key={bondSeries} className="ct-curve-key ct-curve-actual" data-bond-series={bondSeries}>
         {bondSeriesLabels[bondSeries].mark} {bondSeriesLabels[bondSeries].label}
-      </span>) : <span className="ct-curve-key ct-curve-actual">● Actual</span>}
+      </span>) : <span className="ct-curve-key ct-curve-actual">● {currentName}</span>}
       {comparisonName && <span className="ct-curve-key ct-curve-historical">◆ {comparisonName}</span>}
       {!bonds && !futures && <span>Líneas · ajuste logarítmico</span>}
       {bonds && data.some(series => series.fit.length > 0) && <span>Líneas · ajuste logarítmico por grupo</span>}

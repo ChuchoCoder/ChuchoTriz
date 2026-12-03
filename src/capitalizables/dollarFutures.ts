@@ -12,35 +12,64 @@ export type DollarFuture = {
 };
 
 export type DollarFuturesHistory = { contracts: DollarFuture[]; spot: Close[] };
-export type DollarReferenceSource = "matriz" | "bcra";
+export type DollarReferenceSource = "matriz" | "bcra" | "manual";
+export type DollarReferenceMode = Exclude<DollarReferenceSource, "manual"> | "auto";
+type DollarReference = { value: number; source: DollarReferenceSource };
+type ReferenceSeries = ReadonlyMap<number, DollarReference>;
 
 export const futuresLookback = 90;
 export const officialDollarSource = "https://www.bcra.gob.ar/tipo-cambio-referencia-comunicacion-a-3500-tcnpm/";
 export const dollarReferencePrefix = "DollarFutures:A3500:";
+export const officialDollarPrefix = "DollarFutures:BCRA:";
+export const referenceLabels: Record<DollarReferenceSource, string> = {
+  bcra: "A 3500 · BCRA", matriz: "DLR/SPOT · Matriz", manual: "Referencia manual",
+};
 
 export const isoDay = (day: number) => new Date(day).toISOString().slice(0, 10);
 
-export function readDollarReferences(values: Record<string, unknown>): Record<string, number> {
+export function readDollarReferences(values: Record<string, unknown>, prefix: string): Record<string, number> {
   return Object.fromEntries(Object.entries(values).flatMap(([key, rate]) => {
-    if (!key.startsWith(dollarReferencePrefix)) return [];
-    const date = key.slice(dollarReferencePrefix.length);
+    if (!key.startsWith(prefix)) return [];
+    const date = key.slice(prefix.length);
     return validDate(date) && positive(rate) ? [[date, rate]] : [];
   }));
 }
 
-export function dollarReferenceSeries(source: DollarReferenceSource, spot: Close[], manual: Record<string, number>) {
-  const rates = new Map<number, number>();
-  if (source === "matriz") {
-    for (const { day, value } of spot) if (Number.isSafeInteger(day) && day % dayMilliseconds === 0 && positive(value)) rates.set(day, value);
-  } else {
-    for (const [date, rate] of officialDollar) {
-      if (typeof date === "string" && validDate(date) && positive(rate)) rates.set(Date.parse(date), rate);
+export function dollarReferenceSeries(mode: DollarReferenceMode, spot: Close[], latestClose: number | undefined,
+  imported: Record<string, number>, manual: Record<string, number>): ReferenceSeries {
+  const rates = new Map<number, DollarReference>();
+  if (mode !== "bcra") {
+    for (const { day, value } of spot) {
+      if ((mode === "matriz" || day === latestClose) && Number.isSafeInteger(day) && day % dayMilliseconds === 0 && positive(value)) {
+        rates.set(day, { value, source: "matriz" });
+      }
     }
   }
-  for (const [date, rate] of Object.entries(manual)) {
-    if (validDate(date) && positive(rate)) rates.set(Date.parse(date), rate);
+  if (mode !== "matriz") {
+    for (const [date, value] of [...officialDollar, ...Object.entries(imported)]) {
+      if (typeof date === "string" && validDate(date) && positive(value)) rates.set(Date.parse(date), { value, source: "bcra" });
+    }
+  }
+  for (const [date, value] of Object.entries(manual)) {
+    if (validDate(date) && positive(value)) rates.set(Date.parse(date), { value, source: "manual" });
   }
   return rates;
+}
+
+export function parseOfficialDollar(text: string): Record<string, number> {
+  try {
+    const response = JSON.parse(text);
+    if (response.status === 200 && Array.isArray(response.results) && response.results.length === 1) {
+      const [{ idVariable, detalle }] = response.results;
+      const rows = Array.isArray(detalle) ? detalle : [];
+      if (idVariable === 5 && rows.length > 0 && rows.length <= 366 &&
+        rows.every(row => typeof row?.fecha === "string" && validDate(row.fecha) && positive(row.valor)) &&
+        new Set(rows.map(row => row.fecha)).size === rows.length) {
+        return Object.fromEntries(rows.map(row => [row.fecha, row.valor]));
+      }
+    }
+  } catch { /* A malformed response uses the same message as a response for another series. */ }
+  throw Error("Pegá la respuesta JSON de la serie A 3500 del BCRA.");
 }
 
 export function parseDollarReferences(text: string) {
@@ -68,24 +97,31 @@ export function futureRate(price: number | undefined, spot: number | undefined, 
   return Number.isFinite(result) ? result : undefined;
 }
 
-export function sessionDates(contracts: DollarFuture[], spot: ReadonlyMap<number, number>) {
-  const dates = [...new Set(contracts.flatMap(contract => contract.points.filter(point => positive(point.value) &&
+export function closeDates(contracts: DollarFuture[]) {
+  return [...new Set(contracts.flatMap(contract => contract.points.filter(point => positive(point.value) &&
     point.day < Date.parse(contract.maturity)).map(point => point.day)))].sort((a, b) => a - b);
+}
+
+export function sessionDates(dates: number[], spot: ReferenceSeries) {
   const paired = dates.filter(day => spot.has(day));
   return { latest: paired.at(-1) ?? dates.at(-1), latestClose: dates.at(-1), available: paired };
 }
 
-export function futureRow(contract: DollarFuture, day: number, spot: ReadonlyMap<number, number>, comparisons: number[]) {
+export function futureRow(contract: DollarFuture, day: number, spot: ReferenceSeries, comparisons: number[]) {
   const maturity = Date.parse(contract.maturity);
   const days = (maturity - day) / dayMilliseconds;
   const closes = new Map(contract.points.map(point => [point.day, point.value]));
   const price = closes.get(day);
-  const rate = futureRate(price, spot.get(day), days);
+  const reference = spot.get(day);
+  const rate = futureRate(price, reference?.value, days);
   const observations = comparisons.flatMap(date => {
-    const value = futureRate(closes.get(date), spot.get(date), (maturity - date) / dayMilliseconds);
-    return value === undefined ? [] : [value];
+    const historical = spot.get(date);
+    const value = futureRate(closes.get(date), historical?.value, (maturity - date) / dayMilliseconds);
+    return value === undefined || !historical ? [] : [{ value, source: historical.source }];
   });
-  const prior = observations.length ? observations.reduce((total, value) => total + value, 0) / observations.length : undefined;
+  const prior = observations.length ? observations.reduce((total, item) => total + item.value, 0) / observations.length : undefined;
+  const mixedSources = rate !== undefined && observations.some(item => item.source !== reference?.source);
   return { ticker: contract.ticker, expiry: contract.maturity, x: maturity / dayMilliseconds, days, price, rate, prior,
-    samples: observations.length, change: rate === undefined || prior === undefined ? undefined : (rate - prior) * 100, issue: contract.issue };
+    samples: observations.length, mixedSources, change: rate === undefined || prior === undefined ? undefined : (rate - prior) * 100,
+    issue: contract.issue };
 }
