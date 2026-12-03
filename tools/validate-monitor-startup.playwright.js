@@ -33,7 +33,14 @@ async page => {
     const native = `${base}?vista=%20renta&bandera`;
     const requested = `${native}&chuchotriz=ratios`;
     await page.addInitScript(({ requested, native }) => {
-      if (location.href === requested) history.replaceState({ native: 'early dashboard' }, '', native);
+      if (location.href !== requested) return;
+      history.replaceState({ native: 'early dashboard' }, '', native);
+      const stripOnce = () => {
+        if (location.href !== requested) return;
+        navigation.removeEventListener('currententrychange', stripOnce);
+        history.replaceState(history.state, '', native);
+      };
+      navigation.addEventListener('currententrychange', stripOnce);
     }, { requested, native });
     await page.goto(requested);
     await page.waitForURL(requested, { timeout: 2500 });

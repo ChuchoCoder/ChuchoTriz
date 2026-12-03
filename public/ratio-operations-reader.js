@@ -289,7 +289,7 @@
           if (quotes.has(id)) flush();
           const tradedAt = Date.parse(trade);
           quotes.set(id, { id, seq, bid: level(positiveValue(bid), positiveValue(bsz)), ask: level(positiveValue(ask), positiveValue(asz)),
-            last: positiveValue(last), tradedAt: finite(tradedAt) && tradedAt <= at ? tradedAt : undefined });
+            ...(fields.length < 8 ? { bookOnly: true } : { last: positiveValue(last), tradedAt: finite(tradedAt) && tradedAt <= at ? tradedAt : undefined }) });
         }
         flush();
       } catch { /* A malformed frame does not affect Matriz or the last valid quote. */ }

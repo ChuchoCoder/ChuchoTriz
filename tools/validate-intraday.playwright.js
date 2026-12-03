@@ -437,6 +437,14 @@ async (page, screenshots) => {
   await page.keyboard.press('Escape');
   checks.push('Monitor opens the chart for its own row reference');
 
+  await monitor.getByRole('checkbox', { name: 'Agregar referencia C', exact: true }).uncheck();
+  for (const [leg, symbol] of [['A', 'BMA'], ['B', 'ALUA']]) {
+    const picker = monitor.getByRole('combobox', { name: `Instrumento ${leg}`, exact: true });
+    await picker.fill(symbol);
+    await picker.locator('..').getByRole('option').filter({ has: page.getByText(symbol, { exact: true }) }).click();
+  }
+  await monitor.getByRole('button', { name: 'Agregar par', exact: true }).click();
+  await monitorTable.getByRole('button', { name: 'Ver intradiario de BMA/ALUA', exact: true }).waitFor();
   const detection = page.getByRole('switch', { name: 'Detectar saltos intradiarios', exact: true });
   const popups = page.getByRole('checkbox', { name: 'Mostrar aviso emergente', exact: true });
   const notice = page.getByRole('complementary', { name: 'Aviso de salto intradiario', exact: true });
@@ -454,7 +462,7 @@ async (page, screenshots) => {
     window.addEventListener('message', listen);
     setTimeout(() => { window.removeEventListener('message', listen); resolve(false); }, 5000);
   }) }));
-  await detection.click();
+  await detection.press('Space');
   assert(await started.evaluate(handle => handle.result), 'Global activation attaches to the existing Matriz fixture socket');
   await started.dispose();
   const testStart = await page.evaluate(() => Date.now());
@@ -472,18 +480,29 @@ async (page, screenshots) => {
       window.ratiosFixture.bookTicks(levels);
     }), books);
   };
-  const normalBooks = [['BMA-2', 11998, 12000, 100], ['GGAL-2', 10998, 11000, 100]];
+  const normalBooks = [['BMA-2', 11998, 12000, 100], ['GGAL-2', 10998, 11000, 100], ['ALUA-2', 775, 776, 100]];
   const jump = [['BMA-2', 11880, 11900, 3000]];
   for (let i = 0; i < 12; i++) await frame(i * 10, normalBooks);
-  await page.getByText(/^Calibrados 1\//).waitFor();
+  await page.getByText(/^Calibrados 2\//).waitFor();
   await frame(111, [...jump, ...normalBooks]);
-  await notice.getByText('BMA/GGAL', { exact: true }).waitFor();
+  await notice.getByText('2 avisos pendientes', { exact: true }).waitFor();
   assert(await marker.isVisible() && (await marker.getAttribute('title')).includes('Tamaño destacado'),
     'A transient book change leaves a marker with the observed size after the price recovers');
-  await notice.getByRole('button', { name: 'Ver intradiario' }).click();
-  await monitorRatioDialog.getByRole('img').waitFor();
-  await page.keyboard.press('Escape');
-  await monitorRatioDialog.waitFor({ state: 'hidden' });
+  const first = (await notice.locator('strong').textContent()).trim();
+  const pairs = ['BMA/GGAL', 'BMA/ALUA'];
+  assert(pairs.includes(first), 'The first notice belongs to one of the affected pairs');
+  const openNotice = notice.getByRole('button', { name: 'Ver intradiario', exact: true });
+  for (const name of [first, pairs.find(pair => pair !== first)]) {
+    await notice.getByText(name, { exact: true }).waitFor();
+    await openNotice.press('Enter');
+    const dialog = page.getByRole('dialog', { name, exact: true });
+    await dialog.getByRole('img').waitFor();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.activeElement?.matches('.ro-alert-toast button[aria-haspopup="dialog"]'));
+    if (name === first) await notice.getByRole('button', { name: 'Cerrar aviso de salto intradiario' }).click();
+  }
+  checks.push('Both simultaneously affected pairs have a notice and a keyboard-accessible chart');
   await popups.click();
   await notice.waitFor({ state: 'hidden' });
   await page.locator('.ro-alert-controls input[type="checkbox"]:not([role]):enabled:not(:checked)').waitFor();
@@ -494,7 +513,8 @@ async (page, screenshots) => {
   await monitorRatioDialog.getByRole('img').waitFor();
   await page.keyboard.press('Escape');
   await monitorRatioDialog.waitFor({ state: 'hidden' });
-  await detection.click();
+  await page.waitForFunction(() => document.activeElement?.matches('.ro-alert-marker[aria-label="Ver alerta de BMA/GGAL"]'));
+  await detection.press('Space');
   await marker.waitFor({ state: 'hidden' });
   await page.locator('.ro-alert-controls input[role="switch"]:enabled:not(:checked)').waitFor();
   await page.reload();

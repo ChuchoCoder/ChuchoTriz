@@ -13,23 +13,25 @@ const positive = (value: unknown): value is number => typeof value === "number" 
 
 export interface AlertPair { id: string; a: string; b: string; c?: string; factor?: number }
 export const alertPairKey = ({ id, a, b, c, factor }: AlertPair) => JSON.stringify([id, a, b, c, factor]);
-interface AlertQuote { id: string; seq?: number; bid?: TradingDepthLevel; ask?: TradingDepthLevel; last?: number; tradedAt?: number; referenceSeed?: true }
+interface AlertQuote { id: string; seq?: number; bid?: TradingDepthLevel; ask?: TradingDepthLevel; last?: number; tradedAt?: number; referenceSeed?: true; bookOnly?: true }
 interface TimedQuote extends AlertQuote { at: number }
 type Direction = "buy" | "sell";
-interface Snapshot {
+interface Observation {
   at: number;
-  buy: number;
-  sell: number;
-  a: TimedQuote & { bid: TradingDepthLevel; ask: TradingDepthLevel };
-  b: TimedQuote & { bid: TradingDepthLevel; ask: TradingDepthLevel };
+  value: number;
+  a: TradingDepthLevel;
+  b: TradingDepthLevel;
   reference?: number;
 }
 interface Band { center: number; threshold: number }
 interface Calibration {
-  samples: Snapshot[];
-  bands?: Record<Direction, Band>;
-  episode?: RatioAlert;
+  samples: Observation[];
+  band?: Band;
+  episodeAt?: number;
 }
+type PairCalibration = Record<Direction, Calibration>;
+const directions = ["buy", "sell"] as const;
+const emptyCalibration = (): PairCalibration => ({ buy: { samples: [] }, sell: { samples: [] } });
 export interface RatioAlert {
   pairId: string;
   pairKey: string;
@@ -49,9 +51,9 @@ function median(values: number[]) {
   return values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
 }
 
-function band(samples: Snapshot[], side: Direction): Band {
-  const center = median(samples.map(sample => sample[side]));
-  const mad = median(samples.map(sample => Math.abs(sample[side] - center)));
+function band(samples: Observation[]): Band {
+  const center = median(samples.map(sample => sample.value));
+  const mad = median(samples.map(sample => Math.abs(sample.value - center)));
   return { center, threshold: Math.max(minimumJump, 4 * 1.4826 * mad) };
 }
 
@@ -59,60 +61,51 @@ function validLevel(value?: TradingDepthLevel): value is TradingDepthLevel {
   return positive(value?.price) && positive(value.size);
 }
 
-function freshBook(quote: TimedQuote | undefined, now: number): quote is Snapshot["a"] {
-  return !!quote && now - quote.at <= bookMaxAge && validLevel(quote.bid) && validLevel(quote.ask) && quote.bid.price <= quote.ask.price;
+function freshBook(quote: TimedQuote | undefined, now: number): quote is TimedQuote {
+  return !!quote && now - quote.at <= bookMaxAge &&
+    !(validLevel(quote.bid) && validLevel(quote.ask) && quote.bid.price > quote.ask.price);
 }
 
-const books = (sample: Snapshot, side: Direction) => side === "buy"
-  ? [sample.a.ask, sample.b.bid] as const : [sample.a.bid, sample.b.ask] as const;
-
-function signal(pair: AlertPair, sample: Snapshot, prior: Snapshot, history: Snapshot[], side: Direction): RatioAlert {
-  const [a, b] = books(sample, side), [previousA, previousB] = books(prior, side);
-  const changeA = Math.abs(basisPoints(a.price / previousA.price));
-  const changeB = Math.abs(basisPoints(b.price / previousB.price));
+function signal(pair: AlertPair, sample: Observation, prior: Observation, history: Observation[], side: Direction): RatioAlert {
+  const { a, b } = sample;
+  const changeA = Math.abs(basisPoints(a.price / prior.a.price));
+  const changeB = Math.abs(basisPoints(b.price / prior.b.price));
   const changeC = sample.reference && prior.reference ? Math.abs(basisPoints(sample.reference / prior.reference)) : 0;
   const driver = changeC > Math.max(changeA, changeB) ? "C" : changeA >= changeB ? "A" : "B";
-  const driverIndex = driver === "A" ? 0 : 1;
-  const size = driver === "A" ? a.size : b.size;
-  const large = driver !== "C" && size >= 2 * median(history.map(item => books(item, side)[driverIndex].size));
-  return { pairId: pair.id, pairKey: alertPairKey(pair), at: sample.at, direction: side, move: sample[side] - prior[side], a, b, reference: sample.reference, driver, large };
+  const leg = driver === "A" ? "a" : "b";
+  const large = driver !== "C" && sample[leg].size >= 2 * median(history.map(item => item[leg].size));
+  return { pairId: pair.id, pairKey: alertPairKey(pair), at: sample.at, direction: side, move: sample.value - prior.value, a, b, reference: sample.reference, driver, large };
 }
 
 const favorableMove = (side: Direction, value: number, reference: number) => side === "buy" ? reference - value : value - reference;
 
-function observe(pair: AlertPair, state: Calibration, sample: Snapshot): RatioAlert | undefined {
+function observe(pair: AlertPair, side: Direction, state: Calibration, sample: Observation) {
   const { samples } = state;
   const oldest = samples.findIndex(item => sample.at - item.at <= calibrationWindow);
   if (oldest !== 0) {
     samples.splice(0, oldest < 0 ? samples.length : oldest);
-    state.bands = samples.length >= minimumSamples ? { buy: band(samples, "buy"), sell: band(samples, "sell") } : undefined;
+    state.band = samples.length >= minimumSamples ? band(samples) : undefined;
   }
   const prior = samples.findLast(item => sample.at - item.at >= 30_000 && sample.at - item.at <= bookMaxAge);
-  const { bands, episode } = state;
-  if (episode && (!bands || favorableMove(episode.direction, sample[episode.direction], bands[episode.direction].center) < bands[episode.direction].threshold / 2)) {
-    state.episode = undefined;
-  }
-  if (bands && prior && !state.episode) {
-    const buy = (bands.buy.center - sample.buy) / bands.buy.threshold;
-    const sell = (sample.sell - bands.sell.center) / bands.sell.threshold;
-    const side = buy >= sell ? "buy" : "sell";
-    const move = favorableMove(side, sample[side], prior[side]);
-    if (Math.max(buy, sell) >= 1 && move >= bands[side].threshold * 0.65) {
-      state.episode = signal(pair, sample, prior, samples, side);
-      return state.episode;
-    }
+  const bounds = state.band;
+  const strength = bounds ? favorableMove(side, sample.value, bounds.center) / bounds.threshold : 0;
+  if (strength < 0.5) state.episodeAt = undefined;
+  if (bounds && prior && state.episodeAt === undefined && strength >= 1 &&
+    favorableMove(side, sample.value, prior.value) >= bounds.threshold * 0.65) {
+    state.episodeAt = sample.at;
+    return { strength, alert: signal(pair, sample, prior, samples, side) };
   }
   const previous = samples.at(-1);
   const newInterval = !previous || Math.floor(sample.at / sampleInterval) > Math.floor(previous.at / sampleInterval);
   // Let a lasting repricing enter the baseline after the initial episode.
-  if (newInterval && (!state.episode || sample.at - state.episode.at >= bookMaxAge)) {
+  if (newInterval && (state.episodeAt === undefined || sample.at - state.episodeAt >= bookMaxAge)) {
     samples.push(sample);
-    if (samples.length >= minimumSamples) state.bands = { buy: band(samples, "buy"), sell: band(samples, "sell") };
+    if (samples.length >= minimumSamples) state.band = band(samples);
   }
 }
 
 export class MonitorAlertSignals {
-  private state = new Map<AlertPair, Calibration>();
+  private state = new Map<AlertPair, PairCalibration>();
   private byInstrument = new Map<string, AlertPair[]>();
   private quotes = new Map<string, TimedQuote>();
   private day?: number;
@@ -127,7 +120,7 @@ export class MonitorAlertSignals {
     this.state.clear();
     this.byInstrument.clear();
     for (const pair of pairs) {
-      this.state.set(pair, prior.get(alertPairKey(pair)) ?? { samples: [] });
+      this.state.set(pair, prior.get(alertPairKey(pair)) ?? emptyCalibration());
       for (const id of new Set([pair.a, pair.b, pair.c])) {
         if (!id) continue;
         const related = this.byInstrument.get(id) ?? [];
@@ -140,7 +133,11 @@ export class MonitorAlertSignals {
 
   get calibrated() {
     const cutoff = this.at - calibrationWindow;
-    return [...this.state.values()].filter(pair => pair.bands && (pair.samples.at(-minimumSamples)?.at ?? 0) >= cutoff).length;
+    let calibrated = 0;
+    for (const pair of this.state.values()) {
+      if (directions.some(side => pair[side].band && (pair[side].samples.at(-minimumSamples)?.at ?? 0) >= cutoff)) calibrated++;
+    }
+    return calibrated;
   }
 
   update(at: number, updates: AlertQuote[]) {
@@ -160,7 +157,8 @@ export class MonitorAlertSignals {
         this.quotes.set(quote.id, { ...previous, last: quote.last, tradedAt: quote.tradedAt });
         continue;
       }
-      this.quotes.set(quote.id, { ...quote, at });
+      const latest = quote.bookOnly && previous ? { last: previous.last, tradedAt: previous.tradedAt } : {};
+      this.quotes.set(quote.id, { ...quote, ...latest, at });
       related.forEach(pair => affected.add(pair));
     }
     for (const pair of affected) {
@@ -170,12 +168,17 @@ export class MonitorAlertSignals {
       const reference = referencePrice(c?.last, pair.factor);
       if (pair.c && (!reference || !positive(c?.tradedAt) || c.tradedAt > at || marketDay(c.tradedAt) !== day ||
         pair.c !== "rx_DDF_DLR_SPOT" && at - c.tradedAt > referenceMaxAge)) continue;
-      const buy = basisPoints(a.ask.price) - basisPoints(b.bid.price) - basisPoints(reference ?? 1);
-      const sell = basisPoints(a.bid.price) - basisPoints(b.ask.price) - basisPoints(reference ?? 1);
-      const state = this.state.get(pair) ?? { samples: [] };
+      const state = this.state.get(pair) ?? emptyCalibration();
       this.state.set(pair, state);
-      const alert = observe(pair, state, { at, buy, sell, a, b, reference });
-      if (alert) alerts.push(alert);
+      let strongest: ReturnType<typeof observe> = undefined;
+      for (const side of directions) {
+        const levelA = side === "buy" ? a.ask : a.bid, levelB = side === "buy" ? b.bid : b.ask;
+        if (!validLevel(levelA) || !validLevel(levelB)) continue;
+        const value = basisPoints(levelA.price) - basisPoints(levelB.price) - basisPoints(reference ?? 1);
+        const signal = observe(pair, side, state[side], { at, value, a: levelA, b: levelB, reference });
+        if (signal && (!strongest || signal.strength > strongest.strength)) strongest = signal;
+      }
+      if (strongest) alerts.push(strongest.alert);
     }
     return { alerts, changedDay, calibrated: this.calibrated };
   }

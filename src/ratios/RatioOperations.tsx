@@ -13,7 +13,7 @@ import { OptionQuoteValue } from "../optionsSimulator/OptionQuoteValue";
 import { numeric } from "../optionsSimulator/model";
 import { useRatioMarket } from "./tradingMarket";
 import { useMonitorAlerts, useMonitorAlertPreferences } from "./useMonitorAlerts";
-import type { RatioAlert } from "./monitorAlertSignals";
+import type { AlertPair, RatioAlert } from "./monitorAlertSignals";
 import { formatRatioDeviation, marketDay, movingCloseCount, ratioDeviation } from "./dailyRatioHistory";
 import { useMonitorCloseBands } from "./useMonitorCloseBands";
 import { readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
@@ -126,6 +126,7 @@ const operationPair = (o: RatioOperation) => {
 const monitorChartPair = (pair: TradingPair) => dollarFuturePesoLeg(pair.a, pair.b, pair.c) === 1
   ? { ...pair, a: pair.b, b: pair.a }
   : pair;
+const noAlertPairs: readonly AlertPair[] = [];
 const alertTime = new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 const alertPrice = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 6 });
 const alertQuantity = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 4 });
@@ -206,10 +207,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const marketContextId = market.context?.contextId;
   const alertPreferences = useMonitorAlertPreferences(ready ? scope : undefined);
   const alertContext = ready && view === "monitor" && market.context?.connected && alertPreferences.enabled ? marketContextId : undefined;
-  const monitorAlerts = useMonitorAlerts(alertContext, watch.map(p => {
+  const alertPairs = useMemo(() => !alertContext ? noAlertPairs : watch.map(p => {
     const { a, b, c } = monitorChartPair(p);
     return { id: p.id, a: a.id, b: b.id, c: c?.id, factor: c?.priceFactor };
-  }), alertPreferences.popups);
+  }), [alertContext, watch]);
+  const monitorAlerts = useMonitorAlerts(alertContext, alertPairs, alertPreferences.popups);
   const alertNotice = monitorAlerts.notice;
   const noticePair = alertNotice && watch.find(pair => pair.id === alertNotice.pairId);
   const chartFromAlert = alertContext && alertChart?.contextId === alertContext
@@ -794,9 +796,10 @@ export default function RatioOperations({ active }: { active: boolean }) {
         {alertPreferences.error && <small role="alert">{alertPreferences.error}</small>}
       </div>
       {alertNotice && noticePair && <aside className="ro-alert-toast" aria-label="Aviso de salto intradiario">
-        <div role="status"><strong><ToolbarIcon name="alert" />{pairLabel(noticePair)}</strong><small>{monitorAlertDetail(alertNotice, noticePair)}</small></div>
+        <div role="status"><strong><ToolbarIcon name="alert" />{pairLabel(noticePair)}</strong><small>{monitorAlertDetail(alertNotice, noticePair)}</small>
+          {monitorAlerts.noticeCount > 1 && <small>{monitorAlerts.noticeCount} avisos pendientes</small>}</div>
         <button type="button" aria-haspopup="dialog" onClick={event => openAlertChart(noticePair, event.currentTarget)}>Ver intradiario</button>
-        <button type="button" aria-label="Cerrar aviso de salto intradiario" onClick={monitorAlerts.dismiss}>×</button>
+        <button type="button" aria-label="Cerrar aviso de salto intradiario" onClick={() => monitorAlerts.dismiss(alertNotice.pairId)}>×</button>
       </aside>}
       {chartFromAlert && alertChart && <IntradayDialog pair={{ ...monitorChartPair(chartFromAlert), format: defaultRatioFormat(chartFromAlert.a, chartFromAlert.b) }}
         initialView={chartFromAlert.c ? "spread" : "comparison"} close={() => {

@@ -211,13 +211,13 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
       }
       if (requested !== previousTool) openPanel(requested);
     };
-    openFromUrl();
     const navigation = (window as Window & { navigation?: EventTarget }).navigation;
     if (navigation) navigation.addEventListener("currententrychange", openFromUrl);
     else {
       window.addEventListener("popstate", openFromUrl);
       window.addEventListener("hashchange", openFromUrl);
     }
+    openFromUrl();
     return () => {
       navigation?.removeEventListener("currententrychange", openFromUrl);
       window.removeEventListener("popstate", openFromUrl);

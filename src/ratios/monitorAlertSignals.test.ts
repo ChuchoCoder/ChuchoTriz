@@ -51,6 +51,26 @@ describe("dynamic Monitor alerts", () => {
     expect(signals.calibrated).toBe(0);
   });
 
+  it("calibrates an executable direction even when the opposite levels are absent", () => {
+    const signals = new MonitorAlertSignals([pair]);
+    const a = { id: "A", ask: normal[0].ask }, b = { id: "B", bid: normal[1].bid };
+    for (let i = 0; i < 12; i++) signals.update(start + i * 10_000, [a, b]);
+    const crossed = book("A", 99);
+    expect(signals.update(start + 111_000, [{ ...crossed, bid: normal[0].bid }]).alerts).toEqual([]);
+    expect(signals.update(start + 112_000, [{ id: "A", ask: crossed.ask }]).alerts)
+      .toMatchObject([{ direction: "buy", a: crossed.ask, b: b.bid }]);
+  });
+
+  it("does not let a gradual move on one side hide a jump on the other", () => {
+    const signals = new MonitorAlertSignals([pair]);
+    const levels = (bid: number, ask: number) => ({ id: "A", bid: { price: bid, size: 100 }, ask: { price: ask, size: 100 } });
+    for (let i = 0; i < 75; i++) {
+      const ask = 103 - Math.max(0, i - 59) * .012;
+      expect(signals.update(start + i * 10_000, [levels(97, ask), normal[1]]).alerts).toEqual([]);
+    }
+    expect(signals.update(start + 741_000, [levels(97.12, 102.82)]).alerts).toMatchObject([{ direction: "sell" }]);
+  });
+
   it("checks the age and quantity of both books and resets at a new market day", () => {
     const signals = new MonitorAlertSignals([pair]);
     learn(signals);
@@ -70,5 +90,21 @@ describe("dynamic Monitor alerts", () => {
     expect(signals.update(start + 111_000, [ref("REF", 199, start - 60 * 60_000)]).alerts).toEqual([]);
     const resumed = signals.update(start + 112_000, [ref("REF", 199, start + 112_000)]);
     expect(resumed.alerts).toMatchObject([{ direction: "sell", reference: 1.99, driver: "C", large: false }]);
+  });
+
+  it("retains the valid last trade of C across book-only updates and respects its expiry", () => {
+    const make = () => new MonitorAlertSignals([{ ...pair, c: "REF", factor: .01 }]);
+    const current = make(), expired = make();
+    for (let i = 0; i < 12; i++) {
+      const at = start + i * 10_000;
+      current.update(at, [...normal, ref("REF", 200, start)]);
+      expired.update(at, [...normal, ref("REF", 200, start - 190_000)]);
+    }
+    const referenceBook = { ...book("REF", 100), bookOnly: true } as const;
+    current.update(start + 111_000, [referenceBook]);
+    expired.update(start + 111_000, [referenceBook]);
+    const affected = [book("A", 99)];
+    expect(current.update(start + 112_000, affected).alerts).toMatchObject([{ reference: 2, direction: "buy" }]);
+    expect(expired.update(start + 112_000, affected).alerts).toEqual([]);
   });
 });

@@ -37,8 +37,9 @@ test('observes only selected top-of-book frames without sending or opening a soc
   ]);
   frame(tick('BMA', 11));
   assert.equal(quotes().length, 2);
-  frame(tick('BMA', 13, 97, '', 0));
+  frame('M|BMA|13|500|97||0');
   assert.equal(quotes().at(-1).quotes[0].ask, undefined);
+  assert.equal(quotes().at(-1).quotes[0].bookOnly, true);
   f.ms.profileStore.activeAccount = 'opaque-test-B';
   frame(tick('BMA', 14));
   assert.equal(quotes().length, 3);

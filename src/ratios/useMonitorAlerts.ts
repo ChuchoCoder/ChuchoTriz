@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { MarketReader } from "../optionsSimulator/market";
 import { alertPairKey, MonitorAlertSignals, type AlertPair, type RatioAlert } from "./monitorAlertSignals";
 
@@ -59,14 +59,15 @@ interface WatchState {
   key: string;
   markers: Map<string, RatioAlert>;
   calibrated: number;
-  notice?: RatioAlert;
+  pending: readonly RatioAlert[];
   issue?: string;
 }
 const empty = new Map<string, RatioAlert>();
+const noNotices: readonly RatioAlert[] = [];
 type AlertEvent = { contextId?: string; kind?: string; at?: number; quotes?: Parameters<MonitorAlertSignals["update"]>[1] };
 
-export function useMonitorAlerts(contextId: string | undefined, pairs: AlertPair[], popups: boolean) {
-  const selection = JSON.stringify([...pairs].sort((a, b) => a.id.localeCompare(b.id)));
+export function useMonitorAlerts(contextId: string | undefined, pairs: readonly AlertPair[], popups: boolean) {
+  const selection = useMemo(() => JSON.stringify([...pairs].sort((a, b) => a.id.localeCompare(b.id))), [pairs]);
   const key = contextId && `${contextId}:${selection}`;
   const showNotice = useRef(popups); showNotice.current = popups;
   const session = useRef<{ contextId: string; signals: MonitorAlertSignals } | undefined>(undefined);
@@ -80,10 +81,10 @@ export function useMonitorAlerts(contextId: string | undefined, pairs: AlertPair
     let signals = session.current?.contextId === contextId ? session.current.signals : new MonitorAlertSignals([]);
     signals.configure(configured);
     session.current = { contextId, signals };
-    const initial = { contextId, key, calibrated: signals.calibrated, markers: empty };
+    const initial = { contextId, key, calibrated: signals.calibrated, markers: empty, pending: noNotices };
     setState(previous => previous?.contextId === contextId ? {
       ...initial, markers: new Map([...previous.markers].filter(([, alert]) => pairKeys.has(alert.pairKey))),
-      notice: previous.notice && pairKeys.has(previous.notice.pairKey) ? previous.notice : undefined,
+      pending: previous.pending.filter(alert => pairKeys.has(alert.pairKey)),
     } : initial);
     let closed = false, reader: MarketReader | undefined, timer: ReturnType<typeof setTimeout>;
     const connect = () => {
@@ -97,7 +98,7 @@ export function useMonitorAlerts(contextId: string | undefined, pairs: AlertPair
         client.dispose();
         signals = new MonitorAlertSignals(configured);
         session.current = { contextId, signals };
-        setState({ contextId, key, calibrated: 0, markers: empty, issue });
+        setState({ contextId, key, calibrated: 0, markers: empty, pending: noNotices, issue });
         timer = setTimeout(connect, 5000);
       };
       client.onRatioAlertEvent = (payload: unknown) => {
@@ -114,8 +115,13 @@ export function useMonitorAlerts(contextId: string | undefined, pairs: AlertPair
           if (previous?.key !== key) return previous;
           const markers = update.changedDay || update.alerts.length ? new Map(update.changedDay ? undefined : previous.markers) : previous.markers;
           for (const alert of update.alerts) markers.set(alert.pairId, alert);
-          const notice = showNotice.current ? update.alerts.at(-1) ?? (update.changedDay ? undefined : previous.notice) : undefined;
-          return { contextId, key, markers, calibrated, notice };
+          let pending = showNotice.current && !update.changedDay ? previous.pending : noNotices;
+          if (showNotice.current && update.alerts.length) {
+            const byPair = new Map(pending.map(alert => [alert.pairId, alert]));
+            for (const alert of update.alerts) byPair.set(alert.pairId, alert);
+            pending = [...byPair.values()];
+          }
+          return { contextId, key, markers, calibrated, pending };
         });
       };
       void client.call("ratioWatchAlerts", { contextId, ids, references }).then(() => {
@@ -126,10 +132,12 @@ export function useMonitorAlerts(contextId: string | undefined, pairs: AlertPair
     return () => { closed = true; clearTimeout(timer); reader?.dispose(); };
   }, [contextId, key, selection]);
 
-  const dismiss = () => setState(previous => previous?.notice ? { ...previous, notice: undefined } : previous);
+  const dismiss = (pairId: string) => setState(previous => previous?.pending.length
+    ? { ...previous, pending: previous.pending.filter(alert => alert.pairId !== pairId) } : previous);
   useEffect(() => {
-    if (!popups) setState(previous => previous?.notice ? { ...previous, notice: undefined } : previous);
+    if (!popups) setState(previous => previous?.pending.length ? { ...previous, pending: noNotices } : previous);
   }, [popups]);
   const display = state?.key === key ? state : undefined;
-  return { markers: display?.markers ?? empty, notice: popups ? display?.notice : undefined, calibrated: display?.calibrated ?? 0, issue: display?.issue, dismiss };
+  const notices = popups ? display?.pending ?? noNotices : noNotices;
+  return { markers: display?.markers ?? empty, notice: notices[0], noticeCount: notices.length, calibrated: display?.calibrated ?? 0, issue: display?.issue, dismiss };
 }
