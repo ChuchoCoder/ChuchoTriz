@@ -355,6 +355,9 @@ async page => {
     const desktop = await bondLayout();
     check(desktop.alongside && desktop.below && desktop.scheme === (light ? 'light' : 'dark'),
       'Curva y detalle lado a lado, tabla debajo y tema nativo en escritorio');
+    await page.setViewportSize({ width: 500, height: 850 });
+    await page.waitForFunction(() => document.querySelector('.ct-bond-curve').getBoundingClientRect().width < 500);
+    check(await filtersOnOneLine(), 'Los cuatro filtros conservan la fila en un ancho intermedio');
     await page.setViewportSize({ width: 390, height: 850 });
     await page.waitForFunction(() => document.querySelector('.ct-bond-curve').getBoundingClientRect().width < 400);
     const narrow = await bondLayout();

@@ -161,7 +161,7 @@
 .ct-bond-types .ct-bond-type-compact { display: none; }
 .ct-bond-controls label > .ct-bond-currency-label { color: inherit; font: inherit; }
 .ct-curve .ct-bond-types button[aria-pressed="true"] { border-color: var(--curve-current); }
-@container (max-width: 400px) {
+@container (max-width: 460px) {
   .ct-bond-controls .ct-bond-currency-label { display: none; }
   .ct-bond-types button { padding-inline: 4px; }
   .ct-bond-types .ct-bond-type-label { display: none; }
