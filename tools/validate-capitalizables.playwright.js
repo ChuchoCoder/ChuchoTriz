@@ -265,7 +265,12 @@ async page => {
       window.curveFixture.initialBondBooks = bonds.map(security => [security, security.md]);
       bonds.forEach(security => { security.md = {}; });
     });
-    await curve.getByRole('button', { name: 'Bonos USD', exact: true }).click();
+    const bondsTab = curve.getByRole('button', { name: 'Bonos USD', exact: true });
+    const buttonIcon = button => button.locator('svg.ct-tool-icon[aria-hidden="true"][focusable="false"]');
+    check(await buttonIcon(bondsTab).isVisible() &&
+      await buttonIcon(curve.getByRole('button', { name: 'Letras y capitalizables', exact: true })).isVisible(),
+      'Las pestañas de renta fija tienen iconos junto al texto');
+    await bondsTab.click();
     const bondDetail = curve.getByRole('region', { name: 'Detalle del bono' });
     const bondTable = curve.getByRole('region', { name: 'Tabla comparativa de bonos' });
     const loadingBonds = curve.getByRole('status').filter({hasText:'Buscando cotizaciones a 24 h en Matriz…'});
@@ -317,6 +322,19 @@ async page => {
     const lawNy = bondFamilies.getByRole('button', { name: 'HD Ley NY', exact: true });
     const provinces = bondFamilies.getByRole('button', { name: 'Subsoberanos', exact: true });
     const companies = bondFamilies.getByRole('button', { name: 'ONs', exact: true });
+    check((await Promise.all([lawAr, lawNy, provinces, companies].map(button => buttonIcon(button).locator('path').getAttribute('d'))))
+      .every((path, index, paths) => path && paths.indexOf(path) === index) &&
+      await buttonIcon(curve.getByRole('button', { name: /^Referencia MEP/ })).isVisible() &&
+      await buttonIcon(curve.locator('.ct-bond-curve').getByRole('button', { name: 'Configurar instrumentos', exact: true })).isVisible(),
+      'Los cuatro tipos, la referencia y la configuración tienen iconos distinguibles');
+    const flowsToggle = bondDetail.getByRole('button', { name: /Ver los \d+ pagos/ });
+    const expandIcon = await buttonIcon(flowsToggle).locator('path').getAttribute('d');
+    await flowsToggle.click();
+    const collapseFlows = bondDetail.getByRole('button', { name: 'Mostrar próximos 3', exact: true });
+    check(await collapseFlows.getAttribute('aria-expanded') === 'true' &&
+      await buttonIcon(collapseFlows).locator('path').getAttribute('d') !== expandIcon,
+      'El icono de pagos cambia al desplegar el flujo');
+    await collapseFlows.click();
     const filtersOnOneLine = () => bondFamilies.evaluate(group => {
       const currency = group.parentElement.querySelector('select[aria-label="Cotización"]');
       const center = node => { const rect = node.getBoundingClientRect(); return rect.top + rect.height / 2; };
@@ -433,7 +451,8 @@ async page => {
     await page.waitForFunction(() => document.querySelector('.ct-bond-curve').getBoundingClientRect().width < 400);
     const narrow = await bondLayout();
     check(narrow.stacked && narrow.below && narrow.fits, 'Curva, detalle y tabla en orden vertical a 390 px');
-    check(await filtersOnOneLine(), 'Tipos de bono y Cotización comparten la línea a 390 px');
+    check(await filtersOnOneLine() && (await Promise.all([lawAr, lawNy, provinces, companies].map(button => buttonIcon(button).isVisible()))).every(Boolean),
+      'Los cuatro iconos, sus rótulos y Cotización comparten la línea a 390 px');
     await page.setViewportSize(viewport);
     const referenceButton = curve.getByRole('button', { name: /^Referencia MEP/ });
     await referenceButton.click();
@@ -442,6 +461,9 @@ async page => {
       await mepConfig.getByLabel('Pata en USD MEP').inputValue() === 'AL30D' &&
       !await curve.getByRole('table', { name: 'Bonos configurados' }).count(),
       'La referencia se abre desde la curva en una pantalla propia con AL30/AL30D');
+    check(await buttonIcon(mepConfig.getByRole('button', { name: 'Guardar referencia', exact: true })).isVisible() &&
+      await buttonIcon(mepConfig.getByRole('button', { name: 'Volver', exact: true })).isVisible(),
+      'Guardar referencia y Volver conservan su texto y muestran iconos');
     await mepConfig.getByLabel('Pares sugeridos').selectOption('GD30/GD30D');
     await mepConfig.getByRole('button', { name: 'Guardar referencia' }).click();
     await curve.getByRole('button', { name: 'Referencia MEP GD30/GD30D' }).waitFor();
@@ -451,6 +473,10 @@ async page => {
     const configured = config.getByRole('table', { name: 'Bonos configurados' });
     check(await configured.locator('tbody tr').count() === 60 && !await config.getByRole('form').count(),
       'La configuración abre la tabla de todos los bonos con sus acciones');
+    check(await buttonIcon(config.getByRole('button', { name: 'Agregar bono', exact: true })).isVisible() &&
+      await buttonIcon(configured.getByRole('button', { name: 'Editar YMCJD', exact: true })).isVisible() &&
+      await buttonIcon(configured.getByRole('button', { name: 'Eliminar YMCJD', exact: true })).isVisible(),
+      'Las acciones de alta, edición y eliminación muestran iconos y conservan el nombre accesible');
     const bondSearch = config.getByRole('searchbox', { name: 'Buscar instrumentos' });
     await bondSearch.fill('  ymCJo ');
     check(await configured.locator('tbody tr').count() === 1 && await configured.getByRole('button', { name: 'Editar YMCJD' }).isVisible(),

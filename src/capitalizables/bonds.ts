@@ -16,9 +16,9 @@ export const bondGroups = ["argentina", "nueva-york", "subsoberano", "on"] as co
 export type BondGroup = typeof bondGroups[number];
 export type BondSeries = BondGroup | "sin-ley";
 export const bondSeriesLabels = {
-  argentina: { label: "HD Ley Arg.", compact: "Ley Arg.", mark: "●" },
-  "nueva-york": { label: "HD Ley NY", compact: "Ley NY", mark: "▲" },
-  subsoberano: { label: "Subsoberanos", compact: "Subsob.", mark: "◆" },
+  argentina: { label: "HD Ley Arg.", compact: "Arg.", mark: "●" },
+  "nueva-york": { label: "HD Ley NY", compact: "NY", mark: "▲" },
+  subsoberano: { label: "Subsoberanos", compact: "Subs.", mark: "◆" },
   on: { label: "ONs", compact: "ONs", mark: "■" },
   "sin-ley": { label: "HD sin ley indicada", compact: "Sin ley", mark: "○" },
 } as const;

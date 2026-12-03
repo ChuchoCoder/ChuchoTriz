@@ -16,6 +16,21 @@ const paths = {
   clear: "M2.5 4h11M6 4V2h4v2M4 4l.8 10h6.4L12 4M6.5 7v4m3-4v4",
   new: "M9 2H3v12h10V6L9 2zm0 0v4h4M6 10h4m-2-2v4",
   refresh: "M13.5 2.5V6H10M2.5 13.5V10H6M2.8 6a5.5 5.5 0 0 1 9-2.3l1.7 2.2M13.2 10a5.5 5.5 0 0 1-9 2.3l-1.7-2.2",
+  banknote: "M1.5 4h13v8h-13zM10 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM4 8h.1m7.8 0h.1",
+  exchange: "M2 5h12m-3-3 3 3-3 3m3 3H2m3-3-3 3 3 3",
+  bank: "M2 5.5h12L8 2 2 5.5ZM3.5 8v4m4.5-4v4m4.5-4v4M2 14h12",
+  globe: "M14 8A6 6 0 1 1 2 8a6 6 0 0 1 12 0ZM2 8h12M8 2c3.5 3 3.5 9 0 12-3.5-3-3.5-9 0-12Z",
+  pin: "M12.5 6.5c0 3-4.5 7.5-4.5 7.5S3.5 9.5 3.5 6.5a4.5 4.5 0 1 1 9 0ZM8 6.5h.01",
+  building: "M3 14V2h10v12M2 14h12M6 5h.01m4 0h.01M6 8h.01m4 0h.01M7 14v-3h2v3",
+  plus: "M8 3v10M3 8h10",
+  edit: "M3 10.5l7.8-7.8a1.4 1.4 0 0 1 2 0l.5.5a1.4 1.4 0 0 1 0 2L5.5 13 2 14l1-3.5ZM9.5 4l2.5 2.5",
+  check: "M3 8l3.2 3.2L13 4.5",
+  close: "M4 4l8 8m0-8-8 8",
+  back: "M14 8H2m5-5L2 8l5 5",
+  undo: "M6 3L2 7l4 4M2 7h8a4 4 0 0 1 4 4v2",
+  clipboard: "M5 3H3v11h10V3h-2M5 2h6v3H5zM6 8h4m-4 3h4",
+  chevronDown: "M3.5 6l4.5 4.5L12.5 6",
+  chevronUp: "M3.5 10l4.5-4.5 4.5 4.5",
 };
 
 export default function ToolbarIcon({ name }: { name: keyof typeof paths }) {

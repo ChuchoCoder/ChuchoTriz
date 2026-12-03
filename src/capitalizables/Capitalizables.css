@@ -53,7 +53,8 @@
 .ct-curve button:enabled:hover, .ct-curve button[aria-pressed="true"] { background: var(--curve-selected); }
 .ct-curve button:disabled { opacity: .65; }
 .ct-curve :is(button, input, select, [tabindex]):focus-visible { outline: 2px solid var(--curve-current); outline-offset: 1px; }
-.ct-curve button .ct-tool-icon { width: 13px; height: 13px; }
+.ct-curve button .ct-tool-icon { width: 13px; height: 13px; flex: none; }
+.ct-curve :is(.ct-bond-primary, .ct-bond-types button[aria-pressed="true"]) .ct-tool-icon { color: var(--curve-current); }
 .ct-curve-heading, .ct-curve-controls, .ct-curve-actions, .ct-curve-amount {
   display: flex;
   align-items: center;
@@ -203,11 +204,14 @@
 .ct-bond-types .ct-bond-type-compact { display: none; }
 .ct-bond-controls label > .ct-bond-currency-label { color: inherit; font: inherit; }
 .ct-curve .ct-bond-types button[aria-pressed="true"] { border-color: var(--curve-current); }
-@container (max-width: 460px) {
-  .ct-bond-controls .ct-bond-currency-label { display: none; }
-  .ct-bond-types button { padding-inline: 4px; }
+@container (max-width: 530px) {
+  .ct-bond-types button { padding-inline: 4px; gap: 3px; }
+  .ct-bond-types button .ct-tool-icon { width: 11px; height: 11px; }
   .ct-bond-types .ct-bond-type-label { display: none; }
   .ct-bond-types .ct-bond-type-compact { display: inline; }
+}
+@container (max-width: 460px) {
+  .ct-bond-controls .ct-bond-currency-label { display: none; }
 }
 .ct-bond-config[hidden] { display: none; }
 .ct-bond-search { display: grid; gap: 4px; width: min(100%, 300px); margin-top: 8px; font-weight: 600; }

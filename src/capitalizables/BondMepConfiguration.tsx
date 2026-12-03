@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import ToolbarIcon from "../ToolbarIcon";
 import { bonds, defaultMepPair, type Bond, type MepPair } from "./bonds";
 import { saveMepPair } from "./bondPreferences";
 
@@ -38,7 +39,7 @@ export default function BondMepConfiguration({ mep, items, onBack, unavailable }
   return <section className="ct-curve-config ct-bond-config" aria-label="Configurar referencia MEP">
     <div className="ct-curve-heading">
       <div className="ct-bond-page-title">
-        <button type="button" onClick={onBack} disabled={saving}>Volver</button>
+        <button type="button" className="ct-tool-icon-button" onClick={onBack} disabled={saving}><ToolbarIcon name="back" />Volver</button>
         <h2 ref={heading} tabIndex={-1}>Referencia MEP</h2>
         <p className="ct-curve-muted">BYMA · 24 h · Últimos operados de la misma rueda</p>
       </div>
@@ -66,8 +67,10 @@ export default function BondMepConfiguration({ mep, items, onBack, unavailable }
       <small>Elegí las dos especies del mismo título.</small>
       {(issue || unavailable) && <p role="alert">{issue || "Guardado local de bonos no disponible."}</p>}
       <div className="ct-curve-actions ct-bond-form-actions">
-        <button type="button" onClick={onBack} disabled={saving}>Cancelar</button>
-        <button type="submit" className="ct-bond-primary" disabled={saving || unavailable}>Guardar referencia</button>
+        <button type="button" className="ct-tool-icon-button" onClick={onBack} disabled={saving}><ToolbarIcon name="close" />Cancelar</button>
+        <button type="submit" className="ct-tool-icon-button ct-bond-primary" disabled={saving || unavailable}>
+          <ToolbarIcon name="check" />Guardar referencia
+        </button>
       </div>
     </form>
   </section>;

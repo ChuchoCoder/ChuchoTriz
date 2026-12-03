@@ -32,8 +32,12 @@ export default function Capitalizables() {
   const [showBonds, setShowBonds] = useState(false);
   return <div className="ct-curve">
     <nav className="ct-curve-families" aria-label="Familia de renta fija">
-      <button type="button" aria-pressed={!showBonds} onClick={() => setShowBonds(false)}>Letras y capitalizables</button>
-      <button type="button" aria-pressed={showBonds} onClick={() => setShowBonds(true)}>Bonos USD</button>
+      <button type="button" className="ct-tool-icon-button" aria-pressed={!showBonds} onClick={() => setShowBonds(false)}>
+        <ToolbarIcon name="curve" />Letras y capitalizables
+      </button>
+      <button type="button" className="ct-tool-icon-button" aria-pressed={showBonds} onClick={() => setShowBonds(true)}>
+        <ToolbarIcon name="banknote" />Bonos USD
+      </button>
     </nav>
     <div hidden={showBonds}><CapitalizableCurve active={!showBonds} /></div>
     {showBonds && <BondCurve />}

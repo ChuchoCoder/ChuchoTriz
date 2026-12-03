@@ -74,6 +74,9 @@ La variación positiva va en verde y la negativa en rojo. Cualquier encabezado
 ordena la grilla de menor a mayor al activarlo. Volvé a activarlo para invertir
 el orden. Los valores faltantes quedan al final y el bono seleccionado conserva
 su detalle.
+Los filtros de tipos, los botones de referencia y configuración, y las
+acciones de edición y pagos muestran iconos junto a sus etiquetas. A 390 px,
+los cuatro filtros conservan el icono y el rótulo abreviado junto a Cotización.
 **HD Ley Arg.**, **HD Ley NY**, **Subsoberanos** y **ONs** se pueden
 combinar junto a **Cotización**. Cada grupo con al menos dos duraciones
 distintas tiene su propio ajuste logarítmico dentro del rango observado.

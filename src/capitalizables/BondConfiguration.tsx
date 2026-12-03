@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import ToolbarIcon from "../ToolbarIcon";
 import { bondCategoryLabels, bondCurrencies, bondLawLabels, bondMarkets, bondTypeLabel, type Bond, type BondCategory, type BondLaw, type CashFlow } from "./bonds";
 import { readCashFlowRows, readCashFlows, removeBond, restoreBond, saveBond, type CashFlowRow } from "./bondPreferences";
 
@@ -96,25 +97,31 @@ function BondForm({ existing, saving, onSave, onCancel }: {
                   setPayments(current => current.map(payment => payment.id === id ? { id, values: next } : payment));
                 }} />
             </label>)}
-            <button type="button" aria-label={`Quitar pago ${index + 1}`} onClick={() => {
+            <button type="button" className="ct-tool-icon-button" aria-label={`Quitar pago ${index + 1}`} onClick={() => {
               setPayments(current => current.filter(payment => payment.id !== id));
               addPayment.current?.focus();
-            }}>Quitar</button>
+            }}><ToolbarIcon name="clear" />Quitar</button>
           </div>)}
         </div> : <p className="ct-curve-muted">Todavía no hay pagos cargados.</p>}
-        <button type="button" ref={addPayment} onClick={() => append([["", "0", "0"]])}>Agregar pago</button>
+        <button type="button" className="ct-tool-icon-button" ref={addPayment} onClick={() => append([["", "0", "0"]])}>
+          <ToolbarIcon name="plus" />Agregar pago
+        </button>
         <details className="ct-bond-paste">
           <summary>Pegar pagos</summary>
           <label>Fecha AAAA-MM-DD, interés y capital separados por punto y coma o tabulación
             <textarea rows={3} placeholder="2028-06-30;3,50;0" value={paste} onChange={event => setPaste(event.currentTarget.value)} />
           </label>
           {pasteIssue && <p role="alert">{pasteIssue}</p>}
-          <button type="button" disabled={!paste.trim()} onClick={importPayments}>Agregar pagos pegados</button>
+          <button type="button" className="ct-tool-icon-button" disabled={!paste.trim()} onClick={importPayments}>
+            <ToolbarIcon name="clipboard" />Agregar pagos pegados
+          </button>
         </details>
       </details>
       <div className="ct-curve-actions ct-bond-form-actions">
-        <button type="button" onClick={onCancel}>Cancelar</button>
-        <button type="submit" className="ct-bond-primary">{existing ? "Guardar cambios" : "Agregar a la curva"}</button>
+        <button type="button" className="ct-tool-icon-button" onClick={onCancel}><ToolbarIcon name="close" />Cancelar</button>
+        <button type="submit" className="ct-tool-icon-button ct-bond-primary">
+          <ToolbarIcon name="check" />{existing ? "Guardar cambios" : "Agregar a la curva"}
+        </button>
       </div>
     </fieldset>
   </form>;
@@ -189,20 +196,26 @@ export default function BondConfiguration({ items, excluded, pairLabel, onBack, 
   return <section className="ct-curve-config ct-bond-config" aria-labelledby={titleId} hidden={hidden}>
     <div className="ct-curve-heading">
       <div className="ct-bond-page-title">
-        <button type="button" disabled={saving} onClick={isEditor ? closeEditor : onBack}>
-          {isEditor ? "Volver a instrumentos" : "Volver a Curva y detalle"}
+        <button type="button" className="ct-tool-icon-button" disabled={saving} onClick={isEditor ? closeEditor : onBack}>
+          <ToolbarIcon name="back" />{isEditor ? "Volver a instrumentos" : "Volver a Curva y detalle"}
         </button>
         <h2 ref={heading} tabIndex={-1} id={titleId}>{isEditor ? editing ? `Editar ${ticker(editing)}` : "Agregar bono" : "Configurar instrumentos"}</h2>
       </div>
       <div className="ct-curve-actions">
-        <button type="button" disabled={saving || unavailable} onClick={onMep}>Referencia MEP <span className="ct-curve-muted">{pairLabel}</span></button>
-        {!isEditor && <button type="button" className="ct-bond-primary" disabled={saving || unavailable} onClick={() => openEditor(null)}>Agregar bono</button>}
+        <button type="button" className="ct-tool-icon-button" disabled={saving || unavailable} onClick={onMep}>
+          <ToolbarIcon name="exchange" />Referencia MEP <span className="ct-curve-muted">{pairLabel}</span>
+        </button>
+        {!isEditor && <button type="button" className="ct-tool-icon-button ct-bond-primary" disabled={saving || unavailable} onClick={() => openEditor(null)}>
+          <ToolbarIcon name="new" />Agregar bono
+        </button>}
       </div>
     </div>
     {unavailable && <p role="alert">Guardado local de bonos no disponible.</p>}
     {issue && <p role="alert">{issue}</p>}
     {(notice || removed) && <div className="ct-bond-status">{notice && <p role="status">{notice}</p>}
-      {removed && <button type="button" ref={restoreRemoval} disabled={saving || unavailable} onClick={() => restore(removed)}>Deshacer</button>}
+      {removed && <button type="button" className="ct-tool-icon-button" ref={restoreRemoval} disabled={saving || unavailable} onClick={() => restore(removed)}>
+        <ToolbarIcon name="undo" />Deshacer
+      </button>}
     </div>}
     {isEditor ? <BondForm existing={editing ?? undefined} saving={saving || unavailable} onCancel={closeEditor} onSave={draft => {
       void commit(async () => {
@@ -218,15 +231,15 @@ export default function BondConfiguration({ items, excluded, pairLabel, onBack, 
         <p className="ct-curve-muted">Se quita de la curva y de la tabla.</p>
         {`${pending.species.ARS}/${pending.species.USD}` === pairLabel && <p className="ct-curve-muted">{pairLabel} sigue como referencia MEP.</p>}
         <div className="ct-curve-actions">
-          <button type="button" ref={cancelRemoval} disabled={saving} onClick={() => {
+          <button type="button" className="ct-tool-icon-button" ref={cancelRemoval} disabled={saving} onClick={() => {
             setPending(undefined);
             if (removeTrigger.current?.isConnected) removeTrigger.current.focus();
             else heading.current?.focus();
-          }}>Cancelar</button>
-          <button type="button" className="ct-bond-delete" disabled={saving || unavailable} onClick={() => void commit(async () => {
+          }}><ToolbarIcon name="close" />Cancelar</button>
+          <button type="button" className="ct-tool-icon-button ct-bond-delete" disabled={saving || unavailable} onClick={() => void commit(async () => {
             setRemoved(await removeBond(pending.id));
             setPending(undefined);
-          }, `${ticker(pending)} eliminado de la curva.`)}>Eliminar bono</button>
+          }, `${ticker(pending)} eliminado de la curva.`)}><ToolbarIcon name="clear" />Eliminar bono</button>
         </div>
       </section>}
       {!!listed.length && <div className="ct-bond-catalog">
@@ -236,11 +249,13 @@ export default function BondConfiguration({ items, excluded, pairLabel, onBack, 
             <th scope="row">{ticker(bond)}<small>{bond.issuer}</small><small className="ct-bond-catalog-compact">{bondTypeLabel(bond)}</small></th>
             <td className="ct-bond-catalog-type">{bondTypeLabel(bond)}</td>
             <td><div className="ct-curve-actions">
-              <button type="button" aria-label={`Editar ${ticker(bond)}`} disabled={saving || unavailable} onClick={() => openEditor(bond)}>Editar</button>
-              <button type="button" className="ct-bond-delete" aria-label={`Eliminar ${ticker(bond)}`} disabled={saving || unavailable} onClick={event => {
+              <button type="button" className="ct-tool-icon-button" aria-label={`Editar ${ticker(bond)}`} disabled={saving || unavailable} onClick={() => openEditor(bond)}>
+                <ToolbarIcon name="edit" />Editar
+              </button>
+              <button type="button" className="ct-tool-icon-button ct-bond-delete" aria-label={`Eliminar ${ticker(bond)}`} disabled={saving || unavailable} onClick={event => {
                 removeTrigger.current = event.currentTarget;
                 setNotice(""); setIssue(""); setRemoved(undefined); setPending(bond);
-              }}>Eliminar</button>
+              }}><ToolbarIcon name="clear" />Eliminar</button>
             </div></td>
           </tr>)}</tbody>
         </table>
@@ -250,7 +265,9 @@ export default function BondConfiguration({ items, excluded, pairLabel, onBack, 
       {!!excludedMatches.length && <details className="ct-bond-excluded" open={terms.length ? true : undefined}>
         <summary>Bonos del catálogo fuera de la curva · {excludedMatches.length}</summary>
         <ul>{excludedMatches.map(bond => <li key={bond.id}>{ticker(bond)}
-          <button type="button" aria-label={`Reincorporar ${ticker(bond)}`} disabled={saving || unavailable} onClick={() => restore(bond)}>Reincorporar</button>
+          <button type="button" className="ct-tool-icon-button" aria-label={`Reincorporar ${ticker(bond)}`} disabled={saving || unavailable} onClick={() => restore(bond)}>
+            <ToolbarIcon name="undo" />Reincorporar
+          </button>
         </li>)}</ul>
       </details>}
     </>}

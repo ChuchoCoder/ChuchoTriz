@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import ToolbarIcon from "../ToolbarIcon";
 import { MarketReader } from "../optionsSimulator/market";
 import { bondCurrencies, bondGroups, bondMarkets, bondSeriesLabels, defaultMepPair, evaluateBond, evaluateMep, getBondSeries, quoteKey,
   type Bond, type BondGroup, type BondCurrency, type BondQuote, type BondSpecies, type MepPair } from "./bonds";
@@ -24,6 +25,7 @@ const bondColumns = [
 ] as const;
 type BondColumn = (typeof bondColumns)[number][0];
 type BondSort = { column: BondColumn; direction: "asc" | "desc" };
+const groupIcons = { argentina: "bank", "nueva-york": "globe", subsoberano: "pin", on: "building" } as const;
 
 function useBondMarket(species: BondSpecies[], reference: MepPair | undefined, active: boolean) {
   const [result, setResult] = useState<Snapshot>();
@@ -187,10 +189,12 @@ export default function BondCurve() {
     <div className="ct-curve-heading">
       <div><h2 ref={heading} tabIndex={-1}>Curva y detalle</h2><p className="ct-curve-muted">Bonos en USD · BYMA 24 h · Último operado</p></div>
       <div className="ct-curve-actions">
-        <button type="button" disabled={!data || !!storageIssue} onClick={() => setConfiguringMep(true)}>
-          Referencia MEP <span className="ct-curve-muted">{pairName}</span>
+        <button type="button" className="ct-tool-icon-button" disabled={!data || !!storageIssue} onClick={() => setConfiguringMep(true)}>
+          <ToolbarIcon name="exchange" />Referencia MEP <span className="ct-curve-muted">{pairName}</span>
         </button>
-        <button type="button" disabled={!data || !!storageIssue} onClick={() => setConfiguring(true)}>Configurar instrumentos</button>
+        <button type="button" className="ct-tool-icon-button" disabled={!data || !!storageIssue} onClick={() => setConfiguring(true)}>
+          <ToolbarIcon name="settings" />Configurar instrumentos
+        </button>
       </div>
     </div>
     {storageIssue && <p role="alert">{storageIssue}</p>}
@@ -201,7 +205,9 @@ export default function BondCurve() {
       <div role="group" aria-label="Tipo de bono" className="ct-bond-types">
         {bondGroups.map(group => {
           const { label, compact } = bondSeriesLabels[group];
-          return <button key={group} type="button" aria-label={label} aria-pressed={groups.includes(group)} onClick={() => toggleGroup(group)}>
+          return <button key={group} type="button" className="ct-tool-icon-button" aria-label={label} title={label}
+            aria-pressed={groups.includes(group)} onClick={() => toggleGroup(group)}>
+            <ToolbarIcon name={groupIcons[group]} />
             <span className="ct-bond-type-label">{label}</span><span className="ct-bond-type-compact">{compact}</span>
           </button>;
         })}
@@ -264,7 +270,8 @@ export default function BondCurve() {
                       <td>{amount(flow.principal)}</td><td>{amount(flow.interest + flow.principal)}</td></tr>)}</tbody>
                 </table>
               </div>
-              {active.flows.length > 3 && <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+              {active.flows.length > 3 && <button type="button" className="ct-tool-icon-button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                <ToolbarIcon name={expanded ? "chevronUp" : "chevronDown"} />
                 {expanded ? "Mostrar próximos 3" : `Ver los ${active.flows.length} pagos`}
               </button>}
             </> : <p>{active.bond.flows.length ? "Sin pagos futuros." : "Cargá los flujos en Configurar instrumentos."}</p>}
