@@ -37,7 +37,8 @@ Desde **+ Referencia C** se puede elegir una especie. El widget guarda esa
 referencia y dibuja A/B en el eje derecho y la brecha porcentual a la izquierda. **Sólo brecha** oculta la línea A/B
 en el widget actual y conserva el rango seleccionado.
 
-En una fila con Referencia C del widget Ratios o del Monitor, el botón de
+En el widget Ratios y en el Monitor, el botón **5m** abre el gráfico
+intradiario de una fila A/B en un popup. En una fila con Referencia C, el botón de
 gráfico marcado **C** abre dos vistas. **Comparación** muestra A/B y la
 referencia en una escala numérica común. **Brecha %** muestra
 `((A/B) / (precio C × factor C) − 1) × 100`. El eje porcentual usa el mínimo y
@@ -72,6 +73,26 @@ y Operaciones abiertas. Este tab usa cotizaciones nativas de Matriz y un registr
 manual local. Abrir o cerrar un registro no manda órdenes al broker.
 El lector de este tab admite también Matriz 4.24.5, con las mismas verificaciones
 de cuenta, instrumentos y unidades de cotización.
+
+### Alertas dinámicas del Monitor
+
+**Detectar saltos intradiarios** activa la observación de todos los pares del
+Monitor mientras está abierto y Matriz está conectado. La preferencia se guarda
+por sitio y cuenta. Cada par calibra ambos sentidos por separado con las puntas
+de la rueda, en una ventana móvil de 20 minutos. El indicador de calibración
+cuenta los pares con suficientes observaciones. La detección espera puntas
+recientes con cantidad visible en ambas patas y una referencia C vigente cuando
+la fila la usa. Un salto breve puede dejar una marca aunque el precio se recupere
+antes de la siguiente lectura de la grilla.
+
+El icono de alerta de la fila guarda el último salto de la sesión de monitoreo.
+Al pasar el puntero muestra la hora, el movimiento y las puntas observadas. El
+aviso emergente muestra esos datos y el botón **Ver intradiario**. Si hay más
+de un par con aviso pendiente, al cerrar el actual aparece el siguiente. Tanto el aviso
+como el icono abren el mismo gráfico del par. Con **Mostrar aviso emergente**
+desactivado, el icono sigue disponible para abrirlo. El aviso se muestra dentro
+de Matriz y comprueba el libro mediante la conexión de mercado abierta por
+Matriz. El gráfico usa precios operados en intervalos de cinco minutos.
 
 ## Futuros como referencia C
 

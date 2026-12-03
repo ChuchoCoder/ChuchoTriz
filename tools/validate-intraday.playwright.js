@@ -413,10 +413,113 @@ async (page, screenshots) => {
   const monitor = page.locator('.ro-monitor-controls');
   await monitor.getByRole('checkbox', { name: 'Agregar referencia C', exact: true }).check();
   assert(await monitor.getByRole('checkbox', { name: /dividir/i }).count() === 0, 'Monitor uses the instrument factor without a divisor control');
-  await page.locator('.ro-monitor-table').getByRole('button', { name: 'Comparar MEP AL30 con DLR/SPOT', exact: true }).click();
-  await page.getByRole('dialog', { name: 'MEP AL30 vs DLR/SPOT' }).getByRole('img').waitFor();
+  const monitorTable = page.locator('.ro-monitor-table');
+  const monitorRatio = monitorTable.getByRole('button', { name: 'Ver intradiario de BMA/GGAL', exact: true });
+  const monitorReference = monitorTable.getByRole('button', { name: 'Comparar MEP AL30 con DLR/SPOT', exact: true });
+  assert((await monitorRatio.textContent()).trim() === '5m' && (await monitorReference.textContent()).trim() === 'C',
+    'Monitor labels the intraday buttons by the chart available on each row');
+  await monitorRatio.press('Enter');
+  const monitorRatioDialog = page.getByRole('dialog', { name: 'BMA/GGAL', exact: true });
+  const monitorRatioPlot = monitorRatioDialog.getByRole('img', { name: 'Gráfico intradiario de BMA/GGAL' });
+  await monitorRatioPlot.waitFor();
+  await valueIs(monitorRatioDialog.locator('.ct-intraday-line-ratio strong'), savedRatio, 'Monitor A/B uses the same percentage format as the row');
+  assert(!await monitorRatioDialog.getByRole('group', { name: 'Vista intradiaria' }).count(), 'Monitor A/B shows the ratio without reference controls');
+  await page.keyboard.press('Escape');
+  await monitorRatioDialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.matches('.ro-monitor-table button[aria-label="Ver intradiario de BMA/GGAL"]'));
+  assert(!await page.locator('.ct-ratio-history').count(), 'Opening the Monitor popup leaves the daily history closed');
+  checks.push('Monitor opens an A/B popup with the 5m button and returns focus when closed');
+  await monitorReference.click();
+  const monitorReferenceDialog = page.getByRole('dialog', { name: 'MEP AL30 vs DLR/SPOT' });
+  await monitorReferenceDialog.getByRole('img').waitFor();
+  await monitorReferenceDialog.getByRole('button', { name: 'Brecha %', exact: true }).click();
+  await monitorReferenceDialog.getByRole('img', { name: 'Brecha intradiaria de MEP AL30 contra DLR/SPOT', exact: true }).waitFor();
   await page.keyboard.press('Escape');
   checks.push('Monitor opens the chart for its own row reference');
+
+  await monitor.getByRole('checkbox', { name: 'Agregar referencia C', exact: true }).uncheck();
+  for (const [leg, symbol] of [['A', 'BMA'], ['B', 'ALUA']]) {
+    const picker = monitor.getByRole('combobox', { name: `Instrumento ${leg}`, exact: true });
+    await picker.fill(symbol);
+    await picker.locator('..').getByRole('option').filter({ has: page.getByText(symbol, { exact: true }) }).click();
+  }
+  await monitor.getByRole('button', { name: 'Agregar par', exact: true }).click();
+  await monitorTable.getByRole('button', { name: 'Ver intradiario de BMA/ALUA', exact: true }).waitFor();
+  const detection = page.getByRole('switch', { name: 'Detectar saltos intradiarios', exact: true });
+  const popups = page.getByRole('checkbox', { name: 'Mostrar aviso emergente', exact: true });
+  const notice = page.getByRole('complementary', { name: 'Aviso de salto intradiario', exact: true });
+  const marker = monitorTable.getByRole('button', { name: 'Ver alerta de BMA/GGAL', exact: true });
+  assert(!await detection.isChecked() && await popups.isChecked(), 'The Monitor starts with global detection disabled');
+  const started = await page.evaluateHandle(() => ({ result: new Promise(resolve => {
+    let requestId;
+    const listen = ({ data }) => {
+      if (data?.kind === 'request' && data.method === 'ratioWatchAlerts') requestId = data.id;
+      if (requestId && data?.kind === 'response' && data.id === requestId) {
+        window.removeEventListener('message', listen);
+        resolve(data.result === true);
+      }
+    };
+    window.addEventListener('message', listen);
+    setTimeout(() => { window.removeEventListener('message', listen); resolve(false); }, 5000);
+  }) }));
+  await detection.press('Space');
+  assert(await started.evaluate(handle => handle.result), 'Global activation attaches to the existing Matriz fixture socket');
+  await started.dispose();
+  const testStart = await page.evaluate(() => Date.now());
+  const frame = async (seconds, books) => {
+    await page.clock.setFixedTime(testStart + seconds * 1000);
+    await page.evaluate(levels => new Promise((resolve, reject) => {
+      const listen = ({ data }) => {
+        if (data?.kind !== 'ratioAlertQuotes' || !data.quotes.some(quote => quote.id === levels[0][0])) return;
+        window.removeEventListener('message', listen);
+        clearTimeout(timeout);
+        resolve();
+      };
+      const timeout = setTimeout(() => { window.removeEventListener('message', listen); reject(Error('Missing alert quote event')); }, 4000);
+      window.addEventListener('message', listen);
+      window.ratiosFixture.bookTicks(levels);
+    }), books);
+  };
+  const normalBooks = [['BMA-2', 11998, 12000, 100], ['GGAL-2', 10998, 11000, 100], ['ALUA-2', 775, 776, 100]];
+  const jump = [['BMA-2', 11880, 11900, 3000]];
+  for (let i = 0; i < 12; i++) await frame(i * 10, normalBooks);
+  await page.getByText(/^Calibrados 2\//).waitFor();
+  await frame(111, [...jump, ...normalBooks]);
+  await notice.getByText('2 avisos pendientes', { exact: true }).waitFor();
+  assert(await marker.isVisible() && (await marker.getAttribute('title')).includes('Tamaño destacado'),
+    'A transient book change leaves a marker with the observed size after the price recovers');
+  const first = (await notice.locator('strong').textContent()).trim();
+  const pairs = ['BMA/GGAL', 'BMA/ALUA'];
+  assert(pairs.includes(first), 'The first notice belongs to one of the affected pairs');
+  const openNotice = notice.getByRole('button', { name: 'Ver intradiario', exact: true });
+  for (const name of [first, pairs.find(pair => pair !== first)]) {
+    await notice.getByText(name, { exact: true }).waitFor();
+    await openNotice.press('Enter');
+    const dialog = page.getByRole('dialog', { name, exact: true });
+    await dialog.getByRole('img').waitFor();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.activeElement?.matches('.ro-alert-toast button[aria-haspopup="dialog"]'));
+    if (name === first) await notice.getByRole('button', { name: 'Cerrar aviso de salto intradiario' }).click();
+  }
+  checks.push('Both simultaneously affected pairs have a notice and a keyboard-accessible chart');
+  await popups.click();
+  await notice.waitFor({ state: 'hidden' });
+  await page.locator('.ro-alert-controls input[type="checkbox"]:not([role]):enabled:not(:checked)').waitFor();
+  await frame(113, [['BMA-2', 11780, 11800, 350000]]);
+  await page.waitForFunction(() => document.querySelector('.ro-alert-marker')?.getAttribute('title')?.includes('350.000'));
+  assert(!await notice.count() && await marker.isVisible(), 'Icon-only mode keeps detecting jumps and does not show an emergent notice');
+  await marker.click();
+  await monitorRatioDialog.getByRole('img').waitFor();
+  await page.keyboard.press('Escape');
+  await monitorRatioDialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.matches('.ro-alert-marker[aria-label="Ver alerta de BMA/GGAL"]'));
+  await detection.press('Space');
+  await marker.waitFor({ state: 'hidden' });
+  await page.locator('.ro-alert-controls input[role="switch"]:enabled:not(:checked)').waitFor();
+  await page.reload();
+  await page.locator('.ro-alert-controls input[role="switch"]:enabled').waitFor();
+  assert(!await detection.isChecked() && !await popups.isChecked() && !await marker.count(), 'Both controls persist, with markers cleared when monitoring is disabled');
   assert(errors.length === 0, 'No browser exceptions: ' + errors.join(', '));
   assert(blocked.length === 0, 'All requests stayed on the loopback fixture');
   return { passed: checks.length, checks };
