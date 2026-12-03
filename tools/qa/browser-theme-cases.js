@@ -99,11 +99,21 @@ async (page, group) => {
     const monitorSync = panel.locator('.ct-sync-snapshot').filter({ hasText: 'Copia de pares del Monitor en Chrome' });
     await contrast('TH-37', 'Control de copia del Monitor', monitorSync.locator('summary'));
     await monitorSync.locator('summary').click();
-    const storedWatch = await page.waitForFunction(async () => {
-      const entries = Object.entries(await chrome.storage.local.get(null));
-      const entry = entries.find(([key, value]) => key.startsWith('RatioOperationsV1:') && value?.watch?.length);
-      return entry ? [entry[0], entry[1].watch.map(pair => pair.id)] : false;
-    }).then(handle => handle.jsonValue());
+    const saltKey = 'OptionsPositionSaltV1:' + new URL(page.url()).origin;
+    await page.waitForFunction(async key => !!(await chrome.storage.local.get(key))[key], saltKey);
+    const storedWatch = await page.evaluate(async key => {
+      const salt = (await chrome.storage.local.get(key))[key];
+      const active = window.mainStore.profileStore.activeAccount;
+      const bytes = new TextEncoder().encode(JSON.stringify([salt, location.origin, active]));
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      const scope = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+      const watchKey = 'RatioOperationsV1:' + scope;
+      const instrument = symbol => ({ id: symbol, symbol, market: 'bm', currency: 'ARS', settlement: '2', cfi: 'ESXXXX', quantityUnit: 'nominales' });
+      const a = instrument('SYNTH-A'), b = instrument('SYNTH-B'), c = { ...instrument('SYNTH-C'), priceFactor: 100 };
+      const watch = [{ id: 'second', a, b, c }, { id: 'first', a: b, b: a }];
+      await chrome.storage.local.set({ [watchKey]: { schema: 2, revision: crypto.randomUUID(), watchDefaults: 1, watch, operations: [] } });
+      return [watchKey, watch.map(pair => pair.id)];
+    }, saltKey);
     await monitorSync.getByRole('button', { name: 'Guardar en Chrome' }).click();
     await monitorSync.getByRole('button', { name: 'Confirmar guardado' }).click();
     await monitorSync.getByRole('status').filter({ hasText: 'Copia guardada' }).waitFor();
