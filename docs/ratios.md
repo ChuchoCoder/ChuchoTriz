@@ -422,7 +422,10 @@ se ejecuta con Playwright MCP compartido. Ver `docs/manual-regression.md`.
 En **Ratio / brecha**, `↑1σ` o `↓1σ` en verde indican que el valor de hoy
 superó un desvío respecto de la media de los últimos 20 cierres coincidentes.
 Al superar dos desvíos aparece `↑2σ` o `↓2σ` en amarillo. Pasá el mouse por
-el chip para ver el desvío con su signo. El Monitor mantiene esta referencia
+el chip para ver el desvío con su signo. Hacé clic o pulsá **Enter** sobre
+el chip para abrir su histórico, desde el primero de esos 20 cierres hasta
+hoy. El gráfico reutiliza los cierres de la señal y muestra sus bandas
+estáticas. El Monitor mantiene esta referencia
 al cambiar el rango o el tipo de bandas del gráfico y busca cierres hasta un
 año atrás cuando hace falta. Si faltan cotizaciones de hoy o cierres suficientes,
 o el desvío estándar es cero, no muestra el chip.

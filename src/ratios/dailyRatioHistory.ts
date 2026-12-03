@@ -15,6 +15,7 @@ export interface HistoryPair { a: string; b: string; c?: string; priceFactor?: n
 export type BandMode = "static" | "moving";
 export interface DailyPoint { day: number; value?: number; priceA?: number; priceB?: number; priceC?: number }
 export interface Deviation { mean: number; sigma: number }
+export interface CloseBand extends Deviation { range: DailyRange; closes: DailyPoint[] }
 
 export function marketDay(now: number) {
   return Date.parse(marketDate.format(now));
@@ -29,7 +30,7 @@ export function monthRange(to: number, months: number): DailyRange {
   return { from: end.getTime(), to };
 }
 
-function displayValue(ratio: number | undefined, format?: RatioFormat) {
+export function displayValue(ratio: number | undefined, format?: RatioFormat) {
   if (ratio === undefined) return;
   const value = format === "percent" ? (ratio - 1) * 100 : ratio;
   return Number.isFinite(value) ? value : undefined;
@@ -64,9 +65,11 @@ function deviation(values: number[]): Deviation | undefined {
   if (Number.isFinite(mean) && Number.isFinite(sigma) && Number.isFinite(mean + 2 * sigma) && Number.isFinite(mean - 2 * sigma)) return { mean, sigma };
 }
 
-export function latestCloseBand(points: DailyPoint[], today: number) {
-  const closes = points.flatMap(point => point.day < today ? point.value ?? [] : []).slice(-movingCloseCount);
-  return closes.length === movingCloseCount ? deviation(closes) : undefined;
+export function latestCloseBand(points: DailyPoint[], today: number): CloseBand | undefined {
+  const closes = points.filter((point): point is DailyPoint & { value: number } => point.day < today && point.value !== undefined).slice(-movingCloseCount);
+  if (closes.length !== movingCloseCount) return;
+  const band = deviation(closes.map(point => point.value));
+  if (band) return { ...band, range: { from: closes[0].day, to: today }, closes };
 }
 
 export function ratioDeviation(value: number | undefined, band: Deviation) {

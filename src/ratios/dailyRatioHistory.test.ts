@@ -76,10 +76,12 @@ describe("histórico diario de Ratios", () => {
   it("usa sólo los últimos 20 cierres coincidentes anteriores a hoy en el Monitor", () => {
     const points = [row(1, 99), ...Array.from({ length: 20 }, (_, i) => row(i + 3, i + 1)), { day: date(23) }, row(24, 99)];
     const band = latestCloseBand(points, date(24));
-    expect(band).toEqual(historicalBands(points, { from: date(24), to: date(24) }, "moving")[0].band);
+    expect(band).toMatchObject(historicalBands(points, { from: date(24), to: date(24) }, "moving")[0].band!);
     expect(band?.mean).toBeCloseTo(10.5);
+    expect(band?.range).toEqual({ from: date(3), to: date(24) });
+    expect(band?.closes).toEqual(points.slice(1, 21));
     expect(latestCloseBand(points.slice(2), date(24))).toBeUndefined();
-    expect(latestCloseBand(points.map(point => ({ ...point, value: 0.1 })), date(24))).toEqual({ mean: 0.1, sigma: 0 });
+    expect(latestCloseBand(points.map(point => ({ ...point, value: 0.1 })), date(24))).toMatchObject({ mean: 0.1, sigma: 0 });
   });
 
   it("clasifica los dos umbrales estrictos en ambas direcciones y omite el desvío indefinido", () => {

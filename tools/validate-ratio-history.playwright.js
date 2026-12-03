@@ -70,12 +70,14 @@ async page => {
   const yearly = (await calls()).filter(call => call.from === lastClose - 365 * day);
   assert(yearly.length === 2 && yearly.every(call => ['GD30-2', 'AL30-2'].includes(call.id)),
     'The Monitor extends the lookback only for legs of the sparse pair');
-  const { mean, sigma } = await page.evaluate(() => {
+  const { mean, sigma, firstClose } = await page.evaluate(() => {
     const a = window.monitorCloses['AL30-2'], b = window.monitorCloses['AL30D-2'];
     const byDay = new Map(b.map(point => [+point.date, point.close]));
-    const values = a.flatMap(point => byDay.has(+point.date) ? [point.close / byDay.get(+point.date)] : []).slice(-20);
+    const closes = a.filter(point => byDay.has(+point.date)).slice(-20);
+    const values = closes.map(point => point.close / byDay.get(+point.date));
     const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
-    return { mean, sigma: Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length) };
+    return { mean, sigma: Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length),
+      firstClose: closes[0].date.toISOString().slice(0, 10) };
   });
   const monitorChip = row('MEP AL30').locator('.ro-deviation-chip');
   const ratioValue = row('MEP AL30').locator('.ro-ratio .ct-opt-quote-value');
@@ -84,32 +86,55 @@ async page => {
     return getComputedStyle(value).color === (light ? 'rgb(24, 43, 58)' : 'rgb(255, 255, 255)');
   }), 'The ratio uses neutral text in the current theme');
   const beforeTicks = (await calls()).length;
+  function chipAppearance(chip, measureFocus) {
+    const style = getComputedStyle(chip);
+    const context = document.createElement('canvas').getContext('2d');
+    const luminance = cssColor => {
+      context.clearRect(0, 0, 1, 1); context.fillStyle = cssColor; context.fillRect(0, 0, 1, 1);
+      const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data, value => value / 255)
+        .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+      return .2126 * r + .7152 * g + .0722 * b;
+    };
+    const light = luminance(measureFocus ? style.outlineColor : style.color);
+    const dark = luminance(measureFocus ? getComputedStyle(chip.closest('tr')).backgroundColor : style.backgroundColor);
+    const box = chip.getBoundingClientRect(), cell = chip.closest('td').getBoundingClientRect();
+    return { color: style.color, contrast: (Math.max(light, dark) + .05) / (Math.min(light, dark) + .05),
+      fits: box.left >= cell.left && box.right <= cell.right, focused: chip.matches(':focus-visible') && style.outlineStyle !== 'none' };
+  }
   const colors = [];
   for (const [z, label] of [[1.25, '↑1σ'], [-2.25, '↓2σ']]) {
     await page.evaluate(value => window.ratiosFixture.price('AL30-2', value), (mean + z * sigma) * 50);
     await monitorChip.filter({ hasText: label }).waitFor();
     await monitorChip.hover();
     const title = (z > 0 ? '+' : '-') + Math.abs(z).toLocaleString('es-AR') + 'σ · 20 cierres coincidentes';
-    assert(await monitorChip.getAttribute('title') === title && await monitorChip.getAttribute('aria-label') === title,
+    assert(await monitorChip.getAttribute('title') === title && await monitorChip.getAttribute('aria-label') === 'Ver histórico de MEP AL30 · ' + title,
       'The Monitor shows ' + label + ' with its signed deviation in the tooltip');
-    colors.push(await monitorChip.evaluate(chip => {
-      const style = getComputedStyle(chip);
-      const context = document.createElement('canvas').getContext('2d');
-      const luminance = cssColor => {
-        context.clearRect(0, 0, 1, 1); context.fillStyle = cssColor; context.fillRect(0, 0, 1, 1);
-        const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data, value => value / 255)
-          .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
-        return .2126 * r + .7152 * g + .0722 * b;
-      };
-      const light = luminance(style.color), dark = luminance(style.backgroundColor);
-      const box = chip.getBoundingClientRect(), cell = chip.closest('td').getBoundingClientRect();
-      return { color: style.color, contrast: (Math.max(light, dark) + .05) / (Math.min(light, dark) + .05), fits: box.left >= cell.left && box.right <= cell.right };
-    }));
+    colors.push(await monitorChip.evaluate(chipAppearance, false));
   }
   assert(colors[0].color !== colors[1].color && colors.every(color => color.contrast >= 4.5 && color.fits),
     'Green and yellow chips fit the ratio cell and exceed 4.5:1 in the current theme');
+  await row('MEP AL30').getByRole('button', { name: 'Mover par MEP AL30', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  const focus = await monitorChip.evaluate(chipAppearance, true);
+  assert(focus.focused && focus.contrast >= 3, 'The chip has a visible keyboard focus outline with at least 3:1 contrast');
+  await monitorChip.click();
+  const chipChart = graph('MEP AL30');
+  await chipChart.waitFor();
+  const chipDates = panel.getByRole('button', { name: 'Fechas', exact: true });
+  const summary = panel.locator('.ct-ratio-history-summary');
+  assert(await chipDates.getAttribute('aria-pressed') === 'true' &&
+    (await summary.innerText()).startsWith('20 cierres coincidentes · Media ') &&
+    await chipChart.locator('.ct-ratio-history-in-progress').count() === 1 && (await calls()).length === beforeTicks,
+  'Clicking the chip plots its 20 already loaded closes with the live point and fixed bands');
+  await chipDates.click();
+  assert(await panel.getByLabel('Desde').inputValue() === firstClose && await panel.getByLabel('Hasta').inputValue() === today,
+    'The chip opens the exact calendar interval between the first matching close and today');
+  await panel.getByRole('button', { name: 'Cerrar histórico de Ratios' }).click();
+  assert(await monitorChip.evaluate(chip => chip === document.activeElement), 'Closing the chip chart restores focus to the chip');
   await page.evaluate(value => window.ratiosFixture.price('AL30-2', value), mean * 50);
   await monitorChip.waitFor({ state: 'detached' });
+  assert(await rowButton('MEP AL30').evaluate(button => button === document.activeElement),
+    'When a focused chip disappears, focus moves to Histórico for the same pair');
   const recentIds = (await calls()).filter(call => call.from === recentFrom).map(call => call.id);
   assert((await calls()).length === beforeTicks && recentIds.length === new Set(recentIds).size,
     'Live ticks clear the chip within one deviation without additional history reads, and rows share their instruments');
@@ -376,5 +401,25 @@ async page => {
       const { left, right, width } = chip.getBoundingClientRect();
       return width > 0 && left >= 0 && right <= window.innerWidth;
     }), 'The chip stays in view on a narrow Monitor and keeps its fixed window when the chart changes');
+  await monitorChip.press('Enter');
+  await chipChart.waitFor();
+  assert(await chipDates.getAttribute('aria-pressed') === 'true' &&
+    await panel.locator('header strong').evaluate(title => title === document.activeElement),
+  'The focused chip opens its own range from the keyboard even when another history is already open');
+  await chipDates.click();
+  await row('MEP AL30').getByText('MEP AL30', { exact: true }).click();
+  await loading.waitFor({ state: 'hidden' });
+  assert(await rangeButton('1 mes').getAttribute('aria-pressed') === 'true' && !await panel.getByLabel('Desde').count(),
+    'Clicking the regular row restores its previous chart range and clears the chip date editor');
+  await monitorChip.press('Enter');
+  await chipChart.waitFor();
+  await page.evaluate(() => window.ratiosFixture.connected(false));
+  await chipChart.locator('.ct-ratio-history-in-progress').waitFor({ state: 'detached' });
+  assert(await chipDates.getAttribute('aria-pressed') === 'true' && (await summary.innerText()).startsWith('20 cierres coincidentes'),
+    'Losing the live connection preserves the selected close range and removes the provisional quote');
+  await page.evaluate(() => window.ratiosFixture.connected(true));
+  await chipChart.locator('.ct-ratio-history-in-progress').waitFor({ state: 'attached' });
+  assert(await chipDates.getAttribute('aria-pressed') === 'true' && (await summary.innerText()).startsWith('20 cierres coincidentes'),
+    'Reconnecting in the same account resumes the provisional quote in the same range');
   return { count: checks.length, checks };
 };
