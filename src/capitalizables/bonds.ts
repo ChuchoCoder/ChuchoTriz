@@ -4,7 +4,7 @@ import listedBonds from "./bondMarketCatalog.json";
 
 export const bondCurrencies = { USD: "USD MEP", ARS: "ARS", EXT: "USD cable" } as const;
 export type BondCurrency = keyof typeof bondCurrencies;
-export type BondSpecies = { ticker: string; currency: BondCurrency };
+export type BondSpecies = { ticker: string; currency: BondCurrency; legacyCable?: true };
 export type BondQuote = { value?: number; reference?: number; at?: number; factor?: number; issue?: string };
 export type MepPair = { ars: string; usd: string };
 export const defaultMepPair: MepPair = { ars: "AL30", usd: "AL30D" };

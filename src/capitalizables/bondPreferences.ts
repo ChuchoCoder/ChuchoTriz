@@ -165,12 +165,14 @@ export async function saveBond(draft: Omit<Bond, "id">, existing?: Bond) {
   });
 }
 
-export async function removeBond(id: string) {
+export async function removeBond(expected: Bond) {
   return updateInstruments(async () => {
+    const { id } = expected;
     const values = await chrome.storage.local.get(null);
     const { items, excluded } = readBondPreferences(values);
     const bond = items.find(item => item.id === id);
     if (!bond) throw Error("El título dejó de estar incluido.");
+    if (!sameBond(expected, bond)) throw Error("El bono cambió en otra pestaña. Cancelá la eliminación y volvé a confirmarla.");
     const key = instrumentPrefix + id;
     // Keep dormant presets out when a removal frees their symbol or a catalog slot.
     const updates: Record<string, unknown> = Object.fromEntries(excluded

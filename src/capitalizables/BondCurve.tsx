@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import ToolbarIcon from "../ToolbarIcon";
 import { MarketReader } from "../optionsSimulator/market";
-import { bondCurrencies, bondGroups, bondMarkets, bondSeriesLabels, defaultMepPair, evaluateBond, evaluateMep, getBondSeries, quoteKey,
+import { bondCurrencies, bondGroups, bondMarkets, bondSeriesLabels, bonds, defaultMepPair, evaluateBond, evaluateMep, getBondSeries, quoteKey,
   type Bond, type BondGroup, type BondCurrency, type BondQuote, type BondSpecies, type MepPair } from "./bonds";
 import BondConfiguration from "./BondConfiguration";
 import BondMepConfiguration from "./BondMepConfiguration";
@@ -12,6 +12,7 @@ import { YieldChart } from "./CurveChart";
 import { positive } from "./model";
 
 const noBonds: Bond[] = [];
+const knownCable = new Set(bonds.map(bond => bond.species.EXT));
 const numbers = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const changes = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" });
 const bondOrder = new Intl.Collator("es-AR", { numeric: true, sensitivity: "base" });
@@ -99,7 +100,8 @@ export default function BondCurve() {
     const wanted = new Map<string, BondSpecies>();
     for (const item of visibleItems) {
       const ticker = item.species[currency];
-      if (ticker) wanted.set(quoteKey(ticker, currency), { ticker, currency });
+      if (ticker) wanted.set(quoteKey(ticker, currency), { ticker, currency,
+        ...(currency === "EXT" && knownCable.has(ticker) ? { legacyCable: true } : {}) });
     }
     if (mepPair) {
       wanted.set(quoteKey(mepPair.ars, "ARS"), { ticker: mepPair.ars, currency: "ARS" });

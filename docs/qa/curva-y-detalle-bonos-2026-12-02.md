@@ -32,4 +32,8 @@ Como segundo contraste, se reprodujeron a dos decimales las TIR de AL30D (17,70%
 
 ## Arranque y sondeo
 
-La comprobación de regresión de navegador verifica que el lector de bonos no consulta durante el arranque ni mientras se muestra Capitalizables. Al abrir Bonos USD, el lector pide cuatro especies de la plaza seleccionada por sondeo. Cambiar de familia o esconder la pestaña pausa el sondeo. El módulo de renta fija se carga al abrir Curva y tabla.
+La comprobación del 2 de diciembre usó cuatro especies por sondeo. El catálogo ampliado incluye 60 instrumentos y solicita las especies disponibles en la moneda seleccionada. El lector de bonos no consulta durante el arranque ni mientras se muestra Capitalizables. Cambiar de familia o esconder la pestaña pausa el sondeo. El módulo de renta fija se carga al abrir Curva y tabla.
+
+## Cotizaciones ARS tras restablecer el reloj del perfil
+
+El 3 de diciembre se reprodujo en el perfil Free un reloj de Playwright fijo a las 16:56:58. El lector descartaba los últimos negocios sellados después de esa hora. Matriz ya mostraba AL30 a 83.170,00 ARS y AL30D a 50,19 USD MEP. Con el reloj sincronizado se comprobaron seis precios ARS con TIR, 49 puntos y un MEP automático AL30/AL30D de 1.657,10 ARS/USD. Se conserva el rechazo de operaciones futuras y fuera de rueda. La prueba de alertas intradiarias ahora simula la fecha únicamente en el documento del fixture.

@@ -465,10 +465,21 @@ async (page, screenshots) => {
   await detection.press('Space');
   assert(await started.evaluate(handle => handle.result), 'Global activation attaches to the existing Matriz fixture socket');
   await started.dispose();
-  const testStart = await page.evaluate(() => Date.now());
+  const testStart = await page.evaluate(() => {
+    // The profile is shared with Matriz. A Playwright Clock would change every tab.
+    const realDate = Date;
+    let now = realDate.now();
+    window.ratiosFixture.setAlertTime = value => { now = value; };
+    window.Date = new Proxy(realDate, {
+      apply: date => new date(now).toString(),
+      construct: (date, args, target) => Reflect.construct(date, args.length ? args : [now], target),
+      get: (date, key, receiver) => key === 'now' ? () => now : Reflect.get(date, key, receiver),
+    });
+    return now;
+  });
   const frame = async (seconds, books) => {
-    await page.clock.setFixedTime(testStart + seconds * 1000);
-    await page.evaluate(levels => new Promise((resolve, reject) => {
+    await page.evaluate(({ levels, now }) => new Promise((resolve, reject) => {
+      window.ratiosFixture.setAlertTime(now);
       const listen = ({ data }) => {
         if (data?.kind !== 'ratioAlertQuotes' || !data.quotes.some(quote => quote.id === levels[0][0])) return;
         window.removeEventListener('message', listen);
@@ -478,7 +489,7 @@ async (page, screenshots) => {
       const timeout = setTimeout(() => { window.removeEventListener('message', listen); reject(Error('Missing alert quote event')); }, 4000);
       window.addEventListener('message', listen);
       window.ratiosFixture.bookTicks(levels);
-    }), books);
+    }), { levels: books, now: testStart + seconds * 1000 });
   };
   const normalBooks = [['BMA-2', 11998, 12000, 100], ['GGAL-2', 10998, 11000, 100], ['ALUA-2', 775, 776, 100]];
   const jump = [['BMA-2', 11880, 11900, 3000]];

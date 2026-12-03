@@ -86,6 +86,10 @@ El [catálogo y sus fuentes](qa/fuentes-catalogo-bonos-usd.md) documenta el
 corte de los soberanos Hard Dollar, subsoberanos USD y ONs seleccionadas.
 La vista valúa el precio de mercado con cupón devengado por VNO 100, al
 vencimiento contractual, con TIR efectiva ACT/365 y duración Macaulay.
+Si el calendario BYMA cargado no confirma la liquidación T+1, ingresá la
+fecha informada por Matriz. El calendario cubre 2026. Para la rueda del
+30/12/2026 y las siguientes que liquiden fuera de ese período, la curva
+solicita la fecha y conserva las cotizaciones disponibles.
 En **Bonos USD → Configurar instrumentos**, buscá por especie o emisor y elegí **Editar** en una fila o
 **Agregar bono**. Cada acción abre su propia pantalla con los flujos
 desplegados. Los nuevos instrumentos necesitan su nombre, tipo y al menos

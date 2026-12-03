@@ -365,7 +365,9 @@ test('bond curve scopes the subscribed book to one unambiguous matching currency
   const cable = { ...base, id: 'BA7DC', symbolStr: 'BA7DC', currency: 'USD', md: { lst: 76, seq: 1 } };
   f.securities.push(cash, cable, { ...cash, id: 'BA37D-CI', settlementType: '1' }, { ...cash, id: 'BA37D-USD', currency: 'USD' },
     { ...cash, id: 'other-exchange', marketId: 'rx' }, { ...cash, id: 'product', isProduct: true });
-  const selections = { species: [{ ticker: 'BA37D', currency: 'ARS' }, { ticker: 'BA7DD', currency: 'USD' }, { ticker: 'BA7DC', currency: 'EXT' }] };
+  f.securities.push({ ...cable, id: 'DEMOC-24h', symbolStr: 'DEMOC' });
+  const selections = { species: [{ ticker: 'BA37D', currency: 'ARS' }, { ticker: 'BA7DD', currency: 'USD' },
+    { ticker: 'BA7DC', currency: 'EXT', legacyCable: true }, { ticker: 'DEMOC', currency: 'USD' }, { ticker: 'DEMOC', currency: 'EXT' }] };
   const { result } = await f.request('bondCurveMarket', selections);
   assert.equal(result.quotes['BA37D/ARS'].value, 110000);
   assert.equal(result.quotes['BA37D/ARS'].reference, 100000);
@@ -373,6 +375,8 @@ test('bond curve scopes the subscribed book to one unambiguous matching currency
   assert.equal(result.quotes['BA7DC/EXT'].value, 76);
   assert.equal(result.quotes['BA7DC/EXT'].reference, undefined);
   assert.match(result.quotes['BA7DD/USD'].issue, /catálogo/);
+  assert.match(result.quotes['DEMOC/USD'].issue, /plaza/i);
+  assert.match(result.quotes['DEMOC/EXT'].issue, /plaza/i);
   assert.deepEqual(structuredClone(f.subscriptions), [['md', ['md.BA37D-24h', 'md.BA7DC']]]);
   assert.equal((await f.request('bondCurveMarket', selections)).result.quotes['BA37D/ARS'].value, 110000);
   assert.equal(f.subscriptions.length, 1);

@@ -35,7 +35,7 @@ it("recupera la ley del catálogo para un soberano guardado antes de incorporar 
 
 it("conserva inclusiones, exclusiones y configuración del par al volver a leer el almacenamiento", async () => {
   const stored = mockStorage();
-  const al30 = await removeBond("AL30");
+  const al30 = await removeBond(bonds[0]);
   await saveMepPair({ ars: " gd30 ", usd: "gd30d" });
   const option = { issuer: "ON de prueba", category: "on" as const, species: { USD: "DEMO30D" }, flows: [] };
   await saveBond(option);
@@ -46,10 +46,10 @@ it("conserva inclusiones, exclusiones y configuración del par al volver a leer 
   await saveBond({ ...option, flows }, readBondPreferences(stored).items.at(-1));
   expect(readBondPreferences(stored).items.at(-1)?.flows).toEqual(flows);
   await expect(saveBond({ ...option, species: { USD: "GD30D" } })).rejects.toThrow(/asignada/);
-  const deletedCustom = await removeBond("DEMO30D");
+  const deletedCustom = await removeBond(readBondPreferences(stored).items.at(-1)!);
   await restoreBond(deletedCustom);
   expect(readBondPreferences(stored).items.at(-1)?.flows).toEqual(flows);
-  await removeBond("DEMO30D");
+  await removeBond(deletedCustom);
   await restoreBond(al30);
   expect(readBondPreferences(stored).items).toEqual(bonds);
 });
@@ -82,7 +82,9 @@ it("conserva la edición de un bono inicial al quitarlo y reincorporarlo sin alt
   await saveBond(updated, ypf);
   expect(readBondPreferences(stored).items.find(bond => bond.id === ypf.id)).toEqual(updated);
   await expect(saveBond({ ...ypf, issuer: "Edición anterior" }, ypf)).rejects.toThrow(/cambió en otra pestaña/);
-  const removed = await removeBond(ypf.id);
+  await expect(removeBond(ypf)).rejects.toThrow(/cambió en otra pestaña/);
+  expect(readBondPreferences(stored).items.find(bond => bond.id === ypf.id)).toEqual(updated);
+  const removed = await removeBond(updated);
   expect(readBondPreferences(stored).excluded).toEqual([updated]);
   await expect(saveBond(updated, ypf)).rejects.toThrow(/dejó de estar incluido/);
   await restoreBond(removed);
@@ -101,7 +103,7 @@ it("prioriza las configuraciones existentes al incorporar el catálogo ampliado"
   expect(prefs.items.find(bond => bond.id === "VISTA")?.issuer).toBe("Mi ON de Vista");
   expect(prefs.items.some(bond => bond.id === "VSCXO")).toBe(false);
   expect(prefs.excluded.map(bond => bond.id)).toEqual(["AL30", "VSCXO"]);
-  const vista = await removeBond("VISTA");
+  const vista = await removeBond(prefs.items.find(bond => bond.id === "VISTA")!);
   expect(readBondPreferences(stored).items.some(bond => bond.species.USD === "VSCXD")).toBe(false);
   await restoreBond(vista);
   expect(readBondPreferences(stored).items.find(bond => bond.species.USD === "VSCXD")).toEqual(vista);
@@ -114,7 +116,7 @@ it("deshace un borrado con el catálogo inicial lleno sin activar un instrumento
   })));
   const before = readBondPreferences(stored).items;
   expect(before).toHaveLength(maximumBonds);
-  const removed = await removeBond("DEMO0");
+  const removed = await removeBond(before.find(bond => bond.id === "DEMO0")!);
   expect(readBondPreferences(stored).items).toHaveLength(maximumBonds - 1);
   await restoreBond(removed);
   expect(readBondPreferences(stored).items).toEqual(before);
@@ -124,7 +126,7 @@ it("conserva la edición de un bono excluido si una especie quedó asignada a ot
   const stored = mockStorage();
   const al29 = bonds.find(bond => bond.id === "AL29")!;
   await saveBond({ ...al29, species: { USD: "ALT29D" } }, al29);
-  await removeBond("AL29");
+  await removeBond(readBondPreferences(stored).items.find(bond => bond.id === "AL29")!);
   await saveBond({ issuer: "Otro título", category: "on", species: { ARS: "AARD", USD: "ALT29D" }, flows: [] });
   const excluded = readBondPreferences(stored).excluded.find(bond => bond.id === "AL29")!;
   expect(excluded.species.USD).toBe("ALT29D");

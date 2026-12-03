@@ -206,8 +206,10 @@
       "Selección de bonos inválida.");
     if (!c.connected) return { connected: false, quotes: {} };
     const tickers = new Set(species.map(item => item.ticker));
+    const knownCable = new Set(species.filter(item => item.currency === "EXT" && item.legacyCable === true).map(item => item.ticker));
     const selected = new Map(species.map(({ ticker, currency }) => [keyOf(ticker, currency), undefined]));
     const mepIds = new Set(), cableIds = new Set(), candidates = new Map();
+    const unknownVenue = new Set();
     for (const security of c.ss.securities) {
       if (security?.marketId !== "bm" || String(security.settlementType) !== "2" ||
         security.isProduct || security.isPortfolio || !/^D[A-Z]{5}$/.test(security.cfiCode) || !text(security.id)) continue;
@@ -224,7 +226,15 @@
       const mep = mepIds.has(security.id), cable = cableIds.has(security.id);
       if (security.currency !== "ARS" && mep && (cable || security.currency === "EXT")) continue;
       // Prefer the catalog's relations when Matriz uses USD for both venues.
-      const currency = security.currency === "USD" && !mep && (cable || ticker.endsWith("C")) ? "EXT" : security.currency;
+      let currency = security.currency;
+      if (currency === "USD" && !mep) {
+        if (cable || knownCable.has(ticker)) currency = "EXT";
+        else if (ticker.endsWith("C")) {
+          unknownVenue.add(keyOf(ticker, "USD"));
+          unknownVenue.add(keyOf(ticker, "EXT"));
+          continue;
+        }
+      }
       const code = keyOf(ticker, currency);
       if (!selected.has(code)) continue;
       const previous = selected.get(code);
@@ -254,7 +264,8 @@
       fresh.forEach(id => curveSubscribed.add(id));
     }
     return { connected: true, ...(referenceIssue ? { referenceIssue } : {}), quotes: Object.fromEntries([...selected].map(([code, security]) => {
-      if (!security) return [code, { issue: security === null ? "Especie 24 h ambigua" : "Especie 24 h fuera del catálogo" }];
+      if (!security) return [code, { issue: security === null ? "Especie 24 h ambigua"
+        : unknownVenue.has(code) ? "Plaza USD MEP o cable sin confirmar" : "Especie 24 h fuera del catálogo" }];
       const instrument = descriptor(security);
       if (!instrument) return [code, { issue: "Especie 24 h fuera del catálogo" }];
       const value = quote(security, instrument);

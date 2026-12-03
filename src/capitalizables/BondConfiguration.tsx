@@ -237,7 +237,7 @@ export default function BondConfiguration({ items, excluded, pairLabel, onBack, 
             else heading.current?.focus();
           }}><ToolbarIcon name="close" />Cancelar</button>
           <button type="button" className="ct-tool-icon-button ct-bond-delete" disabled={saving || unavailable} onClick={() => void commit(async () => {
-            setRemoved(await removeBond(pending.id));
+            setRemoved(await removeBond(pending));
             setPending(undefined);
           }, `${ticker(pending)} eliminado de la curva.`)}><ToolbarIcon name="clear" />Eliminar bono</button>
         </div>
