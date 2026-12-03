@@ -4,7 +4,7 @@ import { MarketReader } from "../optionsSimulator/market";
 import { averageDays, dayMilliseconds, marketDay, type ComparisonMode } from "./calendar";
 import { formatDate } from "./Configuration";
 import { YieldChart } from "./CurveChart";
-import { dollarReferenceKey, dollarReferenceSeries, futureRow, futuresLookback, isoDay, officialDollarSource,
+import { dollarReferencePrefix, dollarReferenceSeries, futureRow, futuresLookback, isoDay, officialDollarSource,
   parseDollarReferences, readDollarReferences, sessionDates, type DollarFuture } from "./dollarFutures";
 
 const supportedHost = /^(?:.+\.)?xoms\.com\.ar$|^remarkets\.matriz\.com\.ar$|^127\.0\.0\.1$/;
@@ -35,16 +35,18 @@ export default function DollarFuturesCurve() {
 
   useEffect(() => {
     if (!hasStorage) return;
-    let subscribed = true, changed = false;
+    let subscribed = true, version = 0;
+    const read = () => {
+      const current = ++version;
+      void chrome.storage.local.get(null).then(items => {
+        if (subscribed && current === version) setReferences(readDollarReferences(items));
+      }).catch(() => { if (subscribed && current === version) setReferenceIssue("No se pudieron leer las referencias guardadas."); });
+    };
     const update = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
-      if (area !== "local" || !Object.hasOwn(changes, dollarReferenceKey)) return;
-      changed = true;
-      setReferences(readDollarReferences(changes[dollarReferenceKey].newValue));
+      if (area === "local" && Object.keys(changes).some(key => key.startsWith(dollarReferencePrefix))) read();
     };
     chrome.storage.onChanged.addListener(update);
-    void chrome.storage.local.get(dollarReferenceKey).then(items => {
-      if (subscribed && !changed) setReferences(readDollarReferences(items[dollarReferenceKey]));
-    }).catch(() => { if (subscribed) setReferenceIssue("No se pudieron leer las referencias guardadas."); });
+    read();
     return () => { subscribed = false; chrome.storage.onChanged.removeListener(update); };
   }, [hasStorage]);
 
@@ -85,13 +87,16 @@ export default function DollarFuturesCurve() {
     : previous === undefined ? [] : [previous];
   const rows = contracts && latest !== undefined ? contracts
     .map(contract => futureRow(contract, latest, spot, history)).filter(row => row.days > 0) : [];
+  const historyIssue = contracts?.find(contract => contract.issue)?.issue;
   const active = rows.find(row => row.ticker === selected) ?? rows[0];
   const points = (column: "rate" | "prior") => rows.flatMap(row =>
     row[column] === undefined ? [] : [{ ticker: row.ticker, x: row.x, y: row[column] }]);
   const date = (day?: number) => formatDate(day === undefined ? undefined : isoDay(day));
-  const comparisonName = comparing && history.length > 0
+  const comparisonLabel = comparing && history.length > 0
     ? mode === "average" ? `Promedio · ${history.length} ruedas` : date(previous)
     : undefined;
+  const comparisonName = comparisonLabel && history.some(day => Object.hasOwn(references, isoDay(day)))
+    ? `${comparisonLabel} · incluye A 3500 cargado` : comparisonLabel;
 
   async function saveReferences(event: FormEvent) {
     event.preventDefault();
@@ -101,13 +106,7 @@ export default function DollarFuturesCurve() {
     setReferenceIssue("");
     try {
       const input = parseDollarReferences(referenceText);
-      const save = async () => {
-        const stored = await chrome.storage.local.get(dollarReferenceKey);
-        const combined = { ...readDollarReferences(stored[dollarReferenceKey]), ...input };
-        await chrome.storage.local.set({ [dollarReferenceKey]: combined });
-        return combined;
-      };
-      setReferences(await (navigator.locks ? navigator.locks.request("ChuchoTriz:" + dollarReferenceKey, save) : save()));
+      await chrome.storage.local.set(Object.fromEntries(Object.entries(input).map(([date, value]) => [dollarReferencePrefix + date, value])));
       setReferenceText("");
       setEditingReferences(false);
     } catch (error) {
@@ -134,7 +133,7 @@ export default function DollarFuturesCurve() {
     {referenceIssue && <p role="alert">{referenceIssue}</p>}
     {editingReferences && <form className="ct-curve-form ct-bond-mep-form ct-futures-reference" onSubmit={saveReferences} aria-label="Cargar referencias A 3500">
       <label>Fecha y valor A 3500 separados por punto y coma o tabulación
-        <textarea rows={3} maxLength={16_000} value={referenceText} placeholder="AAAA-MM-DD;valor"
+        <textarea rows={3} maxLength={16_000} value={referenceText} placeholder="DD/MM/AAAA;valor"
           onChange={event => setReferenceText(event.currentTarget.value)} />
       </label>
       <button type="submit" className="ct-tool-icon-button ct-bond-primary" disabled={!referenceText.trim() || savingReferences}>
@@ -144,7 +143,9 @@ export default function DollarFuturesCurve() {
     {!supported && <p role="status">Abrí Curva y tabla dentro de Matriz para consultar los futuros.</p>}
     {loading && <p role="status">Consultando cierres de futuros en Matriz…</p>}
     {issue && <p role="alert">{issue}</p>}
-    {contracts && latest === undefined && <p className="ct-curve-empty">Matriz no devolvió cierres negociados en el período.</p>}
+    {contracts && latest === undefined && <p className="ct-curve-empty" role="status">
+      {historyIssue ?? "Matriz no devolvió cierres negociados en el período."}
+    </p>}
     {contracts && latest !== undefined && <>
       <div className="ct-curve-controls">
         <div><strong>Rueda {date(latest)}</strong><span>A 3500 · {display(spot.get(latest), " ARS/USD")}
@@ -159,11 +160,13 @@ export default function DollarFuturesCurve() {
           </select>
         </div>
         {comparing && mode === "average" && <label>Desde
-          <input type="date" min={older.length ? isoDay(older[0]) : undefined} max={latestPrevious === undefined ? undefined : isoDay(latestPrevious)}
+          <input type="date" disabled={!older.length} min={isoDay(latest - (futuresLookback - 1) * dayMilliseconds)}
+            max={latestPrevious === undefined ? undefined : isoDay(latestPrevious)}
             value={startDay} onChange={event => setStart(event.currentTarget.value)} />
         </label>}
         {comparing && mode === "session" && <label>Rueda histórica
-          <select disabled={!older.length} value={previous === undefined ? "" : isoDay(previous)} onChange={event => setComparison(event.currentTarget.value)}>
+          <select aria-label="Rueda histórica" disabled={!older.length} value={previous === undefined ? "" : isoDay(previous)}
+            onChange={event => setComparison(event.currentTarget.value)}>
             {!older.length && <option value="">Sin ruedas comparables</option>}
             {[...older].reverse().map(day => <option key={day} value={isoDay(day)}>{date(day)}</option>)}
           </select>
@@ -184,18 +187,20 @@ export default function DollarFuturesCurve() {
             <thead><tr><th scope="col">Contrato</th><th scope="col">Vencimiento</th><th scope="col">Días</th>
               <th scope="col">Cierre ARS/USD</th><th scope="col">TNA</th>
               {comparing && <><th scope="col">TNA comparada</th><th scope="col">Δ pb</th>
-                {mode === "average" && <th scope="col">Ruedas</th>}</>}</tr></thead>
+                {mode === "average" && <th scope="col">Ruedas</th>}</>}
+              {historyIssue && <th scope="col">Estado</th>}</tr></thead>
             <tbody>{rows.map(row => <tr key={row.ticker} data-selected={row.ticker === active?.ticker}>
               <th scope="row"><button type="button" onClick={() => setSelected(row.ticker)}
                 aria-pressed={row.ticker === active?.ticker}>{row.ticker}</button></th>
-              <td>{formatDate(row.expiry)}</td><td>{row.days}</td><td title={row.issue}>{display(row.price)}</td><td>{display(row.rate, " %")}</td>
+              <td>{formatDate(row.expiry)}</td><td>{row.days}</td><td>{display(row.price)}</td><td>{display(row.rate, " %")}</td>
               {comparing && <><td>{display(row.prior, " %")}</td><td>{row.change === undefined ? "—" : differences.format(row.change)}</td>
                 {mode === "average" && <td>{row.samples}/{history.length}</td>}</>}
+              {historyIssue && <td>{row.issue ?? "—"}</td>}
             </tr>)}</tbody>
           </table>
         </div>
       </section>
-      <p className="ct-curve-muted ct-futures-method">TNA implícita ACT/365. Cada cierre usa el <a href={officialDollarSource} target="_blank" rel="noreferrer">A 3500 del BCRA</a> de su rueda.</p>
+      <p className="ct-curve-muted ct-futures-method">TNA implícita ACT/365. Cada cierre usa el A 3500 de su rueda, de la <a href={officialDollarSource} target="_blank" rel="noreferrer">serie del BCRA</a> o de la carga manual.</p>
     </>}
   </div>;
 }

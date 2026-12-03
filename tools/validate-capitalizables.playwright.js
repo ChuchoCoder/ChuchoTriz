@@ -573,7 +573,7 @@ async page => {
         id: 'rx_DDF_DLR_' + code, symbolStr: 'DLR/' + code, marketId: 'rx', currency: 'ARS', cfiCode: 'FXXXSX', refData: { maturityDateStr },
       })));
       window.curveFixture.futures = { calls: [], onlyWithoutReference: false };
-      await chrome.storage.local.set({ 'DollarFutures:A3500': { '2026-11-26': 1580, '2026-11-27': 1590, '2026-11-30': 1600 } });
+      await chrome.storage.local.set({ 'DollarFutures:A3500:2026-11-26': 1580, 'DollarFutures:A3500:2026-11-27': 1590, 'DollarFutures:A3500:2026-11-30': 1600 });
       const daily = window.mainStore.seriesStore.getDailySeries;
       window.mainStore.seriesStore.getDailySeries = (id, from, to) => {
         if (!id.startsWith('rx_DDF_DLR_')) return daily(id, from, to);
@@ -610,7 +610,7 @@ async page => {
     await refInput.fill('2026-11-30\t1580,00');
     await futures.getByRole('button', {name:'Guardar referencias',exact:true}).click();
     await dec.getByText('40,04 %', {exact:true}).waitFor();
-    check(await page.evaluate(async () => (await chrome.storage.local.get('DollarFutures:A3500'))['DollarFutures:A3500']['2026-11-27']) === 1590,
+    check(await page.evaluate(async () => (await chrome.storage.local.get('DollarFutures:A3500:2026-11-27'))['DollarFutures:A3500:2026-11-27']) === 1590,
       'Cargar un A 3500 recalcula la TNA sin borrar referencias anteriores');
     await page.evaluate(() => { window.curveFixture.futures.onlyWithoutReference = true; });
     await futures.getByRole('button', {name:'Actualizar cierres',exact:true}).click();

@@ -59,7 +59,7 @@
     const quantityStep = [ref.roundLot, ref.minLotSize].find(lot => Number.isSafeInteger(lot) && lot > 0);
     return { ...instrument, contractMultiplier, quantityStep, amountFactor: positive(amountFactor) ? amountFactor : undefined };
   }
-  const active = op => channels.has(op.channel) && !retired.has(op.id) && Date.now() <= op.deadline;
+  const active = op => !op.finished && channels.has(op.channel) && !retired.has(op.id) && Date.now() <= op.deadline;
   function current(op) {
     check(active(op) && context().contextId === op.contextId, "Cambió la cuenta, conexión o lectura de ratios. Volvé a intentarlo.");
   }
@@ -161,31 +161,41 @@
     check(!document.hidden && Number.isSafeInteger(from) && Number.isSafeInteger(to) && from % DAY === 0 && to % DAY === 0 &&
       from >= market.today - DAILY_LOOKBACK && from <= to && to < market.today, "Período de futuros inválido o pausado.");
     const catalog = new Map();
+    const months = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
     for (const security of c.ss.securities) {
-      const series = /^rx_DDF_DLR_((?:ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|OCT|NOV|DIC)\d{2})$/.exec(security?.id);
+      const series = /^rx_DDF_DLR_([A-Z]{3})(\d{2})$/.exec(security?.id);
       if (!series || security.currency !== "ARS" || descriptor(security)?.settlement !== "Futuro" || catalog.has(security.id)) continue;
+      const ticker = "DLR/" + series[1] + series[2];
       const raw = security.refData?.maturityDateStr;
-      if (!/^\d{8}$/.test(raw)) continue;
+      if ((security.symbolStr || security.symbol) !== ticker || typeof raw !== "string" || !/^\d{8}$/.test(raw) ||
+        raw.slice(2, 4) !== series[2] || Number(raw.slice(4, 6)) !== months.indexOf(series[1]) + 1) continue;
       const maturity = raw.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
       const stamp = Date.parse(maturity);
       if (finite(stamp) && stamp > to && new Date(stamp).toISOString().slice(0, 10) === maturity) {
-        catalog.set(security.id, { id: security.id, ticker: "DLR/" + series[1], maturity });
+        catalog.set(security.id, { id: security.id, ticker, maturity });
       }
     }
     const contracts = [...catalog.values()].sort((a, b) => a.maturity.localeCompare(b.maturity)).slice(0, 24);
-    const rows = [];
-    for (let start = 0; start < contracts.length; start += 4) {
-      current(op);
-      check(!document.hidden, "Lectura de futuros pausada.");
-      const batch = await Promise.all(contracts.slice(start, start + 4).map(async ({ id, ticker, maturity }) => {
+    const rows = contracts.map(({ ticker, maturity }) => ({ ticker, maturity, points: [], issue: "Matriz no completó los cierres del contrato." }));
+    let next = 0, timer;
+    const read = async () => {
+      while (next < contracts.length && active(op) && !document.hidden) {
+        const index = next++;
+        const { id, ticker, maturity } = contracts[index];
         const { points, issue } = await readDailySeries(market, id, from, to, refresh === true, op, true);
-        return { ticker, maturity, points, issue };
-      }));
-      rows.push(...batch);
+        if (active(op)) rows[index] = { ticker, maturity, points, issue };
+      }
+    };
+    try {
+      const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(), 17500); });
+      await Promise.race([Promise.all(Array.from({ length: Math.min(4, contracts.length) }, read)), deadline]);
+      current(op);
+      check(!document.hidden && dailyMarket(context()).scope === market.scope, "Cambió el contexto de futuros.");
+      return rows;
+    } finally {
+      clearTimeout(timer);
+      op.finished = true;
     }
-    current(op);
-    check(!document.hidden && dailyMarket(context()).scope === market.scope, "Cambió el contexto de futuros.");
-    return rows;
   }
   function curveInstrument(s) {
     if (!s || s.marketId !== "bm" || s.currency !== "ARS" || String(s.settlementType) !== "2" ||

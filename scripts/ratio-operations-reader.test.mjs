@@ -142,6 +142,8 @@ test('reads negotiated closes of listed DLR futures and excludes the active dail
   const dollar = { marketId: 'rx', currency: 'ARS', cfiCode: 'FXXXSX', refData: { maturityDateStr: '20261230' } };
   f.securities.push({ ...dollar, id: 'rx_DDF_DLR_DIC26', symbolStr: 'DLR/DIC26' },
     { ...dollar, id: 'rx_DDF_DLR_SPOT' }, { ...dollar, id: 'rx_DDF_YUAN_DIC26' },
+    { ...dollar, id: 'rx_DDF_DLR_ENE27', symbolStr: 'DLR/ENE27', refData: { maturityDateStr: 20270129 } },
+    { ...dollar, id: 'rx_DDF_DLR_FEB27', symbolStr: 'DLR/FEB27', refData: { maturityDateStr: '20270331' } },
     { ...dollar, id: 'rx_DDF_DLR_NOV26', refData: { maturityDateStr: '20261130' } });
   const calls = [];
   f.ms.seriesStore = { getDailySeries: async (id, from, to) => {
@@ -156,6 +158,22 @@ test('reads negotiated closes of listed DLR futures and excludes the active dail
   await f.request('dollarFuturesHistory', { from, to });
   assert.equal(calls.length, 1);
   assert.match((await f.request('dollarFuturesHistory', { from, to: Date.parse('2026-12-03') })).error, /Período/);
+});
+
+test('preserves available futures closes when another contract misses the shared deadline', async () => {
+  class FixedDate extends Date { static now() { return Date.parse('2026-12-03T20:00:00Z'); } }
+  const f = fixture('4.24.5', FixedDate);
+  const dollar = { marketId: 'rx', currency: 'ARS', cfiCode: 'FXXXSX' };
+  f.securities.push({ ...dollar, id: 'rx_DDF_DLR_DIC26', symbolStr: 'DLR/DIC26', refData: { maturityDateStr: '20261230' } },
+    { ...dollar, id: 'rx_DDF_DLR_ENE27', symbolStr: 'DLR/ENE27', refData: { maturityDateStr: '20270129' } });
+  f.ms.seriesStore = { getDailySeries: id => id.endsWith('DIC26')
+    ? Promise.resolve({ series: [{ date: '2026-12-01', close: 1642.5, volume: 5 }] }) : new Promise(() => {}) };
+  const pending = f.request('dollarFuturesHistory', { from: Date.parse('2026-11-27'), to: Date.parse('2026-12-02') });
+  await new Promise(resolve => setImmediate(resolve));
+  f.expire();
+  const { result } = await pending;
+  assert.equal(result[0].points[0].value, 1642.5);
+  assert.match(result[1].issue, /no completó/);
 });
 
 test('projects native CFI, verified monetary units and depth without private reports', async () => {

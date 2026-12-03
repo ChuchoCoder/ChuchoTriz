@@ -11,13 +11,16 @@ export type DollarFuture = {
 
 export const futuresLookback = 90;
 export const officialDollarSource = "https://www.bcra.gob.ar/tipo-cambio-referencia-comunicacion-a-3500-tcnpm/";
-export const dollarReferenceKey = "DollarFutures:A3500";
+export const dollarReferencePrefix = "DollarFutures:A3500:";
 
 export const isoDay = (day: number) => new Date(day).toISOString().slice(0, 10);
 
-export function readDollarReferences(value: unknown): Record<string, number> {
-  return Object.fromEntries(value && typeof value === "object" ? Object.entries(value)
-    .filter((entry): entry is [string, number] => validDate(entry[0]) && positive(entry[1])) : []);
+export function readDollarReferences(values: Record<string, unknown>): Record<string, number> {
+  return Object.fromEntries(Object.entries(values).flatMap(([key, rate]) => {
+    if (!key.startsWith(dollarReferencePrefix)) return [];
+    const date = key.slice(dollarReferencePrefix.length);
+    return validDate(date) && positive(rate) ? [[date, rate]] : [];
+  }));
 }
 
 export function dollarReferenceSeries(manual: Record<string, number>) {
@@ -33,10 +36,13 @@ export function parseDollarReferences(text: string) {
   if (!text.trim() || lines.length > 366) throw Error("Pegá entre 1 y 366 referencias.");
   const values = new Map<string, number>();
   for (const [index, line] of lines.entries()) {
-    const [date, raw, ...extra] = line.split(/[;\t]/).map(field => field.trim());
-    const value = /^\d+(?:[.,]\d+)?$/.test(raw ?? "") ? Number(raw.replace(",", ".")) : undefined;
+    const [enteredDate, raw = "", ...extra] = line.split(/[;\t]/).map(field => field.trim());
+    const local = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(enteredDate);
+    const date = local ? `${local[3]}-${local[2].padStart(2, "0")}-${local[1].padStart(2, "0")}` : enteredDate;
+    const normalized = /^\d{1,3}(?:\.\d{3})+,\d+$/.test(raw) ? raw.replaceAll(".", "") : raw;
+    const value = /^\d+(?:[.,]\d+)?$/.test(normalized) ? Number(normalized.replace(",", ".")) : undefined;
     if (extra.length || !validDate(date) || !positive(value) || values.has(date)) {
-      throw Error(`Revisá la fila ${index + 1}. Usá una fecha AAAA-MM-DD y un A 3500 positivo por fila.`);
+      throw Error(`Revisá la fila ${index + 1}. Usá una fecha válida y un A 3500 positivo por fila.`);
     }
     values.set(date, value);
   }

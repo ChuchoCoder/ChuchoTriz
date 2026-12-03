@@ -10,7 +10,7 @@ it("reproduce la TNA ACT/365 del ejemplo usando el spot y los días informados",
 });
 
 it("lee el A 3500 publicado y permite actualizar solo las fechas cargadas", () => {
-  const input = parseDollarReferences("2026-12-02\t1617,5855\n2026-12-03;1618.50");
+  const input = parseDollarReferences("02/12/2026\t1.617,5855\n2026-12-03;1618.50");
   const rates = dollarReferenceSeries(input);
   expect(rates.get(Date.parse("2026-12-01"))).toBe(1619.2463);
   expect(rates.get(Date.parse("2026-12-02"))).toBe(1617.5855);
