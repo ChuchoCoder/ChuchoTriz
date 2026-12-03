@@ -57,9 +57,13 @@ del broker.
 ### Curva y detalle de bonos USD
 
 El grupo `capitalizables` también abre **Curva y tabla → Bonos USD** en los
-temas claro y oscuro. Comprueba la disposición en escritorio y a 390 px, la
-selección por teclado desde el gráfico, el cambio de especie preservando el
-flujo USD, la conversión manual y una fila sin cotización. El fixture deja
+temas claro y oscuro. En escritorio, la tabla ocupa toda la columna derecha
+y se desplaza dentro de su panel, con el detalle debajo del gráfico. A 390 px
+se apilan el gráfico, el detalle y la tabla. La casilla **Gráfico** de cada
+bono arranca marcada. Al desmarcarla, se retira el punto del gráfico y del
+ajuste de su grupo, y se conserva la fila y el detalle seleccionado. La prueba
+también comprueba la selección por teclado desde el gráfico, el cambio de
+especie preservando el flujo USD, la conversión manual y una fila sin cotización. El fixture deja
 los bonos sin sondeo hasta abrir su vista. En Matriz, comparar las especies
 de los instrumentos de referencia, moneda, plazo, unidad y hora de último negocio.
 **HD Ley Arg.**, **HD Ley NY**, **Subsoberanos** y **ONs** se pueden

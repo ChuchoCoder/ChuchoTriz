@@ -36,16 +36,24 @@ it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s"
   };
   try {
     await act(async () => root.render(<BondCurve />));
-    expect([...container.querySelectorAll(".ct-curve-grid > section")].map(el => el.getAttribute("aria-label")))
+    expect([...container.querySelectorAll(".ct-bond-main > section")].map(el => el.getAttribute("aria-label")))
       .toEqual(["Curva de rendimientos", "Detalle del bono"]);
     expect(container.querySelectorAll(".ct-bond-comparison tbody tr")).toHaveLength(60);
-    expect([...container.querySelectorAll(".ct-bond-comparison tbody tr td:nth-child(2)")].reduce<Record<string, number>>((counts, cell) => {
+    expect([...container.querySelectorAll(".ct-bond-comparison tbody tr td:nth-child(6)")].reduce<Record<string, number>>((counts, cell) => {
       const name = cell.textContent ?? "";
       counts[name] = (counts[name] ?? 0) + 1;
       return counts;
     }, {})).toEqual({ "Soberano Hard Dollar · Ley argentina": 9, "Soberano Hard Dollar · Ley Nueva York": 8, "Subsoberano": 22, "ON": 21 });
     expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(4);
     expect(container.querySelectorAll(".ct-curve-fit")).toHaveLength(0);
+    const visibility = get<HTMLInputElement>('input[aria-label="Mostrar AL30D en el gráfico"]');
+    const initialReads = call.mock.calls.length;
+    await act(async () => visibility.click());
+    expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(3);
+    expect(get(".ct-bond-detail h3").textContent).toContain("AL30D");
+    expect(call).toHaveBeenCalledTimes(initialReads);
+    await act(async () => visibility.click());
+    expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(4);
     const types = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="Tipo de bono"] button')];
     await act(async () => types.forEach(button => button.click()));
     const withoutTypes = call.mock.calls.length;

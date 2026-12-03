@@ -286,6 +286,20 @@ async page => {
       return x.length >= 2 && fit.every(point => point.every(Number.isFinite)) &&
         Math.abs(fit[0][0] - Math.min(...x)) < 0.0001 && Math.abs(fit.at(-1)[0] - Math.max(...x)) < 0.0001;
     })), 'Cada curva usa sólo el rango de duraciones de su propio grupo');
+    const visibility = bondTable.getByRole('checkbox');
+    check(await visibility.count() === 60 && await visibility.evaluateAll(boxes => boxes.every(box => box.checked)),
+      'Todos los bonos arrancan marcados para mostrarse en el gráfico');
+    const al35 = bondTable.getByRole('checkbox', { name: 'Mostrar AL35D en el gráfico' });
+    const al35Point = curve.getByRole('button', { name: /AL35D · Actual/ });
+    const argentineFit = yieldCurves.and(curve.locator('[data-bond-series="argentina"]'));
+    await al35.press('Space');
+    check(!await al35.isChecked() && !await al35Point.count() && !await argentineFit.count() &&
+      await bondTable.getByRole('row').count() === 61 &&
+      await bondTable.getByRole('button', { name: 'AL30D', exact: true }).getAttribute('aria-pressed') === 'true',
+      'Ocultar un bono por teclado lo excluye del ajuste de su grupo y conserva la tabla y la selección');
+    await al35.check();
+    check(await al35Point.count() === 1 && await yieldCurves.count() === 4,
+      'Volver a marcar el bono restaura su punto y la curva de su grupo');
     await companies.press('Space');
     await page.waitForFunction(() => window.curveFixture.bondSpecies.length === 38);
     check(await bondTable.getByRole('row').count() === 40 && await companies.getAttribute('aria-pressed') === 'false',
@@ -345,16 +359,22 @@ async page => {
     check((await bondDetail.innerText()).includes('01/03/2027') && (await bondDetail.innerText()).includes('3,28'),
       'La fila sin cotización mantiene el flujo provincial oficial');
     const bondLayout = () => curve.evaluate(element => {
-      const chart = element.querySelector('.ct-bond-curve .ct-curve-grid > section').getBoundingClientRect();
+      const chart = element.querySelector('.ct-bond-chart').getBoundingClientRect();
       const detail = element.querySelector('.ct-bond-detail').getBoundingClientRect();
-      const table = element.querySelector('.ct-bond-comparison').getBoundingClientRect();
-      return { alongside: detail.left >= chart.right && Math.abs(detail.top - chart.top) < 2,
-        stacked: detail.top >= chart.bottom, below: table.top >= detail.bottom, fits: element.scrollWidth <= element.clientWidth + 1,
+      const list = element.querySelector('.ct-bond-comparison');
+      const table = list.getBoundingClientRect();
+      const scroll = list.querySelector('.ct-curve-table');
+      return { alongside: table.left >= chart.right && Math.abs(table.top - chart.top) < 2,
+        fullHeight: Math.abs(table.bottom - detail.bottom) < 2 && Math.abs(scroll.getBoundingClientRect().bottom - table.bottom) < 2,
+        scrolls: scroll.scrollHeight > scroll.clientHeight,
+        stacked: detail.top >= chart.bottom && Math.abs(detail.left - chart.left) < 2,
+        below: table.top >= detail.bottom, fits: element.scrollWidth <= element.clientWidth + 1,
         scheme: getComputedStyle(element.querySelector('.ct-bond-curve')).colorScheme };
     });
     const desktop = await bondLayout();
-    check(desktop.alongside && desktop.below && desktop.scheme === (light ? 'light' : 'dark'),
-      'Curva y detalle lado a lado, tabla debajo y tema nativo en escritorio');
+    check(desktop.alongside && desktop.fullHeight && desktop.scrolls && desktop.stacked && desktop.fits &&
+      desktop.scheme === (light ? 'light' : 'dark'),
+      'Tabla desplazable a la derecha de toda la altura, detalle bajo la curva y tema nativo en escritorio');
     await page.setViewportSize({ width: 500, height: 850 });
     await page.waitForFunction(() => document.querySelector('.ct-bond-curve').getBoundingClientRect().width < 500);
     check(await filtersOnOneLine(), 'Los cuatro filtros conservan la fila en un ancho intermedio');

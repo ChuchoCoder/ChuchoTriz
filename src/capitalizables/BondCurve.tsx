@@ -72,6 +72,7 @@ export default function BondCurve() {
   const heading = useRef<HTMLHeadingElement>(null);
   const [currency, setCurrency] = useState<BondCurrency>("USD");
   const [groups, setGroups] = useState<BondGroup[]>(() => [...bondGroups]);
+  const [hiddenBonds, setHiddenBonds] = useState<Set<string>>(() => new Set());
   const [selected, setSelected] = useState("AL30");
   const [expanded, setExpanded] = useState(false);
   const [reference, setReference] = useState({ session: "", pair: "", value: "" });
@@ -116,8 +117,9 @@ export default function BondCurve() {
     return { bond, ...evaluateBond(bond, currency, ticker ? snapshot?.quotes[quoteKey(ticker, currency)] : undefined, session, now, settlement, mep) };
   }), [visibleItems, currency, snapshot, session, now, settlement, mep]);
   const active = rows.find(row => row.bond.id === selected) ?? rows[0];
-  const points = useMemo(() => rows.flatMap(row => row.duration === undefined || row.tir === undefined ? []
-    : [{ ticker: row.bond.id, label: row.ticker, x: row.duration, y: row.tir, bondSeries: getBondSeries(row.bond) }]), [rows]);
+  const hasVisibleBonds = rows.some(row => !hiddenBonds.has(row.bond.id));
+  const points = useMemo(() => rows.flatMap(row => hiddenBonds.has(row.bond.id) || row.duration === undefined || row.tir === undefined ? []
+    : [{ ticker: row.bond.id, label: row.ticker, x: row.duration, y: row.tir, bondSeries: getBondSeries(row.bond) }]), [rows, hiddenBonds]);
   const issue = !species.length ? undefined : !supported ? "Abrí Curva y tabla dentro de Matriz para ver cotizaciones."
     : !snapshot ? "Esperando cotizaciones de Matriz…" : snapshot.issue;
   const tirLabel = currency === "ARS" ? "TIR USD estimada" : "TIR USD";
@@ -130,6 +132,15 @@ export default function BondCurve() {
   function toggleGroup(group: BondGroup) {
     setGroups(current => current.includes(group) ? current.filter(type => type !== group) : [...current, group]);
     setExpanded(false);
+  }
+
+  function showBond(id: string, show: boolean) {
+    setHiddenBonds(current => {
+      const next = new Set(current);
+      if (show) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   }
 
   if ((configuring || configuringMep) && data) return <>
@@ -188,58 +199,66 @@ export default function BondCurve() {
     {currency === "ARS" && mepInput && !positive(mep) && <p role="alert">Ingresá un MEP mayor que cero, sin separador de miles.</p>}
     {issue && <p role="status">{issue}</p>}
     {!settlement && <p role="status">El calendario BYMA disponible no confirma la liquidación de esta rueda. Ingresá la fecha informada por Matriz para calcular la TIR.</p>}
-    <div className="ct-curve-grid">
-      <section className="ct-curve-card" aria-label="Curva de rendimientos">
-        <h3>{tirLabel}</h3>
-        <YieldChart current={points} selected={active.bond.id} onSelect={select} bonds />
-      </section>
-      <section className="ct-curve-card ct-bond-detail" aria-label="Detalle del bono">
-        <h3>{active.ticker} <small>{active.bond.issuer}</small></h3>
-        <div className="ct-bond-readings">
-          <dl>
-            <div><dt>Precio por VNO 100</dt><dd>{amount(active.price, ` ${bondCurrencies[currency]}`)}</dd></div>
-            <div><dt>{tirLabel}</dt><dd>{amount(active.tir, " %")}</dd></div>
-            <div><dt>Duración</dt><dd>{amount(active.duration, " años")}</dd></div>
-          </dl>
-          {currency === "ARS" && active.priceInUsd !== undefined && <p>Precio convertido {amount(active.priceInUsd, " USD MEP")}</p>}
-          {active.at !== undefined && <p>Último operado {clock.format(active.at)} (Buenos Aires)</p>}
-          {!issue && active.issue && <p>{active.issue}</p>}
-        </div>
-        <div className="ct-bond-flows">
-          <h4>Flujo contractual · USD por VNO 100</h4>
-          {active.bond.source && <a href={active.bond.source} target="_blank" rel="noreferrer">Fuente de los flujos</a>}
-          {active.flows.length ? <>
-            <div className="ct-curve-table">
-              <table aria-label="Calendario de pagos">
-                <thead><tr><th scope="col">Fecha contractual</th><th scope="col">Interés</th><th scope="col">Capital</th><th scope="col">Total</th></tr></thead>
-                <tbody>{(expanded ? active.flows : active.flows.slice(0, 3)).map(flow =>
-                  <tr key={flow.date}><th scope="row">{formatDate(flow.date)}</th><td>{amount(flow.interest)}</td>
-                    <td>{amount(flow.principal)}</td><td>{amount(flow.interest + flow.principal)}</td></tr>)}</tbody>
-              </table>
-            </div>
-            {active.flows.length > 3 && <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-              {expanded ? "Mostrar próximos 3" : `Ver los ${active.flows.length} pagos`}
-            </button>}
-          </> : <p>{active.bond.flows.length ? "Sin pagos futuros." : "Cargá los flujos en Configurar instrumentos."}</p>}
+    <div className="ct-bond-grid">
+      <div className="ct-bond-main">
+        <section className="ct-curve-card ct-bond-chart" aria-label="Curva de rendimientos">
+          <h3>{tirLabel}</h3>
+          {hasVisibleBonds ? <YieldChart current={points} selected={active.bond.id} onSelect={select} bonds />
+            : <p className="ct-curve-empty">Marcá un bono en la lista para mostrarlo en el gráfico.</p>}
+        </section>
+        <section className="ct-curve-card ct-bond-detail" aria-label="Detalle del bono">
+          <h3>{active.ticker} <small>{active.bond.issuer}</small></h3>
+          <div className="ct-bond-readings">
+            <dl>
+              <div><dt>Precio por VNO 100</dt><dd>{amount(active.price, ` ${bondCurrencies[currency]}`)}</dd></div>
+              <div><dt>{tirLabel}</dt><dd>{amount(active.tir, " %")}</dd></div>
+              <div><dt>Duración</dt><dd>{amount(active.duration, " años")}</dd></div>
+            </dl>
+            {currency === "ARS" && active.priceInUsd !== undefined && <p>Precio convertido {amount(active.priceInUsd, " USD MEP")}</p>}
+            {active.at !== undefined && <p>Último operado {clock.format(active.at)} (Buenos Aires)</p>}
+            {!issue && active.issue && <p>{active.issue}</p>}
+          </div>
+          <div className="ct-bond-flows">
+            <h4>Flujo contractual · USD por VNO 100</h4>
+            {active.bond.source && <a href={active.bond.source} target="_blank" rel="noreferrer">Fuente de los flujos</a>}
+            {active.flows.length ? <>
+              <div className="ct-curve-table">
+                <table aria-label="Calendario de pagos">
+                  <thead><tr><th scope="col">Fecha contractual</th><th scope="col">Interés</th><th scope="col">Capital</th><th scope="col">Total</th></tr></thead>
+                  <tbody>{(expanded ? active.flows : active.flows.slice(0, 3)).map(flow =>
+                    <tr key={flow.date}><th scope="row">{formatDate(flow.date)}</th><td>{amount(flow.interest)}</td>
+                      <td>{amount(flow.principal)}</td><td>{amount(flow.interest + flow.principal)}</td></tr>)}</tbody>
+                </table>
+              </div>
+              {active.flows.length > 3 && <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                {expanded ? "Mostrar próximos 3" : `Ver los ${active.flows.length} pagos`}
+              </button>}
+            </> : <p>{active.bond.flows.length ? "Sin pagos futuros." : "Cargá los flujos en Configurar instrumentos."}</p>}
+          </div>
+        </section>
+      </div>
+      <section className="ct-curve-card ct-bond-comparison" aria-label="Tabla comparativa de bonos">
+        <h3>Instrumentos</h3>
+        <div className="ct-curve-table">
+          <table>
+            <thead><tr><th scope="col" className="ct-bond-visibility">Gráfico</th><th scope="col">Especie</th><th scope="col">Precio por VNO 100</th>
+              <th scope="col">{tirLabel}</th><th scope="col">Duración</th><th scope="col">Tipo</th><th scope="col">Pago</th><th scope="col">Próximo pago</th>
+              <th scope="col">Vencimiento</th><th scope="col">Estado</th></tr></thead>
+            <tbody>{rows.map(row => <tr key={row.bond.id} data-selected={row.bond.id === active.bond.id} onClick={() => select(row.bond.id)}>
+              <td className="ct-bond-visibility" onClick={event => event.stopPropagation()}>
+                <input type="checkbox" aria-label={`Mostrar ${row.ticker} en el gráfico`} checked={!hiddenBonds.has(row.bond.id)}
+                  onChange={event => showBond(row.bond.id, event.currentTarget.checked)} />
+              </td>
+              <th scope="row"><button type="button" aria-pressed={row.bond.id === active.bond.id}>{row.ticker}</button></th>
+              <td>{amount(row.price, ` ${bondCurrencies[currency]}`)}</td>
+              <td>{amount(row.tir, " %")}</td><td>{amount(row.duration, " a")}</td>
+              <td>{bondTypeLabel(row.bond)}</td><td>USD</td>
+              <td>{formatDate(row.flows[0]?.date)}</td><td>{formatDate(row.maturity)}</td><td>{issue ?? row.issue ?? "—"}</td>
+            </tr>)}</tbody>
+          </table>
         </div>
       </section>
     </div>
-    <section className="ct-curve-card ct-bond-comparison" aria-label="Tabla comparativa de bonos">
-      <h3>Instrumentos</h3>
-      <div className="ct-curve-table">
-        <table>
-          <thead><tr><th scope="col">Especie</th><th scope="col">Tipo</th><th scope="col">Pago</th><th scope="col">Precio por VNO 100</th>
-            <th scope="col">{tirLabel}</th><th scope="col">Duración</th><th scope="col">Próximo pago</th>
-            <th scope="col">Vencimiento</th><th scope="col">Estado</th></tr></thead>
-          <tbody>{rows.map(row => <tr key={row.bond.id} data-selected={row.bond.id === active.bond.id} onClick={() => select(row.bond.id)}>
-            <th scope="row"><button type="button" aria-pressed={row.bond.id === active.bond.id}>{row.ticker}</button></th>
-            <td>{bondTypeLabel(row.bond)}</td><td>USD</td><td>{amount(row.price, ` ${bondCurrencies[currency]}`)}</td>
-            <td>{amount(row.tir, " %")}</td><td>{amount(row.duration, " a")}</td>
-            <td>{formatDate(row.flows[0]?.date)}</td><td>{formatDate(row.maturity)}</td><td>{issue ?? row.issue ?? "—"}</td>
-          </tr>)}</tbody>
-        </table>
-      </div>
-    </section>
     <p className="ct-bond-method ct-curve-muted">TIR efectiva anual bruta al vencimiento, ACT/365, con fechas contractuales y sin costos ni canje entre plazas.</p>
     </>}
   </div>;
