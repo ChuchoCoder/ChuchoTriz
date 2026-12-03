@@ -177,6 +177,16 @@
     }
     const contracts = [...catalog.values()].sort((a, b) => a.maturity.localeCompare(b.maturity)).slice(0, 24);
     const rows = contracts.map(({ ticker, maturity }) => ({ ticker, maturity, points: [], issue: "Matriz no completó los cierres del contrato." }));
+    const spotId = "rx_DDF_DLR_SPOT";
+    const spot = c.ss.securities.find(security => security?.id === spotId && descriptor(security));
+    const spotPoints = new Map();
+    let spotReady;
+    if (spot && contracts.length && c.connected && !subscribed.has(spotId) && typeof c.ms.dmaWebSocket?.addSubscription === "function") {
+      c.ms.dmaWebSocket.addSubscription("md", ["md." + spotId]);
+      subscribed.add(spotId);
+      // Let Matriz receive the first quote while the daily closes are being read.
+      if (!positive(spot.md?.refp)) spotReady = new Promise(resolve => setTimeout(() => resolve(), 500));
+    }
     let next = 0, timer;
     const read = async () => {
       while (next < contracts.length && active(op) && !document.hidden) {
@@ -188,10 +198,17 @@
     };
     try {
       const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(), 17500); });
-      await Promise.race([Promise.all(Array.from({ length: Math.min(4, contracts.length) }, read)), deadline]);
+      const spotHistory = spot && contracts.length
+        ? readDailySeries(market, spotId, from, to, refresh === true, op).then(({ points }) => {
+          for (const { day, value } of points) if (positive(value)) spotPoints.set(day, value);
+        }) : undefined;
+      await Promise.race([Promise.all([spotReady, spotHistory, ...Array.from({ length: Math.min(4, contracts.length) }, read)]), deadline]);
       current(op);
       check(!document.hidden && dailyMarket(context()).scope === market.scope, "Cambió el contexto de futuros.");
-      return rows;
+      const quote = spot?.md;
+      const day = dailyDate(quote?.refdStr || quote?.refd);
+      if (c.connected && day >= from && day <= to && positive(quote.refp) && !spotPoints.has(day)) spotPoints.set(day, quote.refp);
+      return { contracts: rows, spot: [...spotPoints].map(([day, value]) => ({ day, value })) };
     } finally {
       clearTimeout(timer);
       op.finished = true;

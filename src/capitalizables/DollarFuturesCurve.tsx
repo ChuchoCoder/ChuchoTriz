@@ -5,7 +5,7 @@ import { averageDays, dayMilliseconds, marketDay, type ComparisonMode } from "./
 import { formatDate } from "./Configuration";
 import { YieldChart } from "./CurveChart";
 import { dollarReferencePrefix, dollarReferenceSeries, futureRow, futuresLookback, isoDay, officialDollarSource,
-  parseDollarReferences, readDollarReferences, sessionDates, type DollarFuture } from "./dollarFutures";
+  parseDollarReferences, readDollarReferences, sessionDates, type DollarFuturesHistory, type DollarReferenceSource } from "./dollarFutures";
 
 const supportedHost = /^(?:.+\.)?xoms\.com\.ar$|^remarkets\.matriz\.com\.ar$|^127\.0\.0\.1$/;
 const numbers = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -17,7 +17,7 @@ export default function DollarFuturesCurve() {
   const [visible, setVisible] = useState(() => !document.hidden);
   const [refresh, setRefresh] = useState(0);
   const appliedRefresh = useRef(0);
-  const [historyData, setHistoryData] = useState<{ contracts: DollarFuture[]; from: number }>();
+  const [historyData, setHistoryData] = useState<DollarFuturesHistory & { from: number }>();
   const [issue, setIssue] = useState("");
   const [loading, setLoading] = useState(supported);
   const [comparing, setComparing] = useState(true);
@@ -25,6 +25,7 @@ export default function DollarFuturesCurve() {
   const [comparison, setComparison] = useState("");
   const [start, setStart] = useState("");
   const [selected, setSelected] = useState("");
+  const [source, setSource] = useState<DollarReferenceSource>("matriz");
   const [references, setReferences] = useState<Record<string, number>>({});
   const [editingReferences, setEditingReferences] = useState(false);
   const [referenceText, setReferenceText] = useState("");
@@ -64,18 +65,19 @@ export default function DollarFuturesCurve() {
     const reader = new MarketReader("ratio-operations-reader.js");
     setLoading(true);
     setIssue("");
-    void reader.call<DollarFuture[]>("dollarFuturesHistory", { from, to, refresh: refresh !== appliedRefresh.current },
+    void reader.call<DollarFuturesHistory>("dollarFuturesHistory", { from, to, refresh: refresh !== appliedRefresh.current },
       { signal, canDispatch: () => !document.hidden }).then(result => {
       if (signal.aborted) return;
       appliedRefresh.current = refresh;
-      setHistoryData({ contracts: result, from });
+      setHistoryData({ ...result, from });
     }).catch(error => {
       if (!signal.aborted) setIssue(error instanceof Error ? error.message : "No se pudieron consultar los futuros de Matriz.");
     }).finally(() => { if (!signal.aborted) setLoading(false); });
     return () => { controller.abort(); reader.dispose(); };
   }, [refresh, supported, visible]);
 
-  const spot = useMemo(() => dollarReferenceSeries(references), [references]);
+  const marketSpot = historyData?.spot;
+  const spot = useMemo(() => dollarReferenceSeries(source, marketSpot ?? [], references), [source, marketSpot, references]);
   const contracts = historyData?.contracts;
   const dates = useMemo(() => contracts && sessionDates(contracts, spot), [contracts, spot]);
   const latest = dates?.latest;
@@ -97,8 +99,16 @@ export default function DollarFuturesCurve() {
   const comparisonLabel = comparing && history.length > 0
     ? mode === "average" ? `Promedio · ${history.length} ruedas` : date(previous)
     : undefined;
-  const comparisonName = comparisonLabel && history.some(day => Object.hasOwn(references, isoDay(day)))
-    ? `${comparisonLabel} · incluye A 3500 cargado` : comparisonLabel;
+  const isManual = (day: number) => Object.hasOwn(references, isoDay(day));
+  const comparisonName = comparisonLabel && history.some(isManual)
+    ? `${comparisonLabel} · ${history.every(isManual) ? "referencia manual" : "incluye referencia manual"}` : comparisonLabel;
+
+  function toggleReferences() {
+    if (!editingReferences && !referenceText && dates?.latestClose !== undefined && !spot.has(dates.latestClose)) {
+      setReferenceText(isoDay(dates.latestClose) + ";");
+    }
+    setEditingReferences(value => !value);
+  }
 
   async function saveReferences(event: FormEvent) {
     event.preventDefault();
@@ -112,7 +122,7 @@ export default function DollarFuturesCurve() {
       setReferenceText("");
       setEditingReferences(false);
     } catch (error) {
-      setReferenceIssue(error instanceof Error ? error.message : "No se pudieron guardar los valores A 3500.");
+      setReferenceIssue(error instanceof Error ? error.message : "No se pudieron guardar las referencias.");
     } finally {
       saving.current = false;
       setSavingReferences(false);
@@ -124,8 +134,8 @@ export default function DollarFuturesCurve() {
       <div><h2>Futuros de dólar</h2><p className="ct-curve-muted">DLR · A3 Mercados · Cierres diarios de Matriz</p></div>
       <div className="ct-curve-actions">
         <button type="button" className="ct-tool-icon-button" disabled={!hasStorage || savingReferences}
-          aria-expanded={editingReferences} onClick={() => setEditingReferences(value => !value)}>
-          <ToolbarIcon name="clipboard" />Cargar A 3500
+          aria-expanded={editingReferences} onClick={toggleReferences}>
+          <ToolbarIcon name="clipboard" />Cargar referencia
         </button>
         <button type="button" className="ct-tool-icon-button" disabled={!supported || loading} onClick={() => setRefresh(value => value + 1)}>
           <ToolbarIcon name="refresh" />Actualizar cierres
@@ -133,8 +143,8 @@ export default function DollarFuturesCurve() {
       </div>
     </div>
     {referenceIssue && <p role="alert">{referenceIssue}</p>}
-    {editingReferences && <form className="ct-curve-form ct-bond-mep-form ct-futures-reference" onSubmit={saveReferences} aria-label="Cargar referencias A 3500">
-      <label>Fecha y valor A 3500 separados por punto y coma o tabulación
+    {editingReferences && <form className="ct-curve-form ct-bond-mep-form ct-futures-reference" onSubmit={saveReferences} aria-label="Cargar referencias manuales">
+      <label>Fecha y valor en ARS/USD separados por punto y coma o tabulación
         <textarea rows={3} maxLength={16_000} value={referenceText} placeholder="DD/MM/AAAA;valor"
           onChange={event => setReferenceText(event.currentTarget.value)} />
       </label>
@@ -150,8 +160,14 @@ export default function DollarFuturesCurve() {
     </p>}
     {contracts && latest !== undefined && <>
       <div className="ct-curve-controls">
-        <div><strong>Rueda {date(latest)}</strong><span>A 3500 · {display(spot.get(latest), " ARS/USD")}
-          {Object.hasOwn(references, isoDay(latest)) ? " · cargado" : ""}</span></div>
+        <div><strong>Rueda {date(latest)}</strong><span>{display(spot.get(latest), " ARS/USD")}
+          {isManual(latest) ? " · referencia manual" : ""}</span></div>
+        <label>Referencia
+          <select aria-label="Referencia de dólar" value={source} onChange={event => setSource(event.currentTarget.value as DollarReferenceSource)}>
+            <option value="matriz">DLR/SPOT · Matriz</option>
+            <option value="bcra">A 3500 · BCRA</option>
+          </select>
+        </label>
         <div className="ct-futures-comparison">
           <label className="ct-curve-compare">
             <input type="checkbox" checked={comparing} onChange={event => setComparing(event.currentTarget.checked)} />Comparar
@@ -174,9 +190,11 @@ export default function DollarFuturesCurve() {
           </select>
         </label>}
       </div>
-      {dates?.latestClose !== latest && <p role="status">Matriz tiene cierres del {date(dates?.latestClose)}. Cargá el A 3500 de esa rueda para actualizar la curva.</p>}
-      {!spot.has(latest) && <p role="status">Sin A 3500 para calcular la TNA de esta rueda.</p>}
-      {comparing && !history.length && <p role="status">Sin ruedas comparables en la selección.</p>}
+      {dates?.latestClose !== latest && <p role="status">Matriz tiene cierres del {date(dates?.latestClose)}. Cargá una referencia de esa rueda para actualizar la curva.</p>}
+      {!spot.has(latest) && <p role="status">Cargá una referencia para calcular la TNA de esta rueda.</p>}
+      {comparing && !history.length && <p role="status">
+        {older.length ? "Sin ruedas comparables en la selección." : "Cargá referencias de ruedas anteriores para compararlas con esta."}
+      </p>}
       <section className="ct-curve-card" aria-label="Curva de futuros de dólar">
         <h3>TNA implícita</h3>
         <YieldChart futures current={points("rate")} historical={points("prior")} comparisonName={comparisonName}
@@ -202,7 +220,8 @@ export default function DollarFuturesCurve() {
           </table>
         </div>
       </section>
-      <p className="ct-curve-muted ct-futures-method">TNA implícita ACT/365. Cada cierre usa el A 3500 de su rueda, de la <a href={officialDollarSource} target="_blank" rel="noreferrer">serie del BCRA</a> o de la carga manual.</p>
+      <p className="ct-curve-muted ct-futures-method">TNA implícita ACT/365. Cada cierre usa la referencia de su rueda. La carga manual tiene prioridad.
+        {source === "bcra" && <> <a href={officialDollarSource} target="_blank" rel="noreferrer">Serie A 3500 del BCRA</a>.</>}</p>
     </>}
   </div>;
 }

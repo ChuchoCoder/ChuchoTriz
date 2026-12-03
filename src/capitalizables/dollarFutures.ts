@@ -2,12 +2,17 @@ import { dayMilliseconds, validDate } from "./calendar";
 import { positive } from "./model";
 import officialDollar from "./officialDollar.json";
 
+type Close = { day: number; value: number };
+
 export type DollarFuture = {
   ticker: string;
   maturity: string;
-  points: { day: number; value: number }[];
+  points: Close[];
   issue?: string;
 };
+
+export type DollarFuturesHistory = { contracts: DollarFuture[]; spot: Close[] };
+export type DollarReferenceSource = "matriz" | "bcra";
 
 export const futuresLookback = 90;
 export const officialDollarSource = "https://www.bcra.gob.ar/tipo-cambio-referencia-comunicacion-a-3500-tcnpm/";
@@ -23,9 +28,16 @@ export function readDollarReferences(values: Record<string, unknown>): Record<st
   }));
 }
 
-export function dollarReferenceSeries(manual: Record<string, number>) {
+export function dollarReferenceSeries(source: DollarReferenceSource, spot: Close[], manual: Record<string, number>) {
   const rates = new Map<number, number>();
-  for (const [date, rate] of [...officialDollar, ...Object.entries(manual)]) {
+  if (source === "matriz") {
+    for (const { day, value } of spot) if (Number.isSafeInteger(day) && day % dayMilliseconds === 0 && positive(value)) rates.set(day, value);
+  } else {
+    for (const [date, rate] of officialDollar) {
+      if (typeof date === "string" && validDate(date) && positive(rate)) rates.set(Date.parse(date), rate);
+    }
+  }
+  for (const [date, rate] of Object.entries(manual)) {
     if (validDate(date) && positive(rate)) rates.set(Date.parse(date), rate);
   }
   return rates;
@@ -43,7 +55,7 @@ export function parseDollarReferences(text: string) {
     const normalized = /^\d{1,3}(?:\.\d{3})+,\d+$/.test(raw) ? raw.replaceAll(".", "") : raw;
     const value = /^\d+(?:[.,]\d+)?$/.test(normalized) ? Number(normalized.replace(",", ".")) : undefined;
     if (extra.length || !validDate(date) || !positive(value) || values.has(date)) {
-      throw Error(`Revisá la fila ${index + 1}. Usá una fecha válida y un A 3500 positivo por fila.`);
+      throw Error(`Revisá la fila ${index + 1}. Usá una fecha válida y un valor de referencia positivo por fila.`);
     }
     values.set(date, value);
   }

@@ -58,17 +58,19 @@ del broker.
 
 En **Curva y tabla → Futuros de dólar**, la primera curva toma la última rueda
 anterior al día en curso con cierres negociados DLR en Matriz y referencia
-A 3500 del BCRA. Usa los vencimientos de cada contrato informados por Matriz.
-La TNA es `(cierre / A 3500 - 1) × 365 / días corridos al vencimiento`.
+para esa fecha. La referencia predeterminada es **DLR/SPOT · Matriz**.
+Usa los cierres diarios del spot disponibles y la referencia fechada de la
+cotización de Matriz. La TNA es
+`(cierre / referencia - 1) × 365 / días corridos al vencimiento`.
 La comparación toma una rueda o promedia las TNA de las ruedas disponibles
-en el período. Cada observación usa el A 3500 y los días de esa rueda.
-La vista consulta hasta 90 días al abrirse, sin sondeo recurrente. Si falta la
-referencia, conserva los cierres sin calcular tasas. El paquete trae la serie
-A 3500 del BCRA del 04/05/2026 al 02/12/2026, descargada del recurso
-`/estadisticas/v4.0/monetarias/5`. **Cargar A 3500** admite referencias nuevas
-con fecha y valor separados por tabulación o punto y coma, y guarda la carga
-en la extensión. Los valores ingresados para una fecha tienen prioridad sobre
-la serie incluida. El grupo
+en el período. Cada observación usa la referencia y los días de esa rueda.
+La vista consulta hasta 90 días al abrirse, sin sondeo recurrente. Si falta
+una referencia, **Cargar referencia** permite ingresar fecha y valor en
+ARS/USD separados por tabulación o punto y coma. La carga se guarda en la
+extensión y tiene prioridad para esa fecha. Para usar la serie alternativa,
+seleccioná **A 3500 · BCRA**, incluida del 04/05/2026 al 02/12/2026 desde
+`/estadisticas/v4.0/monetarias/5`. Si ninguna fecha tiene una referencia,
+se muestran los últimos cierres sin calcular tasas. El grupo
 `capitalizables` valida apertura, comparación, falta de datos, y ancho de 390 px
 en ambos temas.
 

@@ -136,27 +136,34 @@ test('reads saved C factors by exact catalog ID without subscribing to prices', 
   assert.equal(contract.priceFactor, 1);
   assert.equal(contract.amountFactor, 10);
 });
-test('reads negotiated closes of listed DLR futures and excludes the active daily candle', async () => {
+test('reads negotiated DLR closes and joins daily or explicitly dated DLR/SPOT references', async () => {
   class FixedDate extends Date { static now() { return Date.parse('2026-12-03T20:00:00Z'); } }
   const f = fixture('4.24.5', FixedDate);
   const dollar = { marketId: 'rx', currency: 'ARS', cfiCode: 'FXXXSX', refData: { maturityDateStr: '20261230' } };
   f.securities.push({ ...dollar, id: 'rx_DDF_DLR_DIC26', symbolStr: 'DLR/DIC26' },
-    { ...dollar, id: 'rx_DDF_DLR_SPOT' }, { ...dollar, id: 'rx_DDF_YUAN_DIC26' },
+    { ...dollar, id: 'rx_DDF_DLR_SPOT', md: { refp: 1615, refdStr: '2026-12-02', lst: 1618, lstdStr: '2026-12-03T17:00:00Z' } },
+    { ...dollar, id: 'rx_DDF_YUAN_DIC26' },
     { ...dollar, id: 'rx_DDF_DLR_ENE27', symbolStr: 'DLR/ENE27', refData: { maturityDateStr: 20270129 } },
     { ...dollar, id: 'rx_DDF_DLR_FEB27', symbolStr: 'DLR/FEB27', refData: { maturityDateStr: '20270331' } },
     { ...dollar, id: 'rx_DDF_DLR_NOV26', refData: { maturityDateStr: '20261130' } });
   const calls = [];
   f.ms.seriesStore = { getDailySeries: async (id, from, to) => {
     calls.push([id, from, to]);
+    if (id === 'rx_DDF_DLR_SPOT') return { series: [
+      { date: '2026-11-28', close: -1 }, { date: '2026-12-01', close: 1616, volume: 0 }, { date: '2026-12-03', close: 1618 },
+    ] };
     return { series: [{ date: '2026-12-01', close: 1642.5, volume: 5 }, { date: '2026-12-02', close: 1640, volume: 0 },
       { date: '2026-12-03', close: 1639, volume: 1 }] };
   } };
   const from = Date.parse('2026-11-27'), to = Date.parse('2026-12-02');
   const { result } = await f.request('dollarFuturesHistory', { from, to });
-  assert.deepEqual(result, [{ ticker: 'DLR/DIC26', maturity: '2026-12-30', points: [{ day: Date.parse('2026-12-01'), value: 1642.5 }], issue: undefined }]);
-  assert.deepEqual(calls, [['rx_DDF_DLR_DIC26', from / 1000, to / 1000 + 86399]]);
+  assert.deepEqual(result, {
+    contracts: [{ ticker: 'DLR/DIC26', maturity: '2026-12-30', points: [{ day: Date.parse('2026-12-01'), value: 1642.5 }], issue: undefined }],
+    spot: [{ day: Date.parse('2026-12-01'), value: 1616 }, { day: Date.parse('2026-12-02'), value: 1615 }],
+  });
+  assert.deepEqual(calls, ['rx_DDF_DLR_SPOT', 'rx_DDF_DLR_DIC26'].map(id => [id, from / 1000, to / 1000 + 86399]));
   await f.request('dollarFuturesHistory', { from, to });
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
   assert.match((await f.request('dollarFuturesHistory', { from, to: Date.parse('2026-12-03') })).error, /Período/);
 });
 
@@ -172,8 +179,8 @@ test('preserves available futures closes when another contract misses the shared
   await new Promise(resolve => setImmediate(resolve));
   f.expire();
   const { result } = await pending;
-  assert.equal(result[0].points[0].value, 1642.5);
-  assert.match(result[1].issue, /no completó/);
+  assert.equal(result.contracts[0].points[0].value, 1642.5);
+  assert.match(result.contracts[1].issue, /no completó/);
 });
 
 test('projects native CFI, verified monetary units and depth without private reports', async () => {
