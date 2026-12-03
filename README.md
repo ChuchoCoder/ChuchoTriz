@@ -221,6 +221,8 @@ trasladarlos, abrí esa sección en el otro equipo y elegí **Recuperar de Chrom
 Verificá en `chrome://extensions` que ambas instalaciones tengan el mismo ID y
 que Chrome esté sincronizando con la misma cuenta de Google. Confirmar el guardado
 crea la copia en el navegador de origen. La llegada al otro equipo puede demorar.
+Hacé el guardado desde un equipo a la vez para evitar que dos copias compitan por
+espacio en Chrome Sync.
 
 En **Ratios → Monitor → Copia de pares del Monitor en Chrome**, las mismas
 acciones permiten trasladar los pares, las referencias y el orden de las filas

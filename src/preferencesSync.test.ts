@@ -46,6 +46,17 @@ it("recovers the selected preferences across local profiles and leaves other dat
   expect(JSON.stringify(sync.values)).not.toContain("POSITION");
 });
 
+it("reconciles an unseen Autocomplete key written from another origin before reporting success", async () => {
+  await writeSyncSnapshot("preferences", { "AutocompleteInstrument:AL30": false });
+  local.set.mockImplementationOnce(async update => {
+    Object.assign(local.values, update, { "AutocompleteInstrument:GGAL": true });
+  });
+  await restorePreferences();
+  expect(local.values["AutocompleteInstrument:AL30"]).toBe(false);
+  expect(local.values["AutocompleteInstrument:GGAL"]).toBeNull();
+  expect(local.set).toHaveBeenCalledTimes(2);
+});
+
 it("rejects incomplete, corrupted and oversized copies before changing the destination", async () => {
   await writeSyncSnapshot("preferences", {
     InstrumentPresets: Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`T${i}`, [{ cantidad: 27, mostrar: 0 }]])),
@@ -95,6 +106,27 @@ it("retains both initial Monitor seeds when two replicas publish independently",
   const seeds = await monitorSyncSeeds(false);
   expect(seeds).toEqual([firstSeed, secondSeed].sort());
   expect(await monitorCopyScope(seeds, false)).toBe(secondSeed);
+});
+
+it("keeps the selected Monitor copy newest when the publishing clock moves backwards", async () => {
+  const first = "a".repeat(64), second = "b".repeat(64);
+  const now = vi.spyOn(Date, "now");
+  try {
+    now.mockReturnValue(100);
+    await backupMonitor(first, []);
+    now.mockReturnValue(90);
+    await backupMonitor(second, []);
+    now.mockReturnValue(80);
+    const chosen = await monitorCopyScope([first, second], true);
+    expect(chosen).toBe(first);
+    const instrument: TradingInstrument =
+      { id: "AL30", symbol: "AL30", market: "bm", currency: "ARS", settlement: "2", cfi: "ESXXXX", quantityUnit: "nominales" };
+    await backupMonitor(chosen, [{ id: "selected", a: instrument, b: { ...instrument, id: "GD30" } }]);
+    expect(await monitorCopyScope([first, second], false)).toBe(first);
+    expect((await readMonitor(first))[0].id).toBe("selected");
+  } finally {
+    now.mockRestore();
+  }
 });
 
 it("applies only the ordered watchlist of the requested opaque account", async () => {

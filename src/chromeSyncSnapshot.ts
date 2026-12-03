@@ -52,7 +52,7 @@ export async function writeSyncSnapshot(name: string, value: unknown) {
     if (previous?.digest === digest && partsFor(current, prefix, previous).join("") === raw) return;
     const generation = crypto.randomUUID();
     const update: Record<string, unknown> = {
-      [indexKey]: { generation, count: parts.length, digest, savedAt: Date.now() },
+      [indexKey]: { generation, count: parts.length, digest, savedAt: Math.max(Date.now(), (previous?.savedAt ?? 0) + 1) },
     };
     parts.forEach((part, index) => { update[prefix + generation + ":" + index] = part; });
     const obsolete = Object.keys(current).filter(key => key !== indexKey &&

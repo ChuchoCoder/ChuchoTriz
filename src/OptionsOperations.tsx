@@ -115,8 +115,9 @@ function useExecutionLocales(embedded: boolean) {
       const changedKeys = allLocaleKeys.filter(key => Object.hasOwn(changes, key));
       if (!changedKeys.length) return;
       for (const field of localeFields) {
+        const override = stored.current[localeKeys[field]];
         if (changedKeys.includes(localeKeys[field]) ||
-          (changedKeys.includes(localeKey) && stored.current[localeKeys[field]] === undefined)) revisions.current[field]++;
+          (changedKeys.includes(localeKey) && (override === undefined || override === null))) revisions.current[field]++;
       }
       for (const key of changedKeys) changesDuringRead[key] = changes[key].newValue;
       stored.current = { ...stored.current, ...Object.fromEntries(changedKeys.map(key => [key, changes[key].newValue])) };
