@@ -49,17 +49,22 @@
   color: #fff;
 }
 .ct-free-settings-panel[data-color-scheme=light] .ro-monitor-ratio-value { color: var(--ro-text); }
-.ro-deviation-chip {
+.ct-ratio-ops button.ro-deviation-chip {
   --ro-deviation-color: var(--ct-sigma-one);
   color: var(--ro-deviation-color);
   background: color-mix(in srgb, var(--ro-deviation-color) 12%, var(--ro-input));
   border: 1px solid color-mix(in srgb, var(--ro-deviation-color) 56%, var(--ro-input));
   border-radius: 9px;
   text-align: center;
+  padding: 0;
   font-size: 10px;
+  font-weight: 700;
   line-height: 14px;
+  cursor: pointer;
 }
-.ro-deviation-chip[data-level="2"] { --ro-deviation-color: var(--ct-sigma-two); }
+.ct-ratio-ops button.ro-deviation-chip[data-level="2"] { --ro-deviation-color: var(--ct-sigma-two); }
+.ct-ratio-ops button.ro-deviation-chip:hover { border-color: var(--ro-deviation-color); }
+.ct-ratio-ops button.ro-deviation-chip:focus-visible { outline-color: var(--ro-grid-accent); }
 .ct-ratio-ops .ct-opt-quote-up{--ct-opt-price-pulse:#65dca53d}
 .ct-ratio-ops .ct-opt-quote-down{--ct-opt-price-pulse:#ff8d993d}
 @keyframes ct-ro-quote-pulse{from{background-color:var(--ct-opt-price-pulse)}}

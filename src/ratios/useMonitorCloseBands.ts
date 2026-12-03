@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { dailyRatioPoints, dayMilliseconds, latestCloseBand, type DailyHistory, type Deviation, type HistoryPair, type ReadDailyHistory } from "./dailyRatioHistory";
+import { dailyRatioPoints, dayMilliseconds, latestCloseBand, type CloseBand, type DailyHistory, type HistoryPair, type ReadDailyHistory } from "./dailyRatioHistory";
 
 interface MonitorPair extends HistoryPair { id: string }
 interface Snapshot { key: string; recent: DailyHistory; older: DailyHistory; recentReadAt: Map<string, number> }
-interface MonitorBands { key: string; selection: MonitorPair[]; bands: Map<string, Deviation> }
+interface MonitorBands { key: string; selection: MonitorPair[]; bands: Map<string, CloseBand> }
 
-const noBands = new Map<string, Deviation>();
+const noBands = new Map<string, CloseBand>();
 const recentCacheMs = 5 * 60_000;
 const retryDelayMs = 31_000; // The reader caches empty results and failures for 30 seconds.
 const pairIds = ({ a, b, c }: HistoryPair) => c === undefined ? [a, b] : [a, b, c];
@@ -60,7 +60,7 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
         older: keepWatched(previous?.older ?? {}),
         recentReadAt: new Map(ids.map(id => [id, previous?.recentReadAt.get(id) ?? 0])),
       };
-      const bands = new Map<string, Deviation>();
+      const bands = new Map<string, CloseBand>();
       const updateBand = (pair: MonitorPair) => {
         const band = closeBand(pair, data.recent, today) ?? closeBand(pair, data.recent, today, data.older);
         if (band) bands.set(pair.id, band);
