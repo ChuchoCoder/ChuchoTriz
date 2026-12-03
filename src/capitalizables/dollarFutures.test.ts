@@ -1,0 +1,32 @@
+import { expect, it } from "vitest";
+import { dollarReferenceSeries, futureRate, futureRow, parseDollarReferences, sessionDates, type DollarFuture } from "./dollarFutures";
+
+it("reproduce la TNA ACT/365 del ejemplo usando el spot y los días informados", () => {
+  expect(futureRate(1639, 1618, 27)).toBeCloseTo(17.55, 2);
+  expect(futureRate(1673, 1618, 57)).toBeCloseTo(21.77, 2);
+  expect(futureRate(1550, 1618, 27)).toBeLessThan(0);
+  expect(futureRate(1639, undefined, 27)).toBeUndefined();
+  expect(futureRate(1639, 1618, 0)).toBeUndefined();
+});
+
+it("lee el A 3500 publicado y permite actualizar solo las fechas cargadas", () => {
+  const input = parseDollarReferences("2026-12-02\t1617,5855\n2026-12-03;1618.50");
+  const rates = dollarReferenceSeries(input);
+  expect(rates.get(Date.parse("2026-12-01"))).toBe(1619.2463);
+  expect(rates.get(Date.parse("2026-12-02"))).toBe(1617.5855);
+  expect(rates.get(Date.parse("2026-12-03"))).toBe(1618.5);
+  expect(() => parseDollarReferences("2026-02-30;1600")).toThrow(/fila 1/);
+  expect(() => parseDollarReferences("2026-12-02;1600\n2026-12-02;1601")).toThrow(/fila 2/);
+});
+
+it("calcula cada rueda con su propio spot y sus días al vencimiento", () => {
+  const current = Date.parse("2026-12-02"), previous = Date.parse("2026-12-01"), missing = Date.parse("2026-11-30");
+  const contract: DollarFuture = { ticker: "DLR/DIC26", maturity: "2026-12-30", points: [
+    { day: current, value: 1640 }, { day: previous, value: 1642.5 }, { day: missing, value: 1643 },
+  ] };
+  const spot = new Map([[current, 1617.5855], [previous, 1619.2463]]);
+  const row = futureRow(contract, current, spot, [previous, missing]);
+  expect(row).toMatchObject({ days: 28, price: 1640, samples: 1, rate: futureRate(1640, 1617.5855, 28), prior: futureRate(1642.5, 1619.2463, 29) });
+  const lastPriceOnly = { ...contract, points: [...contract.points, { day: Date.parse("2026-12-03"), value: 1639 }] };
+  expect(sessionDates([lastPriceOnly], spot)).toEqual({ latest: current, latestClose: Date.parse("2026-12-03"), available: [previous, current] });
+});

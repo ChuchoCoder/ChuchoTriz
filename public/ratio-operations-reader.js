@@ -156,6 +156,37 @@
     }
     return Object.fromEntries(ids.map((id, index) => [id, entries[index]]));
   }
+  async function dollarFuturesHistory(c, { from, to, refresh }, op) {
+    const market = dailyMarket(c);
+    check(!document.hidden && Number.isSafeInteger(from) && Number.isSafeInteger(to) && from % DAY === 0 && to % DAY === 0 &&
+      from >= market.today - DAILY_LOOKBACK && from <= to && to < market.today, "Período de futuros inválido o pausado.");
+    const catalog = new Map();
+    for (const security of c.ss.securities) {
+      const series = /^rx_DDF_DLR_((?:ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|OCT|NOV|DIC)\d{2})$/.exec(security?.id);
+      if (!series || security.currency !== "ARS" || descriptor(security)?.settlement !== "Futuro" || catalog.has(security.id)) continue;
+      const raw = security.refData?.maturityDateStr;
+      if (!/^\d{8}$/.test(raw)) continue;
+      const maturity = raw.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+      const stamp = Date.parse(maturity);
+      if (finite(stamp) && stamp > to && new Date(stamp).toISOString().slice(0, 10) === maturity) {
+        catalog.set(security.id, { id: security.id, ticker: "DLR/" + series[1], maturity });
+      }
+    }
+    const contracts = [...catalog.values()].sort((a, b) => a.maturity.localeCompare(b.maturity)).slice(0, 24);
+    const rows = [];
+    for (let start = 0; start < contracts.length; start += 4) {
+      current(op);
+      check(!document.hidden, "Lectura de futuros pausada.");
+      const batch = await Promise.all(contracts.slice(start, start + 4).map(async ({ id, ticker, maturity }) => {
+        const { points, issue } = await readDailySeries(market, id, from, to, refresh === true, op, true);
+        return { ticker, maturity, points, issue };
+      }));
+      rows.push(...batch);
+    }
+    current(op);
+    check(!document.hidden && dailyMarket(context()).scope === market.scope, "Cambió el contexto de futuros.");
+    return rows;
+  }
   function curveInstrument(s) {
     if (!s || s.marketId !== "bm" || s.currency !== "ARS" || String(s.settlementType) !== "2" ||
       s.isProduct || s.isPortfolio || !/^D[A-Z]{5}$/.test(s.cfiCode) || !text(s.id)) return;
@@ -401,7 +432,7 @@
     const reply = payload => { if (channels.has(m.channel) && !retired.has(m.id)) window.postMessage({ channel: m.channel, kind: "response", id: m.id, ...payload }, location.origin); };
     let ownsRead = false;
     try {
-      const daily = ["ratioDailyHistory", "curveHistory"].includes(m.method);
+      const daily = ["ratioDailyHistory", "curveHistory", "dollarFuturesHistory"].includes(m.method);
       check(daily || ["ratioContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "ratioWatchAlerts", "curveMarket", "bondCurveMarket"].includes(m.method), "Método no permitido por el lector de ratios.");
       const c = context(), p = m.params || {}, op = { channel: m.channel, id: m.id, contextId: c.contextId, deadline: Date.now() + (daily ? 20000 : 14000) };
       if (m.method === "ratioContext") {
@@ -415,6 +446,10 @@
         const result = bondCurveMarket(c, p.species, p.reference);
         current(op);
         reply({ result });
+        return;
+      }
+      if (m.method === "dollarFuturesHistory") {
+        reply({ result: await dollarFuturesHistory(c, p, op) });
         return;
       }
       if (m.method === "curveMarket" || m.method === "curveHistory") {

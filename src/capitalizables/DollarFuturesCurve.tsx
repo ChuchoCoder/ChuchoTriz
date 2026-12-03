@@ -1,0 +1,201 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import ToolbarIcon from "../ToolbarIcon";
+import { MarketReader } from "../optionsSimulator/market";
+import { averageDays, dayMilliseconds, marketDay, type ComparisonMode } from "./calendar";
+import { formatDate } from "./Configuration";
+import { YieldChart } from "./CurveChart";
+import { dollarReferenceKey, dollarReferenceSeries, futureRow, futuresLookback, isoDay, officialDollarSource,
+  parseDollarReferences, readDollarReferences, sessionDates, type DollarFuture } from "./dollarFutures";
+
+const supportedHost = /^(?:.+\.)?xoms\.com\.ar$|^remarkets\.matriz\.com\.ar$|^127\.0\.0\.1$/;
+const numbers = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const differences = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1, signDisplay: "exceptZero" });
+const display = (value?: number, suffix = "") => value === undefined ? "—" : numbers.format(value) + suffix;
+
+export default function DollarFuturesCurve() {
+  const supported = supportedHost.test(location.hostname) && typeof globalThis.chrome?.runtime?.getURL === "function";
+  const [visible, setVisible] = useState(() => !document.hidden);
+  const [refresh, setRefresh] = useState(0);
+  const appliedRefresh = useRef(0);
+  const [contracts, setContracts] = useState<DollarFuture[]>();
+  const [issue, setIssue] = useState("");
+  const [loading, setLoading] = useState(supported);
+  const [comparing, setComparing] = useState(true);
+  const [mode, setMode] = useState<ComparisonMode>("average");
+  const [comparison, setComparison] = useState("");
+  const [start, setStart] = useState("");
+  const [selected, setSelected] = useState("");
+  const [references, setReferences] = useState<Record<string, number>>({});
+  const [editingReferences, setEditingReferences] = useState(false);
+  const [referenceText, setReferenceText] = useState("");
+  const [referenceIssue, setReferenceIssue] = useState("");
+  const [savingReferences, setSavingReferences] = useState(false);
+  const saving = useRef(false);
+  const hasStorage = supported && !!globalThis.chrome?.storage?.local && !!globalThis.chrome?.storage?.onChanged;
+
+  useEffect(() => {
+    if (!hasStorage) return;
+    let subscribed = true, changed = false;
+    const update = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area !== "local" || !Object.hasOwn(changes, dollarReferenceKey)) return;
+      changed = true;
+      setReferences(readDollarReferences(changes[dollarReferenceKey].newValue));
+    };
+    chrome.storage.onChanged.addListener(update);
+    void chrome.storage.local.get(dollarReferenceKey).then(items => {
+      if (subscribed && !changed) setReferences(readDollarReferences(items[dollarReferenceKey]));
+    }).catch(() => { if (subscribed) setReferenceIssue("No se pudieron leer las referencias guardadas."); });
+    return () => { subscribed = false; chrome.storage.onChanged.removeListener(update); };
+  }, [hasStorage]);
+
+  useEffect(() => {
+    const update = () => setVisible(!document.hidden);
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, []);
+  useEffect(() => {
+    if (!supported || !visible) return;
+    const today = Date.parse(marketDay(Date.now()));
+    const from = today - futuresLookback * dayMilliseconds, to = today - dayMilliseconds;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const reader = new MarketReader("ratio-operations-reader.js");
+    setLoading(true);
+    setIssue("");
+    void reader.call<DollarFuture[]>("dollarFuturesHistory", { from, to, refresh: refresh !== appliedRefresh.current },
+      { signal, canDispatch: () => !document.hidden }).then(result => {
+      if (signal.aborted) return;
+      appliedRefresh.current = refresh;
+      setContracts(result);
+    }).catch(error => {
+      if (!signal.aborted) setIssue(error instanceof Error ? error.message : "No se pudieron consultar los futuros de Matriz.");
+    }).finally(() => { if (!signal.aborted) setLoading(false); });
+    return () => { controller.abort(); reader.dispose(); };
+  }, [refresh, supported, visible]);
+
+  const spot = useMemo(() => dollarReferenceSeries(references), [references]);
+  const dates = useMemo(() => contracts && sessionDates(contracts, spot), [contracts, spot]);
+  const latest = dates?.latest;
+  const older = dates && latest !== undefined ? dates.available.filter(day => day < latest) : [];
+  const latestPrevious = older.at(-1);
+  const previous = older.find(day => isoDay(day) === comparison) ?? latestPrevious;
+  const defaultStart = latest === undefined ? "" : isoDay(latest - averageDays * dayMilliseconds);
+  const startDay = start || defaultStart;
+  const history = !comparing ? [] : mode === "average" ? older.filter(day => day >= Date.parse(startDay))
+    : previous === undefined ? [] : [previous];
+  const rows = contracts && latest !== undefined ? contracts
+    .map(contract => futureRow(contract, latest, spot, history)).filter(row => row.days > 0) : [];
+  const active = rows.find(row => row.ticker === selected) ?? rows[0];
+  const points = (column: "rate" | "prior") => rows.flatMap(row =>
+    row[column] === undefined ? [] : [{ ticker: row.ticker, x: row.x, y: row[column] }]);
+  const date = (day?: number) => formatDate(day === undefined ? undefined : isoDay(day));
+  const comparisonName = comparing && history.length > 0
+    ? mode === "average" ? `Promedio · ${history.length} ruedas` : date(previous)
+    : undefined;
+
+  async function saveReferences(event: FormEvent) {
+    event.preventDefault();
+    if (!hasStorage || saving.current) return;
+    saving.current = true;
+    setSavingReferences(true);
+    setReferenceIssue("");
+    try {
+      const input = parseDollarReferences(referenceText);
+      const save = async () => {
+        const stored = await chrome.storage.local.get(dollarReferenceKey);
+        const combined = { ...readDollarReferences(stored[dollarReferenceKey]), ...input };
+        await chrome.storage.local.set({ [dollarReferenceKey]: combined });
+        return combined;
+      };
+      setReferences(await (navigator.locks ? navigator.locks.request("ChuchoTriz:" + dollarReferenceKey, save) : save()));
+      setReferenceText("");
+      setEditingReferences(false);
+    } catch (error) {
+      setReferenceIssue(error instanceof Error ? error.message : "No se pudieron guardar los valores A 3500.");
+    } finally {
+      saving.current = false;
+      setSavingReferences(false);
+    }
+  }
+
+  return <div className="ct-futures-curve">
+    <div className="ct-curve-heading">
+      <div><h2>Futuros de dólar</h2><p className="ct-curve-muted">DLR · A3 Mercados · Cierres diarios de Matriz</p></div>
+      <div className="ct-curve-actions">
+        <button type="button" className="ct-tool-icon-button" disabled={!hasStorage || savingReferences}
+          aria-expanded={editingReferences} onClick={() => setEditingReferences(value => !value)}>
+          <ToolbarIcon name="clipboard" />Cargar A 3500
+        </button>
+        <button type="button" className="ct-tool-icon-button" disabled={!supported || loading} onClick={() => setRefresh(value => value + 1)}>
+          <ToolbarIcon name="refresh" />Actualizar cierres
+        </button>
+      </div>
+    </div>
+    {referenceIssue && <p role="alert">{referenceIssue}</p>}
+    {editingReferences && <form className="ct-curve-form ct-bond-mep-form ct-futures-reference" onSubmit={saveReferences} aria-label="Cargar referencias A 3500">
+      <label>Fecha y valor A 3500 separados por punto y coma o tabulación
+        <textarea rows={3} maxLength={16_000} value={referenceText} placeholder="AAAA-MM-DD;valor"
+          onChange={event => setReferenceText(event.currentTarget.value)} />
+      </label>
+      <button type="submit" className="ct-tool-icon-button ct-bond-primary" disabled={!referenceText.trim() || savingReferences}>
+        <ToolbarIcon name="check" />Guardar referencias
+      </button>
+    </form>}
+    {!supported && <p role="status">Abrí Curva y tabla dentro de Matriz para consultar los futuros.</p>}
+    {loading && <p role="status">Consultando cierres de futuros en Matriz…</p>}
+    {issue && <p role="alert">{issue}</p>}
+    {contracts && latest === undefined && <p className="ct-curve-empty">Matriz no devolvió cierres negociados en el período.</p>}
+    {contracts && latest !== undefined && <>
+      <div className="ct-curve-controls">
+        <div><strong>Rueda {date(latest)}</strong><span>A 3500 · {display(spot.get(latest), " ARS/USD")}
+          {Object.hasOwn(references, isoDay(latest)) ? " · cargado" : ""}</span></div>
+        <div className="ct-futures-comparison">
+          <label className="ct-curve-compare">
+            <input type="checkbox" checked={comparing} onChange={event => setComparing(event.currentTarget.checked)} />Comparar
+          </label>
+          <select aria-label="Comparar con" disabled={!comparing} value={mode}
+            onChange={event => setMode(event.currentTarget.value as ComparisonMode)}>
+            <option value="average">Promedio</option><option value="session">Rueda histórica</option>
+          </select>
+        </div>
+        {comparing && mode === "average" && <label>Desde
+          <input type="date" min={older.length ? isoDay(older[0]) : undefined} max={latestPrevious === undefined ? undefined : isoDay(latestPrevious)}
+            value={startDay} onChange={event => setStart(event.currentTarget.value)} />
+        </label>}
+        {comparing && mode === "session" && <label>Rueda histórica
+          <select disabled={!older.length} value={previous === undefined ? "" : isoDay(previous)} onChange={event => setComparison(event.currentTarget.value)}>
+            {!older.length && <option value="">Sin ruedas comparables</option>}
+            {[...older].reverse().map(day => <option key={day} value={isoDay(day)}>{date(day)}</option>)}
+          </select>
+        </label>}
+      </div>
+      {dates?.latestClose !== latest && <p role="status">Matriz tiene cierres del {date(dates?.latestClose)}. Cargá el A 3500 de esa rueda para actualizar la curva.</p>}
+      {!spot.has(latest) && <p role="status">Sin A 3500 para calcular la TNA de esta rueda.</p>}
+      {comparing && !history.length && <p role="status">Sin ruedas comparables en la selección.</p>}
+      <section className="ct-curve-card" aria-label="Curva de futuros de dólar">
+        <h3>TNA implícita</h3>
+        <YieldChart futures current={points("rate")} historical={points("prior")} comparisonName={comparisonName}
+          selected={active?.ticker ?? ""} onSelect={setSelected} />
+      </section>
+      <section className="ct-curve-card ct-futures-table" aria-label="Contratos de futuros">
+        <h3>Contratos</h3>
+        <div className="ct-curve-table">
+          <table>
+            <thead><tr><th scope="col">Contrato</th><th scope="col">Vencimiento</th><th scope="col">Días</th>
+              <th scope="col">Cierre ARS/USD</th><th scope="col">TNA</th>
+              {comparing && <><th scope="col">TNA comparada</th><th scope="col">Δ pb</th>
+                {mode === "average" && <th scope="col">Ruedas</th>}</>}</tr></thead>
+            <tbody>{rows.map(row => <tr key={row.ticker} data-selected={row.ticker === active?.ticker}>
+              <th scope="row"><button type="button" onClick={() => setSelected(row.ticker)}
+                aria-pressed={row.ticker === active?.ticker}>{row.ticker}</button></th>
+              <td>{formatDate(row.expiry)}</td><td>{row.days}</td><td title={row.issue}>{display(row.price)}</td><td>{display(row.rate, " %")}</td>
+              {comparing && <><td>{display(row.prior, " %")}</td><td>{row.change === undefined ? "—" : differences.format(row.change)}</td>
+                {mode === "average" && <td>{row.samples}/{history.length}</td>}</>}
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </section>
+      <p className="ct-curve-muted ct-futures-method">TNA implícita ACT/365. Cada cierre usa el <a href={officialDollarSource} target="_blank" rel="noreferrer">A 3500 del BCRA</a> de su rueda.</p>
+    </>}
+  </div>;
+}

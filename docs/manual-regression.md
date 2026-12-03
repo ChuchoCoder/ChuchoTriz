@@ -54,6 +54,24 @@ por teclado, datos faltantes y ausencia de sondeo al salir. Se ejecuta en
 ambos temas. También verifica la tipografía del panel, la densidad de los controles, el tamaño de los rótulos del gráfico y el apilado en móvil. En Matriz, registrá qué especies y barras T+1 ofrece el catálogo
 del broker.
 
+### Curva de futuros de dólar
+
+En **Curva y tabla → Futuros de dólar**, la primera curva toma la última rueda
+anterior al día en curso con cierres negociados DLR en Matriz y referencia
+A 3500 del BCRA. Usa los vencimientos de cada contrato informados por Matriz.
+La TNA es `(cierre / A 3500 - 1) × 365 / días corridos al vencimiento`.
+La comparación toma una rueda o promedia las TNA de las ruedas disponibles
+en el período. Cada observación usa el A 3500 y los días de esa rueda.
+La vista consulta hasta 90 días al abrirse, sin sondeo recurrente. Si falta la
+referencia, conserva los cierres sin calcular tasas. El paquete trae la serie
+A 3500 del BCRA del 04/05/2026 al 02/12/2026, descargada del recurso
+`/estadisticas/v4.0/monetarias/5`. **Cargar A 3500** admite referencias nuevas
+con fecha y valor separados por tabulación o punto y coma, y guarda la carga
+en la extensión. Los valores ingresados para una fecha tienen prioridad sobre
+la serie incluida. El grupo
+`capitalizables` valida apertura, comparación, falta de datos, y ancho de 390 px
+en ambos temas.
+
 ### Curva y detalle de bonos USD
 
 El grupo `capitalizables` también abre **Curva y tabla → Bonos USD** en los

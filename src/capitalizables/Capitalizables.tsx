@@ -5,6 +5,7 @@ import BondCurve from "./BondCurve";
 import { calendarStart, settlementDate, type ComparisonMode, type HistoricalSession } from "./calendar";
 import Configuration, { formatDate } from "./Configuration";
 import CurveChart from "./CurveChart";
+import DollarFuturesCurve from "./DollarFuturesCurve";
 import { useCapitalizableMarket } from "./market";
 import { currentTrade, evaluate, evaluateAverage, type Evaluation, type Point, type Preference } from "./model";
 import { useCapitalizablesPreferences } from "./preferences";
@@ -29,18 +30,22 @@ function readings(value: Evaluation, priceName: string, average = false) {
 }
 
 export default function Capitalizables() {
-  const [showBonds, setShowBonds] = useState(false);
+  const [section, setSection] = useState<"capitalizables" | "bonds" | "futures">("capitalizables");
   return <div className="ct-curve">
-    <nav className="ct-curve-families" aria-label="Familia de renta fija">
-      <button type="button" className="ct-tool-icon-button" aria-pressed={!showBonds} onClick={() => setShowBonds(false)}>
+    <nav className="ct-curve-families" aria-label="Familia de instrumentos">
+      <button type="button" className="ct-tool-icon-button" aria-pressed={section === "capitalizables"} onClick={() => setSection("capitalizables")}>
         <ToolbarIcon name="curve" />Letras y capitalizables
       </button>
-      <button type="button" className="ct-tool-icon-button" aria-pressed={showBonds} onClick={() => setShowBonds(true)}>
+      <button type="button" className="ct-tool-icon-button" aria-pressed={section === "bonds"} onClick={() => setSection("bonds")}>
         <ToolbarIcon name="banknote" />Bonos USD
       </button>
+      <button type="button" className="ct-tool-icon-button" aria-pressed={section === "futures"} onClick={() => setSection("futures")}>
+        <ToolbarIcon name="exchange" />Futuros de dólar
+      </button>
     </nav>
-    <div hidden={showBonds}><CapitalizableCurve active={!showBonds} /></div>
-    {showBonds && <BondCurve />}
+    <div hidden={section !== "capitalizables"}><CapitalizableCurve active={section === "capitalizables"} /></div>
+    {section === "bonds" && <BondCurve />}
+    {section === "futures" && <DollarFuturesCurve />}
   </div>;
 }
 
