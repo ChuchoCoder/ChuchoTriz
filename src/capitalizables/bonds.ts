@@ -5,7 +5,7 @@ import listedBonds from "./bondMarketCatalog.json";
 export const bondCurrencies = { USD: "USD MEP", ARS: "ARS", EXT: "USD cable" } as const;
 export type BondCurrency = keyof typeof bondCurrencies;
 export type BondSpecies = { ticker: string; currency: BondCurrency };
-export type BondQuote = { value?: number; at?: number; factor?: number; issue?: string };
+export type BondQuote = { value?: number; reference?: number; at?: number; factor?: number; issue?: string };
 export type MepPair = { ars: string; usd: string };
 export const defaultMepPair: MepPair = { ars: "AL30", usd: "AL30D" };
 export const bondCategoryLabels = { soberano: "Soberano Hard Dollar", on: "ON", subsoberano: "Subsoberano" } as const;
@@ -115,7 +115,7 @@ export function bondValue(flows: CashFlow[], settlement: string, price: number) 
 
 function currentTrade(quote: BondQuote | undefined, session: string, now: number) {
   return quote && !quote.issue && positive(quote.value) && positive(quote.at) && quote.at <= now && marketDay(quote.at) === session
-    ? { ...quote, at: quote.at } : undefined;
+    ? { ...quote, value: quote.value, at: quote.at } : undefined;
 }
 
 function pricePerHundred(quote?: BondQuote) {
@@ -140,6 +140,7 @@ export function evaluateBond(bond: Bond, currency: BondCurrency, quote: BondQuot
   const flows = bond.flows.filter(flow => flow.date >= displayDate);
   const trade = currentTrade(quote, today, now);
   const price = pricePerHundred(trade);
+  const change = trade && positive(trade.reference) ? (trade.value / trade.reference - 1) * 100 : undefined;
   const converted = currency === "ARS" ? (price !== undefined && positive(mep) ? price / mep : undefined) : price;
   const priceInUsd = positive(converted) ? converted : undefined;
   // A local custodian cutoff can differ from the contractual record date.
@@ -164,6 +165,6 @@ export function evaluateBond(bond: Bond, currency: BondCurrency, quote: BondQuot
     : !eligible.length ? "Sin pagos posteriores a liquidación"
     : currency === "ARS" && !positive(mep) ? "MEP de referencia no disponible"
     : !metrics ? "TIR no disponible" : undefined);
-  return { ticker, maturity, flows, price, priceInUsd, at: trade?.at,
+  return { ticker, maturity, flows, price, priceInUsd, at: trade?.at, change: Number.isFinite(change) ? change : undefined,
     issue, tir: metrics?.tir, duration: metrics?.duration };
 }

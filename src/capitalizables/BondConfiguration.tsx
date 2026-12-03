@@ -3,6 +3,7 @@ import { bondCategoryLabels, bondCurrencies, bondLawLabels, bondMarkets, bondTyp
 import { readCashFlowRows, readCashFlows, removeBond, restoreBond, saveBond, type CashFlowRow } from "./bondPreferences";
 
 const ticker = (bond: Bond) => bond.species.USD ?? bond.species.ARS ?? bond.species.EXT ?? bond.id;
+const searchable = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const paymentFields = ["Fecha", "Interés", "Capital"] as const;
 
 function BondForm({ existing, saving, onSave, onCancel }: {
@@ -128,6 +129,7 @@ export default function BondConfiguration({ items, excluded, pairLabel, onBack, 
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [issue, setIssue] = useState("");
+  const [query, setQuery] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   const cancelRemoval = useRef<HTMLButtonElement>(null);
   const restoreRemoval = useRef<HTMLButtonElement>(null);
@@ -135,6 +137,13 @@ export default function BondConfiguration({ items, excluded, pairLabel, onBack, 
   const busy = useRef(false);
   const titleId = useId();
   const isEditor = editing !== undefined;
+  const terms = searchable(query).trim().split(/\s+/).filter(Boolean);
+  const matches = (bond: Bond) => {
+    const text = searchable([bond.id, ...Object.values(bond.species), bond.issuer, bondTypeLabel(bond)].join(" "));
+    return terms.every(term => text.includes(term));
+  };
+  const listed = terms.length ? items.filter(matches) : items;
+  const excludedMatches = terms.length ? excluded.filter(matches) : excluded;
   useEffect(() => { if (!hidden) heading.current?.focus(); }, [hidden, isEditor]);
   useEffect(() => { if (pending) cancelRemoval.current?.focus(); }, [pending]);
   useEffect(() => { if (removed) restoreRemoval.current?.focus(); }, [removed]);
@@ -201,6 +210,9 @@ export default function BondConfiguration({ items, excluded, pairLabel, onBack, 
         closeEditor();
       }, editing ? "Cambios guardados." : "Bono agregado a la curva.");
     }} /> : <>
+      {!!(items.length || excluded.length) && <label className="ct-bond-search">Buscar instrumentos
+        <input type="search" value={query} onChange={event => setQuery(event.currentTarget.value)} placeholder="Especie o emisor" />
+      </label>}
       {pending && <section className="ct-bond-confirm" aria-label="Confirmar eliminación">
         <h3>¿Eliminar {ticker(pending)} de Bonos USD?</h3>
         <p className="ct-curve-muted">Se quita de la curva y de la tabla.</p>
@@ -208,7 +220,8 @@ export default function BondConfiguration({ items, excluded, pairLabel, onBack, 
         <div className="ct-curve-actions">
           <button type="button" ref={cancelRemoval} disabled={saving} onClick={() => {
             setPending(undefined);
-            removeTrigger.current?.focus();
+            if (removeTrigger.current?.isConnected) removeTrigger.current.focus();
+            else heading.current?.focus();
           }}>Cancelar</button>
           <button type="button" className="ct-bond-delete" disabled={saving || unavailable} onClick={() => void commit(async () => {
             setRemoved(await removeBond(pending.id));
@@ -216,10 +229,10 @@ export default function BondConfiguration({ items, excluded, pairLabel, onBack, 
           }, `${ticker(pending)} eliminado de la curva.`)}>Eliminar bono</button>
         </div>
       </section>}
-      {items.length ? <div className="ct-bond-catalog">
+      {!!listed.length && <div className="ct-bond-catalog">
         <table aria-label="Bonos configurados">
           <thead><tr><th scope="col">Instrumento</th><th scope="col" className="ct-bond-catalog-type">Tipo</th><th scope="col">Acciones</th></tr></thead>
-          <tbody>{items.map(bond => <tr key={bond.id}>
+          <tbody>{listed.map(bond => <tr key={bond.id}>
             <th scope="row">{ticker(bond)}<small>{bond.issuer}</small><small className="ct-bond-catalog-compact">{bondTypeLabel(bond)}</small></th>
             <td className="ct-bond-catalog-type">{bondTypeLabel(bond)}</td>
             <td><div className="ct-curve-actions">
@@ -231,10 +244,12 @@ export default function BondConfiguration({ items, excluded, pairLabel, onBack, 
             </div></td>
           </tr>)}</tbody>
         </table>
-      </div> : <p className="ct-curve-empty">Agregá un bono para verlo en la curva.</p>}
-      {!!excluded.length && <details className="ct-bond-excluded">
-        <summary>Bonos del catálogo fuera de la curva · {excluded.length}</summary>
-        <ul>{excluded.map(bond => <li key={bond.id}>{ticker(bond)}
+      </div>}
+      {!terms.length && !items.length && <p className="ct-curve-empty">Agregá un bono para verlo en la curva.</p>}
+      {!!terms.length && !listed.length && !excludedMatches.length && <p className="ct-curve-empty" role="status">No se encontraron bonos.</p>}
+      {!!excludedMatches.length && <details className="ct-bond-excluded" open={terms.length ? true : undefined}>
+        <summary>Bonos del catálogo fuera de la curva · {excludedMatches.length}</summary>
+        <ul>{excludedMatches.map(bond => <li key={bond.id}>{ticker(bond)}
           <button type="button" aria-label={`Reincorporar ${ticker(bond)}`} disabled={saving || unavailable} onClick={() => restore(bond)}>Reincorporar</button>
         </li>)}</ul>
       </details>}

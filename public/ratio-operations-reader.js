@@ -258,7 +258,7 @@
       const instrument = descriptor(security);
       if (!instrument) return [code, { issue: "Especie 24 h fuera del catálogo" }];
       const value = quote(security, instrument);
-      return [code, { value: value.last, at: value.tradedAt, factor: instrument.priceFactor, issue: value.issue }];
+      return [code, { value: value.last, reference: value.reference, at: value.tradedAt, factor: instrument.priceFactor, issue: value.issue }];
     })) };
   }
   async function curveHistory(c, params, op, selected) {

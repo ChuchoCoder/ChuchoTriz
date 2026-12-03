@@ -172,6 +172,18 @@
   }
 }
 .ct-bond-curve .ct-bond-method { margin-top: 5px; }
+.ct-bond-curve .ct-bond-loading {
+  display: flex; align-items: center; gap: 8px; padding: 7px 9px; background: var(--curve-panel);
+  border: 1px solid var(--curve-gridline); border-radius: 4px;
+}
+.ct-bond-loading span {
+  width: 13px; height: 13px; flex: none; box-sizing: border-box; border: 2px solid var(--curve-gridline);
+  border-top-color: var(--curve-current); border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ct-bond-loading span { animation: ct-bond-spin .8s linear infinite; }
+  @keyframes ct-bond-spin { to { transform: rotate(1turn); } }
+}
 .ct-bond-curve .ct-bond-controls { column-gap: 9px; }
 .ct-bond-curve .ct-bond-controls > .ct-bond-types { gap: 4px; }
 .ct-bond-controls .ct-bond-types button span { color: inherit; font: inherit; }
@@ -185,6 +197,8 @@
   .ct-bond-types .ct-bond-type-compact { display: inline; }
 }
 .ct-bond-config[hidden] { display: none; }
+.ct-bond-search { display: grid; gap: 4px; width: min(100%, 300px); margin-top: 8px; font-weight: 600; }
+.ct-bond-search input { width: 100%; font-size: 12px; }
 .ct-bond-page-title { display: grid; gap: 4px; justify-items: start; }
 .ct-curve button.ct-bond-primary { background: var(--curve-selected); border-color: var(--curve-current); font-weight: 700; }
 .ct-bond-config button.ct-bond-delete { color: var(--curve-error); }

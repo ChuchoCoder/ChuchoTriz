@@ -66,6 +66,10 @@ también comprueba la selección por teclado desde el gráfico, el cambio de
 especie preservando el flujo USD, la conversión manual y una fila sin cotización. El fixture deja
 los bonos sin sondeo hasta abrir su vista. En Matriz, comparar las especies
 de los instrumentos de referencia, moneda, plazo, unidad y hora de último negocio.
+Al abrir Bonos USD se muestra el indicador de búsqueda mientras se esperan
+las primeras cotizaciones. La columna **Var. diaria %** compara el último
+operado con la referencia diaria de Matriz para la especie de la moneda
+seleccionada y muestra `—` cuando falta un dato.
 **HD Ley Arg.**, **HD Ley NY**, **Subsoberanos** y **ONs** se pueden
 combinar junto a **Cotización**. Cada grupo con al menos dos duraciones
 distintas tiene su propio ajuste logarítmico dentro del rango observado.
@@ -75,7 +79,7 @@ El [catálogo y sus fuentes](qa/fuentes-catalogo-bonos-usd.md) documenta el
 corte de los soberanos Hard Dollar, subsoberanos USD y ONs seleccionadas.
 La vista valúa el precio de mercado con cupón devengado por VNO 100, al
 vencimiento contractual, con TIR efectiva ACT/365 y duración Macaulay.
-En **Bonos USD → Configurar instrumentos**, elegí **Editar** en una fila o
+En **Bonos USD → Configurar instrumentos**, buscá por especie o emisor y elegí **Editar** en una fila o
 **Agregar bono**. Cada acción abre su propia pantalla con los flujos
 desplegados. Los nuevos instrumentos necesitan su nombre, tipo y al menos
 una especie a 24 h. Cargá los pagos en USD por VNO 100 uno por uno o pegá

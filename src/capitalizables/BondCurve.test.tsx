@@ -24,7 +24,9 @@ it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s"
   document.body.append(container);
   const root = createRoot(container);
   const quoted = new Set(["AL30","AL30D","AL30C","GD30","GD30D","GD30C","YMCJO","YMCJD","YMCJC","BA37D","BA7DD","BA7DC"]);
-  call.mockClear().mockImplementation(async (_method, { species }: { species: BondSpecies[] }) => ({
+  const emptyQuotes = { connected: true, quotes: {} };
+  call.mockClear().mockResolvedValueOnce(emptyQuotes).mockResolvedValueOnce(emptyQuotes).mockResolvedValueOnce(emptyQuotes)
+    .mockImplementation(async (_method, { species }: { species: BondSpecies[] }) => ({
     connected: true, quotes: Object.fromEntries(species.filter(({ ticker }) => quoted.has(ticker)).map(({ ticker, currency }) =>
       [`${ticker}/${currency}`, currency === "EXT" && ticker === "BA7DC" ? { issue: "Especie 24 h fuera del catálogo" }
         : { value: currency === "ARS" ? 90000 : 60, factor: .01, at: today.getTime() }])),
@@ -39,11 +41,13 @@ it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s"
     expect([...container.querySelectorAll(".ct-bond-main > section")].map(el => el.getAttribute("aria-label")))
       .toEqual(["Curva de rendimientos", "Detalle del bono"]);
     expect(container.querySelectorAll(".ct-bond-comparison tbody tr")).toHaveLength(60);
-    expect([...container.querySelectorAll(".ct-bond-comparison tbody tr td:nth-child(6)")].reduce<Record<string, number>>((counts, cell) => {
-      const name = cell.textContent ?? "";
-      counts[name] = (counts[name] ?? 0) + 1;
-      return counts;
-    }, {})).toEqual({ "Soberano Hard Dollar · Ley argentina": 9, "Soberano Hard Dollar · Ley Nueva York": 8, "Subsoberano": 22, "ON": 21 });
+    expect(get(".ct-bond-loading").textContent).toContain("Buscando cotizaciones a 24 h en Matriz");
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(get(".ct-bond-loading")).toBeTruthy();
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(get(".ct-bond-loading")).toBeNull();
+    expect(get(".ct-bond-detail").textContent).toContain("Sin operaciones en la rueda");
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
     expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(4);
     expect(container.querySelectorAll(".ct-curve-fit")).toHaveLength(0);
     const visibility = get<HTMLInputElement>('input[aria-label="Mostrar AL30D en el gráfico"]');

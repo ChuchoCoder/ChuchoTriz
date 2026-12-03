@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MarketReader } from "../optionsSimulator/market";
-import { bondCurrencies, bondGroups, bondMarkets, bondSeriesLabels, bondTypeLabel, defaultMepPair, evaluateBond, evaluateMep, getBondSeries, quoteKey,
+import { bondCurrencies, bondGroups, bondMarkets, bondSeriesLabels, defaultMepPair, evaluateBond, evaluateMep, getBondSeries, quoteKey,
   type Bond, type BondGroup, type BondCurrency, type BondQuote, type BondSpecies, type MepPair } from "./bonds";
 import BondConfiguration from "./BondConfiguration";
 import BondMepConfiguration from "./BondMepConfiguration";
@@ -12,10 +12,11 @@ import { positive } from "./model";
 
 const noBonds: Bond[] = [];
 const numbers = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const changes = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" });
 const amount = (value?: number, suffix = "") => value === undefined ? "—" : numbers.format(value) + suffix;
 const clock = new Intl.DateTimeFormat("es-AR", { timeStyle: "medium", timeZone: "America/Argentina/Buenos_Aires" });
 const supportedHost = /^(?:.+\.)?xoms\.com\.ar$|^remarkets\.matriz\.com\.ar$|^127\.0\.0\.1$/;
-type Snapshot = { key: string; quotes: Record<string, BondQuote>; at: number; issue?: string; referenceIssue?: string };
+type Snapshot = { key: string; quotes: Record<string, BondQuote>; at: number; attempt: number; issue?: string; referenceIssue?: string };
 
 function useBondMarket(species: BondSpecies[], reference: MepPair | undefined, active: boolean) {
   const [result, setResult] = useState<Snapshot>();
@@ -43,13 +44,15 @@ function useBondMarket(species: BondSpecies[], reference: MepPair | undefined, a
     setResult(undefined);
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    let attempt = 0;
     const read = async () => {
+      attempt++;
       try {
         const { quotes, connected, referenceIssue } = await client.call<{ connected: boolean; quotes: Record<string, BondQuote>; referenceIssue?: string }>(
           "bondCurveMarket", { species, reference }, { signal: controller.signal, canDispatch: () => !document.hidden });
-        if (!controller.signal.aborted) setResult({ key, quotes, referenceIssue, at: Date.now(), issue: connected ? undefined : "Mercado desconectado." });
+        if (!controller.signal.aborted) setResult({ key, quotes, referenceIssue, at: Date.now(), attempt, issue: connected ? undefined : "Mercado desconectado." });
       } catch (error) {
-        if (!controller.signal.aborted) setResult({ key, quotes: {}, at: Date.now(),
+        if (!controller.signal.aborted) setResult({ key, quotes: {}, at: Date.now(), attempt,
           issue: error instanceof Error ? error.message : "No se pudo leer el mercado." });
       } finally {
         if (!controller.signal.aborted) timer = setTimeout(() => void read(), 5000);
@@ -120,8 +123,10 @@ export default function BondCurve() {
   const hasVisibleBonds = rows.some(row => !hiddenBonds.has(row.bond.id));
   const points = useMemo(() => rows.flatMap(row => hiddenBonds.has(row.bond.id) || row.duration === undefined || row.tir === undefined ? []
     : [{ ticker: row.bond.id, label: row.ticker, x: row.duration, y: row.tir, bondSeries: getBondSeries(row.bond) }]), [rows, hiddenBonds]);
-  const issue = !species.length ? undefined : !supported ? "Abrí Curva y tabla dentro de Matriz para ver cotizaciones."
-    : !snapshot ? "Esperando cotizaciones de Matriz…" : snapshot.issue;
+  const issue = !species.length ? undefined : !supported ? "Abrí Curva y tabla dentro de Matriz para ver cotizaciones." : snapshot?.issue;
+  // A subscription can return an empty book before Matriz delivers its first market update.
+  const loadingQuotes = supported && species.length > 0 && (!snapshot ||
+    !snapshot.issue && snapshot.attempt < 3 && !rows.some(row => row.at !== undefined));
   const tirLabel = currency === "ARS" ? "TIR USD estimada" : "TIR USD";
   function select(id: string) {
     if (id === selected) return;
@@ -162,7 +167,9 @@ export default function BondCurve() {
       </div>
     </div>
     {storageIssue && <p role="alert">{storageIssue}</p>}
-    {!data && <p role="status">Cargando configuración de bonos…</p>}
+    {(!data || loadingQuotes) && <p className="ct-bond-loading" role="status">
+      <span aria-hidden="true" />{data ? "Buscando cotizaciones a 24 h en Matriz…" : "Cargando configuración de bonos…"}
+    </p>}
     {data && !!items.length && <div className="ct-curve-controls ct-bond-controls">
       <div role="group" aria-label="Tipo de bono" className="ct-bond-types">
         {bondGroups.map(group => {
@@ -216,7 +223,7 @@ export default function BondCurve() {
             </dl>
             {currency === "ARS" && active.priceInUsd !== undefined && <p>Precio convertido {amount(active.priceInUsd, " USD MEP")}</p>}
             {active.at !== undefined && <p>Último operado {clock.format(active.at)} (Buenos Aires)</p>}
-            {!issue && active.issue && <p>{active.issue}</p>}
+            {!issue && !loadingQuotes && active.issue && <p>{active.issue}</p>}
           </div>
           <div className="ct-bond-flows">
             <h4>Flujo contractual · USD por VNO 100</h4>
@@ -242,7 +249,7 @@ export default function BondCurve() {
         <div className="ct-curve-table">
           <table>
             <thead><tr><th scope="col" className="ct-bond-visibility">Gráfico</th><th scope="col">Especie</th><th scope="col">Precio por VNO 100</th>
-              <th scope="col">{tirLabel}</th><th scope="col">Duración</th><th scope="col">Tipo</th><th scope="col">Pago</th><th scope="col">Próximo pago</th>
+              <th scope="col">Var. diaria %</th><th scope="col">{tirLabel}</th><th scope="col">Duración</th><th scope="col">Próximo pago</th>
               <th scope="col">Vencimiento</th><th scope="col">Estado</th></tr></thead>
             <tbody>{rows.map(row => <tr key={row.bond.id} data-selected={row.bond.id === active.bond.id} onClick={() => select(row.bond.id)}>
               <td className="ct-bond-visibility" onClick={event => event.stopPropagation()}>
@@ -251,9 +258,9 @@ export default function BondCurve() {
               </td>
               <th scope="row"><button type="button" aria-pressed={row.bond.id === active.bond.id}>{row.ticker}</button></th>
               <td>{amount(row.price, ` ${bondCurrencies[currency]}`)}</td>
+              <td title="Variación frente a la referencia diaria de la especie en Matriz">{row.change === undefined ? "—" : `${changes.format(row.change)} %`}</td>
               <td>{amount(row.tir, " %")}</td><td>{amount(row.duration, " a")}</td>
-              <td>{bondTypeLabel(row.bond)}</td><td>USD</td>
-              <td>{formatDate(row.flows[0]?.date)}</td><td>{formatDate(row.maturity)}</td><td>{issue ?? row.issue ?? "—"}</td>
+              <td>{formatDate(row.flows[0]?.date)}</td><td>{formatDate(row.maturity)}</td><td>{issue ?? (loadingQuotes ? "—" : row.issue ?? "—")}</td>
             </tr>)}</tbody>
           </table>
         </div>

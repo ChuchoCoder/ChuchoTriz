@@ -32,7 +32,8 @@ async page => {
         id: ticker + '-24h', marketId: 'bm', currency: 'ARS', cfiCode: 'DBXXXX', settlementType: '2', symbolStr: ticker,
         close, refData: { maturityDateStr, factor: .01 }, md: { lst: last, lstdStr: '2026-12-01T15:01:05Z' },
       })));
-      securities.push(...[
+      const references = { AL30D: 50, GD30D: 64, YMCJD: 98, GD30: 90000 };
+      const bondSecurities = [
         ['AL30D', 'USD', 60], ['GD30D', 'USD', 62], ['YMCJD', 'USD', 98], ['BA7DD', 'USD', 76],
         ['AL35D', 'USD', 66], ['GD35D', 'USD', 68], ['TTCAD', 'USD', 95], ['BB7DD', 'USD', 72],
         ['AL30', 'ARS', 90000], ['GD30', 'ARS', 94500], ['YMCJO', 'ARS', 150000], ['BA37D', 'ARS', 115000],
@@ -40,9 +41,10 @@ async page => {
       ].map(([ticker, currency, last]) => ({
         id: ticker + '-24h', marketId: 'bm', currency, cfiCode: 'DBXXXX', settlementType: '2', symbolStr: ticker,
         securityMepId: /^(AL30|GD30)$/.test(ticker) ? ticker + 'D-24h' : undefined,
-        refData: { factor: .01 }, md: { lst: last, lstdStr: '2026-12-01T15:01:05Z' },
-      })));
-      window.curveFixture = { daily: [], quotes: 0, bonds: 0 };
+        refData: { factor: .01 }, md: { lst: last, refp: references[ticker], lstdStr: '2026-12-01T15:01:05Z' },
+      }));
+      securities.push(...bondSecurities);
+      window.curveFixture = { daily: [], quotes: 0, bonds: 0, bondSecurities };
       window.addEventListener('message', event => {
         if (event.data?.kind === 'request' && event.data.method === 'curveMarket') window.curveFixture.quotes++;
         if (event.data?.kind === 'request' && event.data.method === 'bondCurveMarket') {
@@ -257,11 +259,33 @@ async page => {
     check(await page.evaluate(start => window.curveFixture.daily.length === start, callsBeforeAverage + 8),
       'Actualizar el promedio conserva la caché de la comparación de una rueda');
     check(await page.evaluate(() => window.curveFixture.bonds === 0), 'Los bonos permanecen sin sondeo hasta abrir el panel');
+    const dailyRequestsBeforeBonds = await page.evaluate(() => window.curveFixture.daily.length);
+    await page.evaluate(() => {
+      const bonds = window.curveFixture.bondSecurities;
+      window.curveFixture.initialBondBooks = bonds.map(security => [security, security.md]);
+      bonds.forEach(security => { security.md = {}; });
+    });
     await curve.getByRole('button', { name: 'Bonos USD', exact: true }).click();
     const bondDetail = curve.getByRole('region', { name: 'Detalle del bono' });
     const bondTable = curve.getByRole('region', { name: 'Tabla comparativa de bonos' });
+    const loadingBonds = curve.getByRole('status').filter({hasText:'Buscando cotizaciones a 24 h en Matriz…'});
+    await page.waitForFunction(() => window.curveFixture.bonds > 0);
+    check(await loadingBonds.isVisible() && await loadingBonds.locator('span[aria-hidden="true"]').isVisible(),
+      'El indicador de cotizaciones se muestra desde el primer libro vacío');
+    await page.evaluate(() => {
+      window.curveFixture.initialBondBooks.forEach(([security, md]) => { security.md = md; });
+      delete window.curveFixture.initialBondBooks;
+    });
     await bondDetail.getByText('60,00 USD MEP', { exact: true }).waitFor();
+    check(!await loadingBonds.count(), 'El indicador se retira cuando llegan precios de la rueda');
     check(await bondTable.getByRole('row').count() === 61, 'El catálogo de Bonos USD carga los 60 títulos con sus especies');
+    const changeFor = ticker => bondTable.getByRole('row', {name: new RegExp(ticker)}).getByRole('cell').nth(2);
+    check(await bondTable.getByRole('columnheader', {name:'Var. diaria %',exact:true}).isVisible() &&
+      !await bondTable.getByRole('columnheader', {name:/^(Tipo|Pago)$/}).count() &&
+      await changeFor('AL30D').innerText() === '+20,00 %' && await changeFor('GD30D').innerText() === '-3,13 %' &&
+      await changeFor('YMCJD').innerText() === '0,00 %' && await changeFor('BA7DD').innerText() === '—' &&
+      await page.evaluate(previous => window.curveFixture.daily.length === previous, dailyRequestsBeforeBonds),
+      'La tabla muestra variación positiva, negativa, nula y sin referencia sin nuevas consultas históricas');
     const bondFamilies = curve.getByRole('group', { name: 'Tipo de bono', exact: true });
     const lawAr = bondFamilies.getByRole('button', { name: 'HD Ley Arg.', exact: true });
     const lawNy = bondFamilies.getByRole('button', { name: 'HD Ley NY', exact: true });
@@ -344,6 +368,7 @@ async page => {
     const expectedFlows = await schedule.innerText();
     await curve.getByLabel('Cotización', { exact: true }).selectOption('ARS');
     await bondDetail.getByText('94.500,00 ARS', { exact: true }).waitFor();
+    check(await changeFor('GD30').innerText() === '+5,00 %', 'La variación usa la referencia de la especie cotizada en pesos');
     const mepStatus = curve.locator('[aria-label="MEP de referencia"]');
     await mepStatus.filter({ hasText: /AL30\/AL30D · 1\.500,00/ }).waitFor();
     check(await schedule.innerText() === expectedFlows && (await bondDetail.innerText()).includes('Precio convertido 63,00 USD MEP'),
@@ -400,6 +425,16 @@ async page => {
     const configured = config.getByRole('table', { name: 'Bonos configurados' });
     check(await configured.locator('tbody tr').count() === 60 && !await config.getByRole('form').count(),
       'La configuración abre la tabla de todos los bonos con sus acciones');
+    const bondSearch = config.getByRole('searchbox', { name: 'Buscar instrumentos' });
+    await bondSearch.fill('  ymCJo ');
+    check(await configured.locator('tbody tr').count() === 1 && await configured.getByRole('button', { name: 'Editar YMCJD' }).isVisible(),
+      'Buscar una especie alternativa filtra el mismo bono');
+    await bondSearch.fill('BUÉNOS aires');
+    check(await configured.getByRole('button', { name: 'Editar BA7DD' }).isVisible() && !await configured.getByRole('button', { name: 'Editar YMCJD' }).count(),
+      'Buscar un emisor ignora acentos y mayúsculas');
+    await bondSearch.fill('sin-coincidencias');
+    check(await config.getByRole('status').filter({hasText:'No se encontraron bonos.'}).isVisible(), 'El buscador informa cuando no hay coincidencias');
+    await bondSearch.fill('YMCJO');
     const beforeEditing = await page.evaluate(() => window.curveFixture.bonds);
     await configured.getByRole('button', { name: 'Editar YMCJD' }).click();
     const edit = curve.getByRole('region', { name: 'Editar YMCJD', exact: true });
@@ -414,6 +449,9 @@ async page => {
       'Consultar la referencia MEP conserva el borrador al volver al editor');
     await editForm.getByRole('button', { name: 'Guardar cambios' }).click();
     await configured.getByText('YPF · Clase XVIII 2033 editada').waitFor();
+    check(await bondSearch.inputValue() === 'YMCJO' && await configured.locator('tbody tr').count() === 1,
+      'Volver del editor mantiene la búsqueda activa');
+    await bondSearch.fill('');
     await configured.getByRole('button', { name: 'Eliminar AL30D', exact: true }).click();
     const confirmation = config.getByRole('region', { name: 'Confirmar eliminación' });
     await confirmation.getByRole('button', { name: 'Eliminar bono', exact: true }).click();
@@ -425,6 +463,10 @@ async page => {
     await config.getByText('AL30D eliminado de la curva.').waitFor();
     check(await config.locator('.ct-bond-excluded summary').textContent() === 'Bonos del catálogo fuera de la curva · 1',
       'Se puede deshacer la eliminación y recuperar un bono inicial que quedó fuera');
+    await bondSearch.fill('AL30C');
+    check(await config.getByRole('button', { name: 'Reincorporar AL30D', exact: true }).isVisible(),
+      'El buscador encuentra los bonos del catálogo fuera de la curva');
+    await bondSearch.fill('');
     await config.getByRole('button', { name: 'Agregar bono', exact: true }).click();
     const form = curve.getByRole('region', { name: 'Agregar bono', exact: true }).getByRole('form', { name: 'Datos del bono' });
     check(!await configured.count() && await form.locator('details.ct-bond-payments').evaluate(el => el.open) &&

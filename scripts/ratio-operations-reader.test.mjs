@@ -360,7 +360,7 @@ test('daily pagination continues for a shared active request and stops after the
 test('bond curve scopes the subscribed book to one unambiguous matching currency and 24 h', async () => {
   const f = fixture();
   const base = { symbolStr: 'BA37D', marketId: 'bm', cfiCode: 'DBXXXX', currency: 'ARS', settlementType: '2',
-    refData: { factor: .01 }, md: { seq: 1, lst: 110000, lstdStr: '2026-10-01T15:00:00Z' } };
+    refData: { factor: .01 }, md: { seq: 1, lst: 110000, refp: 100000, lstdStr: '2026-10-01T15:00:00Z' } };
   const cash = { ...base, id: 'BA37D-24h' };
   const cable = { ...base, id: 'BA7DC', symbolStr: 'BA7DC', currency: 'USD', md: { lst: 76, seq: 1 } };
   f.securities.push(cash, cable, { ...cash, id: 'BA37D-CI', settlementType: '1' }, { ...cash, id: 'BA37D-USD', currency: 'USD' },
@@ -368,8 +368,10 @@ test('bond curve scopes the subscribed book to one unambiguous matching currency
   const selections = { species: [{ ticker: 'BA37D', currency: 'ARS' }, { ticker: 'BA7DD', currency: 'USD' }, { ticker: 'BA7DC', currency: 'EXT' }] };
   const { result } = await f.request('bondCurveMarket', selections);
   assert.equal(result.quotes['BA37D/ARS'].value, 110000);
+  assert.equal(result.quotes['BA37D/ARS'].reference, 100000);
   assert.equal(result.quotes['BA37D/ARS'].factor, .01);
   assert.equal(result.quotes['BA7DC/EXT'].value, 76);
+  assert.equal(result.quotes['BA7DC/EXT'].reference, undefined);
   assert.match(result.quotes['BA7DD/USD'].issue, /catálogo/);
   assert.deepEqual(structuredClone(f.subscriptions), [['md', ['md.BA37D-24h', 'md.BA7DC']]]);
   assert.equal((await f.request('bondCurveMarket', selections)).result.quotes['BA37D/ARS'].value, 110000);
