@@ -198,6 +198,80 @@
       return [instrument.ticker, { value: value.last, at: value.tradedAt, issue: value.issue }];
     }));
   }
+  function bondCurveMarket(c, species, reference) {
+    const symbol = ticker => typeof ticker === "string" && /^[A-Z][A-Z0-9]{1,15}$/.test(ticker);
+    const keyOf = (ticker, currency) => ticker + "/" + currency;
+    check(Array.isArray(species) && species.length > 0 && species.length <= 82 &&
+      species.every(item => symbol(item?.ticker) && ["ARS", "USD", "EXT"].includes(item.currency)),
+      "Selección de bonos inválida.");
+    if (!c.connected) return { connected: false, quotes: {} };
+    const tickers = new Set(species.map(item => item.ticker));
+    const knownCable = new Set(species.filter(item => item.currency === "EXT" && item.legacyCable === true).map(item => item.ticker));
+    const selected = new Map(species.map(({ ticker, currency }) => [keyOf(ticker, currency), undefined]));
+    const mepIds = new Set(), cableIds = new Set(), candidates = new Map();
+    const unknownVenue = new Set();
+    for (const security of c.ss.securities) {
+      if (security?.marketId !== "bm" || String(security.settlementType) !== "2" ||
+        security.isProduct || security.isPortfolio || !/^D[A-Z]{5}$/.test(security.cfiCode) || !text(security.id)) continue;
+      const rawTicker = security.symbolStr || security.symbol;
+      if (!text(rawTicker, 100)) continue;
+      const ticker = rawTicker.trim().toUpperCase();
+      if (security.currency === "ARS") {
+        if (text(security.securityMepId)) mepIds.add(security.securityMepId);
+        if (text(security.securityCableId)) cableIds.add(security.securityCableId);
+      }
+      if (tickers.has(ticker)) candidates.set(security, ticker);
+    }
+    for (const [security, ticker] of candidates) {
+      const mep = mepIds.has(security.id), cable = cableIds.has(security.id);
+      if (security.currency !== "ARS" && mep && (cable || security.currency === "EXT")) continue;
+      // Prefer the catalog's relations when Matriz uses USD for both venues.
+      let currency = security.currency;
+      if (currency === "USD" && !mep) {
+        if (cable || knownCable.has(ticker)) currency = "EXT";
+        else if (ticker.endsWith("C")) {
+          unknownVenue.add(keyOf(ticker, "USD"));
+          unknownVenue.add(keyOf(ticker, "EXT"));
+          continue;
+        }
+      }
+      const code = keyOf(ticker, currency);
+      if (!selected.has(code)) continue;
+      const previous = selected.get(code);
+      if (previous === undefined) selected.set(code, security);
+      else if (previous?.id !== security.id) selected.set(code, null);
+    }
+    let referenceIssue;
+    if (reference !== undefined) {
+      const { ars, usd } = reference || {};
+      check(symbol(ars) && symbol(usd) && ars !== usd && selected.has(keyOf(ars, "ARS")) &&
+        selected.has(keyOf(usd, "USD")), "Selección de referencia MEP inválida.");
+      const pesos = selected.get(keyOf(ars, "ARS")), dollars = selected.get(keyOf(usd, "USD"));
+      if (!pesos || !dollars) referenceIssue = "El par MEP no tiene dos especies únicas a 24 h.";
+      else {
+        const sameMep = pesos.securityMepId === dollars.id || dollars.securityMepId === pesos.id;
+        const cable = pesos.securityCableId === dollars.id || dollars.securityCableId === pesos.id;
+        // Some ONs and provincials expose only matching descriptions in Matriz.
+        const byDescription = !pesos.securityMepId && !dollars.securityMepId && usd.endsWith("D") &&
+          text(pesos.description) && pesos.description === dollars.description;
+        if (cable || (!sameMep && !byDescription)) referenceIssue = "Matriz no identifica el par como pesos y USD MEP del mismo título.";
+      }
+    }
+    const fresh = [...new Set([...selected.values()].flatMap(security => security && !curveSubscribed.has(security.id) ? [security.id] : []))];
+    if (fresh.length) {
+      check(typeof c.ms.dmaWebSocket?.addSubscription === "function", "Cotizaciones 24 h no disponibles.");
+      c.ms.dmaWebSocket.addSubscription("md", fresh.map(id => "md." + id));
+      fresh.forEach(id => curveSubscribed.add(id));
+    }
+    return { connected: true, ...(referenceIssue ? { referenceIssue } : {}), quotes: Object.fromEntries([...selected].map(([code, security]) => {
+      if (!security) return [code, { issue: security === null ? "Especie 24 h ambigua"
+        : unknownVenue.has(code) ? "Plaza USD MEP o cable sin confirmar" : "Especie 24 h fuera del catálogo" }];
+      const instrument = descriptor(security);
+      if (!instrument) return [code, { issue: "Especie 24 h fuera del catálogo" }];
+      const value = quote(security, instrument);
+      return [code, { value: value.last, reference: value.reference, at: value.tradedAt, factor: instrument.priceFactor, issue: value.issue }];
+    })) };
+  }
   async function curveHistory(c, params, op, selected) {
     const { from, to } = params, market = dailyMarket(c);
     check(Number.isSafeInteger(from) && Number.isSafeInteger(to) && from % DAY === 0 && to % DAY === 0 &&
@@ -328,13 +402,20 @@
     let ownsRead = false;
     try {
       const daily = ["ratioDailyHistory", "curveHistory"].includes(m.method);
-      check(daily || ["ratioContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "ratioWatchAlerts", "curveMarket"].includes(m.method), "Método no permitido por el lector de ratios.");
+      check(daily || ["ratioContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "ratioWatchAlerts", "curveMarket", "bondCurveMarket"].includes(m.method), "Método no permitido por el lector de ratios.");
       const c = context(), p = m.params || {}, op = { channel: m.channel, id: m.id, contextId: c.contextId, deadline: Date.now() + (daily ? 20000 : 14000) };
       if (m.method === "ratioContext") {
         check(typeof p.storageSalt === "string" && /^[a-f0-9]{64}$/.test(p.storageSalt), "Guardado local de ratios no disponible.");
         const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([p.storageSalt, location.origin, c.ms.profileStore.activeAccount])));
         current(op);
         reply({ result: { contextId: c.contextId, storageScope: Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join(""), connected: c.connected } }); return;
+      }
+      if (m.method === "bondCurveMarket") {
+        check(!document.hidden, "Lectura de bonos pausada.");
+        const result = bondCurveMarket(c, p.species, p.reference);
+        current(op);
+        reply({ result });
+        return;
       }
       if (m.method === "curveMarket" || m.method === "curveHistory") {
         const history = m.method === "curveHistory", tickers = p.tickers;

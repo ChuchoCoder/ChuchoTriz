@@ -16,8 +16,9 @@ function sameCatalog(previous: Instrument[], next: Instrument[]) {
   });
 }
 
-export function useCapitalizableMarket(preferences: Preference[], requestedDay: string | undefined, mode: ComparisonMode, comparing: boolean) {
-  const [visible, setVisible] = useState(() => !document.hidden);
+export function useCapitalizableMarket(preferences: Preference[], requestedDay: string | undefined, mode: ComparisonMode, comparing: boolean, active: boolean) {
+  const [documentVisible, setVisible] = useState(() => !document.hidden);
+  const visible = active && documentVisible;
   const [market, setMarket] = useState<Market>();
   const [issue, setIssue] = useState("");
   const [history, setHistory] = useState<History>();
@@ -37,7 +38,8 @@ export function useCapitalizableMarket(preferences: Preference[], requestedDay: 
   }, []);
 
   useEffect(() => {
-    if (!supported || !visible) return;
+    if (!visible) { setMarket(undefined); return; }
+    if (!supported) return;
     const client = new MarketReader("ratio-operations-reader.js");
     reader.current = client;
     return () => { reader.current = null; client.dispose(); };
@@ -76,7 +78,7 @@ export function useCapitalizableMarket(preferences: Preference[], requestedDay: 
   const dates = useMemo(() => comparisonDates(today, mode, requestedDay), [today, mode, requestedDay]);
   const period = comparing ? dates.period : undefined;
   const from = period?.from, to = period?.end;
-  const contextId = market?.contextId;
+  const contextId = visible ? market?.contextId : undefined;
   const catalog = useMemo(() => new Map(market?.catalog.map(item => [item.ticker, item])), [market?.catalog]);
   const historySelection = JSON.stringify(preferences.flatMap(({ ticker }) => {
     const instrument = catalog.get(ticker);

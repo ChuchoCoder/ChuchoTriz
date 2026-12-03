@@ -54,6 +54,64 @@ por teclado, datos faltantes y ausencia de sondeo al salir. Se ejecuta en
 ambos temas. También verifica la tipografía del panel, la densidad de los controles, el tamaño de los rótulos del gráfico y el apilado en móvil. En Matriz, registrá qué especies y barras T+1 ofrece el catálogo
 del broker.
 
+### Curva y detalle de bonos USD
+
+El grupo `capitalizables` también abre **Curva y tabla → Bonos USD** en los
+temas claro y oscuro. En escritorio, la tabla ocupa toda la columna derecha
+y se desplaza dentro de su panel, con el detalle debajo del gráfico. A 390 px
+se apilan el gráfico, el detalle y la tabla. La casilla **Gráfico** de cada
+bono arranca marcada. Al desmarcarla, se retira el punto del gráfico y del
+ajuste de su grupo, y se conserva la fila y el detalle seleccionado. La prueba
+también comprueba la selección por teclado desde el gráfico, el cambio de
+especie preservando el flujo USD, la conversión manual y una fila sin cotización. El fixture deja
+los bonos sin sondeo hasta abrir su vista. En Matriz, comparar las especies
+de los instrumentos de referencia, moneda, plazo, unidad y hora de último negocio.
+Al abrir Bonos USD se muestra el indicador de búsqueda mientras se esperan
+las primeras cotizaciones. La columna **Var. diaria %** compara el último
+operado con la referencia diaria de Matriz para la especie de la moneda
+seleccionada y muestra `—` cuando falta un dato.
+La variación positiva va en verde y la negativa en rojo. Cualquier encabezado
+ordena la grilla de menor a mayor al activarlo. Volvé a activarlo para invertir
+el orden. Los valores faltantes quedan al final y el bono seleccionado conserva
+su detalle.
+Los filtros de tipos, los botones de referencia y configuración, y las
+acciones de edición y pagos muestran iconos junto a sus etiquetas. A 390 px,
+los cuatro filtros conservan el icono y el rótulo abreviado junto a Cotización.
+**HD Ley Arg.**, **HD Ley NY**, **Subsoberanos** y **ONs** se pueden
+combinar junto a **Cotización**. Cada grupo con al menos dos duraciones
+distintas tiene su propio ajuste logarítmico dentro del rango observado.
+Los soberanos guardados con ley sin indicar aparecen cuando ambas leyes
+están activas y quedan fuera de los ajustes hasta que se les asigne una ley.
+El [catálogo y sus fuentes](qa/fuentes-catalogo-bonos-usd.md) documenta el
+corte de los soberanos Hard Dollar, subsoberanos USD y ONs seleccionadas.
+La vista valúa el precio de mercado con cupón devengado por VNO 100, al
+vencimiento contractual, con TIR efectiva ACT/365 y duración Macaulay.
+Si el calendario BYMA cargado no confirma la liquidación T+1, ingresá la
+fecha informada por Matriz. El calendario cubre 2026. Para la rueda del
+30/12/2026 y las siguientes que liquiden fuera de ese período, la curva
+solicita la fecha y conserva las cotizaciones disponibles.
+En **Bonos USD → Configurar instrumentos**, buscá por especie o emisor y elegí **Editar** en una fila o
+**Agregar bono**. Cada acción abre su propia pantalla con los flujos
+desplegados. Los nuevos instrumentos necesitan su nombre, tipo y al menos
+una especie a 24 h. Cargá los pagos en USD por VNO 100 uno por uno o pegá
+filas `fecha;interés;capital`, también con tabulaciones. Guardar y cancelar
+devuelven al listado. **Eliminar** pide confirmación y ofrece deshacer.
+Los bonos iniciales quitados se pueden reincorporar con sus últimos datos.
+
+La cotización en pesos usa el MEP implícito de AL30/AL30D a 24 h por
+defecto. **Referencia MEP** abre una pantalla aparte para seleccionar o
+guardar otro par desde la curva o la configuración de instrumentos.
+La curva en pesos muestra el precio implícito y las horas de los dos últimos
+negocios, de la misma rueda. Si hace falta, se puede indicar un MEP manual
+para esa rueda. La regresión comprueba los guardados, el par de referencia y
+que una pata de otra rueda deje la TIR pendiente.
+Cuando falta cobertura del calendario BYMA, la TIR requiere la fecha de
+liquidación 24 h informada por Matriz, ingresada para esa rueda. Al corte de
+un pago, contrastar fechas de registro y acreditación contra el aviso
+vigente. La vista muestra los vencimientos contractuales. [Convenciones de
+BYMA](https://www.iamc.com.ar/informesmes/), [calendario
+bursátil](https://www.byma.com.ar/mercado/calendario-bursatil).
+
 ## Ejecutar antes de un PR
 
 Desde el checkout del cambio, con dependencias instaladas (`npm ci --ignore-scripts --no-audit`):
