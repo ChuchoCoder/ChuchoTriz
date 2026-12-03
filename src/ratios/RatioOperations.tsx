@@ -13,7 +13,7 @@ import { OptionQuoteValue } from "../optionsSimulator/OptionQuoteValue";
 import { numeric } from "../optionsSimulator/model";
 import { useRatioMarket } from "./tradingMarket";
 import { useMonitorAlerts, useMonitorAlertPreferences } from "./useMonitorAlerts";
-import type { AlertPair, RatioAlert } from "./monitorAlertSignals";
+import { alertPairKey, type AlertPair, type RatioAlert } from "./monitorAlertSignals";
 import { formatRatioDeviation, marketDay, movingCloseCount, ratioDeviation, type CloseBand } from "./dailyRatioHistory";
 import { useMonitorCloseBands } from "./useMonitorCloseBands";
 import { readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
@@ -138,15 +138,18 @@ const operationPair = (o: RatioOperation) => {
 const monitorChartPair = (pair: TradingPair) => dollarFuturePesoLeg(pair.a, pair.b, pair.c) === 1
   ? { ...pair, a: pair.b, b: pair.a }
   : pair;
+function monitorAlertPair(pair: TradingPair): AlertPair {
+  const { a, b, c } = monitorChartPair(pair);
+  return { id: pair.id, a: a.id, b: b.id, c: c?.id, factor: c?.priceFactor };
+}
 const noAlertPairs: readonly AlertPair[] = [];
 const alertTime = new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 const alertPrice = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 6 });
 const alertQuantity = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 4 });
 const alertPercent = new Intl.NumberFormat("es-AR", { style: "percent", maximumFractionDigits: 3, signDisplay: "exceptZero" });
-const alertEvidence: Record<RatioAlert["evidence"], string> = {
+const alertEvidence = {
   midpoint: "Salto confirmado por el punto medio",
-  size: "Mejora de punta con tamaño excepcional",
-  "one-sided": "Salto amplio con libro de un solo lado",
+  "one-sided": "Salto amplio sin punto medio comparable",
 };
 function monitorAlertDetail(alert: RatioAlert, pair: TradingPair) {
   const { a, b, c } = monitorChartPair(pair), buy = alert.direction === "buy";
@@ -154,8 +157,9 @@ function monitorAlertDetail(alert: RatioAlert, pair: TradingPair) {
     `${side} ${instrument.symbol} ${alertPrice.format(quote.price)} (${alertQuantity.format(quote.size)} ${instrument.quantityUnit})`;
   const driver = (alert.driver === "A" ? a : alert.driver === "B" ? b : c)?.symbol;
   const variation = alertPercent.format(Math.expm1(alert.move / 10000));
-  return `${alertTime.format(alert.at)} · Puntas ${variation} · ${alertEvidence[alert.evidence]} · ${level(a, alert.a, buy ? "Venta" : "Compra")} · ${level(b, alert.b, buy ? "Compra" : "Venta")}` +
-    `${alert.reference === undefined ? "" : ` · C ajustada ${alertPrice.format(alert.reference)}`} · Mayor cambio en ${driver}${alert.large ? " · Tamaño destacado" : ""}`;
+  const evidence = alert.evidence === "size" ? `Mejora de punta con tamaño excepcional en ${alert.sizeLeg === "a" ? a.symbol : b.symbol}` : alertEvidence[alert.evidence];
+  return `${alertTime.format(alert.at)} · Puntas ${variation} · ${evidence} · ${level(a, alert.a, buy ? "Venta" : "Compra")} · ${level(b, alert.b, buy ? "Compra" : "Venta")}` +
+    `${alert.reference === undefined ? "" : ` · C ajustada ${alertPrice.format(alert.reference)}`} · Mayor cambio en ${driver}${alert.large && alert.evidence !== "size" ? " · Tamaño destacado" : ""}`;
 }
 function lastPairedCloseMetrics(o: RatioOperation) {
   const closes = recordedCloses(o), latest = closes.find(close => close.entries.some(e => e.leg === 0) && close.entries.some(e => e.leg === 1));
@@ -194,7 +198,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const [loadingDefaults, setLoadingDefaults] = useState(false), defaultsAttempt = useRef<string | undefined>(undefined), defaultsGeneration = useRef(0);
   const [monitorSort, setMonitorSort] = useState<GridSort>(), [operationsSort, setOperationsSort] = useState<GridSort>();
   const [historySelection, setHistorySelection] = useState<HistorySelection>();
-  const [alertChart, setAlertChart] = useState<{ contextId: string; alert: RatioAlert; signature: string; trigger: HTMLButtonElement }>();
+  const [alertChart, setAlertChart] = useState<{ contextId: string; alert: RatioAlert; trigger: HTMLButtonElement }>();
   const historyButton = useRef<HTMLButtonElement>(null);
   const historyPanelId = useId();
   const gridSortVersion = useRef({ watch: 0, operations: 0 });
@@ -231,20 +235,17 @@ export default function RatioOperations({ active }: { active: boolean }) {
     (historyPair && historyPair.c?.priceFactor === historySample.pair.c?.priceFactor)) ? quotes : undefined;
   const alertPreferences = useMonitorAlertPreferences(ready ? scope : undefined);
   const alertContext = ready && view === "monitor" && market.context?.connected && alertPreferences.enabled ? marketContextId : undefined;
-  const alertPairs = useMemo(() => !alertContext ? noAlertPairs : watch.map(p => {
-    const { a, b, c } = monitorChartPair(p);
-    return { id: p.id, a: a.id, b: b.id, c: c?.id, factor: c?.priceFactor };
-  }), [alertContext, watch]);
+  const alertPairs = useMemo(() => alertContext ? watch.map(monitorAlertPair) : noAlertPairs, [alertContext, watch]);
   const monitorAlerts = useMonitorAlerts(alertContext, alertPairs, alertPreferences.popups);
   const alertNotice = monitorAlerts.notice;
   const noticePair = alertNotice && watch.find(pair => pair.id === alertNotice.pairId);
   const chartFromAlert = alertContext && alertChart?.contextId === alertContext
-    ? watch.find(pair => pair.id === alertChart.alert.pairId && pairKey(pair) === alertChart.signature) : undefined;
+    ? watch.find(pair => pair.id === alertChart.alert.pairId && alertPairKey(monitorAlertPair(pair)) === alertChart.alert.pairKey) : undefined;
   useEffect(() => {
     if (!chartFromAlert && alertChart) setAlertChart(undefined);
   }, [chartFromAlert, alertChart]);
-  function openAlertChart(pair: TradingPair, alert: RatioAlert, trigger: HTMLButtonElement) {
-    if (alertContext) setAlertChart({ contextId: alertContext, alert, signature: pairKey(pair), trigger });
+  function openAlertChart(alert: RatioAlert, trigger: HTMLButtonElement) {
+    if (alertContext) setAlertChart({ contextId: alertContext, alert, trigger });
   }
   const priceSearch = useCallback(async (query: string) => (await market.search(query)).filter(i => !isMonitorOnly(i)), [market.search]);
   const op = ready ? book.operations.find(o => o.id === selected) : undefined;
@@ -822,7 +823,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
       {alertNotice && noticePair && <aside className="ro-alert-toast" aria-label="Aviso de salto intradiario">
         <div role="status"><strong><ToolbarIcon name="alert" />{pairLabel(noticePair)}</strong><small>{monitorAlertDetail(alertNotice, noticePair)}</small>
           {monitorAlerts.noticeCount > 1 && <small>{monitorAlerts.noticeCount} avisos pendientes</small>}</div>
-        <button type="button" aria-haspopup="dialog" onClick={event => openAlertChart(noticePair, alertNotice, event.currentTarget)}>Ver intradiario</button>
+        <button type="button" aria-haspopup="dialog" onClick={event => openAlertChart(alertNotice, event.currentTarget)}>Ver intradiario</button>
         <button type="button" aria-label="Cerrar aviso de salto intradiario" onClick={() => monitorAlerts.dismiss(alertNotice.pairId)}>×</button>
       </aside>}
       {chartFromAlert && alertChart && <IntradayDialog pair={{ ...monitorChartPair(chartFromAlert), format: defaultRatioFormat(chartFromAlert.a, chartFromAlert.b) }}
@@ -854,7 +855,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
           if (!(event.target as Element).closest("button,input,select,a")) setHistorySelection({ pairId: p.id });
         }} className={dropTarget === `watch:${p.id}` ? "ro-drop-target" : gridDrag?.from === p.id ? "ro-dragging" : selectedHistory ? "ro-selected" : undefined}><td><div className="ro-pair-cell">{rowHandle("watch", p.id, `par ${label}`, monitorRowIds)}<div><strong title={`${p.a.symbol}/${p.b.symbol}`}>{label}</strong><small>{currencyLabel(p.a.currency)} / {currencyLabel(p.b.currency)}{p.c ? ` · brecha (${formula} ÷ ${reference} − 1) × 100` : rate ? " · tasas TNA" : ""}</small></div>
           {alert && <button type="button" className="ro-alert-marker" aria-haspopup="dialog" aria-label={`Ver alerta de ${label}`}
-            title={monitorAlertDetail(alert, p)} onClick={event => openAlertChart(p, alert, event.currentTarget)}><ToolbarIcon name="alert" /></button>}</div></td>
+            title={monitorAlertDetail(alert, p)} onClick={event => openAlertChart(alert, event.currentTarget)}><ToolbarIcon name="alert" /></button>}</div></td>
           {showMonitor("a") && <td title={`Última operación A: ${tradeLabel(a?.tradedAt)}`}><OptionQuoteValue key={p.a.id} value={a?.issue ? undefined : a?.last} formatValue={n => numberLabel(n) + (isRateInstrument(p.a) ? "% TNA" : "")} /></td>}
           {showMonitor("b") && <td title={`Última operación B: ${tradeLabel(b?.tradedAt)}`}><OptionQuoteValue key={p.b.id} value={b?.issue ? undefined : b?.last} formatValue={n => numberLabel(n) + (isRateInstrument(p.b) ? "% TNA" : "")} /></td>}
           {showMonitor("c") && hasReference && <td title={p.c ? `${p.c.symbol} · ${reference} · ${tradeLabel(c?.tradedAt)}` : undefined}>{p.c ? <OptionQuoteValue key={p.c.id} value={c?.issue ? undefined : c?.last} formatValue={numberLabel} /> : "—"}</td>}

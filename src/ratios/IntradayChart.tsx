@@ -530,17 +530,17 @@ export function IntradayChart({ pair, view = "ratio", inWidget = false, active =
 export function IntradayDialog({ pair, close, initialView = "comparison", alertDetail }: {
   pair: IntradayPair; close(): void; initialView?: "comparison" | "spread"; alertDetail?: string;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null), heading = useId();
+  const dialog = useRef<HTMLDialogElement>(null), heading = useId(), description = useId();
   const [view, setView] = useState(initialView);
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
     return () => { element?.close(); };
   }, []);
-  return createPortal(<dialog ref={dialog} className="ct-intraday-dialog" aria-labelledby={heading} onClick={event => event.stopPropagation()}
+  return createPortal(<dialog ref={dialog} className="ct-intraday-dialog" aria-labelledby={heading} aria-describedby={alertDetail ? description : undefined} onClick={event => event.stopPropagation()}
     onCancel={event => { event.preventDefault(); close(); }}>
     <header><h2 id={heading}>{pairLabel(pair)}</h2><button type="button" aria-label="Cerrar gráfico intradiario" onClick={close}>×</button></header>
-    {alertDetail && <p className="ct-intraday-alert-detail">{alertDetail}<br />El gráfico agrupa precios operados en intervalos de 5 min.</p>}
+    {alertDetail && <p id={description} className="ct-intraday-alert-detail">{alertDetail}<br />El gráfico agrupa precios operados en intervalos de 5 min.</p>}
     {pair.c && <div className="ct-intraday-views" role="group" aria-label="Vista intradiaria">
       <button type="button" aria-pressed={view === "comparison"} onClick={() => setView("comparison")}>Comparación</button>
       <button type="button" aria-pressed={view === "spread"} onClick={() => setView("spread")}>Brecha %</button>

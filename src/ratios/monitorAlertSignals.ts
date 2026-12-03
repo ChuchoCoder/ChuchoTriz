@@ -18,6 +18,9 @@ export const alertPairKey = ({ id, a, b, c, factor }: AlertPair) => JSON.stringi
 interface AlertQuote { id: string; seq?: number; bid?: TradingDepthLevel; ask?: TradingDepthLevel; last?: number; tradedAt?: number; referenceSeed?: true; bookOnly?: true }
 interface TimedQuote extends AlertQuote { at: number }
 type Direction = "buy" | "sell";
+type Leg = "a" | "b";
+type AlertEvidence = { evidence: "midpoint" | "one-sided"; sizeLeg?: never }
+  | { evidence: "size"; sizeLeg: Leg };
 interface Observation {
   at: number;
   value: number;
@@ -35,7 +38,7 @@ interface Calibration {
 type PairCalibration = Record<Direction, Calibration>;
 const directions = ["buy", "sell"] as const;
 const emptyCalibration = (): PairCalibration => ({ buy: { samples: [] }, sell: { samples: [] } });
-export interface RatioAlert {
+export type RatioAlert = {
   pairId: string;
   pairKey: string;
   at: number;
@@ -45,9 +48,8 @@ export interface RatioAlert {
   b: TradingDepthLevel;
   reference?: number;
   driver: "A" | "B" | "C";
-  evidence: "midpoint" | "size" | "one-sided";
   large: boolean;
-}
+} & AlertEvidence;
 
 function median(values: number[]) {
   values.sort((a, b) => a - b);
@@ -76,32 +78,39 @@ function executableRatio(a: TradingDepthLevel | undefined, b: TradingDepthLevel 
 
 const favorableMove = (side: Direction, value: number, reference: number) => side === "buy" ? reference - value : value - reference;
 
+function exceptionalSize(sample: Observation, prior: Observation, history: Observation[], improvement: Record<Leg, number>) {
+  const legs: Leg[] = improvement.a >= improvement.b ? ["a", "b"] : ["b", "a"];
+  return legs.find(leg => improvement[leg] >= minimumJump && sample[leg].size >= 4 * prior[leg].size &&
+    sample[leg].size >= 4 * median(history.map(item => item[leg].size)));
+}
+
 function signal(pair: AlertPair, sample: Observation, prior: Observation, history: Observation[], side: Direction, threshold: number): RatioAlert | undefined {
   const { a, b } = sample;
   const changeA = basisPoints(a.price / prior.a.price);
   const changeB = basisPoints(prior.b.price / b.price);
   const changeC = sample.reference && prior.reference ? Math.abs(basisPoints(sample.reference / prior.reference)) : 0;
   const driver = changeC > Math.max(Math.abs(changeA), Math.abs(changeB)) ? "C" : Math.abs(changeA) >= Math.abs(changeB) ? "A" : "B";
-  const leg = driver === "C" ? undefined : driver === "A" ? "a" : "b";
-  const typicalSize = leg ? median(history.map(item => item[leg].size)) : undefined;
-  const large = leg !== undefined && typicalSize !== undefined && sample[leg].size >= 2 * typicalSize;
-  const move = sample.value - prior.value;
-  const improvement = Math.abs(move);
-  let evidence: RatioAlert["evidence"];
+  const driverLeg = driver === "C" ? undefined : driver === "A" ? "a" : "b";
+  const improvement = favorableMove(side, sample.value, prior.value);
+  let confirmation: AlertEvidence;
   // A narrowing spread can improve both executable ratios while their midpoint barely moves.
   if (sample.midpoint !== undefined && prior.midpoint !== undefined &&
     favorableMove(side, sample.midpoint, prior.midpoint) >= Math.max(minimumJump, .6 * improvement)) {
-    evidence = "midpoint";
-  } else if (leg && typicalSize !== undefined && improvement >= minimumBlockMove &&
-    sample[leg].size >= 4 * Math.max(typicalSize, prior[leg].size) && favorableMove(side, leg === "a" ? changeA : changeB, 0) > 0) {
-    evidence = "size";
-  } else if ((sample.midpoint === undefined || prior.midpoint === undefined) && improvement >= Math.max(minimumOneSidedMove, 1.5 * threshold)) {
-    evidence = "one-sided";
+    confirmation = { evidence: "midpoint" };
   } else {
-    return;
+    const sizeLeg = improvement >= minimumBlockMove ? exceptionalSize(sample, prior, history, {
+      a: favorableMove(side, changeA, 0), b: favorableMove(side, changeB, 0),
+    }) : undefined;
+    if (sizeLeg) confirmation = { evidence: "size", sizeLeg };
+    else if ((sample.midpoint === undefined || prior.midpoint === undefined) && improvement >= Math.max(minimumOneSidedMove, 1.5 * threshold)) {
+      confirmation = { evidence: "one-sided" };
+    } else return;
   }
 
-  return { pairId: pair.id, pairKey: alertPairKey(pair), at: sample.at, direction: side, move, a, b, reference: sample.reference, driver, large, evidence };
+  const large = confirmation.evidence === "size" || (driverLeg !== undefined &&
+    sample[driverLeg].size >= 2 * median(history.map(item => item[driverLeg].size)));
+  return { pairId: pair.id, pairKey: alertPairKey(pair), at: sample.at, direction: side, move: sample.value - prior.value,
+    a, b, reference: sample.reference, driver, large, ...confirmation };
 }
 
 function observe(pair: AlertPair, side: Direction, state: Calibration, sample: Observation) {

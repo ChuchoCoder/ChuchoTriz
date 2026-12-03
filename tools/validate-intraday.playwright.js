@@ -502,7 +502,9 @@ async (page, screenshots) => {
     const dialog = page.getByRole('dialog', { name, exact: true });
     await dialog.getByRole('img').waitFor();
     assert(detail.includes('Puntas') && await dialog.getByText(detail, { exact: false }).isVisible() &&
-      await dialog.getByText(/El gráfico agrupa precios operados en intervalos de 5 min/).isVisible(), 'The chart preserves the alert details and identifies the five-minute trade series');
+      await dialog.getByText(/El gráfico agrupa precios operados en intervalos de 5 min/).isVisible() &&
+      await dialog.evaluate(element => document.getElementById(element.getAttribute('aria-describedby'))?.textContent.includes('Puntas')),
+      'The chart presents and announces the alert details and identifies the five-minute trade series');
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     await page.waitForFunction(() => document.activeElement?.matches('.ro-alert-toast button[aria-haspopup="dialog"]'));
@@ -512,12 +514,13 @@ async (page, screenshots) => {
   await popups.click();
   await notice.waitFor({ state: 'hidden' });
   await page.locator('.ro-alert-controls input[type="checkbox"]:not([role]):enabled:not(:checked)').waitFor();
-  await frame(113, [['BMA-2', 11780, 11800, 350000]]);
+  await frame(113, [['BMA-2', 11950, 11960, 350000]]);
   await page.waitForFunction(() => document.querySelector('.ro-alert-marker')?.getAttribute('title')?.includes('350.000'));
   assert(!await notice.count() && await marker.isVisible(), 'Icon-only mode keeps detecting jumps and does not show an emergent notice');
   await marker.click();
   await monitorRatioDialog.getByRole('img').waitFor();
-  assert(await monitorRatioDialog.getByText(/Puntas.*350\.000/).isVisible(), 'The icon-only chart shows the actual alert quotes and size');
+  assert(await monitorRatioDialog.getByText(/Puntas.*tamaño excepcional en BMA.*350\.000/).isVisible(),
+    'The icon-only chart names the instrument that contributed exceptional size');
   await page.keyboard.press('Escape');
   await monitorRatioDialog.waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.activeElement?.matches('.ro-alert-marker[aria-label="Ver alerta de BMA/GGAL"]'));

@@ -34,6 +34,18 @@ describe("dynamic Monitor alerts", () => {
     expect(signals.update(start + 113_000, [a, b]).alerts).toEqual([]);
   });
 
+  it("keeps an exceptional size on the other leg when both executable prices improve", () => {
+    const signals = new MonitorAlertSignals([pair]);
+    const a = levels("A", 99, 100), b = levels("B", 50, 50.5);
+    for (let i = 0; i < 12; i++) signals.update(start + i * 10_000, [a, b]);
+    const ordinary = { ...a, ask: { price: 99.70, size: 100 } };
+    const block = { ...b, bid: { price: 50.13, size: 1000 } };
+    expect(signals.update(start + 111_000, [ordinary]).alerts).toEqual([]);
+    expect(signals.update(start + 112_000, [block]).alerts).toMatchObject([
+      { direction: "buy", driver: "A", evidence: "size", sizeLeg: "b", large: true, b: block.bid },
+    ]);
+  });
+
   it("marks a brief executable move and a relative size outlier only once, then rearms", () => {
     const signals = new MonitorAlertSignals([pair]);
     learn(signals);
