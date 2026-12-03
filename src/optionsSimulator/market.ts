@@ -37,9 +37,15 @@ export class MarketReader {
   private ready: Promise<void>;
   private releaseReady?: () => void;
   private disposed = false;
+  onRatioAlertEvent?: (event: unknown) => void;
   private receive = (event: MessageEvent) => {
     const msg = event.data;
-    if (event.source !== window || msg?.channel !== this.channel || msg.kind !== "response") return;
+    if (event.source !== window || msg?.channel !== this.channel) return;
+    if (msg.kind === "ratioAlertQuotes" || msg.kind === "ratioAlertEnded") {
+      if (event.origin === location.origin) this.onRatioAlertEvent?.(msg);
+      return;
+    }
+    if (msg.kind !== "response") return;
     const task = this.pending.get(msg.id);
     if (!task) return;
     clearTimeout(task.timer); this.pending.delete(msg.id);
@@ -60,7 +66,7 @@ export class MarketReader {
     });
     document.documentElement.append(this.script);
   }
-  async call<T>(method: "catalog" | "snapshot" | "caucion" | "positions" | "verifyPositionContext" | "executions" | "ratiosState" | "ratiosSearch" | "ratiosAdd" | "ratiosEdit" | "ratiosRemove" | "ratiosResize" | "ratiosColumns" | "dollarAdd" | "dollarEdit" | "bookIntraday" | "ratioIntradayHistory" | "ratioIntradayQuotes" | "ratioDailyHistory" | "curveMarket" | "curveHistory" | "ratioContext" | "ratioSearch" | "ratioQuotes" | "ratioReferenceFactors" | "ratioChart" | "verifyExecutionContext", params = {}, options?: { signal: AbortSignal; canDispatch?: () => boolean }): Promise<T> {
+  async call<T>(method: "catalog" | "snapshot" | "caucion" | "positions" | "verifyPositionContext" | "executions" | "ratiosState" | "ratiosSearch" | "ratiosAdd" | "ratiosEdit" | "ratiosRemove" | "ratiosResize" | "ratiosColumns" | "dollarAdd" | "dollarEdit" | "bookIntraday" | "ratioIntradayHistory" | "ratioIntradayQuotes" | "ratioDailyHistory" | "curveMarket" | "curveHistory" | "ratioContext" | "ratioSearch" | "ratioQuotes" | "ratioReferenceFactors" | "ratioWatchAlerts" | "ratioChart" | "verifyExecutionContext", params = {}, options?: { signal: AbortSignal; canDispatch?: () => boolean }): Promise<T> {
     const { signal, canDispatch } = options ?? {};
     await this.ready;
     if (this.disposed || signal?.aborted || canDispatch?.() === false) throw Error("Lectura cerrada.");

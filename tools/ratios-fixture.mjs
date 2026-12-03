@@ -93,8 +93,10 @@ function install() {
     }
     return { series };
   }
+  const socket = Object.assign(new EventTarget(), { readyState: 1 });
+  let bookSequence = 1;
   window.mainStore = { dashboardStore: ds, securityStore: { securities, getSecurity: async id => securities.find(s => s.id === id) },
-    profileStore: { activeAccount: 'SYNTHETIC' }, webSocketConnectionStatus: true, dmaWebSocket: { addSubscription() {} },
+    profileStore: { activeAccount: 'SYNTHETIC' }, webSocketConnectionStatus: true, dmaWebSocket: { socket, addSubscription() {} },
     seriesStore: { getDailySeries, getIntradayTodaySeries(id) { return this.getIntradaySeries(id, sessionStart / 1000, Date.now() / 1000); },
       async getIntradaySeries(id, from, to) {
       seriesCounts[id] = (seriesCounts[id] || 0) + 1;
@@ -116,6 +118,10 @@ function install() {
     } } };
   window.ratiosFixture = {
     price(id, value) { const s = securities.find(s => s.id === id); s.md.lst = value; s.md.seq++; },
+    bookTicks(levels) {
+      const frames = levels.map(([id, bid, ask, size]) => ['M', id, ++bookSequence, size, bid, ask, size].join('|'));
+      socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(frames) }));
+    },
     connected(value) { window.mainStore.webSocketConnectionStatus = value; },
     seriesCounts,
     dailySeriesCalls,

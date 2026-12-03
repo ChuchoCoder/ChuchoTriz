@@ -18,6 +18,39 @@ test('ratio reads depend on capabilities, not a release number or a visible vers
   f.ms.securityStore.getSecurity = undefined;
   assert.match((await f.request('ratioContext', { storageSalt: 'a'.repeat(64) })).error, /Esperando el catálogo/);
 });
+test('observes only selected top-of-book frames without sending or opening a socket', async () => {
+  const f = fixture(), socket = Object.assign(new EventTarget(), { readyState: 1 });
+  f.ms.dmaWebSocket.socket = socket;
+  const { contextId } = await f.context();
+  assert.equal((await f.request('ratioWatchAlerts', { contextId, ids: ['BMA'] })).result, true);
+  const tick = (id, seq, bid = 99, ask = 101, size = 400) => `M|${id}|${seq}|500|${bid}|${ask}|${size}|100|2026-01-01T13:00:00Z`;
+  const frame = data => socket.dispatchEvent(new MessageEvent('message', { data }));
+  const quotes = () => f.replies.filter(reply => reply.kind === 'ratioAlertQuotes');
+  frame('O|private-data');
+  frame(tick('SPY', 11));
+  frame('["M-malformed');
+  frame('M|BMA|200');
+  assert.equal(quotes().length, 0);
+  frame(JSON.stringify([tick('BMA', 11), tick('BMA', 12, 97, 98, 2500), tick('SPY', 12)]));
+  assert.deepEqual(quotes().map(e => e.quotes.map(q => [q.id, q.seq, q.bid.price, q.ask])), [
+    [['BMA', 11, 99, { price: 101, size: 400 }]], [['BMA', 12, 97, { price: 98, size: 2500 }]],
+  ]);
+  frame(tick('BMA', 11));
+  assert.equal(quotes().length, 2);
+  frame('M|BMA|13|500|97||0');
+  assert.equal(quotes().at(-1).quotes[0].ask, undefined);
+  assert.equal(quotes().at(-1).quotes[0].bookOnly, true);
+  f.ms.profileStore.activeAccount = 'opaque-test-B';
+  frame(tick('BMA', 14));
+  assert.equal(quotes().length, 3);
+  assert.equal(f.replies.at(-1).kind, 'ratioAlertEnded');
+  assert.deepEqual(f.subscriptions, []);
+  const next = await f.context();
+  assert.equal((await f.request('ratioWatchAlerts', { contextId: next.contextId, ids: ['BMA'] })).result, true);
+  await f.message({ kind: 'detach' });
+  frame(tick('BMA', 15));
+  assert.equal(quotes().length, 3);
+});
 test('finds the dollar header spot by aliases with null settlement and subscribes only to its native price', async () => {
   const f = fixture(), c = await f.context();
   f.securities.push({ id: 'rx_DDF_DLR_SPOT', symbolStr: 'DLR/SPOT', marketId: 'rx', currency: 'ARS', settlementType: null, cfiCode: 'MRIXXX', md: { lst: 1572.5, refp: 1565, refdStr: '2026-11-19', seq: 1 } },
