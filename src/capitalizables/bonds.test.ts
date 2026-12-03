@@ -1,12 +1,37 @@
 import { describe, expect, it } from "vitest";
-import { bonds, bondValue, defaultMepPair, evaluateBond, evaluateMep } from "./bonds";
+import { bonds, initialBonds, bondValue, defaultMepPair, evaluateBond, evaluateMep } from "./bonds";
 import { settlementDate } from "./calendar";
 
-const [al30, gd30, ypf, buenosAires] = bonds;
+const [al30, gd30, ypf, buenosAires] = initialBonds;
 const today = "2026-12-01";
 const settled = "2026-12-02";
 const at = Date.parse(`${today}T15:12:00Z`);
 const quote = { value: 60, factor: .01, at };
+
+it("incluye los segmentos completos del corte y especies inequívocas", () => {
+  expect(["soberano", "subsoberano", "on"].map(category => bonds.filter(bond => bond.category === category).length))
+    .toEqual([17, 22, 21]);
+  for (const venue of ["ARS", "USD", "EXT"] as const) {
+    const species = bonds.flatMap(bond => bond.species[venue] ? [bond.species[venue]] : []);
+    expect(new Set(species).size).toBe(species.length);
+  }
+  expect(bonds.every(bond => bond.source && bond.flows.length && bond.flows.some(flow => flow.principal > 0) &&
+    bond.flows.every((flow, index) => index === 0 || flow.date > bond.flows[index - 1].date) &&
+    bond.flows.reduce((total, flow) => total + flow.principal, 0) <= 100 + 1e-8)).toBe(true);
+});
+
+it("cubre los calendarios irregulares y amortizaciones verificadas", () => {
+  const flows = (id: string) => bonds.find(bond => bond.id === id)!.flows;
+  expect(flows("AO29").find(flow => flow.date === "2029-03-28")?.interest).toBeCloseTo(.5, 8);
+  expect(flows("AO28").find(flow => flow.date === "2028-03-31")?.interest).toBeCloseTo(32 * 6 / 360, 8);
+  expect(flows("AO27").at(-1)).toMatchObject({ date: "2027-10-29", principal: 100 });
+  expect(flows("GD35").find(flow => flow.principal > 0)).toMatchObject({ date: "2031-01-09", principal: 10, interest: 2.5 });
+  expect(flows("CO24D")).toEqual([{ date: "2027-06-01", principal: 25, interest: .87375 }]);
+  expect(flows("PAY0").at(-1)).toEqual({ date: "2038-12-31", principal: 5, interest: .065625 });
+  expect(flows("PAY0")).toEqual(flows("PAY5"));
+  expect(flows("IRCPO").filter(flow => flow.principal).map(flow => [flow.date, flow.principal]))
+    .toEqual([["2033-03-31", 33], ["2034-03-31", 33], ["2035-03-31", 34]]);
+});
 
 it("calcula el MEP con precios normalizados de la misma rueda", () => {
   const quotes = { "AL30/ARS": { value: 900, factor: 1, at }, "AL30D/USD": quote };

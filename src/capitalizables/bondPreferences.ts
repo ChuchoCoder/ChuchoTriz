@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { bondCategoryLabels, bondMarkets, bonds, defaultMepPair, maximumBonds, type Bond, type CashFlow, type MepPair } from "./bonds";
+import { bondCategoryLabels, bondMarkets, bonds, defaultMepPair, initialBonds, maximumBonds, type Bond, type CashFlow, type MepPair } from "./bonds";
 import { validDate } from "./calendar";
 import { isTicker, normalizeTicker } from "./model";
 
 const instrumentPrefix = "BondCurve:instrument:";
 const mepKey = "BondCurve:mep";
 const defaults = new Map(bonds.map(bond => [bond.id, bond]));
+const initialIds = new Set(initialBonds.map(bond => bond.id));
+const catalogOrder = new Map(bonds.map((bond, index) => [bond.id, index]));
 type Preferences = { items: Bond[]; excluded: Bond[]; mep: MepPair };
 export type CashFlowRow = [date: string, interest: string, principal: string];
 
@@ -77,25 +79,40 @@ function readMep(value: unknown): MepPair | undefined {
 
 export function readBondPreferences(values: Record<string, unknown>): Preferences {
   const items: Bond[] = [], excluded: Bond[] = [];
-  const reserved = [...bonds];
-  for (const preset of bonds) {
-    const value = values[instrumentPrefix + preset.id];
+  const reserved = [...initialBonds];
+  const loaded = new Set<string>();
+  function addPreset(preset: Bond, value: unknown) {
+    loaded.add(preset.id);
     const record = value as { excluded?: unknown; bond?: unknown } | undefined | null;
     const removed = value === null || record?.excluded === true;
     const saved = readBond(removed ? record?.bond : value, preset.id);
-    const item = saved && !reserved.some(other => other.id !== preset.id && overlapsSpecies(saved, other)) ? saved : preset;
-    reserved.push(item);
-    (removed ? excluded : items).push(item);
+    const item = saved && (removed || !reserved.some(other => other.id !== preset.id && overlapsSpecies(saved, other))) ? saved : preset;
+    const omitted = removed || items.length >= maximumBonds || reserved.some(other => other.id !== preset.id && overlapsSpecies(item, other));
+    if (!omitted || initialIds.has(item.id)) reserved.push(item);
+    (omitted ? excluded : items).push(item);
+  }
+  for (const preset of initialBonds) {
+    addPreset(preset, values[instrumentPrefix + preset.id]);
   }
   for (const [key, value] of Object.entries(values).sort(([a], [b]) => a.localeCompare(b))) {
-    if (!key.startsWith(instrumentPrefix) || items.length >= maximumBonds) continue;
+    if (!key.startsWith(instrumentPrefix)) continue;
     const id = key.slice(instrumentPrefix.length);
-    if (defaults.has(id)) continue;
+    if (loaded.has(id)) continue;
+    const preset = defaults.get(id);
+    if (preset) {
+      addPreset(preset, value);
+      continue;
+    }
+    if (items.length >= maximumBonds) continue;
     const item = readBond(value, id);
     if (!item || reserved.some(other => overlapsSpecies(item, other))) continue;
     reserved.push(item);
     items.push(item);
   }
+  // Existing saved instruments take precedence over the catalog additions in an upgrade.
+  for (const preset of bonds) if (!loaded.has(preset.id)) addPreset(preset, undefined);
+  const order = (id: string) => catalogOrder.get(id) ?? bonds.length;
+  items.sort((a, b) => order(a.id) - order(b.id));
   return { items, excluded, mep: readMep(values[mepKey]) ?? defaultMepPair };
 }
 
@@ -112,7 +129,8 @@ function checkCapacity(items: Bond[]) {
 }
 
 function checkSpecies(item: Bond, { items, excluded }: Preferences) {
-  if ([...bonds, ...items, ...excluded].some(other => other.id !== item.id && overlapsSpecies(item, other))) {
+  if ([...initialBonds, ...items, ...excluded.filter(other => initialIds.has(other.id))]
+    .some(other => other.id !== item.id && overlapsSpecies(item, other))) {
     throw Error("Una de las especies ya está asignada a otro título.");
   }
 }
@@ -145,12 +163,18 @@ export async function saveBond(draft: Omit<Bond, "id">, existing?: Bond) {
 
 export async function removeBond(id: string) {
   return updateInstruments(async () => {
-    const { items } = readBondPreferences(await chrome.storage.local.get(null));
+    const values = await chrome.storage.local.get(null);
+    const { items, excluded } = readBondPreferences(values);
     const bond = items.find(item => item.id === id);
     if (!bond) throw Error("El título dejó de estar incluido.");
     const key = instrumentPrefix + id;
-    if (defaults.has(id)) await chrome.storage.local.set({ [key]: { excluded: true, bond } });
-    else await chrome.storage.local.remove(key);
+    // Keep dormant presets out when a removal frees their symbol or a catalog slot.
+    const updates: Record<string, unknown> = Object.fromEntries(excluded
+      .map(item => instrumentPrefix + item.id).filter(itemKey => !Object.hasOwn(values, itemKey)).map(itemKey => [itemKey, null]));
+    if (defaults.has(id) || Object.keys(updates).length) {
+      updates[key] = defaults.has(id) ? { excluded: true, bond } : null;
+      await chrome.storage.local.set(updates);
+    } else await chrome.storage.local.remove(key);
     return bond;
   });
 }

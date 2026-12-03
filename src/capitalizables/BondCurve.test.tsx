@@ -23,23 +23,27 @@ it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s"
   container.dataset.colorScheme = theme;
   document.body.append(container);
   const root = createRoot(container);
+  const quoted = new Set(["AL30","AL30D","AL30C","GD30","GD30D","GD30C","YMCJO","YMCJD","YMCJC","BA37D","BA7DD","BA7DC"]);
   call.mockClear().mockImplementation(async (_method, { species }: { species: BondSpecies[] }) => ({
-    connected: true, quotes: Object.fromEntries(species.map(({ ticker, currency }) =>
+    connected: true, quotes: Object.fromEntries(species.filter(({ ticker }) => quoted.has(ticker)).map(({ ticker, currency }) =>
       [`${ticker}/${currency}`, currency === "EXT" && ticker === "BA7DC" ? { issue: "Especie 24 h fuera del catálogo" }
         : { value: currency === "ARS" ? 90000 : 60, factor: .01, at: today.getTime() }])),
   }));
   const get = <T extends Element>(selector: string) => container.querySelector<T>(selector)!;
   const changeCurrency = async (currency: string) => {
-    const select = get<HTMLSelectElement>("select");
+    const select = get<HTMLSelectElement>('select[aria-label="Cotización"]');
     await act(async () => { select.value = currency; select.dispatchEvent(new Event("change", { bubbles: true })); });
   };
   try {
     await act(async () => root.render(<BondCurve />));
     expect([...container.querySelectorAll(".ct-curve-grid > section")].map(el => el.getAttribute("aria-label")))
       .toEqual(["Curva de rendimientos", "Detalle del bono"]);
-    expect(container.querySelectorAll(".ct-bond-comparison tbody tr")).toHaveLength(4);
-    expect([...container.querySelectorAll(".ct-bond-comparison tbody tr td:nth-child(2)")].map(cell => cell.textContent))
-      .toEqual(["Soberano Hard Dollar", "Soberano Hard Dollar", "ON", "Subsoberano"]);
+    expect(container.querySelectorAll(".ct-bond-comparison tbody tr")).toHaveLength(60);
+    expect([...container.querySelectorAll(".ct-bond-comparison tbody tr td:nth-child(2)")].reduce<Record<string, number>>((counts, cell) => {
+      const name = cell.textContent ?? "";
+      counts[name] = (counts[name] ?? 0) + 1;
+      return counts;
+    }, {})).toEqual({ "Soberano Hard Dollar": 17, "Subsoberano": 22, "ON": 21 });
     expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(4);
     const gd30 = get<SVGGElement>('[aria-label^="GD30D · Actual"]');
     await act(async () => gd30.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
@@ -73,7 +77,7 @@ it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s"
       settlement.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(4);
-    expect(get(".ct-curve-controls").textContent).toContain("05/01/2027 (ingresada)");
+    expect(container.textContent).toContain("05/01/2027 (ingresada)");
   } finally {
     await act(async () => root.unmount());
     container.remove();

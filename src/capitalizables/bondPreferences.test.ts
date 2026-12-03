@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { bonds, defaultMepPair, maximumBonds } from "./bonds";
+import { bonds, defaultMepPair, initialBonds, maximumBonds } from "./bonds";
 import { readBondPreferences, readCashFlows, removeBond, restoreBond, saveBond, saveMepPair } from "./bondPreferences";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -24,7 +24,8 @@ it("conserva inclusiones, exclusiones y configuración del par al volver a leer 
   await saveMepPair({ ars: " gd30 ", usd: "gd30d" });
   const option = { issuer: "ON de prueba", category: "on" as const, species: { USD: "DEMO30D" }, flows: [] };
   await saveBond(option);
-  expect(readBondPreferences(stored).items.map(bond => bond.id)).toEqual(["GD30", "YMCJ", "BA37", "DEMO30D"]);
+  expect(readBondPreferences(stored).items.map(bond => bond.id))
+    .toEqual([...bonds.filter(bond => bond.id !== "AL30").map(bond => bond.id), "DEMO30D"]);
   expect(readBondPreferences(stored).mep).toEqual({ ars: "GD30", usd: "GD30D" });
   const flows = readCashFlows("2028-06-30;3,50;0\n2028-12-31\t3.50\t100");
   await saveBond({ ...option, flows }, readBondPreferences(stored).items.at(-1));
@@ -74,4 +75,43 @@ it("conserva la edición de un bono inicial al quitarlo y reincorporarlo sin alt
   expect(items.find(bond => bond.id === ypf.id)).toEqual(updated);
   expect(excluded).toEqual([]);
   expect(mep).toEqual(defaultMepPair);
+});
+
+it("prioriza las configuraciones existentes al incorporar el catálogo ampliado", async () => {
+  const stored = mockStorage({
+    "BondCurve:instrument:AL30": null,
+    "BondCurve:instrument:VISTA": { id: "VISTA", issuer: "Mi ON de Vista", category: "on", species: { USD: "VSCXD" }, flows: [] },
+  });
+  const prefs = readBondPreferences(stored);
+  expect(prefs.items.find(bond => bond.id === "VISTA")?.issuer).toBe("Mi ON de Vista");
+  expect(prefs.items.some(bond => bond.id === "VSCXO")).toBe(false);
+  expect(prefs.excluded.map(bond => bond.id)).toEqual(["AL30", "VSCXO"]);
+  const vista = await removeBond("VISTA");
+  expect(readBondPreferences(stored).items.some(bond => bond.species.USD === "VSCXD")).toBe(false);
+  await restoreBond(vista);
+  expect(readBondPreferences(stored).items.find(bond => bond.species.USD === "VSCXD")).toEqual(vista);
+});
+
+it("deshace un borrado con el catálogo inicial lleno sin activar un instrumento dormido", async () => {
+  const stored = mockStorage(Object.fromEntries(Array.from({ length: maximumBonds - initialBonds.length }, (_, index) => {
+    const id = `DEMO${index}`;
+    return [`BondCurve:instrument:${id}`, { id, issuer: id, category: "on", species: { USD: id }, flows: [] }];
+  })));
+  const before = readBondPreferences(stored).items;
+  expect(before).toHaveLength(maximumBonds);
+  const removed = await removeBond("DEMO0");
+  expect(readBondPreferences(stored).items).toHaveLength(maximumBonds - 1);
+  await restoreBond(removed);
+  expect(readBondPreferences(stored).items).toEqual(before);
+});
+
+it("conserva la edición de un bono excluido si una especie quedó asignada a otro", async () => {
+  const stored = mockStorage();
+  const al29 = bonds.find(bond => bond.id === "AL29")!;
+  await saveBond({ ...al29, species: { USD: "ALT29D" } }, al29);
+  await removeBond("AL29");
+  await saveBond({ issuer: "Otro título", category: "on", species: { ARS: "AARD", USD: "ALT29D" }, flows: [] });
+  const excluded = readBondPreferences(stored).excluded.find(bond => bond.id === "AL29")!;
+  expect(excluded.species.USD).toBe("ALT29D");
+  await expect(restoreBond(excluded)).rejects.toThrow(/asignada/);
 });

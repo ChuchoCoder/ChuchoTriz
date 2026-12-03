@@ -61,7 +61,10 @@ temas claro y oscuro. Comprueba la disposición en escritorio y a 390 px, la
 selección por teclado desde el gráfico, el cambio de especie preservando el
 flujo USD, la conversión manual y una fila sin cotización. El fixture deja
 los bonos sin sondeo hasta abrir su vista. En Matriz, comparar las especies
-de los cuatro instrumentos, moneda, plazo, unidad y hora de último negocio.
+de los instrumentos de referencia, moneda, plazo, unidad y hora de último negocio.
+**Tipo de bono** limita la tabla, la curva y las especies consultadas.
+El [catálogo y sus fuentes](qa/fuentes-catalogo-bonos-usd.md) documenta el
+corte de los soberanos Hard Dollar, subsoberanos USD y ONs seleccionadas.
 La vista valúa el precio de mercado con cupón devengado por VNO 100, al
 vencimiento contractual, con TIR efectiva ACT/365 y duración Macaulay.
 En **Bonos USD → Configurar instrumentos**, elegí **Editar** en una fila o

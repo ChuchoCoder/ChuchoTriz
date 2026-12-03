@@ -59,7 +59,7 @@ function BondForm({ existing, saving, onSave, onCancel }: {
             </select>
           </label>
         </div>
-        <label>Enlace a las condiciones oficiales (opcional)
+        <label>Enlace a la fuente de los flujos (opcional)
           <input type="url" maxLength={1000} value={source} onChange={event => setSource(event.currentTarget.value)} />
         </label>
       </section>
@@ -225,7 +225,7 @@ export default function BondConfiguration({ items, excluded, pairLabel, onBack, 
         </table>
       </div> : <p className="ct-curve-empty">Agregá un bono para verlo en la curva.</p>}
       {!!excluded.length && <details className="ct-bond-excluded">
-        <summary>Bonos iniciales quitados · {excluded.length}</summary>
+        <summary>Bonos del catálogo fuera de la curva · {excluded.length}</summary>
         <ul>{excluded.map(bond => <li key={bond.id}>{ticker(bond)}
           <button type="button" aria-label={`Reincorporar ${ticker(bond)}`} disabled={saving || unavailable} onClick={() => restore(bond)}>Reincorporar</button>
         </li>)}</ul>

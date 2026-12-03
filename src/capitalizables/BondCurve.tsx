@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MarketReader } from "../optionsSimulator/market";
 import { bondCategoryLabels, bondCurrencies, bondMarkets, defaultMepPair, evaluateBond, evaluateMep, quoteKey,
-  type Bond, type BondCurrency, type BondQuote, type BondSpecies, type MepPair } from "./bonds";
+  type Bond, type BondCategory, type BondCurrency, type BondQuote, type BondSpecies, type MepPair } from "./bonds";
 import BondConfiguration from "./BondConfiguration";
 import BondMepConfiguration from "./BondMepConfiguration";
 import { useBondPreferences } from "./bondPreferences";
@@ -71,14 +71,16 @@ export default function BondCurve() {
   const [returning, setReturning] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const [currency, setCurrency] = useState<BondCurrency>("USD");
+  const [category, setCategory] = useState<BondCategory | "all">("all");
   const [selected, setSelected] = useState("AL30");
   const [expanded, setExpanded] = useState(false);
   const [reference, setReference] = useState({ session: "", pair: "", value: "" });
   const [manual, setManual] = useState({ session: "", value: "" });
-  const mepPair = currency === "ARS" && items.length ? pair : undefined;
+  const visibleItems = useMemo(() => category === "all" ? items : items.filter(bond => bond.category === category), [category, items]);
+  const mepPair = currency === "ARS" && visibleItems.length ? pair : undefined;
   const species = useMemo(() => {
     const wanted = new Map<string, BondSpecies>();
-    for (const item of items) {
+    for (const item of visibleItems) {
       const ticker = item.species[currency];
       if (ticker) wanted.set(quoteKey(ticker, currency), { ticker, currency });
     }
@@ -87,7 +89,7 @@ export default function BondCurve() {
       wanted.set(quoteKey(mepPair.usd, "USD"), { ticker: mepPair.usd, currency: "USD" });
     }
     return [...wanted.values()];
-  }, [currency, items, mepPair]);
+  }, [currency, visibleItems, mepPair]);
   const { snapshot, supported } = useBondMarket(species, mepPair, !configuring && !configuringMep && !!data && !!species.length);
   useEffect(() => {
     if (returning) { heading.current?.focus(); setReturning(false); }
@@ -106,10 +108,10 @@ export default function BondCurve() {
   const automatic = mepPair && !snapshot?.referenceIssue ? evaluateMep(mepPair, snapshot?.quotes, session, now) : undefined;
   const manualMep = /^\d+(?:[.,]\d+)?$/.test(mepInput.trim()) ? Number(mepInput.trim().replace(",", ".")) : undefined;
   const mep = mepInput.trim() ? manualMep : automatic?.rate;
-  const rows = useMemo(() => items.map(bond => {
+  const rows = useMemo(() => visibleItems.map(bond => {
     const ticker = bond.species[currency];
     return { bond, ...evaluateBond(bond, currency, ticker ? snapshot?.quotes[quoteKey(ticker, currency)] : undefined, session, now, settlement, mep) };
-  }), [items, currency, snapshot, session, now, settlement, mep]);
+  }), [visibleItems, currency, snapshot, session, now, settlement, mep]);
   const active = rows.find(row => row.bond.id === selected) ?? rows[0];
   const points = rows.flatMap(row => row.duration === undefined || row.tir === undefined ? []
     : [{ ticker: row.bond.id, label: row.ticker, x: row.duration, y: row.tir, category: row.bond.category }]);
@@ -142,7 +144,18 @@ export default function BondCurve() {
     </div>
     {storageIssue && <p role="alert">{storageIssue}</p>}
     {!data && <p role="status">Cargando configuración de bonos…</p>}
-    {data && !active && <p className="ct-curve-empty">Incluí instrumentos desde Configurar instrumentos.</p>}
+    {data && !!items.length && <div className="ct-curve-controls">
+      <label>Tipo de bono
+        <select aria-label="Tipo de bono" value={category} onChange={event => {
+          setCategory(event.currentTarget.value as BondCategory | "all");
+          setExpanded(false);
+        }}>
+          <option value="all">Todos</option>
+          {Object.entries(bondCategoryLabels).map(([type, label]) => <option key={type} value={type}>{label}</option>)}
+        </select>
+      </label>
+    </div>}
+    {data && !active && <p className="ct-curve-empty">{items.length ? "No hay bonos de este tipo en la curva." : "Incluí instrumentos desde Configurar instrumentos."}</p>}
     {active && <>
     <div className="ct-curve-controls">
       <label>Cotización
@@ -188,7 +201,7 @@ export default function BondCurve() {
         </div>
         <div className="ct-bond-flows">
           <h4>Flujo contractual · USD por VNO 100</h4>
-          {active.bond.source && <a href={active.bond.source} target="_blank" rel="noreferrer">Condiciones oficiales</a>}
+          {active.bond.source && <a href={active.bond.source} target="_blank" rel="noreferrer">Fuente de los flujos</a>}
           {active.flows.length ? <>
             <div className="ct-curve-table">
               <table aria-label="Calendario de pagos">

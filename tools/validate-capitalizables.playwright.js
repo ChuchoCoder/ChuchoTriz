@@ -44,7 +44,10 @@ async page => {
       window.curveFixture = { daily: [], quotes: 0, bonds: 0 };
       window.addEventListener('message', event => {
         if (event.data?.kind === 'request' && event.data.method === 'curveMarket') window.curveFixture.quotes++;
-        if (event.data?.kind === 'request' && event.data.method === 'bondCurveMarket') window.curveFixture.bonds++;
+        if (event.data?.kind === 'request' && event.data.method === 'bondCurveMarket') {
+          window.curveFixture.bonds++;
+          window.curveFixture.bondSpecies = event.data.params.species.map(item => item.ticker);
+        }
       });
       window.mainStore.seriesStore = { getDailySeries: async (id, from, to) => {
         window.curveFixture.daily.push([id, from, to]);
@@ -257,10 +260,18 @@ async page => {
     const bondDetail = curve.getByRole('region', { name: 'Detalle del bono' });
     const bondTable = curve.getByRole('region', { name: 'Tabla comparativa de bonos' });
     await bondDetail.getByText('60,00 USD MEP', { exact: true }).waitFor();
-    check(await bondTable.getByRole('row').count() === 5, 'Los cuatro bonos cotizan por especie BYMA a 24 h');
-    check(JSON.stringify(await bondTable.locator('tbody tr td:nth-child(2)').allTextContents()) ===
-      JSON.stringify(['Soberano Hard Dollar', 'Soberano Hard Dollar', 'ON', 'Subsoberano']),
-      'La tabla identifica soberanos Hard Dollar, una ON y un subsoberano');
+    check(await bondTable.getByRole('row').count() === 61, 'El catálogo de Bonos USD carga los 60 títulos con sus especies');
+    const bondFamilies = curve.getByLabel('Tipo de bono', { exact: true });
+    await bondFamilies.selectOption('soberano');
+    await page.waitForFunction(() => window.curveFixture.bondSpecies.length === 16);
+    check(await bondTable.getByRole('row').count() === 18, 'El filtro soberano acota la tabla y la consulta al catálogo Hard Dollar');
+    await bondFamilies.selectOption('subsoberano');
+    await page.waitForFunction(() => window.curveFixture.bondSpecies.length === 22);
+    check(await bondTable.getByRole('row').count() === 23, 'El filtro subsoberano acota la tabla y las especies de la consulta');
+    await bondFamilies.selectOption('on');
+    await page.waitForFunction(() => window.curveFixture.bondSpecies.length === 21);
+    check(await bondTable.getByRole('row').count() === 22, 'El filtro ON conserva YMCJD junto a las 20 ONs del ranking');
+    await bondFamilies.selectOption('all');
     await curve.getByRole('button', { name: /GD30D · Actual/ }).press('Enter');
     check(await bondTable.getByRole('button', { name: 'GD30D', exact: true }).getAttribute('aria-pressed') === 'true',
       'Punto, tabla y detalle comparten la selección');
@@ -277,7 +288,8 @@ async page => {
     await bondDetail.getByText('Precio convertido 60,00 USD MEP').waitFor();
     await manualMep.fill('');
     await curve.getByLabel('Cotización', { exact: true }).selectOption('EXT');
-    await bondTable.getByText('Especie 24 h fuera del catálogo').waitFor();
+    await bondTable.getByRole('row', { name: /BA7DC/ })
+      .getByText('Especie 24 h fuera del catálogo').waitFor();
     await bondTable.getByRole('button', { name: 'BA7DC', exact: true }).click();
     check((await bondDetail.innerText()).includes('01/03/2027') && (await bondDetail.innerText()).includes('3,28'),
       'La fila sin cotización mantiene el flujo provincial oficial');
@@ -311,8 +323,8 @@ async page => {
     await configButton.click();
     const config = curve.getByRole('region', { name: 'Configurar instrumentos', exact: true });
     const configured = config.getByRole('table', { name: 'Bonos configurados' });
-    check(await configured.locator('tbody tr').count() === 4 && !await config.getByRole('form').count(),
-      'La configuración abre la tabla de los cuatro bonos con sus acciones');
+    check(await configured.locator('tbody tr').count() === 60 && !await config.getByRole('form').count(),
+      'La configuración abre la tabla de todos los bonos con sus acciones');
     const beforeEditing = await page.evaluate(() => window.curveFixture.bonds);
     await configured.getByRole('button', { name: 'Editar YMCJD' }).click();
     const edit = curve.getByRole('region', { name: 'Editar YMCJD', exact: true });
@@ -336,7 +348,7 @@ async page => {
     await configured.getByRole('button', { name: 'Eliminar AL30D', exact: true }).click();
     await confirmation.getByRole('button', { name: 'Eliminar bono', exact: true }).click();
     await config.getByText('AL30D eliminado de la curva.').waitFor();
-    check(await config.locator('.ct-bond-excluded summary').textContent() === 'Bonos iniciales quitados · 1',
+    check(await config.locator('.ct-bond-excluded summary').textContent() === 'Bonos del catálogo fuera de la curva · 1',
       'Se puede deshacer la eliminación y recuperar un bono inicial que quedó fuera');
     await config.getByRole('button', { name: 'Agregar bono', exact: true }).click();
     const form = curve.getByRole('region', { name: 'Agregar bono', exact: true }).getByRole('form', { name: 'Datos del bono' });

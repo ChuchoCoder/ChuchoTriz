@@ -1,5 +1,6 @@
 import { dayMilliseconds, marketDay, previousSession, settlementDate } from "./calendar";
 import { positive } from "./model";
+import listedBonds from "./bondMarketCatalog.json";
 
 export const bondCurrencies = { USD: "USD MEP", ARS: "ARS", EXT: "USD cable" } as const;
 export type BondCurrency = keyof typeof bondCurrencies;
@@ -40,7 +41,7 @@ const buenosAires2037 = semiannualFlows(2026, ["03-01", "09-01"], 91.84,
   [2.9, 3.28, 3.47, 3.79, 3.08, 3.59, 3.77, 3.94, 4.20, 4.40, 4.67, 4.83].flatMap(amount => [amount, amount]),
   () => 0.06625);
 
-export const bonds: readonly Bond[] = [
+export const initialBonds: readonly Bond[] = [
   {
     id: "AL30", issuer: "Argentina 2030 · Ley argentina", category: "soberano",
     species: { ARS: "AL30", USD: "AL30D", EXT: "AL30C" }, flows: usd2030,
@@ -62,6 +63,14 @@ export const bonds: readonly Bond[] = [
     source: "https://www.ec.gba.gov.ar/areas/finanzas/deuda/reestructuracion/Prospectus%20-%202021.pdf#page=128",
   },
 ];
+
+const marketBonds = listedBonds.map(({ id, issuer, category, species, flows, source }): Bond => ({
+  id, issuer, category: category as BondCategory, species, source,
+  flows: (flows as [string, number, number][]).map(([date, interest, principal]) => ({ date, interest, principal })),
+}));
+
+export const bonds: readonly Bond[] = Object.keys(bondCategoryLabels).flatMap(category =>
+  [...initialBonds, ...marketBonds].filter(bond => bond.category === category));
 
 export function bondValue(flows: CashFlow[], settlement: string, price: number) {
   if (!flows.length || !positive(price)) return;
