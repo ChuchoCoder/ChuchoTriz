@@ -219,7 +219,7 @@ Para reproducir el costo en reposo de Ratios y del ticket, levantá `tools/previ
 
 Para medir la carga inicial de las herramientas, usá el mismo envoltorio con `tools/qa/measure-tools-startup.playwright.js`. El script alterna ambos builds en una sola pestaña con caché desactivada y registra por separado el primer preset habilitado y el acceso a Configuración. Mide los recursos de arranque y hace tres primeras aperturas de cada herramienta por build. Cada apertura parte de una navegación nueva y se mide en la página, desde el clic hasta que aparecen los datos o el primer control habilitado. El fixture sirve el paquete por HTTP en loopback y usa datos simulados.
 
-El grupo `tool-loading` comprueba en los dos temas que el ticket y su acceso a Cantidades rápidas quedan disponibles antes de pedir las herramientas. También cubre la primera visita, la reapertura del simulador, el contraste y el foco durante la carga y el uso del ticket después de un fallo de descarga.
+El grupo `tool-loading` comprueba en los dos temas que el ticket y su acceso a Cantidades rápidas quedan disponibles antes de pedir las herramientas. También verifica que el arranque prescinde de los controles de copia y que el código de Chrome Sync se difiere hasta una acción de copia confirmada. Cubre la primera visita, la reapertura del simulador, el contraste, el foco durante la carga y el uso del ticket después de un fallo de descarga.
 
 El grupo `widget-startup` mide cuándo aparecen los widgets guardados de Ratios y Dólar intradiario si el tablero tarda en iniciar o si su configuración llega después de su ID. También comprueba que el reintento rápido venza, que un espacio guardado recortado no mantenga la lectura activa y que las lecturas se detengan al ocultar los widgets o pasar a un tablero sin ellos.
 
@@ -256,6 +256,7 @@ El grupo `intraday-quotes` cuenta las lecturas de cotización de cuatro gráfico
 | TH-25–TH-30 | `theme-controls` | Contraste de la preferencia, su error, los iconos de la barra y la pestaña Cantidades rápidas en Configuración. Apertura de cada herramienta, devolución del foco, persistencia y regreso al menú agrupado. |
 | TH-31 | `theme-controls` | Posición del formulario para agregar pares debajo de la grilla de Ratios y contraste de Agregar referencia C. |
 | TH-32 | `theme-controls` | Contraste de los iconos de navegación de Ratios en reposo y seleccionados, activación por teclado y ajuste con las etiquetas a 420 px. |
+| TH-34–TH-37 | `theme-controls` | Controles de copia de Chrome en claro y oscuro, apertura por teclado, aviso cuando falta una copia, cancelación, recuperación del formato de fecha y restauración del orden de pares del Monitor. Chrome Sync está simulado en el fixture. |
 | TH-33 | `theme-widgets` | Texto exacto y capitalización de los dos rótulos del menú Nuevo widget. |
 | Cadena de opciones | `options-grid` | Densidad, geometría y scroll mientras cargan las cotizaciones. |
 | Ratios | `ratio-operations`, `ratios-widget`, `ratio-history`, `ratio-chart`, `ratio-futures`, `intraday` | Recorridos dedicados en ambos temas. El histórico cubre el acceso desde el Monitor, su ausencia en el widget, posición, selección, rangos, estilos, bandas móviles y recuperación sin datos. |

@@ -23,8 +23,8 @@ type LocaleField = keyof typeof localeKeys;
 const localeFields = ["numbers", "dates"] as const;
 const allLocaleKeys = [localeKey, ...Object.values(localeKeys)];
 const localesFrom = (values: Record<string, unknown>): Record<LocaleField, ExecutionLocale> => ({
-  numbers:normalizeExecutionLocale(values[localeKeys.numbers] === undefined ? values[localeKey] : values[localeKeys.numbers]),
-  dates:normalizeExecutionLocale(values[localeKeys.dates] === undefined ? values[localeKey] : values[localeKeys.dates]),
+  numbers:normalizeExecutionLocale(values[localeKeys.numbers] ?? values[localeKey]),
+  dates:normalizeExecutionLocale(values[localeKeys.dates] ?? values[localeKey]),
 });
 const contextChanged = "Cambió la cuenta o la sesión de Matriz. Volvé a cargar las operaciones.";
 
@@ -115,8 +115,9 @@ function useExecutionLocales(embedded: boolean) {
       const changedKeys = allLocaleKeys.filter(key => Object.hasOwn(changes, key));
       if (!changedKeys.length) return;
       for (const field of localeFields) {
+        const override = stored.current[localeKeys[field]];
         if (changedKeys.includes(localeKeys[field]) ||
-          (changedKeys.includes(localeKey) && stored.current[localeKeys[field]] === undefined)) revisions.current[field]++;
+          (changedKeys.includes(localeKey) && (override === undefined || override === null))) revisions.current[field]++;
       }
       for (const key of changedKeys) changesDuringRead[key] = changes[key].newValue;
       stored.current = { ...stored.current, ...Object.fromEntries(changedKeys.map(key => [key, changes[key].newValue])) };

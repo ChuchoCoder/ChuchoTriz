@@ -14,3 +14,7 @@
 .ct-tool-icon-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .ct-tool-icon { flex: none; }
 .ct-tool-status { margin: 0; padding: 12px; }
+.ct-sync-snapshot { flex: none; padding: 8px 16px; }
+.ct-sync-snapshot summary { cursor: pointer; }
+.ct-sync-snapshot p { margin: 8px 0; }
+.ct-sync-snapshot button { margin: 0 8px 4px 0; }

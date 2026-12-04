@@ -10,6 +10,7 @@ const loadOptionsOperations = () => import("./OptionsOperations");
 const loadOptionsSimulator = () => import("./optionsSimulator/OptionsSimulator");
 const loadCapitalizables = () => import("./capitalizables/Capitalizables");
 const loadRatioOperations = () => import("./ratios/RatioOperations");
+const loadPreferenceSync = () => import("./SyncSnapshotControls").then(module => ({ default: module.PreferenceSyncControls }));
 
 const loadError = <p className="ct-tool-status" role="alert">No se pudo cargar esta herramienta. Recargá la página para volver a intentarlo.</p>;
 
@@ -111,6 +112,7 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
     </div>
     <div id={`${id}-presets`} className="ct-tools-content" hidden={tab !== "presets"}>
       {presetSettings}
+      <DeferredTool active={active && tab === "presets"} load={loadPreferenceSync} toolProps={{}} />
       <InstrumentPresetsOptions embedded={embedded} active={active && tab === "presets"} presetRequest={presetRequest} />
     </div>
   </div>;

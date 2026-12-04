@@ -36,11 +36,35 @@ function installMarketFixture(regression) {
   const listeners = new Set();
   const storageKey = regression ? 'ct-demo-regression' : 'ct-demo-ggal';
   const readStorage = () => JSON.parse(localStorage.getItem(storageKey) || '{}');
+  const remoteKey = storageKey + '-sync';
+  const readRemote = () => JSON.parse(localStorage.getItem(remoteKey) || '{}');
+  const select = (data, keys) => keys === null ? data :
+    Object.fromEntries([keys].flat().filter(key => Object.hasOwn(data, key)).map(key => [key, data[key]]));
   window.chrome = { runtime: { getURL: path => '/' + path }, storage: {
     local: {
-      get: async key => { const data = readStorage(); return typeof key === 'string' ? { [key]: data[key] } : data; },
+      get: async key => select(readStorage(), key),
+      getKeys: async () => Object.keys(readStorage()),
       set: async value => { localStorage.setItem(storageKey, JSON.stringify({ ...readStorage(), ...value })); listeners.forEach(listener => listener(Object.fromEntries(Object.entries(value).map(([key, newValue]) => [key, { newValue }])), 'local')); },
-    }, onChanged: { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) },
+      remove: async keys => {
+        const data = readStorage(), changes = {};
+        for (const key of [keys].flat()) { changes[key] = { oldValue: data[key] }; delete data[key]; }
+        localStorage.setItem(storageKey, JSON.stringify(data));
+        listeners.forEach(listener => listener(changes, 'local'));
+      },
+    },
+    sync: {
+      get: async key => select(readRemote(), key),
+      getKeys: async () => Object.keys(readRemote()),
+      getBytesInUse: async keys => Object.entries(select(readRemote(), keys)).reduce((total, [key, value]) =>
+        total + new TextEncoder().encode(key + JSON.stringify(value)).length, 0),
+      set: async value => { localStorage.setItem(remoteKey, JSON.stringify({ ...readRemote(), ...value })); },
+      remove: async keys => {
+        const data = readRemote();
+        for (const key of [keys].flat()) delete data[key];
+        localStorage.setItem(remoteKey, JSON.stringify(data));
+      },
+    },
+    onChanged: { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) },
   } };
   const expiry = new Date(); expiry.setDate(expiry.getDate() + 30);
   const maturityDateStr = `${expiry.getFullYear()}${String(expiry.getMonth() + 1).padStart(2, '0')}${String(expiry.getDate()).padStart(2, '0')}`;

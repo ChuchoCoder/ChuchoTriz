@@ -6,6 +6,7 @@ import { RatioChartLink } from "./RatioChart";
 import { RatioHistory } from "./RatioHistory";
 import { IntradayChartButton, IntradayDialog } from "./IntradayChart";
 import ToolbarIcon from "../ToolbarIcon";
+import { SyncSnapshotControls } from "../SyncSnapshotControls";
 import { GridActionIcon, GridColumnPicker, GridRowHandle, GridSortHeader, monitorColumns, operationColumns, useGridColumns, nextGridSort, reorderGridRows, sortGridRows, type GridSort, type GridValue } from "./RatioGrid";
 import { calculateRatio, currencyLabel, currentPriceFactor, defaultRatioFormat, missingPriceFactor, numberLabel, pairKey, pairLabel, ratioLabel, ratioTimeLabel, ratioUpdatedAt, referenceCFormula, referenceCQuote, tradeLabel } from "./model";
 import { formatOptionInput } from "../optionsSimulator/format";
@@ -372,6 +373,35 @@ export default function RatioOperations({ active }: { active: boolean }) {
     } catch (error) {
       if (generation === defaultsGeneration.current) setIssue(error instanceof Error ? error.message : "No se pudieron cargar los pares predeterminados.");
     } finally { if (generation === defaultsGeneration.current) setLoadingDefaults(false); }
+  }
+
+  async function syncMonitor(direction: "save" | "restore") {
+    const source = current.current.session, market = marketRef.current, context = market.context;
+    if (!current.current.active || pending.current || !source || source.error || source.scope !== context?.storageScope) {
+      throw Error("Esperá a que se cargue el Monitor de la cuenta activa.");
+    }
+    pending.current = true; setBusy(true);
+    try {
+      const [{ monitorSyncSeeds }, { backupMonitor, readMonitor, replaceMonitor }] =
+        await Promise.all([import("../chromeSyncSnapshot"), import("./monitorSync")]);
+      const seeds = await monitorSyncSeeds(direction === "save");
+      const scopes = await market.monitorSyncScopes(context, seeds);
+      const key = tradingStorageKey(source.scope);
+      if (direction === "save") {
+        const book = await readTradingBook(key);
+        await market.verify(context);
+        await backupMonitor(scopes, book.watch);
+      } else {
+        const watch = await readMonitor(scopes);
+        const saved = await saveTradingBook(key, source.book, replaceMonitor(source.book, watch), () => market.verify(context));
+        if (current.current.session?.scope === source.scope && marketRef.current.context?.storageScope === source.scope) {
+          setSession({ scope: source.scope, book: saved });
+          setMonitorSort(undefined);
+        }
+      }
+    } finally {
+      pending.current = false; setBusy(false);
+    }
   }
   function clearGridDrag() { gridDragRef.current = undefined; setGridDrag(undefined); setDropTarget(undefined); }
   function changeGridSort(kind: GridKind, column?: string) {
@@ -811,6 +841,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
     {notice && <div className="ro-notice" role="status">{notice}{deleted?.scope === scope && <button ref={undoRemovalButton} type="button" disabled={!available} onClick={() => void undo()}>Deshacer eliminación</button>}</div>}
     {view === "monitor" && <div className="ro-monitor">
       <div className="ro-grid-tools"><GridColumnPicker label="Monitor" columns={monitorColumns} preferences={monitorPreferences} /><small>Arrastrá ⠿ para mover · con foco, usá ↑/↓</small><button type="button" className="ro-manual-order" disabled={!monitorSort} onClick={() => changeGridSort("watch")}>Orden manual</button></div>
+      <SyncSnapshotControls key={scope} label="Copia de pares del Monitor en Chrome" disabled={!ready || loadingDefaults}
+        save={() => syncMonitor("save")} restore={() => syncMonitor("restore")} />
       <div className="ro-alert-controls" role="group" aria-label="Alertas dinámicas">
         <label><input type="checkbox" role="switch" checked={alertPreferences.enabled} disabled={alertPreferences.disabled}
           onChange={event => void alertPreferences.change("enabled", event.target.checked)} />Detectar saltos intradiarios</label>
