@@ -343,6 +343,24 @@ test('reads closed daily bars by exact catalog ID without a dashboard, follows n
   })));
 });
 
+test('reads the dated spot reference without treating the live price as a close', async () => {
+  const day = 86400000, to = Date.UTC(2026, 11, 3);
+  const f = fixture('4.24.4', class extends Date { static now() { return to + day + 9 * 3600000; } });
+  const id = 'rx_DDF_DLR_SPOT';
+  const spot = { id, marketId: 'rx', currency: 'ARS', refData: { factor: 1 },
+    md: { refp: 1618, refdStr: '2026-12-03', lst: 1619, lstdStr: '2026-12-04T12:00:00Z' } };
+  f.securities.push(spot);
+  f.ms.seriesStore = { getDailySeries() { assert.fail('No daily request for the spot quote'); } };
+  const context = (await f.request('ratioHistoryContext')).result;
+  assert.deepEqual(Object.keys(context), ['contextId']);
+  const request = { ...context, ids: [id], from: to, to };
+  assert.deepEqual((await f.request('ratioDailyHistory', request)).result[id].points, [{ day: to, value: 1618 }]);
+  spot.md.refdStr = '2026-12-04';
+  assert.deepEqual((await f.request('ratioDailyHistory', request)).result[id].points, []);
+  delete spot.md.refdStr;
+  assert.deepEqual((await f.request('ratioDailyHistory', request)).result[id].points, []);
+});
+
 test('rejects a daily result across account changes and reloads after reconnecting', async () => {
   const day = 86400000, to = Date.UTC(2026, 10, 26), from = to - 7 * day;
   const f = fixture('4.24.4', class extends Date { static now() { return to + 2 * day; } });

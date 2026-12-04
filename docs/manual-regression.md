@@ -287,7 +287,7 @@ El grupo `intraday-quotes` cuenta las lecturas de cotización de cuatro gráfico
 | TH-32 | `theme-controls` | Contraste de los iconos de navegación de Ratios en reposo y seleccionados, activación por teclado y ajuste con las etiquetas a 420 px. |
 | TH-33 | `theme-widgets` | Texto exacto y capitalización de los dos rótulos del menú Nuevo widget. |
 | Cadena de opciones | `options-grid` | Densidad, geometría y scroll mientras cargan las cotizaciones. |
-| Ratios | `ratio-operations`, `ratios-widget`, `ratio-history`, `ratio-chart`, `ratio-futures`, `intraday` | Recorridos dedicados en ambos temas. El histórico cubre el acceso desde el Monitor, su ausencia en el widget, posición, selección, rangos, estilos, bandas móviles y recuperación sin datos. |
+| Ratios | `ratio-operations`, `ratios-widget`, `ratio-history`, `ratio-chart`, `ratio-futures`, `intraday` | Recorridos dedicados en ambos temas. El histórico cubre el Monitor y el botón **1D** del widget, la fuente A 3500, los huecos, la selección, los rangos, las bandas y la recuperación sin datos. |
 
 Quedan como comprobaciones humanas de integración, no como pasos repetidos sobre
 la fixture:

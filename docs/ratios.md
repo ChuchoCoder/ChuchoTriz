@@ -419,7 +419,7 @@ Tests específicos: `src/ratios/trading*.test.ts` y
 fixture loopback de `tools/preview-free.mjs`, con catálogo/precios sintéticos;
 se ejecuta con Playwright MCP compartido. Ver `docs/manual-regression.md`.
 
-### Histórico diario del Monitor
+### Histórico diario de Ratios
 
 En **Ratio / brecha**, `↑1σ` o `↓1σ` en verde indican que el valor de hoy
 superó un desvío respecto de la media de los últimos 20 cierres coincidentes.
@@ -436,6 +436,8 @@ lectura tiene al menos cinco minutos. Hace un reintento si falla o llega vacía.
 
 En **Ratios → Monitor**, hacé clic en la fila del par o pulsá **Histórico** con el teclado.
 El gráfico aparece a la derecha de la tabla o debajo si el Monitor es angosto.
+En el widget **Panel de ratios - ChuchoTriz**, pulsá **1D** en la fila para
+abrir el mismo gráfico.
 **Rango** abre en **3 meses**. Los botones permiten elegir **1, 6 o 12 meses**
 o abrir **Fechas** para aplicar un intervalo de hasta 12 meses. El rango
 y el tipo de bandas activos quedan resaltados al pasar a otra fila.
@@ -457,6 +459,20 @@ y el tipo de bandas activos quedan resaltados al pasar a otra fila.
   El eje horizontal espacia por igual los cierres coincidentes. Los fines de
   semana, los feriados y las fechas sin cierres coincidentes quedan fuera de la
   línea. La disponibilidad de las series depende del broker.
+
+Con **DLR/SPOT** como C, la brecha diaria usa
+`((cierre A / cierre B) / referencia de la rueda − 1) × 100`, según el sentido
+del par. La referencia es la serie mayorista **A 3500 · BCRA** empaquetada con
+Free. Si falta el oficial para la última rueda con cierres, puede usarse la
+referencia fechada **DLR/SPOT · Matriz (provisorio)** de esa misma rueda.
+El detalle de cada punto informa la fuente. Los días sin una pata o sin una
+referencia válida quedan como huecos y no entran en las bandas. Hoy usa las
+cotizaciones de Matriz y se muestra como **En curso**.
+
+**Actualizar A 3500** permite abrir el JSON del BCRA del período elegido en una
+pestaña y pegarlo en el gráfico. La importación se guarda localmente y sirve
+para el Monitor y el widget. La serie empaquetada cubre del 2 de enero de 2024
+al 2 de diciembre de 2026. [Serie oficial del BCRA](https://www.bcra.gob.ar/tipo-cambio-referencia-comunicacion-a-3500-tcnpm/).
 
 ## Widget del dashboard
 
