@@ -463,10 +463,12 @@ y el tipo de bandas activos quedan resaltados al pasar a otra fila.
 Con **DLR/SPOT** como C, la brecha diaria usa
 `((cierre A / cierre B) / referencia de la rueda − 1) × 100`, según el sentido
 del par. La referencia es la serie mayorista **A 3500 · BCRA** empaquetada con
-Free. Si falta el oficial para la última rueda con cierres, puede usarse la
+Free. Si falta el oficial para la última rueda con cierres válidos de A y B, puede usarse la
 referencia fechada **DLR/SPOT · Matriz (provisorio)** de esa misma rueda.
-El detalle de cada punto informa la fuente. Los días sin una pata o sin una
-referencia válida quedan como huecos y no entran en las bandas. Hoy usa las
+El detalle de cada punto informa la fuente. Entre los cierres observados,
+una fecha con A 3500 queda como hueco si faltan los dos precios. Los días
+sin alguno de los precios positivos o sin una referencia válida tampoco
+entran en las bandas. Hoy usa las
 cotizaciones de Matriz y se muestra como **En curso**.
 
 **Actualizar A 3500** permite abrir el JSON del BCRA del período elegido en una
