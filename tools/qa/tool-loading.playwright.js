@@ -98,6 +98,14 @@ async page => {
     assert(await quantity.inputValue() === '234567' && count(presetEditor) === 1,
       'Switching tools preserves the unsaved quantity and reuses the editor');
     assert(JSON.stringify(await savedPresets()) === original, 'The draft remains unsaved after switching tools');
+    await panel.getByRole('button', { name: 'RAW', exact: true }).click();
+    const rawFitsPanel = await panel.getByRole('textbox', { name: 'Presets RAW' }).evaluate(textarea => {
+      const style = getComputedStyle(textarea);
+      const editor = textarea.closest('.raw-presets-editor');
+      return editor && getComputedStyle(editor).maxWidth === 'none' && style.minHeight === '100px' && style.resize === 'none';
+    });
+    assert(rawFitsPanel, 'The deferred styles preserve the embedded RAW width and height');
+    await panel.getByRole('button', { name: 'Visual', exact: true }).click();
     await tab('Simulador de opciones').click();
     await panel.locator('.ct-sim').waitFor();
     await page.evaluate(() => { window.originalSimulatorPane = document.querySelector('.ct-sim'); });
