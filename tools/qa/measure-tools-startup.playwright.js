@@ -5,8 +5,6 @@ async (sharedPage, { before, after, only }) => {
     if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.pathname !== '/fixture' || url.searchParams.get('scenario') !== 'regression') throw Error('Use loopback regression fixtures only');
   }
 
-  const page = await sharedPage.context().newPage();
-  const cdp = await page.context().newCDPSession(page);
   const result = { cpuRate: 4, before: [], after: [], firstUse: { before: {}, after: {} } };
   const startup = {
     ticket: '#MiniOrderForm button.ButtonPreset:enabled',
@@ -20,6 +18,8 @@ async (sharedPage, { before, after, only }) => {
     ratios: { label: 'Ratios', ready: '.ro-defaults:enabled' },
   };
   if (only && !Object.hasOwn(tools, only)) throw Error('Unknown startup tool: ' + only);
+  const page = await sharedPage.context().newPage();
+  let cdp;
   const startupOrder = ['before', 'after', 'after', 'before', 'before', 'after', 'after', 'before', 'before', 'after', 'after', 'before'];
   const firstUseOrder = only ? startupOrder.slice().reverse() : ['after', 'before', 'before', 'after', 'after', 'before'];
   const panel = page.getByRole('region', { name: 'Configuración de ChuchoTriz' });
@@ -46,6 +46,7 @@ async (sharedPage, { before, after, only }) => {
   };
 
   try {
+    cdp = await page.context().newCDPSession(page);
     await cdp.send('Network.enable');
     await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
     await cdp.send('Network.setBlockedURLs', { urls: ['https://*', 'ws://*', 'wss://*'] });
@@ -122,7 +123,7 @@ async (sharedPage, { before, after, only }) => {
       }
     }
   } finally {
-    await cdp.detach().catch(() => {});
+    await cdp?.detach().catch(() => {});
     await page.close();
   }
   return result;
