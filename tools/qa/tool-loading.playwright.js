@@ -62,8 +62,9 @@ async page => {
     assert(count(presetEditor) === 1, 'The first visit requests one preset editor module');
     const savedPresets = () => page.evaluate(async () => (await chrome.storage.local.get('InstrumentPresets')).InstrumentPresets);
     const original = JSON.stringify(await savedPresets());
-    await panel.getByRole('button', { name: 'Editar cantidad del preset 1 de AL30', exact: true }).click();
-    const quantity = panel.getByRole('spinbutton', { name: 'Cantidad del preset 1 de AL30', exact: true });
+    await panel.getByText('AL30 usa la configuración de AL.', { exact: true }).waitFor();
+    await panel.getByRole('button', { name: 'Editar cantidad del preset 1 de AL', exact: true }).click();
+    const quantity = panel.getByRole('spinbutton', { name: 'Cantidad del preset 1 de AL', exact: true });
     await quantity.fill('234567');
 
     const initialSheets = await page.evaluate(() => document.adoptedStyleSheets.length);
