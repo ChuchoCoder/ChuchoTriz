@@ -368,6 +368,60 @@ it("uses each preset's mode even when the old global preference is stored", asyn
   expect(ticket.amount.value).toBe("1000");
 });
 
+it("keeps quick quantities off on startup and form replacement, and resumes the latest settings on enable", async () => {
+  const { emit } = autocompleteStorage({ QuickQuantitiesEnabled: false,
+    InstrumentPresets: { AL30: [{ cantidad: 100, mostrar: 0 }] }, "AutocompleteInstrument:AL30": true });
+  const current = createForm();
+  document.body.append(current.form);
+  await boot();
+  await act(async () => { current.price.focus(); });
+  expect(current.amount.value).toBe("");
+  expect(current.form.querySelector("#root-chuchotriz")).toBeNull();
+
+  const replacement = createForm("25");
+  await act(async () => {
+    current.form.replaceWith(replacement.form);
+    emit({ InstrumentPresets: { AL30: [{ cantidad: 200, mostrar: 0 }] } });
+  });
+  expect(replacement.form.querySelector("#root-chuchotriz")).toBeNull();
+  await act(async () => { emit({ QuickQuantitiesEnabled: true }); });
+  presetButton(replacement.form, "200");
+  expect(autocompleteCheckbox(replacement.form, "AL30").checked).toBe(true);
+  expect(replacement.amount.value).toBe("25");
+  await act(async () => { replacement.amount.value = ""; replacement.price.focus(); });
+  expect(replacement.amount.value).toBe("200");
+});
+
+it.each([true, false])("respects enabled=%s when the ticket gets focus before settings finish loading", async enabled => {
+  let finishRead!: (values: Record<string, unknown>) => void;
+  const read = new Promise<Record<string, unknown>>(resolve => { finishRead = resolve; });
+  vi.mocked(chrome.storage.local.get).mockImplementation(async key => key === null ? read : {});
+  const ticket = createForm();
+  document.body.append(ticket.form);
+  await boot();
+  await act(async () => { ticket.price.focus(); });
+  expect(ticket.form.querySelector("#root-chuchotriz")).toBeNull();
+  expect(ticket.amount.value).toBe("");
+  await act(async () => { finishRead({ QuickQuantitiesEnabled: enabled,
+    InstrumentPresets: { AL30: [{ cantidad: 100, mostrar: 0 }] }, "AutocompleteInstrument:AL30": true }); });
+  expect(ticket.amount.value).toBe(enabled ? "100" : "");
+});
+
+it("cancels a pending partial quantity when quick quantities are disabled", async () => {
+  const { emit } = autocompleteStorage({ InstrumentPresets: { AL30: [{ cantidad: 300, mostrar: 30 }] } });
+  const ticket = createForm();
+  document.body.append(ticket.form);
+  await boot();
+  await act(async () => { presetButton(ticket.form, "300/30").click(); });
+  expect(ticket.amount.value).toBe("300");
+  await act(async () => { emit({ QuickQuantitiesEnabled: false }); });
+  expect(ticket.form.querySelector("#root-chuchotriz")).toBeNull();
+  let partial!: HTMLInputElement;
+  await act(async () => { partial = ticket.showPartial(); });
+  expect(ticket.amount.value).toBe("300");
+  expect(partial.value).toBe("");
+});
+
 it("saves the checkbox per ticker, applies on future focus and keeps the choice across remounts", async () => {
   const storage = autocompleteStorage({ InstrumentPresets: {
     AL30: [{ cantidad: 100, mostrar: 0 }], GD30: [{ cantidad: 400, mostrar: 0 }],

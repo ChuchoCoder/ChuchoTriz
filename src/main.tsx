@@ -79,13 +79,24 @@ function openPresets(ticker: string, returnFocus: PresetSettingsRequest["returnF
 // Read once. Publish presets after the draft adapter has had a chance to register.
 let storedSettings = Promise.all([instrumentPresetsRepository.readSettings(), draftReady]).then(([settings]) => settings);
 let snapshot: StoredSettings | undefined;
+let ticketObservation: ReturnType<typeof observeMiniOrderForm> | undefined;
 const settingsListeners = new Set<() => void>();
 const publishSettings = (settings: StoredSettings) => {
   const session = active?.session;
   const previous = snapshot;
   snapshot = settings;
   const ticker = session?.ticker();
-  if (previous && previous.book !== settings.book) {
+  if (previous?.quickQuantitiesEnabled !== settings.quickQuantitiesEnabled) {
+    if (settings.quickQuantitiesEnabled) {
+      if (ticketObservation) ticketObservation.reconcile();
+      else ticketObservation = observeMiniOrderForm(renderTicket);
+    } else {
+      ticketObservation?.dispose();
+      ticketObservation = undefined;
+      renderTicket(null, null);
+      lastUsedPresets.clear();
+    }
+  } else if (previous && previous.book !== settings.book) {
     void session?.reloadPresets(settings.book);
   } else if (previous && ticker && autocompleteFor(previous, ticker) !== autocompleteFor(settings, ticker)) {
     session?.invalidateAutocomplete();
@@ -106,8 +117,14 @@ const autocomplete: InstrumentAutocompleteSettings = {
 };
 
 const presetSettings = {
-  presetsFor: async (ticker: string) => presetsFor((await storedSettings).book, ticker),
-  autocompletar: async (ticker: string) => autocompleteFor(await storedSettings, ticker),
+  presetsFor: async (ticker: string) => {
+    const settings = await storedSettings;
+    return settings.quickQuantitiesEnabled ? presetsFor(settings.book, ticker) : [];
+  },
+  autocompletar: async (ticker: string) => {
+    const settings = await storedSettings;
+    return settings.quickQuantitiesEnabled && autocompleteFor(settings, ticker);
+  },
 };
 const lastUsedPresets = new Map<string, IInstrumentPreset>();
 let active: {
@@ -117,7 +134,7 @@ let active: {
 } | undefined;
 let panel: { buttons: HTMLElement; container: HTMLElement; root: Root } | undefined;
 
-observeMiniOrderForm((form, buttons) => {
+function renderTicket(form: HTMLElement | null, buttons: HTMLElement | null) {
   if (active && active.form !== form) {
     active.session.dispose();
     active.adapter.dispose();
@@ -137,7 +154,7 @@ observeMiniOrderForm((form, buttons) => {
     active = { form, adapter, session };
   }
   void active.session.refresh();
-  if (!buttons || panel) return;
+  if (!snapshot?.quickQuantitiesEnabled || !buttons || panel) return;
 
   const container = document.createElement("div");
   container.id = "root-chuchotriz";
@@ -149,4 +166,7 @@ observeMiniOrderForm((form, buttons) => {
   root.render(
     <React.StrictMode><App session={active.session} autocomplete={autocomplete} openPresets={openPresets} /></React.StrictMode>
   );
-});
+}
+
+// Capture native focus during startup while preset actions wait for saved settings.
+ticketObservation = observeMiniOrderForm(renderTicket);

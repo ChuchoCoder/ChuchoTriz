@@ -36,6 +36,11 @@
 .options-window h2 { color: var(--options-text); font-size: 16px; font-weight: 600; margin: 0; }
 .options-window p { color: var(--options-muted); margin: 0; font-size: 13px; line-height: 1.5; }
 .options-window .options-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.options-window .quick-quantities-preference { display: grid; gap: 4px; margin-bottom: 14px; flex-shrink: 0; }
+.options-window .quick-quantities-preference label { display: inline-flex; justify-self: start; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.options-window .quick-quantities-preference input { flex: none; margin: 0; accent-color: var(--options-accent); }
+.options-window .quick-quantities-preference p { font-size: 12px; }
+.options-window p.options-error { color: var(--options-error); }
 .options-window .preset-editor-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-bottom: 16px; flex-shrink: 0; }
 .options-window .preset-editor-toolbar > span { color: var(--options-muted); font-size: 12px; }
 .options-window .preset-editor-modes { display: flex; gap: 4px; }
@@ -110,7 +115,6 @@
 .options-window button.primary-button:hover:not(:disabled) { background: var(--options-accent-hover); border-color: var(--options-accent-hover); }
 .options-window .options-feedback { background: var(--options-panel); padding: 0 24px 13px; min-height: 32px; }
 .options-window .options-feedback p { font-size: 12px; overflow-wrap: anywhere; }
-.options-window .options-feedback .options-error { color: var(--options-error); }
 .options-window .empty-instruments h2 { margin-bottom: 10px; }
 @media (max-width: 560px) {
 .options-window .options-brand { padding: 13px 16px; }
