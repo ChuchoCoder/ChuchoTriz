@@ -42,6 +42,7 @@ export function currentDailyPoint(pair: RatioPair, today: number, quotes: Record
   const a = quotes[pair.a.id], b = quotes[pair.b.id], c = referenceCQuote(quotes, pair);
   const inputs = pair.c ? [a, b, c] : [a, b];
   if (!inputs.every(quote => quote?.tradedAt !== undefined && marketDay(quote.tradedAt) === today)) return;
+  if (pair.c?.id === spotId && (referencePrice(a?.last, 1) === undefined || referencePrice(b?.last, 1) === undefined)) return;
   const value = displayValue(calculateRatio(reverse ? b : a, reverse ? a : b, c).ratio, pair.format);
   if (value !== undefined) return { day: today, value, priceA: a?.last, priceB: b?.last, priceC: pair.c && quotes[pair.c.id]?.last,
     ...(pair.c?.id === spotId ? { source: "live" } : {}) };
@@ -58,12 +59,21 @@ export function dailyRatioPoints(pair: HistoryPair, history: DailyHistory, impor
   const closes = (id: string) => new Map((history[id]?.points ?? []).map(point => [point.day, point.value]));
   const a = closes(pair.a), b = closes(pair.b), c = pair.c ? closes(pair.c) : undefined;
   const spot = pair.c === spotId;
-  const days = [...new Set([...a.keys(), ...b.keys(), ...(spot ? [] : c?.keys() ?? [])])].sort((left, right) => left - right);
-  const latest = days.at(-1);
+  const observed = new Set([...a.keys(), ...b.keys(), ...(spot ? [] : c?.keys() ?? [])]);
+  if (spot && observed.size > 1) {
+    const first = Math.min(...observed), last = Math.max(...observed);
+    for (let day = first + dayMilliseconds; day < last; day += dayMilliseconds) {
+      if (!observed.has(day) && officialDollarAt(day, imported) !== undefined) observed.add(day);
+    }
+  }
+  const days = [...observed].sort((left, right) => left - right);
+  const hasSpotPrices = (day: number) => referencePrice(a.get(day), 1) !== undefined && referencePrice(b.get(day), 1) !== undefined;
+  const latestPaired = spot ? days.findLast(hasSpotPrices) : undefined;
   return days.map(day => {
+    if (spot && !hasSpotPrices(day)) return { day, value: undefined };
     const priceA = a.get(day), priceB = b.get(day);
     const official = spot ? officialDollarAt(day, imported) : undefined;
-    const provisional = day === latest ? (spotQuote?.day === day ? spotQuote.value : c?.get(day)) : undefined;
+    const provisional = day === latestPaired ? (spotQuote?.day === day ? spotQuote.value : c?.get(day)) : undefined;
     const priceC = spot ? official ?? provisional : c?.get(day);
     const ratio = calculateRatio({ last: pair.reverse ? priceB : priceA }, { last: pair.reverse ? priceA : priceB },
       c ? { last: spot ? priceC : referencePrice(priceC, pair.priceFactor) } : undefined).ratio;

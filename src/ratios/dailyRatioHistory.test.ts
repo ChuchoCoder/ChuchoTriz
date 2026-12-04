@@ -65,6 +65,19 @@ describe("histórico diario de Ratios", () => {
       payload(5, [{ ...row, valor: 0 }])]) expect(() => parseOfficialDollar(invalid)).toThrow(/A 3500/);
   });
 
+  it("conserva el hueco si faltan ambos cierres y usa spot en la última rueda con A y B", () => {
+    const first = Date.UTC(2027, 1, 1), gap = first + dayMilliseconds, paired = gap + dayMilliseconds;
+    const invalid = paired + dayMilliseconds, last = invalid + dayMilliseconds;
+    const points = dailyRatioPoints({ a: "a", b: "b", c: spotId, format: "percent" }, {
+      a: { points: [{ day: first, value: 1500 }, { day: paired, value: 1500 }, { day: invalid, value: 0 }, { day: last, value: 1500 }] },
+      b: { points: [{ day: first, value: 1 }, { day: paired, value: 1 }, { day: invalid, value: 1 }] },
+    }, { "2027-02-01": 1000, "2027-02-02": 1000, "2027-02-04": 1000 }, { day: paired, value: 1000 });
+    expect(points.map(p => [p.day, p.source, p.value])).toEqual([
+      [first, "bcra", 50], [gap, undefined, undefined], [paired, "spot", 50], [invalid, undefined, undefined], [last, undefined, undefined],
+    ]);
+    expect(plotGeometry(historicalBands(points, { from: first, to: last }, "static"), 320, 128, true).actual.match(/M/g)).toHaveLength(2);
+  });
+
   it("calcula la media y el desvío poblacional sólo con cierres del rango visible", () => {
     const points = [row(1, 100), row(2, 1), row(3, 3), { day: date(4) }, row(6, 5), row(7, 200)];
     const result = historicalBands(points, range, "static");
