@@ -180,12 +180,16 @@
     const spotId = "rx_DDF_DLR_SPOT";
     const spot = c.ss.securities.find(security => security?.id === spotId && descriptor(security)?.settlement === "Referencia");
     const spotPoints = new Map();
-    let spotReady;
+    let spotReady, quoteTimer, spotTimer;
     if (spot && contracts.length && c.connected && !subscribed.has(spotId) && typeof c.ms.dmaWebSocket?.addSubscription === "function") {
-      c.ms.dmaWebSocket.addSubscription("md", ["md." + spotId]);
-      subscribed.add(spotId);
-      // Let Matriz receive the first quote while the daily closes are being read.
-      if (!positive(spot.md?.refp)) spotReady = new Promise(resolve => setTimeout(() => resolve(), 500));
+      try {
+        c.ms.dmaWebSocket.addSubscription("md", ["md." + spotId]);
+        subscribed.add(spotId);
+        // The optional spot snapshot can arrive after the contract history.
+        if (!positive(spot.md?.refp) || dailyDate(spot.md?.refdStr || spot.md?.refd) !== to) {
+          spotReady = new Promise(resolve => { quoteTimer = setTimeout(() => resolve(), 1500); });
+        }
+      } catch { /* The contract history and other reference sources remain available. */ }
     }
     let next = 0, timer;
     const read = async () => {
@@ -198,10 +202,12 @@
     };
     try {
       const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(), 17500); });
-      const spotHistory = spot && contracts.length
-        ? readDailySeries(market, spotId, from, to, refresh === true, op).then(({ points }) => {
-          for (const { day, value } of points) if (positive(value)) spotPoints.set(day, value);
-        }) : undefined;
+      const spotHistory = spot && contracts.length ? Promise.race([
+        readDailySeries(market, spotId, from, to, refresh === true, op).then(({ points }) => {
+          if (active(op)) for (const { day, value } of points) if (positive(value)) spotPoints.set(day, value);
+        }),
+        new Promise(resolve => { spotTimer = setTimeout(() => resolve(), 1800); }),
+      ]) : undefined;
       await Promise.race([Promise.all([spotReady, spotHistory, ...Array.from({ length: Math.min(4, contracts.length) }, read)]), deadline]);
       current(op);
       check(!document.hidden && dailyMarket(context()).scope === market.scope, "Cambió el contexto de futuros.");
@@ -211,6 +217,8 @@
       return { contracts: rows, spot: [...spotPoints].map(([day, value]) => ({ day, value })) };
     } finally {
       clearTimeout(timer);
+      clearTimeout(quoteTimer);
+      clearTimeout(spotTimer);
       op.finished = true;
     }
   }

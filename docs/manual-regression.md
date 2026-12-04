@@ -64,10 +64,12 @@ y lo rotula como provisorio. La TNA es
 `(cierre / referencia - 1) × 365 / días corridos al vencimiento`.
 La comparación toma una rueda o promedia las TNA de las ruedas disponibles
 en el período. Cada observación usa la referencia y los días de esa rueda.
+La comparación muestra los contratos todavía vigentes en la rueda base.
 La vista consulta hasta 90 días al abrirse, sin sondeo recurrente. Si falta
 una referencia, **Cargar referencia** permite ingresar fecha y valor en
 ARS/USD separados por tabulación o punto y coma. La carga se guarda en la
-extensión y tiene prioridad para esa fecha. La serie A 3500 incluida abarca
+extensión y tiene prioridad para esa fecha. **Quitar referencia manual** recupera
+la fuente seleccionada para esa rueda. La serie A 3500 incluida abarca
 del 04/05/2026 al 02/12/2026. **Importar A 3500 del BCRA** admite el JSON
 de la serie para ampliar su cobertura y sustituye la referencia provisoria
 cuando llega el dato de esa fecha. La leyenda muestra las fuentes de las

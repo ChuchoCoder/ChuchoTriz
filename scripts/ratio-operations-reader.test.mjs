@@ -102,14 +102,15 @@ function fixture(version = '4.24.4', clock = Date) {
   for (const name of ['orderStore', 'positionStore', 'balanceStore', 'executionStore']) Object.defineProperty(ms, name, { get() { throw Error('Forbidden capability'); } });
   const window = { mainStore: ms, addEventListener: (_, fn) => { receive = fn; }, postMessage: data => replies.push(structuredClone(data)) };
   const document = { currentScript: { dataset: { channel: 'test' } }, body: { innerText: `Versión: ${version}` } };
-  const timers = new Set();
+  const timers = new Map();
   runInNewContext(source, { window, document, location: { origin: 'https://matriz.cocos.xoms.com.ar' }, crypto: webcrypto, TextEncoder, Date: clock,
-    setTimeout: fn => { timers.add(fn); return fn; }, clearTimeout: fn => timers.delete(fn) });
+    setTimeout: (fn, ms) => { timers.set(fn, ms); return fn; }, clearTimeout: fn => timers.delete(fn) });
   const message = data => receive({ source: window, data: { channel: 'test', ...data } });
   const request = async (method, params = {}) => { const key = 'r' + (++id); await message({ id: key, kind: 'request', method, params }); return replies.find(r => r.id === key); };
   const context = async () => (await request('ratioContext', { storageSalt: 'a'.repeat(64) })).result;
   const quotes = async ids => request('ratioQuotes', { contextId: (await context()).contextId, ids });
-  return { ms, document, securities, subscriptions, request, context, quotes, message, replies, expire: () => [...timers].forEach(fn => fn()) };
+  return { ms, document, securities, subscriptions, request, context, quotes, message, replies,
+    expire: (delay = Infinity) => [...timers].forEach(([fn, ms]) => { if (ms <= delay) fn(); }) };
 }
 test('reads saved C factors by exact catalog ID without subscribing to prices', async () => {
   const f = fixture(), { contextId } = await f.context();
@@ -181,6 +182,31 @@ test('preserves available futures closes when another contract misses the shared
   const { result } = await pending;
   assert.equal(result.contracts[0].points[0].value, 1642.5);
   assert.match(result.contracts[1].issue, /no completó/);
+});
+
+test('keeps closes after a spot subscription error and accepts a delayed dated spot within its own deadline', async () => {
+  class FixedDate extends Date { static now() { return Date.parse('2026-12-03T20:00:00Z'); } }
+  const f = fixture('4.24.5', FixedDate);
+  const spot = { id: 'rx_DDF_DLR_SPOT', marketId: 'rx', currency: 'ARS', md: {} };
+  f.securities.push(spot, { id: 'rx_DDF_DLR_DIC26', symbolStr: 'DLR/DIC26', marketId: 'rx', currency: 'ARS', cfiCode: 'FXXXSX',
+    refData: { maturityDateStr: '20261230' } });
+  f.ms.seriesStore = { getDailySeries: id => id === spot.id ? new Promise(() => {}) :
+    Promise.resolve({ series: [{ date: '2026-12-02', close: 1640, volume: 5 }] }) };
+  f.ms.dmaWebSocket.addSubscription = () => { throw Error('Spot unavailable'); };
+  const query = () => f.request('dollarFuturesHistory', { from: Date.parse('2026-11-27'), to: Date.parse('2026-12-02') });
+  const first = query();
+  await new Promise(resolve => setImmediate(resolve));
+  f.expire(1800);
+  const { result } = await first;
+  assert.equal(result.contracts[0].points[0].value, 1640);
+  assert.deepEqual(result.spot, []);
+  f.ms.dmaWebSocket.addSubscription = () => {};
+  const second = query();
+  await new Promise(resolve => setImmediate(resolve));
+  f.expire(500);
+  spot.md = { refdStr: '2026-12-02', refp: 1615 };
+  f.expire(1800);
+  assert.deepEqual((await second).result.spot, [{ day: Date.parse('2026-12-02'), value: 1615 }]);
 });
 
 test('projects native CFI, verified monetary units and depth without private reports', async () => {

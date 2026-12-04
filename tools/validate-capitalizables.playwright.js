@@ -639,6 +639,13 @@ async page => {
     check(await page.evaluate(async () => (await chrome.storage.local.get('DollarFutures:A3500:2026-11-26'))['DollarFutures:A3500:2026-11-26']) === 1580 &&
       await futures.getByText('1.580,00 ARS/USD · Referencia manual', {exact:true}).isVisible(),
       'Cargar una referencia recalcula la TNA sin borrar referencias anteriores');
+    await futures.getByRole('button', {name:'Cargar referencia',exact:true}).click();
+    await futures.getByLabel('Referencia manual guardada').selectOption('2026-11-30');
+    await futures.getByRole('button', {name:'Quitar referencia manual',exact:true}).click();
+    await futures.getByText('1.600,00 ARS/USD · DLR/SPOT · Matriz', {exact:true}).waitFor();
+    check(await futures.getByLabel('Referencia manual guardada').inputValue() === '2026-11-26',
+      'Quitar una referencia manual recupera la fuente por defecto y conserva las demás fechas');
+    await futures.getByRole('button', {name:'Cargar referencia',exact:true}).click();
     await page.evaluate(() => { window.curveFixture.futures.onlyWithoutReference = true; });
     await futures.getByRole('button', {name:'Actualizar cierres',exact:true}).click();
     await futures.getByText('Cargá una referencia para calcular la TNA de esta rueda.').waitFor();

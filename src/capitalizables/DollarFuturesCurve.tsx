@@ -33,6 +33,7 @@ export default function DollarFuturesCurve() {
   const [referenceText, setReferenceText] = useState("");
   const [referenceIssue, setReferenceIssue] = useState("");
   const [savingReferences, setSavingReferences] = useState(false);
+  const [removeDate, setRemoveDate] = useState("");
   const saving = useRef(false);
   const hasStorage = supported && !!globalThis.chrome?.storage?.local && !!globalThis.chrome?.storage?.onChanged;
 
@@ -95,8 +96,10 @@ export default function DollarFuturesCurve() {
   const latestPrevious = older.at(-1);
   const previous = older.find(day => isoDay(day) === comparison) ?? latestPrevious;
   const oldestAvailable = historyData ? isoDay(historyData.from) : "";
+  const newestAvailable = latestPrevious === undefined ? "" : isoDay(latestPrevious);
   const defaultStart = latest === undefined ? "" : isoDay(Math.max(historyData!.from, latest - averageDays * dayMilliseconds));
-  const startDay = start && start >= oldestAvailable ? start : defaultStart;
+  const startDay = start && start >= oldestAvailable && start <= newestAvailable
+    ? start : newestAvailable && defaultStart > newestAvailable ? newestAvailable : defaultStart;
   const history = !comparing ? [] : mode === "average" ? older.filter(day => day >= Date.parse(startDay))
     : previous === undefined ? [] : [previous];
   const rows = contracts && latest !== undefined ? contracts
@@ -117,6 +120,8 @@ export default function DollarFuturesCurve() {
   const mixedSources = rows.some(row => row.mixedSources);
   const today = marketDay(Date.now());
   const bcraApi = `https://api.bcra.gob.ar/estadisticas/v4.0/monetarias/5?desde=${oldestAvailable || today}&hasta=${today}`;
+  const manualDates = Object.keys(references.manual).sort().reverse();
+  const selectedManual = manualDates.includes(removeDate) ? removeDate : manualDates[0];
 
   function toggleReferences() {
     if (!editingReferences && !importingOfficial && !referenceText && latestClose !== undefined &&
@@ -140,6 +145,21 @@ export default function DollarFuturesCurve() {
       setEditingReferences(false);
     } catch (error) {
       setReferenceIssue(error instanceof Error ? error.message : "No se pudieron guardar las referencias.");
+    } finally {
+      saving.current = false;
+      setSavingReferences(false);
+    }
+  }
+
+  async function removeManualReference() {
+    if (!hasStorage || saving.current || !selectedManual) return;
+    saving.current = true;
+    setSavingReferences(true);
+    setReferenceIssue("");
+    try {
+      await chrome.storage.local.remove(dollarReferencePrefix + selectedManual);
+    } catch {
+      setReferenceIssue("No se pudo quitar la referencia manual.");
     } finally {
       saving.current = false;
       setSavingReferences(false);
@@ -178,6 +198,16 @@ export default function DollarFuturesCurve() {
       <button type="submit" className="ct-tool-icon-button ct-bond-primary" disabled={!referenceText.trim() || savingReferences}>
         <ToolbarIcon name="check" />Guardar referencias
       </button>
+      {manualDates.length > 0 && <>
+        <label>Referencia manual guardada
+          <select value={selectedManual} onChange={event => setRemoveDate(event.currentTarget.value)} disabled={savingReferences}>
+            {manualDates.map(day => <option key={day} value={day}>{formatDate(day)} · {display(references.manual[day], " ARS/USD")}</option>)}
+          </select>
+        </label>
+        <button type="button" className="ct-tool-icon-button" disabled={savingReferences} onClick={() => void removeManualReference()}>
+          <ToolbarIcon name="clear" />Quitar referencia manual
+        </button>
+      </>}
     </form>}
     {!supported && <p role="status">Abrí Curva y tabla dentro de Matriz para consultar los futuros.</p>}
     {loading && <p role="status">Consultando cierres de futuros en Matriz…</p>}
@@ -207,7 +237,7 @@ export default function DollarFuturesCurve() {
         </div>
         {comparing && mode === "average" && <label>Desde
           <input type="date" disabled={!older.length} min={oldestAvailable}
-            max={latestPrevious === undefined ? undefined : isoDay(latestPrevious)}
+            max={newestAvailable || undefined}
             value={startDay} onChange={event => setStart(event.currentTarget.value)} />
         </label>}
         {comparing && mode === "session" && <label>Rueda histórica
