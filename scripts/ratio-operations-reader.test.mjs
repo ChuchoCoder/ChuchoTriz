@@ -142,7 +142,8 @@ test('reads negotiated DLR closes and joins daily or explicitly dated DLR/SPOT r
   const f = fixture('4.24.5', FixedDate);
   const dollar = { marketId: 'rx', currency: 'ARS', cfiCode: 'FXXXSX', refData: { maturityDateStr: '20261230' } };
   f.securities.push({ ...dollar, id: 'rx_DDF_DLR_DIC26', symbolStr: 'DLR/DIC26' },
-    { ...dollar, id: 'rx_DDF_DLR_SPOT', md: { refp: 1615, refdStr: '2026-12-02', lst: 1618, lstdStr: '2026-12-03T17:00:00Z' } },
+    { ...dollar, id: 'rx_DDF_DLR_SPOT', refData: { factor: .01 },
+      md: { refp: 161500, refdStr: '2026-12-02', lst: 161800, lstdStr: '2026-12-03T17:00:00Z' } },
     { ...dollar, id: 'rx_DDF_YUAN_DIC26' },
     { ...dollar, id: 'rx_DDF_DLR_ENE27', symbolStr: 'DLR/ENE27', refData: { maturityDateStr: 20270129 } },
     { ...dollar, id: 'rx_DDF_DLR_FEB27', symbolStr: 'DLR/FEB27', refData: { maturityDateStr: '20270331' } },
@@ -151,7 +152,7 @@ test('reads negotiated DLR closes and joins daily or explicitly dated DLR/SPOT r
   f.ms.seriesStore = { getDailySeries: async (id, from, to) => {
     calls.push([id, from, to]);
     if (id === 'rx_DDF_DLR_SPOT') return { series: [
-      { date: '2026-11-28', close: -1 }, { date: '2026-12-01', close: 1616, volume: 0 }, { date: '2026-12-03', close: 1618 },
+      { date: '2026-11-28', close: -1 }, { date: '2026-12-01', close: 161600, volume: 0 }, { date: '2026-12-03', close: 161800 },
     ] };
     return { series: [{ date: '2026-12-01', close: 1642.5, volume: 5 }, { date: '2026-12-02', close: 1640, volume: 0 },
       { date: '2026-12-03', close: 1639, volume: 1 }] };

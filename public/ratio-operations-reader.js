@@ -179,6 +179,7 @@
     const rows = contracts.map(({ ticker, maturity }) => ({ ticker, maturity, points: [], issue: "Matriz no completó los cierres del contrato." }));
     const spotId = "rx_DDF_DLR_SPOT";
     const spot = c.ss.securities.find(security => security?.id === spotId && descriptor(security)?.settlement === "Referencia");
+    const spotFactor = descriptor(spot)?.priceFactor ?? 1;
     const spotPoints = new Map();
     let spotReady, quoteTimer, spotTimer;
     if (spot && contracts.length && c.connected && !subscribed.has(spotId) && typeof c.ms.dmaWebSocket?.addSubscription === "function") {
@@ -204,7 +205,11 @@
       const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(), 17500); });
       const spotHistory = spot && contracts.length ? Promise.race([
         readDailySeries(market, spotId, from, to, refresh === true, op).then(({ points }) => {
-          if (active(op)) for (const { day, value } of points) if (positive(value)) spotPoints.set(day, value);
+          if (!active(op)) return;
+          for (const { day, value } of points) {
+            const price = value * spotFactor;
+            if (positive(price)) spotPoints.set(day, price);
+          }
         }),
         new Promise(resolve => { spotTimer = setTimeout(() => resolve(), 1800); }),
       ]) : undefined;
@@ -213,7 +218,8 @@
       check(!document.hidden && dailyMarket(context()).scope === market.scope, "Cambió el contexto de futuros.");
       const quote = spot?.md;
       const day = dailyDate(quote?.refdStr || quote?.refd);
-      if (c.connected && day >= from && day <= to && positive(quote.refp) && !spotPoints.has(day)) spotPoints.set(day, quote.refp);
+      const spotPrice = positive(quote?.refp) ? quote.refp * spotFactor : undefined;
+      if (c.connected && day >= from && day <= to && positive(spotPrice) && !spotPoints.has(day)) spotPoints.set(day, spotPrice);
       return { contracts: rows, spot: [...spotPoints].map(([day, value]) => ({ day, value })) };
     } finally {
       clearTimeout(timer);
