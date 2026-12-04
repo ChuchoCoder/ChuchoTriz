@@ -48,8 +48,66 @@ async page => {
   }
   await page.getByRole('button', { name: 'Panel de ratios - ChuchoTriz', exact: true }).click();
   await widget.getByText('MEP AL30', { exact: true }).click();
-  assert(!await widget.getByRole('button', { name: /histórico diario/i }).count() &&
-    !await widget.locator('.ct-ratio-history').count() && !(await calls()).length, 'The dashboard widget has no daily history interaction');
+  assert(!await page.locator('.ct-ratio-history').count() && !(await calls()).length, 'The dashboard widget stays idle with daily history closed');
+  await page.evaluate(async today => {
+    const step = 86400000, end = Date.parse(today);
+    const date = day => new Date(day).toISOString().slice(0, 10);
+    const rates = Object.fromEntries(Array.from({ length: 280 }, (_, i) => ['Ratios:OfficialDollar:' + date(end - (i + 1) * step), 1500 + i / 20]));
+    await chrome.storage.local.set(rates);
+  }, today);
+  const widgetDaily = widget.getByRole('button', { name: 'Ver histórico diario de MEP AL30 vs DLR/SPOT', exact: true });
+  const historyModule = '**/assets/RatioHistory-*.js';
+  await page.route(historyModule, route => route.abort());
+  await widgetDaily.press('Enter');
+  await widget.getByRole('alert').filter({ hasText: 'No se pudo cargar el histórico.' }).waitFor();
+  assert(await widgetDaily.getAttribute('aria-disabled') === 'true' && await widget.getByText('MEP AL30', { exact: true }).isVisible(),
+    'The daily module failure reports recovery in the widget and preserves its table');
+  await page.unroute(historyModule);
+  await page.reload();
+  await widgetDaily.press('Enter');
+  const widgetDialog = page.getByRole('dialog', { name: 'Histórico diario de MEP AL30 vs DLR/SPOT' });
+  const widgetPlot = widgetDialog.getByRole('img', { name: 'Gráfico diario de MEP AL30 vs DLR/SPOT' });
+  await widgetDialog.getByRole('button', { name: '6 meses', exact: true }).click();
+  await widgetDialog.locator('.ct-ratio-history-summary').waitFor();
+  assert(Number.parseInt(await widgetDialog.locator('.ct-ratio-history-summary').innerText(), 10) > 50 &&
+    (await widgetPlot.locator('.ct-ratio-history-line').getAttribute('d')).split('M').length > 2 &&
+    await widgetPlot.locator('path[data-sigma]').count() === 4,
+  'The widget joins dated A 3500, displays six months of closes and draws gaps and all four bands');
+  const lightWidget = await page.evaluate(() => document.documentElement.dataset.theme === 'dma_day');
+  assert(await widgetDialog.getByRole('button', { name: '6 meses', exact: true }).evaluate(button => getComputedStyle(button).backgroundColor) ===
+    (lightWidget ? 'rgb(217, 238, 230)' : 'rgb(29, 57, 49)'), 'The widget uses the current theme for the active range');
+  const widgetBands = await widgetPlot.locator('path[data-sigma]').evaluateAll(lines => lines.map(line => getComputedStyle(line).stroke));
+  const [one, two] = lightWidget ? ['rgb(36, 99, 70)', 'rgb(120, 91, 7)'] : ['rgb(131, 217, 168)', 'rgb(240, 206, 112)'];
+  assert(JSON.stringify(widgetBands) === JSON.stringify([two, one, one, two]), 'The widget uses the themed band colors');
+  await widgetPlot.press('ArrowLeft');
+  if ((await widgetDialog.locator('.ct-ratio-history-point').innerText()).includes('Sin cierre')) await widgetPlot.press('ArrowLeft');
+  assert((await widgetDialog.locator('.ct-ratio-history-point').innerText()).includes('A 3500 · BCRA'),
+    'The widget exposes A 3500 as the historical source');
+  await page.keyboard.press('Escape');
+  await widgetDialog.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Ver histórico diario de MEP AL30 vs DLR/SPOT');
+  assert(!(await calls()).some(call => call.id === 'rx_DDF_DLR_SPOT'), 'The widget reuses the daily reader and skips the empty Matriz spot series');
+  await widget.getByRole('button', { name: 'Ver histórico diario de CCL AL30 vs DLR/SPOT', exact: true }).click();
+  const cableDialog = page.getByRole('dialog', { name: 'Histórico diario de CCL AL30 vs DLR/SPOT' });
+  const cableGraph = cableDialog.getByRole('img', { name: 'Gráfico diario de CCL AL30 vs DLR/SPOT' });
+  await cableDialog.locator('.ct-ratio-history-summary').waitFor();
+  await cableGraph.press('ArrowLeft');
+  const importedDay = await cableDialog.locator('.ct-ratio-history-point time').getAttribute('datetime');
+  await cableDialog.getByText('Actualizar A 3500', { exact: true }).click();
+  await cableDialog.getByLabel('JSON de A 3500', { exact: true }).fill(JSON.stringify({
+    status: 200, results: [{ idVariable: 5, detalle: [{ fecha: importedDay, valor: 1650 }] }],
+  }));
+  await cableDialog.getByRole('button', { name: 'Importar', exact: true }).click();
+  await cableDialog.getByText('1 referencia guardada.', { exact: true }).waitFor();
+  await cableGraph.press('ArrowLeft');
+  assert(await cableDialog.getByRole('tooltip').getByText('1.650,00', { exact: true }).isVisible(),
+    'The CCL widget applies the imported official value to the same dated close');
+  await cableDialog.getByRole('button', { name: 'Cerrar histórico de Ratios', exact: true }).click();
+  await page.evaluate(() => {
+    // Start the Monitor scenario with its own series cache.
+    window.mainStore.seriesStore = { ...window.mainStore.seriesStore };
+    window.ratiosFixture.dailySeriesCalls.length = 0;
+  });
   await page.evaluate(({ from, to }) => {
     const store = window.mainStore.seriesStore, read = store.getDailySeries;
     window.monitorCloses = {};
@@ -246,25 +304,40 @@ async page => {
   assert(await pressed(dates) && !await pressed(rangeButton('6 meses')) &&
     await dates.getAttribute('aria-expanded') === 'false' && end === today && (await requests()).length === 7,
   'Custom dates can end today and become active only when applied');
-  await page.evaluate(() => window.ratiosFixture.failDailySeries('rx_DDF_DLR_SPOT', true));
+  await page.evaluate(() => window.ratiosFixture.failDailySeries('AL30-2', true));
   await rowButton('MEP AL30 vs DLR/SPOT').click();
-  await panel.getByText(/HTTP 401/).waitFor();
-  assert((await requests()).at(-1).id === 'rx_DDF_DLR_SPOT' && await panel.getByText(/HTTP 401/).isVisible(),
-    'Reference C is requested by exact ID and a failed leg reports that history is unavailable');
-  await page.evaluate(() => window.ratiosFixture.failDailySeries('rx_DDF_DLR_SPOT', false));
+  await loading.waitFor({ state: 'hidden' });
+  // Use a range that has not already cached AL30 for another row.
+  await rangeButton('1 mes').click();
+  await panel.getByText(/AL30: .*HTTP 401/).waitFor();
+  await page.evaluate(() => window.ratiosFixture.failDailySeries('AL30-2', false));
   await panel.getByRole('button', { name: 'Reintentar histórico' }).click();
   await loading.waitFor({ state: 'hidden' });
   assert(!await panel.getByText(/HTTP 401/).count() &&
-    (await panel.locator('.ct-ratio-history-point').innerText()).includes('%'), 'Retry recovers C and applies the selected row’s percent format');
+    (await panel.locator('.ct-ratio-history-point').innerText()).includes('%'), 'Retry recovers the missing leg and applies the selected row’s percent format');
+  await dates.click();
+  await since.fill(start); await until.fill(end);
+  await panel.getByRole('button', { name: 'Aplicar', exact: true }).click();
+  await loading.waitFor({ state: 'hidden' });
+  await graph('MEP AL30 vs DLR/SPOT').press('ArrowLeft');
+  if ((await panel.locator('.ct-ratio-history-point').innerText()).includes('Sin cierre')) await graph('MEP AL30 vs DLR/SPOT').press('ArrowLeft');
+  await panel.getByText('A 3500 · BCRA', { exact: true }).waitFor();
   await bandButton('Estáticas').click();
   const beforeIdle = (await requests()).length;
   const fixedSummary = await panel.locator('.ct-ratio-history-summary').innerText();
   await page.evaluate(() => window.ratiosFixture.price('AL30-2', 71000));
   await page.waitForFunction(() => document.querySelector('.ro-monitor-table tbody tr td:nth-child(2)')?.textContent.includes('71.000'), null, { timeout: 5000 });
+  await dates.focus();
   assert((await panel.locator('.ct-ratio-history-point').innerText()).includes('-9,697933% · En curso') &&
     (await requests()).length === beforeIdle &&
     await panel.locator('.ct-ratio-history-summary').innerText() === fixedSummary,
   'A live quote updates today’s ratio without refetching or changing close statistics');
+  await rowButton('CCL AL30 vs DLR/SPOT').click();
+  await graph('CCL AL30 vs DLR/SPOT').waitFor();
+  await loading.waitFor({ state: 'hidden' });
+  assert(Number.parseInt(await panel.locator('.ct-ratio-history-summary').innerText(), 10) > 5 &&
+    await graph('CCL AL30 vs DLR/SPOT').locator('path[data-sigma]').count() === 4,
+  'The Monitor draws CCL closes and bands with the same official series');
   await page.evaluate(() => window.ratiosFixture.makeDailySeriesSparse('ALUA-2'));
   await bandButton('Estáticas').click();
   await rowButton('ALUA/TXAR').click();
@@ -277,7 +350,12 @@ async page => {
   assert(older.length === 2 && older.every(call => call.to < Date.parse(start) / 1000 - 90 * 86400),
     'Sparse moving bands look farther back and use 20 prior coincident closes');
   await graph('ALUA/TXAR').press('ArrowLeft');
-  const singleDay = await point.getAttribute('datetime');
+  let singleDay = await point.getAttribute('datetime');
+  if (Date.parse(singleDay) === lastClose * 1000) {
+    // Leave the Monitor's preloaded last-close window available for the pause/resume check.
+    await graph('ALUA/TXAR').press('ArrowLeft');
+    singleDay = await point.getAttribute('datetime');
+  }
   await dates.click();
   await since.fill(singleDay); await until.fill(singleDay);
   await panel.getByRole('button', { name: 'Aplicar', exact: true }).click();
@@ -421,5 +499,23 @@ async page => {
   await chipChart.locator('.ct-ratio-history-in-progress').waitFor({ state: 'attached' });
   assert(await chipDates.getAttribute('aria-pressed') === 'true' && (await summary.innerText()).startsWith('20 cierres coincidentes'),
     'Reconnecting in the same account resumes the provisional quote in the same range');
+  await page.evaluate(() => window.ratiosFixture.price('AL30-2', 95000));
+  const spotLabel = 'MEP AL30 vs DLR/SPOT';
+  await row(spotLabel).locator('.ro-deviation-chip').click();
+  const spotGraph = graph(spotLabel);
+  await spotGraph.press('ArrowLeft');
+  if ((await panel.locator('.ct-ratio-history-point').innerText()).includes('Sin cierre')) await spotGraph.press('ArrowLeft');
+  const chipDay = await panel.locator('.ct-ratio-history-point time').getAttribute('datetime');
+  await panel.getByText('Actualizar A 3500', { exact: true }).click();
+  await panel.getByLabel('JSON de A 3500', { exact: true }).fill(JSON.stringify({
+    status: 200, results: [{ idVariable: 5, detalle: [{ fecha: chipDay, valor: 1651 }] }],
+  }));
+  await panel.getByRole('button', { name: 'Importar', exact: true }).click();
+  await panel.getByText('1 referencia guardada.', { exact: true }).waitFor();
+  await loading.waitFor({ state: 'hidden' });
+  await spotGraph.press('ArrowLeft');
+  if ((await panel.locator('.ct-ratio-history-point').innerText()).includes('Sin cierre')) await spotGraph.press('ArrowLeft');
+  assert(await dates.getAttribute('aria-pressed') === 'true' && await tooltip.getByText('1.651,00', { exact: true }).isVisible(),
+    'Importing A 3500 in the deviation window recalculates the same range with the updated reference');
   return { count: checks.length, checks };
 };
