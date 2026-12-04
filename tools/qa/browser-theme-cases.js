@@ -186,6 +186,62 @@ async (page, group) => {
     if (await shortcuts.count() !== 0) throw Error('Desactivar debe devolver las herramientas al menú');
     cases.push({ id: 'TH-29', status: 'PASS', detail: 'Tres accesos, foco, persistencia, editor y regreso al menú agrupado' });
 
+    const quickQuantities = panel.getByRole('checkbox', { name: 'Habilitar cantidades rápidas' });
+    const preferenceLabel = panel.locator('.quick-quantities-preference label');
+    const ticketPresets = page.locator('#MiniOrderForm #root-chuchotriz');
+    const quantity = page.locator('#cantidad');
+    const openQuickQuantities = async () => {
+      await menu.click();
+      await panel.getByRole('button', { name: 'Cantidades rápidas', exact: true }).click();
+      await quickQuantities.and(panel.locator('input:enabled')).waitFor();
+    };
+    await contrast('TH-34', 'Cantidades rápidas activadas', preferenceLabel);
+    await contrast('TH-34', 'Alcance del ajuste general', panel.locator('#quick-quantities-description'));
+    if (!await quickQuantities.isChecked()) throw Error('Las cantidades rápidas deben iniciar activadas');
+    const instrumentSettings = { InstrumentPresets: { AL30: [{ cantidad: 742, mostrar: 0 }] }, 'AutocompleteInstrument:AL30': true };
+    await page.evaluate(values => chrome.storage.local.set(values), instrumentSettings);
+    await page.getByRole('button', { name: '742', exact: true }).waitFor({ state: 'attached' });
+    await page.evaluate(() => {
+      const save = chrome.storage.local.set;
+      chrome.storage.local.set = async value => {
+        chrome.storage.local.set = save;
+        if (value.QuickQuantitiesEnabled === false) throw Error('Simulated storage failure');
+        return save(value);
+      };
+    });
+    await quickQuantities.press('Space');
+    await contrast('TH-34', 'Error al guardar el ajuste general', panel.locator('.quick-quantities-preference [role="alert"]'));
+    if (!await quickQuantities.isChecked() || await ticketPresets.count() !== 1) throw Error('Un error debe conservar el ticket activo');
+    await quantity.evaluate(input => { input.value = '25'; });
+    await quickQuantities.press('Space');
+    await ticketPresets.waitFor({ state: 'detached' });
+    await contrast('TH-34', 'Cantidades rápidas desactivadas', preferenceLabel);
+    if (await quickQuantities.isChecked() || await quantity.inputValue() !== '25' ||
+        !await quickQuantities.evaluate(input => document.activeElement === input && input.matches(':focus-visible'))) {
+      throw Error('Al apagar se deben mantener la cantidad y el foco del ajuste');
+    }
+
+    await page.reload();
+    await openQuickQuantities();
+    if (await quickQuantities.isChecked() || await ticketPresets.count()) throw Error('El ajuste apagado debe persistir al recargar');
+    await panel.getByRole('button', { name: 'Volver a Matriz' }).click();
+    await page.locator('#precio').focus();
+    if (await quantity.inputValue()) throw Error('Autocompletar debe quedar apagado para todos los instrumentos');
+    await quantity.fill('17');
+    await openQuickQuantities();
+    await quickQuantities.press('Space');
+    await ticketPresets.waitFor({ state: 'attached' });
+    const stored = await page.evaluate(() => chrome.storage.local.get(null));
+    for (const [key, value] of Object.entries(instrumentSettings)) {
+      if (JSON.stringify(stored[key]) !== JSON.stringify(value)) throw Error(`Se modificó la preferencia ${key}`);
+    }
+    if (await quantity.inputValue() !== '17') throw Error('Reactivar debe conservar la cantidad manual');
+    await panel.getByRole('button', { name: 'Volver a Matriz' }).click();
+    await quantity.fill('');
+    await page.locator('#precio').focus();
+    await page.waitForFunction(() => document.getElementById('cantidad').value === '742');
+    cases.push({ id: 'TH-34', status: 'PASS', detail: 'Apagado global, reintento, teclado, persistencia, cantidad manual y recuperación de Autocompletar' });
+
     await page.addInitScript(() => {
       window.chrome = { storage: {
         local: { get: async () => ({}), set: async () => {} },

@@ -2,9 +2,11 @@ import { defaultBook, PresetBook } from "./PresetBook";
 
 const Key = "InstrumentPresets";
 const InstrumentAutocompletePrefix = "AutocompleteInstrument:";
+const QuickQuantitiesEnabled = "QuickQuantitiesEnabled";
 
 export interface StoredSettings {
   book: PresetBook;
+  quickQuantitiesEnabled: boolean;
   autocompleteByInstrument: Record<string, boolean | undefined>;
 }
 
@@ -13,6 +15,10 @@ export const autocompleteFor = (settings: StoredSettings, ticker: string): boole
 
 const saveInstrumentAutocomplete = async (ticker: string, enabled: boolean): Promise<void> => {
   await chrome.storage.local.set({ [InstrumentAutocompletePrefix + ticker]: enabled });
+};
+
+const saveQuickQuantitiesEnabled = async (enabled: boolean): Promise<void> => {
+  await chrome.storage.local.set({ [QuickQuantitiesEnabled]: enabled });
 };
 
 const bookFrom = (value: unknown): PresetBook => {
@@ -36,6 +42,7 @@ const readSettings = async (): Promise<StoredSettings> => {
   var storageValue = await chrome.storage.local.get(null);
   return {
     book: bookFrom(storageValue?.[Key]),
+    quickQuantitiesEnabled: storageValue?.[QuickQuantitiesEnabled] !== false,
     autocompleteByInstrument: Object.fromEntries(Object.entries(storageValue).flatMap(([key, value]) =>
       key.startsWith(InstrumentAutocompletePrefix) && typeof value === "boolean"
         ? [[key.slice(InstrumentAutocompletePrefix.length), value]] : [])),
@@ -51,6 +58,9 @@ const watch = (listener: (change: Partial<StoredSettings>) => void): (() => void
     const change: Partial<StoredSettings> = {};
     if (Key in changes) {
       change.book = bookFrom(changes[Key].newValue);
+    }
+    if (QuickQuantitiesEnabled in changes) {
+      change.quickQuantitiesEnabled = changes[QuickQuantitiesEnabled].newValue !== false;
     }
     for (const [key, value] of Object.entries(changes)) {
       if (key.startsWith(InstrumentAutocompletePrefix)) {
@@ -71,6 +81,7 @@ export default {
   read,
   save,
   saveInstrumentAutocomplete,
+  saveQuickQuantitiesEnabled,
   readSettings,
   watch,
 };

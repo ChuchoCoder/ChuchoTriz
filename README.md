@@ -132,13 +132,18 @@ Al activar **Autocompletar** para un instrumento, se usa el último preset
 elegido que reemplaza el total o, si todavía no elegiste uno, el primero de ese
 tipo en la lista.
 **Limpiar** olvida esa última elección para el instrumento durante la sesión.
+Apagar las cantidades rápidas olvida la última elección de todos los instrumentos.
 
 El formulario se expande automáticamente al aplicar un preset con cantidad
 visible fija o aleatoria, incluso mediante Autocompletar. **Mostrar todo**
 completa Cantidad y quita cualquier parcial anterior del borrador. El panel
 conserva su estado y, si está abierto, **Cantidad a mostrar** queda vacía.
 
-En **Configuración → Cantidades rápidas**, elegí **Sumar** en los presets que
+En **Configuración → Cantidades rápidas**, desmarcá **Habilitar cantidades rápidas**
+para quitar del ticket los botones y Autocompletar en todos los instrumentos.
+El ajuste se aplica sin recargar y conserva tus presets y preferencias por instrumento.
+
+En la misma pestaña, elegí **Sumar** en los presets que
 quieras agregar al total. Por ejemplo, pulsar **10k** y luego **+1k** deja 11k.
 El botón con `+` se aplica por clic y conserva la cantidad a mostrar que ya tenga el ticket.
 
