@@ -138,13 +138,13 @@ const HistoryPlot = memo(function HistoryPlot({ points, percent, label, symbolA,
       {inspecting && <div id={tooltipId} role="tooltip" className="ct-ratio-history-tooltip"
         style={x(index) > width / 2 ? { right: width - x(index) + 8 } : { left: x(index) + 8 }}>
         <strong><time dateTime={fieldDate(shown.day)}>{fullDate.format(shown.day)}</time>{shown.inProgress && " · En curso"}</strong>
-        <dl>
+        {shown.value === undefined ? <div>{shownValue}</div> : <dl>
           <dt>Ratio</dt><dd>{shownValue}</dd>
           <dt>A · {symbolA}</dt><dd>{numberLabel(shown.priceA)}</dd>
           <dt>B · {symbolB}</dt><dd>{numberLabel(shown.priceB)}</dd>
           {symbolC && <><dt>C · {symbolC}</dt><dd>{numberLabel(shown.priceC)}</dd></>}
           {source && <><dt>Fuente C</dt><dd>{source}</dd></>}
-        </dl>
+        </dl>}
       </div>}
     </div>
     <p className="ct-ratio-history-point">
@@ -156,7 +156,7 @@ const HistoryPlot = memo(function HistoryPlot({ points, percent, label, symbolA,
   </>;
 });
 
-function ImportOfficialDollar({ from, to }: DailyRange) {
+function ImportOfficialDollar({ from, to, onImported }: DailyRange & { onImported(): void }) {
   const [status, setStatus] = useState("");
   const [saving, setSaving] = useState(false);
   const query = new URLSearchParams({ desde: fieldDate(from), hasta: fieldDate(to), limit: "366" });
@@ -168,6 +168,7 @@ function ImportOfficialDollar({ from, to }: DailyRange) {
       const count = await saveOfficialDollar(String(new FormData(form).get("official") ?? ""));
       form.reset();
       setStatus(`${count} ${count === 1 ? "referencia guardada" : "referencias guardadas"}.`);
+      onImported();
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "No se pudieron guardar las referencias.");
     } finally { setSaving(false); }
@@ -372,7 +373,11 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
           : `Se necesitan ${movingCloseCount} cierres previos para las bandas móviles.`}
       </p>}
     </>}
-    {spot && hasClosedDays && <ImportOfficialDollar from={from} to={closeTo} />}
+    {spot && hasClosedDays && <ImportOfficialDollar from={from} to={closeTo} onImported={() => {
+      if (closeWindow) {
+        setCustom(range); setPreset("custom"); setBandMode("static"); onLeaveCloseWindow?.();
+      }
+    }} />}
   </section>;
 }
 

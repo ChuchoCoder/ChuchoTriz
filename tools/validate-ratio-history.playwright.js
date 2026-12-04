@@ -56,6 +56,14 @@ async page => {
     await chrome.storage.local.set(rates);
   }, today);
   const widgetDaily = widget.getByRole('button', { name: 'Ver histórico diario de MEP AL30 vs DLR/SPOT', exact: true });
+  const historyModule = '**/assets/RatioHistory-*.js';
+  await page.route(historyModule, route => route.abort());
+  await widgetDaily.press('Enter');
+  await widget.getByRole('alert').filter({ hasText: 'No se pudo cargar el histórico.' }).waitFor();
+  assert(await widgetDaily.getAttribute('aria-disabled') === 'true' && await widget.getByText('MEP AL30', { exact: true }).isVisible(),
+    'The daily module failure reports recovery in the widget and preserves its table');
+  await page.unroute(historyModule);
+  await page.reload();
   await widgetDaily.press('Enter');
   const widgetDialog = page.getByRole('dialog', { name: 'Histórico diario de MEP AL30 vs DLR/SPOT' });
   const widgetPlot = widgetDialog.getByRole('img', { name: 'Gráfico diario de MEP AL30 vs DLR/SPOT' });
@@ -491,5 +499,23 @@ async page => {
   await chipChart.locator('.ct-ratio-history-in-progress').waitFor({ state: 'attached' });
   assert(await chipDates.getAttribute('aria-pressed') === 'true' && (await summary.innerText()).startsWith('20 cierres coincidentes'),
     'Reconnecting in the same account resumes the provisional quote in the same range');
+  await page.evaluate(() => window.ratiosFixture.price('AL30-2', 95000));
+  const spotLabel = 'MEP AL30 vs DLR/SPOT';
+  await row(spotLabel).locator('.ro-deviation-chip').click();
+  const spotGraph = graph(spotLabel);
+  await spotGraph.press('ArrowLeft');
+  if ((await panel.locator('.ct-ratio-history-point').innerText()).includes('Sin cierre')) await spotGraph.press('ArrowLeft');
+  const chipDay = await panel.locator('.ct-ratio-history-point time').getAttribute('datetime');
+  await panel.getByText('Actualizar A 3500', { exact: true }).click();
+  await panel.getByLabel('JSON de A 3500', { exact: true }).fill(JSON.stringify({
+    status: 200, results: [{ idVariable: 5, detalle: [{ fecha: chipDay, valor: 1651 }] }],
+  }));
+  await panel.getByRole('button', { name: 'Importar', exact: true }).click();
+  await panel.getByText('1 referencia guardada.', { exact: true }).waitFor();
+  await loading.waitFor({ state: 'hidden' });
+  await spotGraph.press('ArrowLeft');
+  if ((await panel.locator('.ct-ratio-history-point').innerText()).includes('Sin cierre')) await spotGraph.press('ArrowLeft');
+  assert(await dates.getAttribute('aria-pressed') === 'true' && await tooltip.getByText('1.651,00', { exact: true }).isVisible(),
+    'Importing A 3500 in the deviation window recalculates the same range with the updated reference');
   return { count: checks.length, checks };
 };

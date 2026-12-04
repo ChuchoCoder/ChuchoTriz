@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { MarketReader } from "../optionsSimulator/market";
 import { containsChangedElements, observePageStructure } from "../pageStructure";
@@ -20,17 +20,30 @@ const nativeStructure = [dashboardSelector, ".GridLayout", ".DashboardGridItem",
 const discoveryDelays = [250, 750, 2000];
 const savedWidgetRetryInterval = 250;
 const savedWidgetRetryWindow = 8000;
-const DailyHistoryDialog = lazy(() => import("./RatioHistory").then(module => ({ default: module.RatioHistoryDialog })));
-
 function DailyHistoryButton({ pair, snapshot }: { pair: RatioPair; snapshot: RatiosState }) {
   const [open, setOpen] = useState(false);
+  const [history, setHistory] = useState<typeof import("./RatioHistory") | null>();
+  const statusId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const label = `Ver histórico diario de ${pairLabel(pair)}`;
+  const loading = open && history === undefined;
+  useEffect(() => {
+    if (!open || history !== undefined) return;
+    let cancelled = false;
+    void import("./RatioHistory").then(
+      module => { if (!cancelled) setHistory(module); },
+      () => { if (!cancelled) setHistory(null); },
+    );
+    return () => { cancelled = true; };
+  }, [open, history]);
   return <>
     <button type="button" ref={trigger} className="ct-ratio-daily-button" aria-haspopup="dialog" aria-label={label} title={label}
-      onMouseDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); setOpen(true); }}>1D</button>
-    {open && <Suspense fallback={null}><DailyHistoryDialog pair={pair} quotes={snapshot.connected ? snapshot.quotes : undefined}
-      close={() => { setOpen(false); requestAnimationFrame(() => trigger.current?.focus()); }} /></Suspense>}
+      aria-busy={loading} aria-disabled={history === null} aria-describedby={loading || history === null ? statusId : undefined}
+      onMouseDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); if (history !== null) setOpen(true); }}>1D</button>
+    {loading && <span className="ct-ratios-sr" id={statusId} role="status">Cargando histórico diario…</span>}
+    {history === null && <span className="ct-ratio-daily-error" id={statusId} role="alert">No se pudo cargar el histórico. Recargá Matriz.</span>}
+    {open && history && <history.RatioHistoryDialog pair={pair} quotes={snapshot.connected ? snapshot.quotes : undefined}
+      close={() => { setOpen(false); requestAnimationFrame(() => trigger.current?.focus()); }} />}
   </>;
 }
 
