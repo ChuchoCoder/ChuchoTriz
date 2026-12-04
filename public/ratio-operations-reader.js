@@ -60,7 +60,7 @@
     const quantityStep = [ref.roundLot, ref.minLotSize].find(lot => Number.isSafeInteger(lot) && lot > 0);
     return { ...instrument, contractMultiplier, quantityStep, amountFactor: positive(amountFactor) ? amountFactor : undefined };
   }
-  const active = op => channels.has(op.channel) && !retired.has(op.id) && Date.now() <= op.deadline;
+  const active = op => !op.finished && channels.has(op.channel) && !retired.has(op.id) && Date.now() <= op.deadline;
   function current(op) {
     check(active(op) && context().contextId === op.contextId, "Cambió la cuenta, conexión o lectura de ratios. Volvé a intentarlo.");
   }
@@ -167,6 +167,78 @@
       const points = !older && c.connected && day >= start && day <= end && positive(value) ? [{ day, value }] : [];
       return [id, { points }];
     }));
+  }
+  async function dollarFuturesHistory(c, { from, to, refresh }, op) {
+    const market = dailyMarket(c);
+    check(!document.hidden && Number.isSafeInteger(from) && Number.isSafeInteger(to) && from % DAY === 0 && to % DAY === 0 &&
+      from >= market.today - DAILY_LOOKBACK && from <= to && to < market.today, "Período de futuros inválido o pausado.");
+    const catalog = new Map();
+    const months = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
+    for (const security of c.ss.securities) {
+      const series = /^rx_DDF_DLR_([A-Z]{3})(\d{2})$/.exec(security?.id);
+      if (!series || security.currency !== "ARS" || descriptor(security)?.settlement !== "Futuro" || catalog.has(security.id)) continue;
+      const ticker = "DLR/" + series[1] + series[2];
+      const raw = security.refData?.maturityDateStr;
+      if ((security.symbolStr || security.symbol) !== ticker || typeof raw !== "string" || !/^\d{8}$/.test(raw) ||
+        raw.slice(2, 4) !== series[2] || Number(raw.slice(4, 6)) !== months.indexOf(series[1]) + 1) continue;
+      const maturity = raw.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+      const stamp = Date.parse(maturity);
+      if (finite(stamp) && stamp > to && new Date(stamp).toISOString().slice(0, 10) === maturity) {
+        catalog.set(security.id, { id: security.id, ticker, maturity });
+      }
+    }
+    const contracts = [...catalog.values()].sort((a, b) => a.maturity.localeCompare(b.maturity)).slice(0, 24);
+    const rows = contracts.map(({ ticker, maturity }) => ({ ticker, maturity, points: [], issue: "Matriz no completó los cierres del contrato." }));
+    const spotId = "rx_DDF_DLR_SPOT";
+    const spot = c.ss.securities.find(security => security?.id === spotId && descriptor(security)?.settlement === "Referencia");
+    const spotFactor = descriptor(spot)?.priceFactor ?? 1;
+    const spotPoints = new Map();
+    let spotReady, quoteTimer, spotTimer;
+    if (spot && contracts.length && c.connected && !subscribed.has(spotId) && typeof c.ms.dmaWebSocket?.addSubscription === "function") {
+      try {
+        c.ms.dmaWebSocket.addSubscription("md", ["md." + spotId]);
+        subscribed.add(spotId);
+        // The optional spot snapshot can arrive after the contract history.
+        if (!positive(spot.md?.refp) || dailyDate(spot.md?.refdStr || spot.md?.refd) !== to) {
+          spotReady = new Promise(resolve => { quoteTimer = setTimeout(() => resolve(), 1500); });
+        }
+      } catch { /* The contract history and other reference sources remain available. */ }
+    }
+    let next = 0, timer;
+    const read = async () => {
+      while (next < contracts.length && active(op) && !document.hidden) {
+        const index = next++;
+        const { id, ticker, maturity } = contracts[index];
+        const { points, issue } = await readDailySeries(market, id, from, to, refresh === true, op, true);
+        if (active(op)) rows[index] = { ticker, maturity, points, issue };
+      }
+    };
+    try {
+      const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(), 17500); });
+      const spotHistory = spot && contracts.length ? Promise.race([
+        readDailySeries(market, spotId, from, to, refresh === true, op).then(({ points }) => {
+          if (!active(op)) return;
+          for (const { day, value } of points) {
+            const price = value * spotFactor;
+            if (positive(price)) spotPoints.set(day, price);
+          }
+        }),
+        new Promise(resolve => { spotTimer = setTimeout(() => resolve(), 1800); }),
+      ]) : undefined;
+      await Promise.race([Promise.all([spotReady, spotHistory, ...Array.from({ length: Math.min(4, contracts.length) }, read)]), deadline]);
+      current(op);
+      check(!document.hidden && dailyMarket(context()).scope === market.scope, "Cambió el contexto de futuros.");
+      const quote = spot?.md;
+      const day = dailyDate(quote?.refdStr || quote?.refd);
+      const spotPrice = positive(quote?.refp) ? quote.refp * spotFactor : undefined;
+      if (c.connected && day >= from && day <= to && positive(spotPrice) && !spotPoints.has(day)) spotPoints.set(day, spotPrice);
+      return { contracts: rows, spot: [...spotPoints].map(([day, value]) => ({ day, value })) };
+    } finally {
+      clearTimeout(timer);
+      clearTimeout(quoteTimer);
+      clearTimeout(spotTimer);
+      op.finished = true;
+    }
   }
   function curveInstrument(s) {
     if (!s || s.marketId !== "bm" || s.currency !== "ARS" || String(s.settlementType) !== "2" ||
@@ -413,7 +485,7 @@
     const reply = payload => { if (channels.has(m.channel) && !retired.has(m.id)) window.postMessage({ channel: m.channel, kind: "response", id: m.id, ...payload }, location.origin); };
     let ownsRead = false;
     try {
-      const daily = ["ratioDailyHistory", "curveHistory"].includes(m.method);
+      const daily = ["ratioDailyHistory", "curveHistory", "dollarFuturesHistory"].includes(m.method);
       check(daily || ["ratioContext", "ratioHistoryContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "ratioWatchAlerts", "curveMarket", "bondCurveMarket"].includes(m.method), "Método no permitido por el lector de ratios.");
       const c = context(), p = m.params || {}, op = { channel: m.channel, id: m.id, contextId: c.contextId, deadline: Date.now() + (daily ? 20000 : 14000) };
       if (m.method === "ratioHistoryContext") {
@@ -430,6 +502,10 @@
         const result = bondCurveMarket(c, p.species, p.reference);
         current(op);
         reply({ result });
+        return;
+      }
+      if (m.method === "dollarFuturesHistory") {
+        reply({ result: await dollarFuturesHistory(c, p, op) });
         return;
       }
       if (m.method === "curveMarket" || m.method === "curveHistory") {
