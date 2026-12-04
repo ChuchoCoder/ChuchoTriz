@@ -31,7 +31,7 @@ function readings(value: Evaluation, priceName: string, average = false) {
 
 export default function Capitalizables() {
   const [section, setSection] = useState<"capitalizables" | "bonds" | "futures">("capitalizables");
-  return <div className="ct-curve">
+  return <div className="ct-curve" data-family={section}>
     <nav className="ct-curve-families" aria-label="Familia de instrumentos">
       <button type="button" className="ct-tool-icon-button" aria-pressed={section === "capitalizables"} onClick={() => setSection("capitalizables")}>
         <ToolbarIcon name="curve" />Letras y capitalizables
@@ -43,7 +43,7 @@ export default function Capitalizables() {
         <ToolbarIcon name="exchange" />Futuros de dólar
       </button>
     </nav>
-    <div hidden={section !== "capitalizables"}><CapitalizableCurve active={section === "capitalizables"} /></div>
+    <div className="ct-curve-letters" hidden={section !== "capitalizables"}><CapitalizableCurve active={section === "capitalizables"} /></div>
     {section === "bonds" && <BondCurve />}
     {section === "futures" && <DollarFuturesCurve />}
   </div>;

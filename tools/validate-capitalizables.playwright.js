@@ -235,6 +235,23 @@ async page => {
     const averageCell = row('T15E7').locator('td').nth(1);
     check((await averageCell.innerText()).includes(expectedText) && (await averageCell.innerText()).includes('3/9 ruedas') &&
       (await row('S29E7').innerText()).includes('2/9 ruedas'), 'TEM media por rueda, con feriados, fines de semana y volumen cero excluidos');
+    check(await averageCell.evaluate(cell => {
+      const tempo = document.createRange();
+      tempo.selectNode(cell.firstChild);
+      const rate = tempo.getBoundingClientRect(), count = cell.querySelector('small').getBoundingClientRect();
+      return count.left > rate.right && count.top < rate.bottom && count.bottom > rate.top;
+    }), 'La cobertura queda a la derecha de la TEM media en la misma línea');
+    const chartBounds = () => curve.evaluate(element => ({
+      plot: element.querySelector('.ct-curve-plot').clientHeight,
+      table: element.querySelector('.ct-curve-grid .ct-curve-table').clientHeight,
+      detailVisible: element.querySelector('.ct-curve-detail').getBoundingClientRect().bottom <= element.getBoundingClientRect().bottom + 1,
+    }));
+    await page.setViewportSize({ width: viewport.width, height: 760 });
+    const short = await chartBounds();
+    await page.setViewportSize(viewport);
+    await page.waitForFunction(previous => document.querySelector('.ct-curve-plot').clientHeight >= previous + 120, short.plot);
+    const tall = await chartBounds();
+    check(tall.table >= short.table + 120 && tall.detailVisible, 'El gráfico y la tabla crecen con el panel y el detalle sigue visible');
     const expectedDelta = (((165 / 100) ** (30 / 45) - 1) * 100 - expected) * 100;
     const deltaText = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2, signDisplay: 'exceptZero' }).format(expectedDelta);
     check(await row('T15E7').locator('td').nth(2).innerText() === deltaText, 'Δ pb compara la TEM actual con la TEM media sin redondeo previo');

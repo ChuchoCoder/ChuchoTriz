@@ -111,7 +111,7 @@
 .ct-curve tbody tr:hover, .ct-curve tr[data-selected="true"] { background: var(--curve-selected); }
 .ct-curve tbody tr:last-child :is(th, td) { border-bottom: 0; }
 .ct-curve tbody th { padding-block: 0; }
-.ct-curve .ct-curve-samples { display: block; }
+.ct-curve .ct-curve-samples { display: inline-block; margin-inline-start: 8px; min-inline-size: 9ch; }
 .ct-curve tbody button, .ct-curve tbody button[aria-pressed="true"] {
   min-height: 23px; padding: 2px 0; border: 0; background: transparent; font-size: inherit; font-weight: 600;
 }
@@ -129,6 +129,17 @@
 .ct-curve-form label { display: grid; gap: 2px; color: var(--curve-muted); }
 .ct-curve-form :is(input, select) { max-width: 100%; width: 100%; font-size: 12px; }
 .ct-curve-families { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.ct-curve[data-family="capitalizables"] { display: flex; flex-direction: column; }
+.ct-curve[data-family="capitalizables"] > .ct-curve-families { flex: none; }
+@container (min-width: 691px) {
+  .ct-curve-letters:not([hidden]) { display: flex; flex: 1 0 auto; flex-direction: column; }
+  .ct-curve-letters > .ct-curve-grid { flex: 1 0 auto; }
+  .ct-curve-letters .ct-curve-grid > .ct-curve-card { display: flex; flex-direction: column; min-height: 0; }
+  .ct-curve-letters .ct-curve-figure { display: flex; flex: 1; flex-direction: column; }
+  .ct-curve-letters .ct-curve-chart { flex: 1; grid-template-rows: minmax(155px, 1fr) auto auto; }
+  .ct-curve-letters .ct-curve-plot { height: auto; min-height: clamp(155px, 28vh, 260px); }
+  .ct-curve-letters .ct-curve-grid .ct-curve-table { flex: 1; min-height: 0; max-height: none; }
+}
 .ct-futures-table { margin-top: 8px; }
 .ct-futures-curve .ct-curve-ticker-labels { overflow: clip; }
 .ct-futures-curve .ct-futures-method { margin-top: 5px; }
