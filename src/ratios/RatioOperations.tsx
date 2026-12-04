@@ -14,7 +14,7 @@ import { numeric } from "../optionsSimulator/model";
 import { useRatioMarket } from "./tradingMarket";
 import { useMonitorAlerts, useMonitorAlertPreferences } from "./useMonitorAlerts";
 import { alertPairKey, type AlertPair, type RatioAlert } from "./monitorAlertSignals";
-import { formatRatioDeviation, marketDay, movingCloseCount, ratioDeviation, type CloseBand } from "./dailyRatioHistory";
+import { datedSpotReference, formatRatioDeviation, marketDay, movingCloseCount, ratioDeviation, type CloseBand } from "./dailyRatioHistory";
 import { useMonitorCloseBands } from "./useMonitorCloseBands";
 import { spotId, useOfficialDollar } from "./officialDollar";
 import { readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
@@ -284,7 +284,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const closeBands = useMonitorCloseBands(showCloseBands ? marketContextId : undefined, today,
     showCloseBands ? watch.flatMap(p => p.c && p.c.id !== spotId && p.c.priceFactor === undefined ? [] : [{
       id: p.id, a: p.a.id, b: p.b.id, c: p.c?.id, priceFactor: p.c?.priceFactor, reverse: monitorChartPair(p) !== p,
-    }]) : [], market.readHistory, official);
+    }]) : [], market.readHistory, official, showCloseBands ? datedSpotReference(quotes[spotId]) : undefined);
   const hasReference = book.watch.some(p => p.c);
   useEffect(() => {
     const dialog = removeDialog.current;

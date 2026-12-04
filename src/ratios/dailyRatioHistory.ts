@@ -1,5 +1,5 @@
-import { calculateRatio, referenceCQuote, referencePrice, type RatioFormat, type RatioPair, type RatioQuote } from "./model";
-import { officialDollarAt, spotId, type OfficialDollar, type ReferenceSource } from "./officialDollar";
+import { calculateRatio, currentPriceFactor, referenceCQuote, referencePrice, type RatioFormat, type RatioPair, type RatioQuote } from "./model";
+import { isoDay, officialDollarAt, spotId, type OfficialDollar, type ReferenceSource } from "./officialDollar";
 
 export const dayMilliseconds = 86400000;
 export const movingCloseCount = 20;
@@ -7,7 +7,8 @@ export const maxHistoryDays = 366;
 const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
 
 export interface DailyRange { from: number; to: number }
-export type DailyHistory = Record<string, { points: { day: number; value: number }[]; issue?: string }>;
+export interface DailyClose { day: number; value: number }
+export type DailyHistory = Record<string, { points: DailyClose[]; issue?: string }>;
 export interface DailyHistoryRequest extends DailyRange {
   contextId: string; ids: string[]; refresh: boolean; older?: true;
 }
@@ -16,7 +17,7 @@ export interface HistoryPair { a: string; b: string; c?: string; priceFactor?: n
 export type BandMode = "static" | "moving";
 export interface DailyPoint { day: number; value?: number; priceA?: number; priceB?: number; priceC?: number; source?: ReferenceSource }
 export interface Deviation { mean: number; sigma: number }
-export interface CloseBand extends Deviation { range: DailyRange; closes: DailyPoint[] }
+export interface CloseBand extends Deviation { range: DailyRange; closes: DailyPoint[]; observed?: DailyPoint[] }
 
 export function marketDay(now: number) {
   return Date.parse(marketDate.format(now));
@@ -46,7 +47,14 @@ export function currentDailyPoint(pair: RatioPair, today: number, quotes: Record
     ...(pair.c?.id === spotId ? { source: "live" } : {}) };
 }
 
-export function dailyRatioPoints(pair: HistoryPair, history: DailyHistory, imported?: OfficialDollar): DailyPoint[] {
+export function datedSpotReference(quote?: RatioQuote, priceFactor?: number): DailyClose | undefined {
+  if (!quote?.referenceDate || quote.issue) return;
+  const day = Date.parse(quote.referenceDate);
+  const value = referencePrice(quote.reference, currentPriceFactor({ priceFactor }, quote));
+  if (value !== undefined && Number.isFinite(day) && isoDay(day) === quote.referenceDate) return { day, value };
+}
+
+export function dailyRatioPoints(pair: HistoryPair, history: DailyHistory, imported?: OfficialDollar, spotQuote?: DailyClose): DailyPoint[] {
   const closes = (id: string) => new Map((history[id]?.points ?? []).map(point => [point.day, point.value]));
   const a = closes(pair.a), b = closes(pair.b), c = pair.c ? closes(pair.c) : undefined;
   const spot = pair.c === spotId;
@@ -55,7 +63,8 @@ export function dailyRatioPoints(pair: HistoryPair, history: DailyHistory, impor
   return days.map(day => {
     const priceA = a.get(day), priceB = b.get(day);
     const official = spot ? officialDollarAt(day, imported) : undefined;
-    const priceC = spot ? official ?? (day === latest ? c?.get(day) : undefined) : c?.get(day);
+    const provisional = day === latest ? (spotQuote?.day === day ? spotQuote.value : c?.get(day)) : undefined;
+    const priceC = spot ? official ?? provisional : c?.get(day);
     const ratio = calculateRatio({ last: pair.reverse ? priceB : priceA }, { last: pair.reverse ? priceA : priceB },
       c ? { last: spot ? priceC : referencePrice(priceC, pair.priceFactor) } : undefined).ratio;
     const value = displayValue(ratio, pair.format);
@@ -72,11 +81,12 @@ function deviation(values: number[]): Deviation | undefined {
   if (Number.isFinite(mean) && Number.isFinite(sigma) && Number.isFinite(mean + 2 * sigma) && Number.isFinite(mean - 2 * sigma)) return { mean, sigma };
 }
 
-export function latestCloseBand(points: DailyPoint[], today: number): CloseBand | undefined {
+export function latestCloseBand(points: DailyPoint[], today: number, preserveGaps = false): CloseBand | undefined {
   const closes = points.filter((point): point is DailyPoint & { value: number } => point.day < today && point.value !== undefined).slice(-movingCloseCount);
   if (closes.length !== movingCloseCount) return;
   const band = deviation(closes.map(point => point.value));
-  if (band) return { ...band, range: { from: closes[0].day, to: today }, closes };
+  if (band) return { ...band, range: { from: closes[0].day, to: today }, closes,
+    ...(preserveGaps ? { observed: points.filter(point => point.day >= closes[0].day && point.day < today) } : {}) };
 }
 
 export function ratioDeviation(value: number | undefined, band: Deviation) {

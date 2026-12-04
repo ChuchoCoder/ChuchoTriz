@@ -163,7 +163,7 @@
       const security = c.ss.securities.find(s => s?.id === SPOT);
       const instrument = descriptor(security), quote = security?.md;
       const day = dailyDate(quote?.refdStr || quote?.refd);
-      const value = quote?.refp * instrument?.priceFactor;
+      const value = instrument?.settlement === "Referencia" && positive(quote?.refp) ? quote.refp * instrument.priceFactor : undefined;
       const points = !older && c.connected && day >= start && day <= end && positive(value) ? [{ day, value }] : [];
       return [id, { points }];
     }));

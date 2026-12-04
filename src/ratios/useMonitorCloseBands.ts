@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { dailyRatioPoints, dayMilliseconds, latestCloseBand, type CloseBand, type DailyHistory, type HistoryPair, type ReadDailyHistory } from "./dailyRatioHistory";
+import { dailyRatioPoints, dayMilliseconds, latestCloseBand, type CloseBand, type DailyClose, type DailyHistory, type HistoryPair, type ReadDailyHistory } from "./dailyRatioHistory";
 import { spotId, type OfficialDollar } from "./officialDollar";
 
 interface MonitorPair extends HistoryPair { id: string }
@@ -12,23 +12,26 @@ const retryDelayMs = 31_000; // The reader caches empty results and failures for
 const pairIds = ({ a, b, c }: HistoryPair) => c === undefined ? [a, b] : [a, b, c];
 const hasSeries = (history: DailyHistory, id: string) => Object.hasOwn(history, id);
 
-function closeBand(pair: HistoryPair, recent: DailyHistory, today: number, official?: OfficialDollar, older?: DailyHistory) {
+function closeBand(pair: HistoryPair, recent: DailyHistory, today: number, official?: OfficialDollar, spotQuote?: DailyClose, older?: DailyHistory) {
   const ids = pairIds(pair);
   if (!ids.every(id => hasSeries(recent, id) && (!older || hasSeries(older, id)))) return;
   const history = older ? Object.fromEntries(ids.map(id => [id, { points: [...older[id].points, ...recent[id].points] }])) : recent;
-  return latestCloseBand(dailyRatioPoints(pair, history, official), today);
+  return latestCloseBand(dailyRatioPoints(pair, history, official, spotQuote), today, pair.c === spotId);
 }
 
-export function useMonitorCloseBands(contextId: string | undefined, today: number, pairs: MonitorPair[], read: ReadDailyHistory, official?: OfficialDollar) {
+export function useMonitorCloseBands(contextId: string | undefined, today: number, pairs: MonitorPair[], read: ReadDailyHistory,
+  official?: OfficialDollar, spotQuote?: DailyClose) {
   // Live quotes recreate the watch rows. Only changes to the historical formula change this selection.
   const pairKey = JSON.stringify(pairs);
   const selection = useMemo<MonitorPair[]>(() => JSON.parse(pairKey), [pairKey]);
   const key = contextId && `${contextId}:${today}`;
   const cache = useRef<Snapshot>(undefined);
   const [result, setResult] = useState<MonitorBands>();
+  const spotDay = spotQuote?.day, spotValue = spotQuote?.value;
 
   useEffect(() => {
     if (!key || !contextId || !selection.length) return;
+    const reference = spotDay !== undefined && spotValue !== undefined ? { day: spotDay, value: spotValue } : undefined;
     const byInstrument = new Map<string, MonitorPair[]>();
     for (const pair of selection) {
       for (const id of new Set(pairIds(pair))) {
@@ -63,7 +66,7 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
       };
       const bands = new Map<string, CloseBand>();
       const updateBand = (pair: MonitorPair) => {
-        const band = closeBand(pair, data.recent, today, official) ?? closeBand(pair, data.recent, today, official, data.older);
+        const band = closeBand(pair, data.recent, today, official, reference) ?? closeBand(pair, data.recent, today, official, reference, data.older);
         if (band) bands.set(pair.id, band);
         else bands.delete(pair.id);
       };
@@ -113,7 +116,7 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
     document.addEventListener("visibilitychange", syncVisibility);
     start();
     return () => { document.removeEventListener("visibilitychange", syncVisibility); pause(); };
-  }, [contextId, key, today, selection, read, official]);
+  }, [contextId, key, today, selection, read, official, spotDay, spotValue]);
 
   return result?.key === key && result?.selection === selection ? result.bands : noBands;
 }

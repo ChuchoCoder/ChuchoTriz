@@ -4,7 +4,7 @@ import { MarketReader } from "../optionsSimulator/market";
 import { installToolStyles } from "../toolStyles";
 import { missingPriceFactor, numberLabel, pairLabel, type RatioPair, type RatioQuote } from "./model";
 import {
-  currentDailyPoint, dailyRatioPoints, dayMilliseconds, displayValue, historicalBands, marketDay, maxHistoryDays, monthRange, movingCloseCount,
+  currentDailyPoint, dailyRatioPoints, datedSpotReference, dayMilliseconds, displayValue, historicalBands, marketDay, maxHistoryDays, monthRange, movingCloseCount,
   type BandMode, type CloseBand, type DailyHistory, type DailyRange, type ReadDailyHistory,
 } from "./dailyRatioHistory";
 import { isoDay, officialDollarApi, officialDollarSource, referenceSourceLabels, saveOfficialDollar, spotId, useOfficialDollar, type OfficialDollar } from "./officialDollar";
@@ -228,6 +228,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     if (closeWindow) title.current?.focus();
   }, [closeWindow]);
   const priceFactor = pair.c?.priceFactor, format = pair.format, percent = format === "percent";
+  const { day: spotDay, value: spotValue } = (spot ? datedSpotReference(quotes?.[spotId], priceFactor) : undefined) ?? {};
   const ids = useMemo(() => [...new Set(c ? [a, b, c] : [a, b])], [a, b, c]);
   const key = JSON.stringify([contextId, pairId, ids, closeFrom, closeTo]);
   const attempt = retry?.key === key ? retry.attempt : 0;
@@ -246,9 +247,10 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     return () => controller.abort();
   }, [needsHistory, visible, contextId, ids, closeFrom, closeTo, response?.key, requestKey, attempt, read]);
   const aligned = useMemo(() => closeWindow
-    ? closeWindow.closes.map(point => ({ ...point, value: displayValue(point.value, format) }))
-    : history ? dailyRatioPoints({ a, b, c, priceFactor, format, reverse }, history, official) : [],
-  [closeWindow, history, a, b, c, priceFactor, format, reverse, official]);
+    ? (closeWindow.observed ?? closeWindow.closes).map(point => ({ ...point, value: displayValue(point.value, format) }))
+    : history ? dailyRatioPoints({ a, b, c, priceFactor, format, reverse }, history, official,
+      spotDay !== undefined && spotValue !== undefined ? { day: spotDay, value: spotValue } : undefined) : [],
+  [closeWindow, history, a, b, c, priceFactor, format, reverse, official, spotDay, spotValue]);
   const needsOlder = useMemo(() => mode === "moving" && !!history &&
     (hasToday || aligned.some(point => point.day >= from && point.value !== undefined)) &&
     aligned.filter(point => point.day < from && point.value !== undefined).length < movingCloseCount,
@@ -271,7 +273,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       const sigma = percent ? closeWindow.sigma * 100 : closeWindow.sigma;
       const band = mean !== undefined && Number.isFinite(sigma) ? { mean, sigma } : undefined;
       const points = aligned.map(point => ({ ...point, band }));
-      return { closed: points, count: points.length, observed: points.length, todayBand: includesToday ? band : undefined };
+      return { closed: points, count: closeWindow.closes.length, observed: points.length, todayBand: includesToday ? band : undefined };
     }
     const prefix = mode === "moving" && older?.history ? dailyRatioPoints({ a, b, c, priceFactor, format, reverse }, older.history, official) : [];
     const series = [...prefix, ...aligned];
