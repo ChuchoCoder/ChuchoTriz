@@ -1,5 +1,5 @@
 // Wrap in async page => (<source>)(page, { before, after }) for the shared MCP.
-async (sharedPage, { before, after }) => {
+async (sharedPage, { before, after, only }) => {
   const urls = { before: new URL(before), after: new URL(after) };
   for (const url of Object.values(urls)) {
     if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.pathname !== '/fixture' || url.searchParams.get('scenario') !== 'regression') throw Error('Use loopback regression fixtures only');
@@ -19,6 +19,9 @@ async (sharedPage, { before, after }) => {
     executions: { label: 'Operaciones de opciones', ready: '.ct-operations-group .ct-operations-copy-button:enabled' },
     ratios: { label: 'Ratios', ready: '.ro-defaults:enabled' },
   };
+  if (only && !Object.hasOwn(tools, only)) throw Error('Unknown startup tool: ' + only);
+  const startupOrder = ['before', 'after', 'after', 'before', 'before', 'after', 'after', 'before', 'before', 'after', 'after', 'before'];
+  const firstUseOrder = only ? startupOrder.slice().reverse() : ['after', 'before', 'before', 'after', 'after', 'before'];
   const panel = page.getByRole('region', { name: 'Configuración de ChuchoTriz' });
   const openPresets = page.getByRole('button', { name: 'Configurar cantidades rápidas de AL30' });
   const hasMark = async mark => {
@@ -84,7 +87,7 @@ async (sharedPage, { before, after }) => {
       }, true);
     }, { origins: Object.values(urls).map(url => url.origin), startup, tools });
 
-    for (const variant of ['before', 'after', 'after', 'before', 'before', 'after', 'after', 'before', 'before', 'after', 'after', 'before']) {
+    for (const variant of startupOrder) {
       await navigate(variant);
       const times = await page.evaluate(() => Object.fromEntries(['ticket', 'settings'].map(name =>
         [name, Math.round(performance.getEntriesByName('ct-' + name, 'mark')[0].startTime)])));
@@ -95,7 +98,8 @@ async (sharedPage, { before, after }) => {
     }
 
     for (const [name, target] of Object.entries(tools)) {
-      for (const variant of ['after', 'before', 'before', 'after', 'after', 'before']) {
+      if (only && name !== only) continue;
+      for (const variant of firstUseOrder) {
         await navigate(variant);
         if (name === 'ratios' || name === 'menu') {
           await page.evaluate(() => {

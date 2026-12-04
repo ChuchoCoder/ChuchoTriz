@@ -1,5 +1,5 @@
 import { Component, useEffect, useId, useState, type ComponentType, type ReactNode } from "react";
-import InstrumentPresetsOptions, { type PresetEditorRequest } from "./InstrumentPresetsOptions";
+import type { PresetEditorRequest } from "./InstrumentPresetsOptions";
 import ToolbarIcon from "./ToolbarIcon";
 import "./ChuchoTrizTools.css";
 import "./ratios/RatiosDashboard.css";
@@ -10,6 +10,7 @@ const loadOptionsOperations = () => import("./OptionsOperations");
 const loadOptionsSimulator = () => import("./optionsSimulator/OptionsSimulator");
 const loadCapitalizables = () => import("./capitalizables/Capitalizables");
 const loadRatioOperations = () => import("./ratios/RatioOperations");
+const loadInstrumentPresets = () => import("./InstrumentPresetsOptions");
 
 const loadError = <p className="ct-tool-status" role="alert">No se pudo cargar esta herramienta. Recargá la página para volver a intentarlo.</p>;
 
@@ -111,7 +112,8 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
     </div>
     <div id={`${id}-presets`} className="ct-tools-content" hidden={tab !== "presets"}>
       {presetSettings}
-      <InstrumentPresetsOptions embedded={embedded} active={active && tab === "presets"} presetRequest={presetRequest} />
+      <DeferredTool active={active && tab === "presets"} keepMounted load={loadInstrumentPresets}
+        toolProps={{ embedded, active: active && tab === "presets", presetRequest }} />
     </div>
   </div>;
 }

@@ -4,7 +4,10 @@ import repository, { StoredSettings } from "./InstrumentPresetsRepository";
 import { defaultBook, fallbackPresets, format, label, parse, presetTickerFor } from "./PresetBook";
 import { DraftPreset, DraftPresets, PresetValidationError, draftPresetText, serializePresets, toDraft } from "./InstrumentPresetsSettings";
 import chuchotrizIcon from "../public/logo48.png?inline";
-import "./Options.css";
+import styles from "./Options.css?inline";
+import { installToolStyles } from "./toolStyles";
+
+installToolStyles(styles);
 function sortTickers(presets: DraftPresets): string[] {
   return Object.keys(presets).sort((a, b) => a.localeCompare(b, "es"));
 }
