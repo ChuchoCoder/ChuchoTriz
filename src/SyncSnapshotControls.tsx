@@ -44,11 +44,13 @@ export function SyncSnapshotControls({ label, save, restore, disabled = false }:
     <p>En el otro equipo, usá la misma cuenta de Google, Chrome Sync y una instalación con el mismo ID de ChuchoTriz.</p>
     {confirm ? <>
       <p>{confirm === "save" ? "La configuración de este equipo reemplazará la copia de Chrome." : "La copia de Chrome reemplazará esta configuración local."}</p>
-      <button ref={confirmation} type="button" disabled={disabled || busy} onClick={() => void apply()}>Confirmar {confirm === "save" ? "guardado" : "recuperación"}</button>
+      <button ref={confirmation} type="button" disabled={disabled || busy} onClick={event => {
+        if (event.isTrusted) void apply();
+      }}>Confirmar {confirm === "save" ? "guardado" : "recuperación"}</button>
       <button type="button" disabled={busy} onClick={() => { summary.current?.focus(); setConfirm(undefined); }}>Cancelar</button>
     </> : <>
-      <button type="button" disabled={disabled} onClick={() => { setNotice(undefined); setConfirm("save"); }}>Guardar en Chrome</button>
-      <button type="button" disabled={disabled} onClick={() => { setNotice(undefined); setConfirm("restore"); }}>Recuperar de Chrome</button>
+      <button type="button" disabled={disabled} onClick={event => { if (event.isTrusted) { setNotice(undefined); setConfirm("save"); } }}>Guardar en Chrome</button>
+      <button type="button" disabled={disabled} onClick={event => { if (event.isTrusted) { setNotice(undefined); setConfirm("restore"); } }}>Recuperar de Chrome</button>
     </>}
     {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
   </details>;

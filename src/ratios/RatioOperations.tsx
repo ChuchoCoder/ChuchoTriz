@@ -382,19 +382,17 @@ export default function RatioOperations({ active }: { active: boolean }) {
     }
     pending.current = true; setBusy(true);
     try {
-      await market.verify(context);
-      const [{ monitorSyncSeeds }, { backupMonitor, monitorCopyScope, readMonitor, replaceMonitor }] =
+      const [{ monitorSyncSeeds }, { backupMonitor, readMonitor, replaceMonitor }] =
         await Promise.all([import("../chromeSyncSnapshot"), import("./monitorSync")]);
       const seeds = await monitorSyncSeeds(direction === "save");
       const scopes = await market.monitorSyncScopes(context, seeds);
-      const remoteScope = await monitorCopyScope(scopes, direction === "save");
       const key = tradingStorageKey(source.scope);
       if (direction === "save") {
         const book = await readTradingBook(key);
         await market.verify(context);
-        await backupMonitor(remoteScope, book.watch);
+        await backupMonitor(scopes, book.watch);
       } else {
-        const watch = await readMonitor(remoteScope);
+        const watch = await readMonitor(scopes);
         const saved = await saveTradingBook(key, source.book, replaceMonitor(source.book, watch), () => market.verify(context));
         if (current.current.session?.scope === source.scope && marketRef.current.context?.storageScope === source.scope) {
           setSession({ scope: source.scope, book: saved });

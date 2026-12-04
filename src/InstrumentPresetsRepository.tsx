@@ -1,4 +1,5 @@
 import { defaultBook, PresetBook } from "./PresetBook";
+import { getMatchingStorage } from "./storageSelection";
 
 const Key = "InstrumentPresets";
 const InstrumentAutocompletePrefix = "AutocompleteInstrument:";
@@ -33,7 +34,7 @@ const save = async (presets: PresetBook): Promise<void> => {
 };
 
 const readSettings = async (): Promise<StoredSettings> => {
-  var storageValue = await chrome.storage.local.get(null);
+  const storageValue = await getMatchingStorage(chrome.storage.local, key => key === Key || key.startsWith(InstrumentAutocompletePrefix));
   return {
     book: bookFrom(storageValue?.[Key]),
     autocompleteByInstrument: Object.fromEntries(Object.entries(storageValue).flatMap(([key, value]) =>

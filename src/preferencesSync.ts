@@ -1,5 +1,6 @@
 import { readSyncSnapshot, writeSyncSnapshot } from "./chromeSyncSnapshot";
 import type { PresetBook } from "./PresetBook";
+import { getMatchingStorage } from "./storageSelection";
 
 const plainKeys = ["InstrumentPresets", "TicketPositionVisible", "ChuchoTrizSidebarShortcuts",
   "OptionsOperationsLocale", "OptionsOperationsNumberLocale", "OptionsOperationsDateLocale"];
@@ -12,8 +13,8 @@ const positiveInteger = (value: unknown) => typeof value === "number" && Number.
 function validBook(value: unknown): value is PresetBook {
   if (!object(value)) return false;
   return Object.entries(value).every(([ticker, entries]) =>
-    /^[^+\d/\s]\S*$/.test(ticker) &&
-    Array.isArray(entries) && entries.length > 0 && entries.every(item => {
+    /^[^\d/\s]\S*$/.test(ticker) &&
+    Array.isArray(entries) && entries.every(item => {
       if (!object(item) || !positiveInteger(item.cantidad) ||
           Object.keys(item).some(key => key !== "cantidad" && key !== "mostrar" && key !== "sumar")) return false;
       if (item.sumar === true) return item.mostrar === 0;
@@ -26,25 +27,29 @@ function validBook(value: unknown): value is PresetBook {
 }
 
 function validate(value: unknown): Record<string, unknown> {
-  if (!object(value) || !Object.entries(value).every(([key, entry]) => {
-    if (!applies(key)) return false;
-    if (key === "InstrumentPresets") return validBook(entry);
-    if (key.startsWith("OptionsOperations")) return entry === "auto" || entry === "es-AR" || entry === "en-US";
-    return typeof entry === "boolean";
-  })) throw Error("La copia de preferencias tiene un formato inválido.");
+  if (!object(value)) throw Error("La copia de preferencias tiene un formato inválido.");
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === "InstrumentPresets") {
+      if (!validBook(entry)) throw Error("Revisá las cantidades rápidas. Hay un preset con una cantidad, un divisor o un formato inválido.");
+    } else if (key.startsWith("OptionsOperations") && applies(key)) {
+      if (entry !== "auto" && entry !== "es-AR" && entry !== "en-US") throw Error("Revisá los formatos de fecha y números.");
+    } else if (!applies(key) || typeof entry !== "boolean") {
+      throw Error("La copia de preferencias tiene un interruptor o un campo inválido.");
+    }
+  }
   return value;
 }
 
 export async function backupPreferences() {
-  const values = await chrome.storage.local.get(null);
-  const selected = Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== null && applies(key)));
+  const values = await getMatchingStorage(chrome.storage.local, applies);
+  const selected = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null));
   await writeSyncSnapshot("preferences", validate(selected));
 }
 
 export async function restorePreferences() {
   const restore = async () => {
     const restored = validate(await readSyncSnapshot("preferences"));
-    let local = await chrome.storage.local.get(null);
+    let local = await getMatchingStorage(chrome.storage.local, applies);
     for (let attempt = 0; attempt < 2; attempt++) {
       const managed = new Set([...plainKeys, ...Object.keys(local).filter(key => autocomplete.test(key))]);
       // All fixed values and removals are part of the same write. Autocomplete
@@ -52,7 +57,7 @@ export async function restorePreferences() {
       // the effective snapshot and reconcile an unseen key before reporting success.
       const update = { ...Object.fromEntries([...managed].map(key => [key, null])), ...restored };
       await chrome.storage.local.set(update);
-      local = await chrome.storage.local.get(null);
+      local = await getMatchingStorage(chrome.storage.local, applies);
       const matches = Object.entries(restored).every(([key, entry]) => JSON.stringify(local[key]) === JSON.stringify(entry));
       if (!matches) break;
       if (!Object.keys(local).some(key => applies(key) && local[key] !== null && !Object.hasOwn(restored, key))) return;

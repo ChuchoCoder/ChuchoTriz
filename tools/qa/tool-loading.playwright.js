@@ -5,6 +5,7 @@ async page => {
   const assert = (ok, detail) => { if (!ok) throw Error(detail); checks.push(detail); };
   const chunk = name => new RegExp('/assets/' + name + '-[\\w-]+\\.js$');
   const simulator = chunk('OptionsSimulator'), operations = chunk('OptionsOperations'), ratios = chunk('RatioOperations');
+  const copyControls = chunk('SyncSnapshotControls'), copyStorage = chunk('chromeSyncSnapshot');
   const count = pattern => seen.filter(url => pattern.test(url)).length;
   const onRequest = request => { seen.push(new URL(request.url()).pathname); };
   page.on('request', onRequest);
@@ -39,8 +40,11 @@ async page => {
     await page.reload({ waitUntil: 'load' });
     await ticket.locator('.ButtonPreset').first().waitFor();
     assert(!hasTools(), 'The ticket becomes ready without requesting a tool module');
+    assert(!count(copyControls) && !count(copyStorage), 'The ticket does not request copy controls or Chrome Sync storage');
     await openPresets();
     assert(!hasTools(), 'The ticket shortcut opens presets without loading Ratios, the simulator, or options executions');
+    await panel.locator('.ct-sync-snapshot summary').waitFor();
+    assert(count(copyControls) === 1 && !count(copyStorage), 'Opening presets loads the copy controls and leaves sync storage deferred');
 
     const initialSheets = await page.evaluate(() => document.adoptedStyleSheets.length);
     let release;

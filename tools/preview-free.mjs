@@ -38,9 +38,12 @@ function installMarketFixture(regression) {
   const readStorage = () => JSON.parse(localStorage.getItem(storageKey) || '{}');
   const remoteKey = storageKey + '-sync';
   const readRemote = () => JSON.parse(localStorage.getItem(remoteKey) || '{}');
+  const select = (data, keys) => keys === null ? data :
+    Object.fromEntries([keys].flat().filter(key => Object.hasOwn(data, key)).map(key => [key, data[key]]));
   window.chrome = { runtime: { getURL: path => '/' + path }, storage: {
     local: {
-      get: async key => { const data = readStorage(); return typeof key === 'string' ? { [key]: data[key] } : data; },
+      get: async key => select(readStorage(), key),
+      getKeys: async () => Object.keys(readStorage()),
       set: async value => { localStorage.setItem(storageKey, JSON.stringify({ ...readStorage(), ...value })); listeners.forEach(listener => listener(Object.fromEntries(Object.entries(value).map(([key, newValue]) => [key, { newValue }])), 'local')); },
       remove: async keys => {
         const data = readStorage(), changes = {};
@@ -50,11 +53,10 @@ function installMarketFixture(regression) {
       },
     },
     sync: {
-      get: async key => {
-        const data = readRemote();
-        const keys = key === null ? null : [key].flat();
-        return keys === null ? data : Object.fromEntries(Object.entries(data).filter(([name]) => keys.includes(name)));
-      },
+      get: async key => select(readRemote(), key),
+      getKeys: async () => Object.keys(readRemote()),
+      getBytesInUse: async keys => Object.entries(select(readRemote(), keys)).reduce((total, [key, value]) =>
+        total + new TextEncoder().encode(key + JSON.stringify(value)).length, 0),
       set: async value => { localStorage.setItem(remoteKey, JSON.stringify({ ...readRemote(), ...value })); },
       remove: async keys => {
         const data = readRemote();

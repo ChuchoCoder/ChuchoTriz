@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { monitorSyncSeeds, readSyncSnapshot, writeSyncSnapshot } from "./chromeSyncSnapshot";
 import { backupPreferences, restorePreferences } from "./preferencesSync";
-import { backupMonitor, monitorCopyScope, readMonitor, replaceMonitor } from "./ratios/monitorSync";
+import { backupMonitor, readMonitor, replaceMonitor } from "./ratios/monitorSync";
 import { defaultBook, parse } from "./PresetBook";
 import { emptyBook, type TradingBook, type TradingInstrument } from "./ratios/trading";
 
@@ -9,6 +9,9 @@ function storage(initial: Record<string, unknown> = {}) {
   const values = { ...initial };
   return {
     values,
+    getKeys: vi.fn(async () => Object.keys(values)),
+    getBytesInUse: vi.fn(async () => Object.entries(values).reduce((total, [key, value]) =>
+      total + new TextEncoder().encode(key + JSON.stringify(value)).length, 0)),
     get: vi.fn(async (key: string | string[] | null) => key === null ? { ...values } :
       Object.fromEntries([key].flat().filter(name => Object.hasOwn(values, name)).map(name => [name, values[name]]))),
     set: vi.fn(async (update: Record<string, unknown>) => { Object.assign(values, update); }),
@@ -43,6 +46,9 @@ it("recovers the selected preferences across local profiles and leaves other dat
   expect(destination.values).toEqual({ ...wanted, "RatioOperationsV1:private": "DESTINATION",
     "AutocompleteInstrument:GGAL": null, OptionsOperationsNumberLocale: null });
   expect(destination.set).toHaveBeenCalledTimes(1);
+  expect(local.get.mock.calls.flat(2)).not.toContain("RatioOperationsV1:private");
+  expect(destination.get.mock.calls.flat(2)).not.toContain("RatioOperationsV1:private");
+  expect(local.get.mock.calls.flat(2)).not.toContain(null);
   expect(JSON.stringify(sync.values)).not.toContain("POSITION");
 });
 
@@ -68,7 +74,7 @@ it("rejects incomplete, corrupted and oversized copies before changing the desti
   expect(local.set).not.toHaveBeenCalled();
   expect(local.remove).not.toHaveBeenCalled();
   sync.set.mockClear();
-  await expect(writeSyncSnapshot("too-big", "á".repeat(60000))).rejects.toThrow("Chrome Sync está lleno");
+  await expect(writeSyncSnapshot("too-big", "á".repeat(60000))).rejects.toThrow("supera el espacio");
   expect(sync.set).not.toHaveBeenCalled();
 });
 
@@ -76,13 +82,13 @@ it("preserves a preset book made by the existing parser including long custom sy
   const ticker = "A".repeat(101);
   const { book, errors } = parse(`${ticker} 200/R5 +100`);
   expect(errors).toEqual([]);
-  const wanted = { ...defaultBook, ...book };
+  const wanted = { ...defaultBook, ...book, "+LEGACY": [{ cantidad: 200, mostrar: 0 }], EMPTY: [] };
   local.values.InstrumentPresets = wanted;
   await backupPreferences();
   expect(await readSyncSnapshot("preferences")).toEqual({ InstrumentPresets: wanted });
 });
 
-it("keeps independent payloads from concurrent publishers and verifies the winning index", async () => {
+it("requires an explicit new publication to resolve distinct copies, independently of clock skew", async () => {
   const now = vi.spyOn(Date, "now");
   try {
     now.mockReturnValue(100);
@@ -92,14 +98,16 @@ it("keeps independent payloads from concurrent publishers and verifies the winni
     await writeSyncSnapshot("preferences", { content: "C".repeat(7000) + "B".repeat(7000) });
     vi.stubGlobal("chrome", { storage: { local, sync: second } });
     const secondPayload = { content: "A".repeat(7000) + "D".repeat(7000) + "🐶" };
-    now.mockReturnValue(120);
+    now.mockReturnValue(90);
     await writeSyncSnapshot("preferences", secondPayload);
     const delivered = storage({ ...first.values, ...second.values });
     vi.stubGlobal("chrome", { storage: { local, sync: delivered } });
-    expect(await readSyncSnapshot("preferences")).toEqual(secondPayload);
+    await expect(readSyncSnapshot("preferences")).rejects.toThrow("Hay copias de distintos equipos");
     expect(Object.keys(delivered.values).filter(key => key.includes(":index:"))).toHaveLength(2);
     await writeSyncSnapshot("preferences", secondPayload);
     expect(Object.keys(delivered.values).filter(key => key.includes(":index:"))).toHaveLength(1);
+    expect(await readSyncSnapshot("preferences")).toEqual(secondPayload);
+    vi.stubGlobal("chrome", { storage: { local, sync: storage({ ...first.values, ...delivered.values }) } });
     expect(await readSyncSnapshot("preferences")).toEqual(secondPayload);
   } finally {
     now.mockRestore();
@@ -112,12 +120,12 @@ it("retains both initial Monitor seeds when two replicas publish independently",
   vi.stubGlobal("chrome", { storage: { local, sync: second } });
   const [secondSeed] = await monitorSyncSeeds(true);
   expect(secondSeed).not.toBe(firstSeed);
-  await backupMonitor(secondSeed, []);
+  await backupMonitor([secondSeed], []);
   const delivered = storage({ ...first.values, ...second.values });
   vi.stubGlobal("chrome", { storage: { local, sync: delivered } });
   const seeds = await monitorSyncSeeds(false);
   expect(seeds).toEqual([firstSeed, secondSeed].sort());
-  expect(await monitorCopyScope(seeds, false)).toBe(secondSeed);
+  expect(await readMonitor(seeds)).toEqual([]);
 });
 
 it("retires all parts declared by a previous index even when some have not arrived", async () => {
@@ -131,25 +139,15 @@ it("retires all parts declared by a previous index even when some have not arriv
   expect(await readSyncSnapshot("preferences")).toEqual({ content: "B" });
 });
 
-it("keeps the selected Monitor copy newest when the publishing clock moves backwards", async () => {
+it("resolves competing Monitor backups for one account across initialized seeds", async () => {
   const first = "a".repeat(64), second = "b".repeat(64);
-  const now = vi.spyOn(Date, "now");
-  try {
-    now.mockReturnValue(100);
-    await backupMonitor(first, []);
-    now.mockReturnValue(90);
-    await backupMonitor(second, []);
-    now.mockReturnValue(80);
-    const chosen = await monitorCopyScope([first, second], true);
-    expect(chosen).toBe(first);
-    const instrument: TradingInstrument =
-      { id: "AL30", symbol: "AL30", market: "bm", currency: "ARS", settlement: "2", cfi: "ESXXXX", quantityUnit: "nominales" };
-    await backupMonitor(chosen, [{ id: "selected", a: instrument, b: { ...instrument, id: "GD30" } }]);
-    expect(await monitorCopyScope([first, second], false)).toBe(first);
-    expect((await readMonitor(first))[0].id).toBe("selected");
-  } finally {
-    now.mockRestore();
-  }
+  await backupMonitor([first], []);
+  await backupMonitor([second], []);
+  await expect(readMonitor([first, second])).rejects.toThrow("Hay copias de distintos equipos");
+  const instrument: TradingInstrument =
+    { id: "AL30", symbol: "AL30", market: "bm", currency: "ARS", settlement: "2", cfi: "ESXXXX", quantityUnit: "nominales" };
+  await backupMonitor([first, second], [{ id: "selected", a: instrument, b: { ...instrument, id: "GD30" } }]);
+  expect((await readMonitor([second, first]))[0].id).toBe("selected");
 });
 
 it("applies only the ordered watchlist of the requested opaque account", async () => {
@@ -158,8 +156,8 @@ it("applies only the ordered watchlist of the requested opaque account", async (
   const a = instrument("AL30"), b = instrument("GD30"), c = { ...instrument("REF"), priceFactor: 100 };
   const scope = "a".repeat(64);
   const watch = [{ id: "second", a, b, c }, { id: "first", a: b, b: a }];
-  await backupMonitor(scope, watch);
-  await expect(readMonitor("b".repeat(64))).rejects.toThrow("Todavía no hay una copia");
+  await backupMonitor([scope], watch);
+  await expect(readMonitor(["b".repeat(64)])).rejects.toThrow("Todavía no hay una copia");
   const operations: TradingBook["operations"] = [{
     id: "manual", openedAt: "2026-01-01T13:00:00.000Z", direction: 1, commission: 0, fx: 1,
     targetRatio: null, legs: [
@@ -167,7 +165,7 @@ it("applies only the ordered watchlist of the requested opaque account", async (
       { instrument: b, side: -1, quantity: 10, entry: 100, factor: 1, step: 1, ddmm: 0, exits: [] },
     ],
   }];
-  const next = replaceMonitor({ ...emptyBook(), operations }, await readMonitor(scope));
+  const next = replaceMonitor({ ...emptyBook(), operations }, await readMonitor([scope]));
   expect(next.watch).toEqual(watch);
   expect(next.operations).toBe(operations);
   expect(next.watchDefaults).toBe(1);

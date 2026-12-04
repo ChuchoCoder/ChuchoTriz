@@ -58,8 +58,12 @@ async (page, group) => {
     const prefsSync = panel.locator('.ct-sync-snapshot').filter({ hasText: 'Copia de preferencias en Chrome' });
     await contrast('TH-34', 'Control de copia de preferencias', prefsSync.locator('summary'));
     await prefsSync.locator('summary').press('Enter');
+    await prefsSync.getByRole('button', { name: 'Guardar en Chrome' }).evaluate(button => button.click());
+    if (await prefsSync.getByRole('button', { name: 'Confirmar guardado' }).count()) {
+      throw Error('Un clic sintético no puede iniciar la copia');
+    }
     await prefsSync.getByRole('button', { name: 'Recuperar de Chrome' }).click();
-    await prefsSync.getByRole('button', { name: 'Confirmar recuperación' }).click();
+    await prefsSync.getByRole('button', { name: 'Confirmar recuperación' }).press('Enter');
     await contrast('TH-35', 'Aviso de copia inexistente', prefsSync.getByRole('alert'));
     await page.evaluate(() => chrome.storage.local.set({ OptionsOperationsDateLocale: 'en-US' }));
     await prefsSync.getByRole('button', { name: 'Guardar en Chrome' }).click();
@@ -94,6 +98,10 @@ async (page, group) => {
     await discard.click();
     await panel.getByRole('button', { name: 'Operaciones de opciones' }).click();
     await contrast('TH-07', 'Encabezado de una ejecución', panel.locator('.ct-operations-group h3').first());
+    await page.evaluate(() => {
+      const catalog = window.mainStore.securityStore;
+      catalog.securities = [...catalog.underlyingsForMatrix, ...catalog.options];
+    });
     await panel.getByRole('button', { name: 'Ratios', exact: true }).click();
     await contrast('TH-08', 'Texto auxiliar del registro de Ratios', panel.locator('.ro-heading small'));
     const monitorSync = panel.locator('.ct-sync-snapshot').filter({ hasText: 'Copia de pares del Monitor en Chrome' });
@@ -118,6 +126,14 @@ async (page, group) => {
     await monitorSync.getByRole('button', { name: 'Confirmar guardado' }).click();
     await monitorSync.getByRole('status').filter({ hasText: 'Copia guardada' }).waitFor();
     const watchKey = storedWatch[0];
+    await page.evaluate(() => {
+      window.ctMonitorCopySalts = [];
+      window.addEventListener('message', event => {
+        if (event.data?.kind === 'request' && event.data.method === 'ratioContext') {
+          window.ctMonitorCopySalts.push(event.data.params.storageSalt);
+        }
+      });
+    });
     await page.evaluate(async key => {
       const values = await chrome.storage.local.get(key);
       await chrome.storage.local.set({ [key]: { ...values[key], revision: crypto.randomUUID(), watch: [] } });
@@ -125,6 +141,11 @@ async (page, group) => {
     await monitorSync.getByRole('button', { name: 'Recuperar de Chrome' }).click();
     await monitorSync.getByRole('button', { name: 'Confirmar recuperación' }).click();
     await monitorSync.getByRole('status').filter({ hasText: 'Copia recuperada' }).waitFor();
+    const hiddenSeed = await page.evaluate(async () => {
+      const seed = (await chrome.storage.sync.getKeys()).find(key => key.startsWith('ChuchoTrizSyncV1:ratioSeed:'))?.split(':').at(-1);
+      return !!seed && window.ctMonitorCopySalts.length > 0 && !window.ctMonitorCopySalts.includes(seed);
+    });
+    if (!hiddenSeed) throw Error('La recuperación no debe revelar la semilla de Chrome al lector de Matriz');
     const restoredIds = await page.evaluate(async key =>
       (await chrome.storage.local.get(key))[key].watch.map(pair => pair.id), watchKey);
     if (JSON.stringify(restoredIds) !== JSON.stringify(storedWatch[1])) throw Error('La recuperación debe respetar el orden de los pares');

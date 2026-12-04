@@ -1,4 +1,4 @@
-import { latestSyncSnapshot, readSyncSnapshot, writeSyncSnapshot } from "../chromeSyncSnapshot";
+import { readSyncSnapshot, writeSyncSnapshot } from "../chromeSyncSnapshot";
 import { emptyBook, tradingBookSchema, validateBook, type TradingBook, type TradingInstrument, type TradingPair } from "./trading";
 
 function name(scope: string) {
@@ -6,21 +6,20 @@ function name(scope: string) {
   return "monitor-" + scope;
 }
 
-export async function monitorCopyScope(scopes: string[], create: boolean) {
-  const names = scopes.map(name);
-  const existing = await latestSyncSnapshot(names);
-  if (existing !== undefined) return scopes[names.indexOf(existing)];
-  if (create && scopes[0]) return scopes[0];
+function names(scopes: string[]) {
+  if (scopes.length) return scopes.map(name);
   throw Error("Todavía no hay una copia del Monitor para esta cuenta y sitio.");
 }
 
-export async function backupMonitor(scope: string, watch: TradingPair[]) {
+export async function backupMonitor(scopes: string[], watch: TradingPair[]) {
+  const [primary, ...aliases] = names(scopes);
   // The remote snapshot contains only the watchlist, never the trading book.
-  await writeSyncSnapshot(name(scope), cleanWatch(watch));
+  await writeSyncSnapshot(primary, cleanWatch(watch), aliases);
 }
 
-export async function readMonitor(scope: string): Promise<TradingPair[]> {
-  return cleanWatch(await readSyncSnapshot(name(scope)));
+export async function readMonitor(scopes: string[]): Promise<TradingPair[]> {
+  const [primary, ...aliases] = names(scopes);
+  return cleanWatch(await readSyncSnapshot(primary, aliases));
 }
 
 function cleanWatch(watch: unknown): TradingPair[] {

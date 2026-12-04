@@ -102,6 +102,7 @@
   "src/BookIntraday.test.tsx",
   "src/ChuchoTrizTools.tsx",
   "src/chromeSyncSnapshot.ts",
+  "src/storageSelection.ts",
   "src/preferencesSync.ts",
   "src/preferencesSync.test.ts",
   "src/SyncSnapshotControls.tsx",

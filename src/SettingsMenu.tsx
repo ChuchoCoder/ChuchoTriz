@@ -4,7 +4,6 @@ import ChuchoTrizTools, { sameTabClick, toolTabs, type ChuchoTrizTool } from "./
 import type { PresetEditorRequest } from "./InstrumentPresetsOptions";
 import { containsChangedElements, observePageStructure } from "./pageStructure";
 import ToolbarIcon from "./ToolbarIcon";
-import { PreferenceSyncControls } from "./SyncSnapshotControls";
 import chuchotrizIcon from "../public/logo48.png?inline";
 import "./SettingsMenu.css";
 
@@ -415,7 +414,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
         active={open && (selectedTool !== "menu" || navigationReady)}
         tabHref={tool => toolUrl(hostUrl, tool)}
         splitNavigation={splitNavigation} presetRequest={presetRequest} presetSettings={
-          <><div className="ct-sidebar-preference">
+          <div className="ct-sidebar-preference">
             <label>
               <input type="checkbox" checked={sidebar.enabled === true} disabled={!navigationReady}
                 aria-disabled={sidebar.saving || undefined}
@@ -427,7 +426,6 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
             </label>
             {sidebar.error && <span role="alert">{sidebar.error}</span>}
           </div>
-          <PreferenceSyncControls /></>
         } headerAction={
         <button ref={closeButton} type="button" aria-label="Volver a Matriz" onClick={close}>×</button>
       } />
