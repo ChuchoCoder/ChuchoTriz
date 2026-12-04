@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { IInstrumentPresets, randomDisplayRange } from "./InstrumentPresets";
-import repository, { StoredSettings } from "./InstrumentPresetsRepository";
-import { defaultBook, fallbackPresets, format, label, parse, presetTickerFor } from "./PresetBook";
+import repository from "./InstrumentPresetsRepository";
+import { defaultBook, fallbackPresets, format, label, parse, presetTickerFor, type PresetBook } from "./PresetBook";
 import { DraftPreset, DraftPresets, PresetValidationError, draftPresetText, serializePresets, toDraft } from "./InstrumentPresetsSettings";
 import chuchotrizIcon from "../public/logo48.png?inline";
 import "./Options.css";
@@ -37,7 +37,6 @@ function displaySummary(preset: DraftPreset): { title: string; detail: string } 
   } catch { return { title: "Revisar valores", detail: "" }; }
 }
 type EditorSettings = { presets: DraftPresets };
-const toEditorSettings = (settings: StoredSettings): EditorSettings => ({ presets: toDraft(settings.book) });
 function sameSettings(a: EditorSettings, b: EditorSettings): boolean {
   const entries = Object.entries(a.presets);
   // Chrome can reorder object keys when saving. The order within each preset list still matters.
@@ -79,7 +78,7 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
   const conflicted = useRef(false);
   const pendingSave = useRef<EditorSettings | null>(null);
   const loadingSettings = useRef(true);
-  const loadingChanges = useRef<Partial<StoredSettings>>({});
+  const loadingBook = useRef<PresetBook | undefined>(undefined);
   const tickers = sortTickers(presets);
   const query = tickerQuery.trim().toUpperCase();
   const filteredTickers = tickers.filter(ticker => ticker.toUpperCase().includes(query));
@@ -111,10 +110,10 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
     setLoadFailed(false);
     setError("");
     loadingSettings.current = true;
-    loadingChanges.current = {};
+    loadingBook.current = undefined;
     try {
-      const settings = { ...await repository.readSettings(), ...loadingChanges.current };
-      const draft = toDraft(settings.book);
+      const book = await repository.read();
+      const draft = toDraft(loadingBook.current ?? book);
       saved.current = { presets: draft };
       dirty.current = false; conflicted.current = false; setConflict(false);
       setPresets(draft);
@@ -127,8 +126,9 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
   }
   useEffect(() => {
     const stop = repository.watch(change => {
-      if (loadingSettings.current) { loadingChanges.current = { ...loadingChanges.current, ...change }; return; }
-      receiveSettings({ presets: change.book ? toDraft(change.book) : saved.current.presets });
+      if (!change.book) return;
+      if (loadingSettings.current) { loadingBook.current = change.book; return; }
+      receiveSettings({ presets: toDraft(change.book) });
     });
     void load();
     return stop;
@@ -325,7 +325,7 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
     pendingSave.current = candidate;
     try {
       // Re-read as well: a storage notification may still be queued.
-      const latest = toEditorSettings(await repository.readSettings());
+      const latest = { presets: toDraft(await repository.read()) };
       if (!sameSettings(latest, saved.current)) {
         receiveSettings(latest);
         return;

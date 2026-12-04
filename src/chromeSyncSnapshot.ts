@@ -70,14 +70,14 @@ function publishedIn(values: Record<string, unknown>, prefixes: string[]): Publi
   return prefixes.flatMap(prefix => indexesFor(values, prefix).map(index => ({ prefix, index })));
 }
 
-function currentPublication(published: Published[]) {
+function currentPublications(published: Published[]) {
   const replaced = new Set(published.flatMap(({ index }) => index.replaces ?? []));
   const current = published.filter(({ index }) => !replaced.has(index.generation));
-  if (current.length > 1) {
+  if (new Set(current.map(({ index }) => index.digest)).size > 1) {
     throw Error("Hay copias de distintos equipos. En el equipo con la configuración que querés conservar, volvé a Guardar en Chrome.");
   }
   if (published.length && !current.length) throw Error("La copia de Chrome Sync tiene un formato inválido.");
-  return current[0];
+  return current;
 }
 
 async function storageForWrite(sync: chrome.storage.StorageArea, matches: (key: string) => boolean):
@@ -141,14 +141,15 @@ export async function writeSyncSnapshot(name: string, value: unknown, aliases: s
 export async function readSyncSnapshot(name: string, aliases: string[] = []): Promise<unknown> {
   const prefixes = [name, ...aliases].map(namespace);
   const values = await getMatchingStorage(area(), key => prefixes.some(prefix => key.startsWith(prefix)));
-  const publication = currentPublication(publishedIn(values, prefixes));
-  if (!publication) throw Error("Todavía no hay una copia para recuperar.");
-  const { prefix, index } = publication;
-  const parts = partsFor(values, prefix, index);
-  if (parts.some(part => typeof part !== "string") || await checksum(parts.join("")) !== index.digest) {
-    throw Error("Chrome Sync todavía no entregó una copia completa. Volvé a intentar.");
+  const publications = currentPublications(publishedIn(values, prefixes));
+  if (!publications.length) throw Error("Todavía no hay una copia para recuperar.");
+  for (const { prefix, index } of publications) {
+    const parts = partsFor(values, prefix, index);
+    if (parts.some(part => typeof part !== "string")) continue;
+    const raw = parts.join("");
+    if (await checksum(raw) === index.digest) return JSON.parse(raw);
   }
-  return JSON.parse(parts.join(""));
+  throw Error("Chrome Sync todavía no entregó una copia completa. Volvé a intentar.");
 }
 
 const ratioSeedPrefix = snapshotPrefix + "ratioSeed:";

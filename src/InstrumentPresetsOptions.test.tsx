@@ -111,6 +111,15 @@ afterEach(async () => {
 });
 
 describe("Opciones por instrumento", () => {
+  it("lee una sola clave al abrir y al verificar un guardado", async () => {
+    const get = vi.mocked(chrome.storage.local.get);
+    expect(get).toHaveBeenCalledExactlyOnceWith("InstrumentPresets");
+    await edit(quantity("Cantidad preset 1"), "220000");
+    await act(async () => { button("Guardar cambios").click(); });
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(get.mock.calls).toEqual([["InstrumentPresets"], ["InstrumentPresets"]]);
+  });
+
   it("edits Sumar per preset and keeps it when switching through RAW and saving", async () => {
     await chooseMode("add");
     expect(chips()[0]).toBe("+200k");

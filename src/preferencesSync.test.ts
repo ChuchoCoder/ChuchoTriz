@@ -141,13 +141,27 @@ it("retires all parts declared by a previous index even when some have not arriv
 
 it("resolves competing Monitor backups for one account across initialized seeds", async () => {
   const first = "a".repeat(64), second = "b".repeat(64);
-  await backupMonitor([first], []);
-  await backupMonitor([second], []);
-  await expect(readMonitor([first, second])).rejects.toThrow("Hay copias de distintos equipos");
   const instrument: TradingInstrument =
     { id: "AL30", symbol: "AL30", market: "bm", currency: "ARS", settlement: "2", cfi: "ESXXXX", quantityUnit: "nominales" };
-  await backupMonitor([first, second], [{ id: "selected", a: instrument, b: { ...instrument, id: "GD30" } }]);
+  const watch = [{ id: "selected", a: instrument, b: { ...instrument, id: "GD30" } }];
+  await backupMonitor([first], []);
+  await backupMonitor([second], watch);
+  await expect(readMonitor([first, second])).rejects.toThrow("Hay copias de distintos equipos");
+  await backupMonitor([first, second], watch);
   expect((await readMonitor([second, first]))[0].id).toBe("selected");
+});
+
+it("recovers an identical complete copy when another generation of it arrives incomplete", async () => {
+  const wanted = { "AutocompleteInstrument:AL30": true };
+  await writeSyncSnapshot("preferences", wanted);
+  const missing = Object.keys(sync.values).find(key => key.endsWith(":0"))!;
+  delete sync.values[missing];
+  const complete = storage();
+  vi.stubGlobal("chrome", { storage: { local, sync: complete } });
+  await writeSyncSnapshot("preferences", wanted);
+  const delivered = storage({ ...sync.values, ...complete.values });
+  vi.stubGlobal("chrome", { storage: { local, sync: delivered } });
+  await expect(readSyncSnapshot("preferences")).resolves.toEqual(wanted);
 });
 
 it("applies only the ordered watchlist of the requested opaque account", async () => {
