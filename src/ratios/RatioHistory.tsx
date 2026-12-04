@@ -1,10 +1,14 @@
-import { memo, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
+import { MarketReader } from "../optionsSimulator/market";
 import { installToolStyles } from "../toolStyles";
-import { missingPriceFactor, numberLabel, type RatioPair, type RatioQuote } from "./model";
+import { missingPriceFactor, numberLabel, pairLabel, type RatioPair, type RatioQuote } from "./model";
 import {
   currentDailyPoint, dailyRatioPoints, dayMilliseconds, displayValue, historicalBands, marketDay, maxHistoryDays, monthRange, movingCloseCount,
   type BandMode, type CloseBand, type DailyHistory, type DailyRange, type ReadDailyHistory,
 } from "./dailyRatioHistory";
+import { isoDay, officialDollarApi, officialDollarSource, referenceSourceLabels, saveOfficialDollar, spotId, useOfficialDollar, type OfficialDollar } from "./officialDollar";
+import { readRatioHistory } from "./tradingMarket";
 import styles from "./RatioHistory.css?inline";
 
 installToolStyles(styles);
@@ -12,17 +16,17 @@ installToolStyles(styles);
 const shortDate = new Intl.DateTimeFormat("es-AR", { day: "2-digit", month: "2-digit", timeZone: "UTC" });
 const fullDate = new Intl.DateTimeFormat("es-AR", { dateStyle: "medium", timeZone: "UTC" });
 const amount = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 6 });
-const fieldDate = (day: number) => new Date(day).toISOString().slice(0, 10);
+const fieldDate = isoDay;
 const display = (value: number, percent: boolean) => amount.format(value) + (percent ? "%" : "");
 const rangePresets = [["1", "1 mes"], ["3", "3 meses"], ["6", "6 meses"], ["12", "12 meses"]] as const;
 type PlotPoints = ReturnType<typeof historicalBands>;
-type MatchedPoint = PlotPoints[number] & { value: number; inProgress?: true };
+type ChartPoint = PlotPoints[number] & { inProgress?: true };
 type HistoryReply = { key: string; history?: DailyHistory; error?: string };
 const limits = [-2, -1, 1, 2] as const;
 
-export function plotGeometry(points: MatchedPoint[], width: number, height: number, percent: boolean) {
+export function plotGeometry(points: ChartPoint[], width: number, height: number, percent: boolean) {
   const values = points.flatMap(({ value, band }) => [
-    value,
+    ...(value === undefined ? [] : [value]),
     ...(band ? [band.mean - 2 * band.sigma, band.mean + 2 * band.sigma] : []),
   ]);
   const low = Math.min(...values), high = Math.max(...values);
@@ -71,7 +75,7 @@ export function plotGeometry(points: MatchedPoint[], width: number, height: numb
 }
 
 const HistoryPlot = memo(function HistoryPlot({ points, percent, label, symbolA, symbolB, symbolC }: {
-  points: MatchedPoint[]; percent: boolean; label: string; symbolA: string; symbolB: string; symbolC?: string;
+  points: ChartPoint[]; percent: boolean; label: string; symbolA: string; symbolB: string; symbolC?: string;
 }) {
   const tooltipId = useId();
   const container = useRef<HTMLDivElement>(null);
@@ -94,7 +98,10 @@ const HistoryPlot = memo(function HistoryPlot({ points, percent, label, symbolA,
   const clampIndex = (index: number) => Math.min(last, Math.max(0, index));
   const cursorIndex = cursorDay === undefined ? -1 : points.findIndex(point => point.day === cursorDay);
   const inspecting = cursorIndex >= 0;
-  const index = inspecting ? cursorIndex : last, shown = points[index], latest = points[last];
+  const latestIndex = points.findLastIndex(point => point.value !== undefined);
+  const index = inspecting ? cursorIndex : latestIndex, shown = points[index], latest = points[latestIndex];
+  const shownValue = shown.value === undefined ? "Sin cierre coincidente" : display(shown.value, percent);
+  const source = shown.source && referenceSourceLabels[shown.source];
   return <>
     <div className="ct-ratio-history-plot" ref={container}>
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Gráfico diario de ${label}`} tabIndex={0}
@@ -121,35 +128,65 @@ const HistoryPlot = memo(function HistoryPlot({ points, percent, label, symbolA,
           className={`ct-ratio-history-sigma-${Math.abs(sigma)}`} d={path} />)}
         {geometry.mean && <path className="ct-ratio-history-mean" d={geometry.mean} />}
         <path className="ct-ratio-history-line" d={geometry.actual} />
-        <circle cx={x(last)} cy={y(latest.value)} r={latest.inProgress ? 4 : 2.5}
-          className={latest.inProgress ? "ct-ratio-history-in-progress" : undefined} />
+        {latest.value !== undefined && <circle cx={x(latestIndex)} cy={y(latest.value)} r={latest.inProgress ? 4 : 2.5}
+          className={latest.inProgress ? "ct-ratio-history-in-progress" : undefined} />}
         {inspecting && <>
           <path className="ct-ratio-history-cursor" d={`M${x(index)},${top}V${bottom}`} />
-          {index !== last && <circle cx={x(index)} cy={y(shown.value)} r={3.5} />}
+          {index !== latestIndex && shown.value !== undefined && <circle cx={x(index)} cy={y(shown.value)} r={3.5} />}
         </>}
       </svg>
       {inspecting && <div id={tooltipId} role="tooltip" className="ct-ratio-history-tooltip"
         style={x(index) > width / 2 ? { right: width - x(index) + 8 } : { left: x(index) + 8 }}>
         <strong><time dateTime={fieldDate(shown.day)}>{fullDate.format(shown.day)}</time>{shown.inProgress && " · En curso"}</strong>
         <dl>
-          <dt>Ratio</dt><dd>{display(shown.value, percent)}</dd>
+          <dt>Ratio</dt><dd>{shownValue}</dd>
           <dt>A · {symbolA}</dt><dd>{numberLabel(shown.priceA)}</dd>
           <dt>B · {symbolB}</dt><dd>{numberLabel(shown.priceB)}</dd>
           {symbolC && <><dt>C · {symbolC}</dt><dd>{numberLabel(shown.priceC)}</dd></>}
+          {source && <><dt>Fuente C</dt><dd>{source}</dd></>}
         </dl>
       </div>}
     </div>
     <p className="ct-ratio-history-point">
       <time dateTime={fieldDate(shown.day)}>{fullDate.format(shown.day)}</time>
-      {" · "}{display(shown.value, percent)}
+      {" · "}{shownValue}
       {shown.inProgress && " · En curso"}
+      {source && ` · ${source}`}
     </p>
   </>;
 });
 
-export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read, closeWindow, onLeaveCloseWindow, onClose }: {
+function ImportOfficialDollar({ from, to }: DailyRange) {
+  const [status, setStatus] = useState("");
+  const [saving, setSaving] = useState(false);
+  const query = new URLSearchParams({ desde: fieldDate(from), hasta: fieldDate(to), limit: "366" });
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    setStatus(""); setSaving(true);
+    try {
+      const count = await saveOfficialDollar(String(new FormData(form).get("official") ?? ""));
+      form.reset();
+      setStatus(`${count} ${count === 1 ? "referencia guardada" : "referencias guardadas"}.`);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "No se pudieron guardar las referencias.");
+    } finally { setSaving(false); }
+  }
+  return <details className="ct-ratio-history-import">
+    <summary>Actualizar A 3500</summary>
+    <form onSubmit={event => void submit(event)}>
+      <p>Abrí el <a href={`${officialDollarApi}?${query}`} target="_blank" rel="noreferrer">JSON oficial del rango</a> y pegalo acá.
+        {" "}<a href={officialDollarSource} target="_blank" rel="noreferrer">Serie A 3500</a></p>
+      <label>JSON de A 3500<textarea name="official" rows={3} maxLength={512000} required /></label>
+      <button type="submit" disabled={saving}>Importar</button>
+      {status && <span role="status">{status}</span>}
+    </form>
+  </details>;
+}
+
+export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read, official, closeWindow, onLeaveCloseWindow, onClose }: {
   id: string; pair: RatioPair; reverse: boolean; label: string; contextId: string; quotes?: Record<string, RatioQuote>;
-  read: ReadDailyHistory; closeWindow?: CloseBand; onLeaveCloseWindow(): void; onClose(): void;
+  read: ReadDailyHistory; official?: OfficialDollar; closeWindow?: CloseBand; onLeaveCloseWindow?(): void; onClose(): void;
 }) {
   const titleId = useId(), dateFormId = useId();
   const datesButton = useRef<HTMLButtonElement>(null);
@@ -179,10 +216,11 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   const hasClosedDays = from <= closeTo;
   const needsHistory = !closeWindow && (hasClosedDays || mode === "moving");
   const includesToday = to === end;
-  const { value: todayValue, priceA, priceB, priceC } =
+  const { value: todayValue, priceA, priceB, priceC, source } =
     (includesToday && quotes ? currentDailyPoint(pair, end, quotes, reverse) : undefined) ?? {};
   const hasToday = todayValue !== undefined;
   const pairId = pair.id, a = pair.a.id, b = pair.b.id, c = pair.c?.id;
+  const spot = c === spotId;
   useEffect(() => { title.current?.focus(); }, [pairId]);
   useEffect(() => {
     setEditing(false);
@@ -209,8 +247,8 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   }, [needsHistory, visible, contextId, ids, closeFrom, closeTo, response?.key, requestKey, attempt, read]);
   const aligned = useMemo(() => closeWindow
     ? closeWindow.closes.map(point => ({ ...point, value: displayValue(point.value, format) }))
-    : history ? dailyRatioPoints({ a, b, c, priceFactor, format, reverse }, history) : [],
-  [closeWindow, history, a, b, c, priceFactor, format, reverse]);
+    : history ? dailyRatioPoints({ a, b, c, priceFactor, format, reverse }, history, official) : [],
+  [closeWindow, history, a, b, c, priceFactor, format, reverse, official]);
   const needsOlder = useMemo(() => mode === "moving" && !!history &&
     (hasToday || aligned.some(point => point.day >= from && point.value !== undefined)) &&
     aligned.filter(point => point.day < from && point.value !== undefined).length < movingCloseCount,
@@ -227,34 +265,33 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     );
     return () => controller.abort();
   }, [visible, needsOlder, older, contextId, ids, closeFrom, closeTo, requestKey, attempt, read]);
-  const { matched, observed, todayBand } = useMemo(() => {
+  const { closed, count, observed, todayBand } = useMemo(() => {
     if (closeWindow) {
       const mean = displayValue(closeWindow.mean, format);
       const sigma = percent ? closeWindow.sigma * 100 : closeWindow.sigma;
       const band = mean !== undefined && Number.isFinite(sigma) ? { mean, sigma } : undefined;
       const points = aligned.map(point => ({ ...point, band }));
-      return { matched: points.filter((point): point is MatchedPoint => point.value !== undefined),
-        observed: points.length, todayBand: includesToday ? band : undefined };
+      return { closed: points, count: points.length, observed: points.length, todayBand: includesToday ? band : undefined };
     }
-    const prefix = mode === "moving" && older?.history ? dailyRatioPoints({ a, b, c, priceFactor, format, reverse }, older.history) : [];
+    const prefix = mode === "moving" && older?.history ? dailyRatioPoints({ a, b, c, priceFactor, format, reverse }, older.history, official) : [];
     const series = [...prefix, ...aligned];
     // An empty point gets today's bands without contributing a price to them.
     if (includesToday) series.push({ day: end });
     const points = historicalBands(series, range, mode);
     const todayBand = includesToday ? points.pop()?.band : undefined;
-    return { matched: points.filter((point): point is MatchedPoint => point.value !== undefined), observed: points.length, todayBand };
-  }, [closeWindow, aligned, range, mode, older?.history, a, b, c, priceFactor, format, percent, reverse, includesToday, end]);
-  const points = useMemo<MatchedPoint[]>(() => todayValue !== undefined
-    ? [...matched, { day: end, value: todayValue, priceA, priceB, priceC, band: todayBand, inProgress: true }]
-    : matched, [matched, end, todayValue, priceA, priceB, priceC, todayBand]);
-  const lastBand = points.at(-1)?.band;
+    const matched = points.filter(point => point.value !== undefined);
+    return { closed: spot ? points : matched, count: matched.length, observed: points.length, todayBand };
+  }, [closeWindow, aligned, range, mode, older?.history, a, b, c, priceFactor, format, percent, reverse, official, spot, includesToday, end]);
+  const points = useMemo<ChartPoint[]>(() => todayValue !== undefined
+    ? [...closed, { day: end, value: todayValue, priceA, priceB, priceC, source, band: todayBand, inProgress: true }]
+    : closed, [closed, end, todayValue, priceA, priceB, priceC, source, todayBand]);
+  const lastBand = points.findLast(point => point.value !== undefined)?.band;
   const hasBands = points.some(point => point.band);
-  const count = matched.length;
   const noCloses = hasClosedDays && !!history && !count;
 
   const issues = [pair.a, pair.b, ...(pair.c ? [pair.c] : [])].flatMap(({ id, symbol }) =>
     history?.[id]?.issue ? [`${symbol}: ${history[id].issue}`] : []);
-  if (c && priceFactor === undefined) issues.push(missingPriceFactor);
+  if (c && !spot && priceFactor === undefined) issues.push(missingPriceFactor);
   const olderIssue = needsOlder && (older?.error || Object.values(older?.history ?? {}).some(series => series.issue) &&
     "Matriz no devolvió todos los cierres previos para las bandas móviles.");
   const status = error || (issues.length ? [...new Set(issues)].join(" · ") : olderIssue || "");
@@ -272,7 +309,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       return;
     }
     setCustom({ from, to }); setPreset("custom");
-    if (closeWindow) { setBandMode("static"); onLeaveCloseWindow(); }
+    if (closeWindow) { setBandMode("static"); onLeaveCloseWindow?.(); }
     closeDates();
   }
   return <section id={id} className="ct-ratio-history" aria-labelledby={titleId}>
@@ -285,7 +322,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
         <span>Rango</span>
         {rangePresets.map(([value, caption]) => <button key={value} type="button" aria-pressed={!closeWindow && preset === value} onClick={() => {
           setPreset(value); setEditing(false); setDateIssue("");
-          if (closeWindow) { setBandMode("static"); onLeaveCloseWindow(); }
+          if (closeWindow) { setBandMode("static"); onLeaveCloseWindow?.(); }
         }}>{caption}</button>)}
         <button ref={datesButton} type="button" aria-pressed={!!closeWindow || preset === "custom"} aria-expanded={editing}
           aria-controls={editing ? dateFormId : undefined}
@@ -297,7 +334,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
         <button type="button" aria-pressed={mode === "moving"} onClick={() => {
           setBandMode("moving");
           if (closeWindow) {
-            setCustom(range); setPreset("custom"); onLeaveCloseWindow();
+            setCustom(range); setPreset("custom"); onLeaveCloseWindow?.();
           }
         }}>Móviles</button>
       </div>
@@ -315,7 +352,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     {!hasClosedDays && !hasToday && <p className="ct-ratio-history-status" role="status">Sin cotizaciones de hoy para todas las patas.</p>}
     {(status || noCloses) && <button type="button" className="ct-ratio-history-retry"
       onClick={() => setRetry(previous => ({ key, attempt: (previous?.attempt ?? 0) + 1 }))}>Reintentar histórico</button>}
-    {!!points.length && <>
+    {(count > 0 || hasToday) && <>
       <div className="ct-ratio-history-legend" aria-label="Leyenda del histórico">
         <span><i className="ct-ratio-history-line" />Ratio</span>
         {hasBands && <><span><i className="ct-ratio-history-mean" />Media</span>
@@ -333,5 +370,47 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
           : `Se necesitan ${movingCloseCount} cierres previos para las bandas móviles.`}
       </p>}
     </>}
+    {spot && hasClosedDays && <ImportOfficialDollar from={from} to={closeTo} />}
   </section>;
+}
+
+export function RatioHistoryDialog({ pair, quotes, close }: {
+  pair: RatioPair; quotes?: Record<string, RatioQuote>; close(): void;
+}) {
+  const id = useId(), dialog = useRef<HTMLDialogElement>(null), reader = useRef<MarketReader>(null);
+  const [contextId, setContextId] = useState<string>(), [issue, setIssue] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const official = useOfficialDollar(pair.c?.id === spotId);
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => { element?.close(); };
+  }, []);
+  useEffect(() => {
+    const client = new MarketReader("ratio-operations-reader.js"), controller = new AbortController();
+    const { signal } = controller;
+    reader.current = client;
+    void client.call<{ contextId: string }>("ratioHistoryContext", {}, { signal }).then(
+      result => { if (!signal.aborted) setContextId(result.contextId); },
+      error => { if (!signal.aborted) setIssue(error.message); },
+    );
+    return () => { controller.abort(); client.dispose(); reader.current = null; };
+  }, [attempt]);
+  const read = useCallback<ReadDailyHistory>((request, signal) => {
+    const client = reader.current;
+    if (!client) return Promise.reject(Error("Lectura de ratios cerrada."));
+    return readRatioHistory(client, request, signal);
+  }, []);
+  // The widget retains its configured ratio format. The dollar reference uses the percentage view.
+  const chartPair = pair.c?.id === spotId ? { ...pair, format: "percent" as const } : pair;
+  const label = pairLabel(pair);
+  return createPortal(<dialog ref={dialog} className="ct-ratio-history-dialog" aria-label={`Histórico diario de ${label}`}
+    onCancel={event => { event.preventDefault(); close(); }} onClick={event => event.stopPropagation()}>
+    {contextId ? <RatioHistory id={id} pair={chartPair} reverse={false} label={label} contextId={contextId} quotes={quotes} read={read}
+      official={official} onClose={close} /> : <section className="ct-ratio-history">
+      <header><strong>{label}</strong><button className="ct-ratio-history-close" type="button" aria-label="Cerrar histórico de Ratios" onClick={close}>×</button></header>
+      <p role="status">{issue || "Conectando con Matriz…"}</p>
+      {issue && <button type="button" className="ct-ratio-history-retry" onClick={() => { setIssue(""); setAttempt(value => value + 1); }}>Reintentar histórico</button>}
+    </section>}
+  </dialog>, document.body);
 }

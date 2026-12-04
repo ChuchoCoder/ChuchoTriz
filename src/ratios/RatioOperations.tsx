@@ -16,6 +16,7 @@ import { useMonitorAlerts, useMonitorAlertPreferences } from "./useMonitorAlerts
 import { alertPairKey, type AlertPair, type RatioAlert } from "./monitorAlertSignals";
 import { formatRatioDeviation, marketDay, movingCloseCount, ratioDeviation, type CloseBand } from "./dailyRatioHistory";
 import { useMonitorCloseBands } from "./useMonitorCloseBands";
+import { spotId, useOfficialDollar } from "./officialDollar";
 import { readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
 import { applyDefaultWatch, bestBookPrice, closeOperation, closeOperationByQuantity, closeOperationIndependently, needsCloseReference, partialCloseQuantities, validateIndependentClose, closedQuantity, correctOperation, counterpart, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, invertWatchPair, isMonitorOnly, isRateInstrument, resolveDefaultWatch,
   canTradeReference, closeMetrics, currentSpread, dollarFuturePesoLeg, goalComparison, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, sameCurrency,
@@ -278,10 +279,12 @@ export default function RatioOperations({ active }: { active: boolean }) {
     return day === today;
   };
   const showCloseBands = monitorRatios && Object.values(quotes).some(quote => tradedToday(quote.tradedAt));
+  const official = useOfficialDollar(!!(historyChartPair && historyChartPair.c?.id === spotId ||
+    showCloseBands && watch.some(pair => pair.c?.id === spotId)));
   const closeBands = useMonitorCloseBands(showCloseBands ? marketContextId : undefined, today,
-    showCloseBands ? watch.flatMap(p => p.c && p.c.priceFactor === undefined ? [] : [{
+    showCloseBands ? watch.flatMap(p => p.c && p.c.id !== spotId && p.c.priceFactor === undefined ? [] : [{
       id: p.id, a: p.a.id, b: p.b.id, c: p.c?.id, priceFactor: p.c?.priceFactor, reverse: monitorChartPair(p) !== p,
-    }]) : [], market.readHistory);
+    }]) : [], market.readHistory, official);
   const hasReference = book.watch.some(p => p.c);
   useEffect(() => {
     const dialog = removeDialog.current;
@@ -906,7 +909,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
         pair={{ ...historyChartPair, format: historyChartPair.c ? "percent" : defaultRatioFormat(historyChartPair.a, historyChartPair.b) }}
         reverse={monitorChartPair(historyChartPair) !== historyChartPair}
         label={pairLabel(historyChartPair)} contextId={marketContextId} quotes={historyQuotes}
-        read={market.readHistory} closeWindow={historySample?.band}
+        read={market.readHistory} official={official} closeWindow={historySample?.band}
         onLeaveCloseWindow={() => setHistorySelection(selection => selection && { ...selection, sample: undefined })} onClose={() => {
           const trigger = historySelection?.trigger;
           (trigger?.isConnected ? trigger : historyButton.current)?.focus();

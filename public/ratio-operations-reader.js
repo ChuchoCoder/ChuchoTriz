@@ -6,6 +6,7 @@
   const channels = new Set([channel]), retired = new Set(), subscribed = new Set(), sequences = new Map();
   const alertWatches = new Map();
   let identity, contextId, reading = false;
+  const SPOT = "rx_DDF_DLR_SPOT";
   const DAY = 86400000, DAILY_LOOKBACK = 90 * DAY, DAILY_MAX_LOOKBACK = 365 * DAY, DAILY_MAX_RANGE = 366 * DAY;
   const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
   const dailyHistory = new Map(), curveSubscribed = new Set();
@@ -28,7 +29,7 @@
     const factor = positive(ref.factor) ? ref.factor : [ref.priceConvertionFactor, ref.PriceConvertionFactor].find(positive);
     const price = positive(factor) ? { priceFactor: factor } : {};
     // The Dólar USA header reads this spot security, not the product or a future.
-    if (s?.id === "rx_DDF_DLR_SPOT" && s.marketId === "rx" && !s.isProduct && !s.isPortfolio && s.currency === "ARS") {
+    if (s?.id === SPOT && s.marketId === "rx" && !s.isProduct && !s.isPortfolio && s.currency === "ARS") {
       return { id: s.id, symbol: "DLR/SPOT", market: "rx", currency: "ARS", settlement: "Referencia",
         cfi: "MRIXXX", quantityUnit: "unidades", monitorOnly: true, ...price };
     }
@@ -147,14 +148,25 @@
     const start = older ? Math.max(0, from - DAILY_MAX_LOOKBACK) : from - DAILY_LOOKBACK;
     const end = older ? from - DAILY_LOOKBACK - DAY : to;
     if (end < start) return Object.fromEntries(ids.map(id => [id, { points: [] }]));
-    const entries = await Promise.all(ids.map(id => c.ss.securities.some(s => s?.id === id && descriptor(s))
-      ? readDailySeries(market, id, start, end, params.refresh === true, op)
-      : { points: [], issue: "Instrumento no disponible en el catálogo" }));
+    const entries = await Promise.all(ids.map(async id => {
+      if (id === SPOT) return; // The spot reference is a dated quote, without daily bars.
+      return c.ss.securities.some(s => s?.id === id && descriptor(s))
+        ? readDailySeries(market, id, start, end, params.refresh === true, op)
+        : { points: [], issue: "Instrumento no disponible en el catálogo" };
+    }));
     current(op);
     if (dailyMarket(context()).scope !== scope) {
       throw new ReadError("Cambió el contexto de mercado. Volvé a cargar el histórico.");
     }
-    return Object.fromEntries(ids.map((id, index) => [id, entries[index]]));
+    return Object.fromEntries(ids.map((id, index) => {
+      if (id !== SPOT) return [id, entries[index]];
+      const security = c.ss.securities.find(s => s?.id === SPOT);
+      const instrument = descriptor(security), quote = security?.md;
+      const day = dailyDate(quote?.refdStr || quote?.refd);
+      const value = quote?.refp * instrument?.priceFactor;
+      const points = !older && c.connected && day >= start && day <= end && positive(value) ? [{ day, value }] : [];
+      return [id, { points }];
+    }));
   }
   function curveInstrument(s) {
     if (!s || s.marketId !== "bm" || s.currency !== "ARS" || String(s.settlementType) !== "2" ||
@@ -402,8 +414,11 @@
     let ownsRead = false;
     try {
       const daily = ["ratioDailyHistory", "curveHistory"].includes(m.method);
-      check(daily || ["ratioContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "ratioWatchAlerts", "curveMarket", "bondCurveMarket"].includes(m.method), "Método no permitido por el lector de ratios.");
+      check(daily || ["ratioContext", "ratioHistoryContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "ratioWatchAlerts", "curveMarket", "bondCurveMarket"].includes(m.method), "Método no permitido por el lector de ratios.");
       const c = context(), p = m.params || {}, op = { channel: m.channel, id: m.id, contextId: c.contextId, deadline: Date.now() + (daily ? 20000 : 14000) };
+      if (m.method === "ratioHistoryContext") {
+        reply({ result: { contextId: c.contextId } }); return;
+      }
       if (m.method === "ratioContext") {
         check(typeof p.storageSalt === "string" && /^[a-f0-9]{64}$/.test(p.storageSalt), "Guardado local de ratios no disponible.");
         const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([p.storageSalt, location.origin, c.ms.profileStore.activeAccount])));

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { MarketReader } from "../optionsSimulator/market";
 import { containsChangedElements, observePageStructure } from "../pageStructure";
@@ -20,6 +20,19 @@ const nativeStructure = [dashboardSelector, ".GridLayout", ".DashboardGridItem",
 const discoveryDelays = [250, 750, 2000];
 const savedWidgetRetryInterval = 250;
 const savedWidgetRetryWindow = 8000;
+const DailyHistoryDialog = lazy(() => import("./RatioHistory").then(module => ({ default: module.RatioHistoryDialog })));
+
+function DailyHistoryButton({ pair, snapshot }: { pair: RatioPair; snapshot: RatiosState }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const label = `Ver histórico diario de ${pairLabel(pair)}`;
+  return <>
+    <button type="button" ref={trigger} className="ct-ratio-daily-button" aria-haspopup="dialog" aria-label={label} title={label}
+      onMouseDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); setOpen(true); }}>1D</button>
+    {open && <Suspense fallback={null}><DailyHistoryDialog pair={pair} quotes={snapshot.connected ? snapshot.quotes : undefined}
+      close={() => { setOpen(false); requestAnimationFrame(() => trigger.current?.focus()); }} /></Suspense>}
+  </>;
+}
 
 type WidgetSize = { width: number; height: number };
 type ResizeSpace = { right: number; neighbors: { left: number; top: number; right: number; bottom: number }[] };
@@ -306,6 +319,7 @@ function RatiosWidget({ widget, snapshot, command, search, busy }: {
             <td className="ct-ratios-actions">
               <RatioChartLink pair={pair} />
               <IntradayChartButton pair={pair} />
+              <DailyHistoryButton key={snapshot.context} pair={pair} snapshot={snapshot} />
               <button type="button" aria-label={`Editar ${label}`} title="Editar par" disabled={busy} onClick={() => begin(pair)}>✎</button>
               <button type="button" aria-label={`Invertir ${label}`} title={pair.c ? "Comparación (A/B)/C; editá la fórmula para cambiar el sentido" : "Invertir A/B"} disabled={busy || !!pair.c} onClick={() => void savePairs(cfg.pairs.map(p => p.id === pair.id ? { ...p, a: p.b, b: p.a } : p))}>⇄</button>
               <button type="button" aria-label={`Eliminar ${label}`} title="Eliminar ratio" disabled={busy} onClick={() => void savePairs(cfg.pairs.filter(p => p.id !== pair.id))}>×</button>

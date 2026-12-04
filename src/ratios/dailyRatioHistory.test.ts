@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { plotGeometry } from "./RatioHistory";
 import { currentDailyPoint, dailyRatioPoints, dayMilliseconds, formatRatioDeviation, historicalBands, latestCloseBand, marketDay, monthRange, ratioDeviation, type DailyPoint } from "./dailyRatioHistory";
 import type { RatioInstrument, RatioPair } from "./model";
+import { parseOfficialDollar, spotId } from "./officialDollar";
 
 const date = (day: number) => Date.UTC(2026, 0, day);
 const range = { from: date(2), to: date(6) };
@@ -37,6 +38,31 @@ describe("histórico diario de Ratios", () => {
     const prices = { priceA: 120, priceB: 30, priceC: 200 };
     expect(series).toEqual([{ ...row(2, 100), ...prices }, ...[3, 4, 5, 6].map(day => ({ day: date(day), value: undefined }))]);
     expect(dailyRatioPoints({ a: "a", b: "b", c: "c", priceFactor: .01, reverse: true }, history)[0]).toEqual({ ...row(2, 0.125), ...prices });
+  });
+
+  it("prioriza A 3500, admite spot fechado sólo en la última rueda y no completa patas faltantes", () => {
+    const days = [1, 2, 3, 4, 5].map(day => Date.UTC(2027, 1, day));
+    const series = (values: (number | null)[]) => ({ points: values.flatMap((value, i) => value === null ? [] : [{ day: days[i], value }]) });
+    const pair = { a: "a", b: "b", c: spotId, format: "percent" as const };
+    const history = { a: series([1500, 1500, 1500, 1500, 1500]), b: series([1, 1, null, 1, 1]),
+      [spotId]: series([800, 800, null, null, 1000]) };
+    const imported = { "2027-02-01": 1000, "2027-02-03": 1000, "2027-02-04": 1250 };
+    const points = dailyRatioPoints(pair, history, imported);
+    expect(points.map(p => p.source)).toEqual(["bcra", undefined, undefined, "bcra", "spot"]);
+    expect(points.map(p => p.value)).toEqual([50, undefined, undefined, 19.999999999999996, 50]);
+    const withOfficial = dailyRatioPoints(pair, history, { ...imported, "2027-02-05": 1250 });
+    expect(withOfficial.at(-1)).toMatchObject({ source: "bcra", priceC: 1250 });
+    const chart = historicalBands(points, { from: days[0], to: days[4] }, "static");
+    expect(chart[0].band?.mean).toBeCloseTo(40);
+    expect(plotGeometry(chart, 320, 128, true).actual.match(/M/g)).toHaveLength(2);
+  });
+
+  it("admite únicamente JSON de A 3500 con fechas válidas, valores positivos y fechas únicas", () => {
+    const payload = (idVariable: number, detalle: unknown[]) => JSON.stringify({ status: 200, results: [{ idVariable, detalle }] });
+    const row = { fecha: "2026-12-03", valor: 1618 };
+    expect(parseOfficialDollar(payload(5, [row]))).toEqual({ "2026-12-03": 1618 });
+    for (const invalid of [payload(4, [row]), payload(5, [row, row]), payload(5, [{ ...row, fecha: "2026-02-30" }]),
+      payload(5, [{ ...row, valor: 0 }])]) expect(() => parseOfficialDollar(invalid)).toThrow(/A 3500/);
   });
 
   it("calcula la media y el desvío poblacional sólo con cierres del rango visible", () => {
