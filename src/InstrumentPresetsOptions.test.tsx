@@ -114,7 +114,7 @@ describe("Opciones por instrumento", () => {
   it("lee una sola clave al abrir y al verificar un guardado", async () => {
     const get = vi.mocked(chrome.storage.local.get);
     expect(get).toHaveBeenCalledExactlyOnceWith("InstrumentPresets");
-    await edit(quantity("Cantidad preset 1"), "220000");
+    await edit(quantity("Cantidad del preset 1 de AL30"), "220000");
     await act(async () => { button("Guardar cambios").click(); });
     expect(set).toHaveBeenCalledTimes(1);
     expect(get.mock.calls).toEqual([["InstrumentPresets"], ["InstrumentPresets"]]);
