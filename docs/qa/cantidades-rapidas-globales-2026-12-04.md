@@ -49,3 +49,9 @@ Comparación con el bundle de `6c6fff4` en el mismo fixture, con caché desactiv
 | Búsquedas del ticket en 12 alternancias de foco, tres corridas | 220 (219–220) | 220 (219–220) | 13 (12–13) |
 
 El JavaScript decodificado de arranque pasó de 384.080 a 385.672 bytes. Las latencias de arranque variaron entre corridas y la comparación es inconclusa. El ajuste reutiliza la lectura de almacenamiento existente y, al apagarlo, desmonta el panel y libera las suscripciones de presets del ticket.
+
+## Papelera junto al ticker, 6 de diciembre de 2026
+
+`TH-35` quedó incorporado al grupo `theme-controls`. En la pasada del paquete local `b6eac6c`, tanto claro como oscuro quedaron `BLOCKED` por `MCP tools/call timed out` antes de ejecutar las comprobaciones visuales. El paquete compiló y la prueba del editor cubre el nombre accesible, la posición junto al ticker y el descarte de la eliminación del borrador.
+
+El cambio reutiliza el icono `clear`, el mismo manejador de eliminación y los colores del editor. La revisión de rendimiento constató que el trabajo se limita al renderizado del encabezado cuando se muestra el editor.
