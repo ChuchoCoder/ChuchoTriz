@@ -20,6 +20,32 @@ const nativeStructure = [dashboardSelector, ".GridLayout", ".DashboardGridItem",
 const discoveryDelays = [250, 750, 2000];
 const savedWidgetRetryInterval = 250;
 const savedWidgetRetryWindow = 8000;
+function DailyHistoryButton({ pair, snapshot }: { pair: RatioPair; snapshot: RatiosState }) {
+  const [open, setOpen] = useState(false);
+  const [history, setHistory] = useState<typeof import("./RatioHistory") | null>();
+  const statusId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const label = `Ver histórico diario de ${pairLabel(pair)}`;
+  const loading = open && history === undefined;
+  useEffect(() => {
+    if (!open || history !== undefined) return;
+    let cancelled = false;
+    void import("./RatioHistory").then(
+      module => { if (!cancelled) setHistory(module); },
+      () => { if (!cancelled) setHistory(null); },
+    );
+    return () => { cancelled = true; };
+  }, [open, history]);
+  return <>
+    <button type="button" ref={trigger} className="ct-ratio-daily-button" aria-haspopup="dialog" aria-label={label} title={label}
+      aria-busy={loading} aria-disabled={history === null} aria-describedby={loading || history === null ? statusId : undefined}
+      onMouseDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); if (history !== null) setOpen(true); }}>1D</button>
+    {loading && <span className="ct-ratios-sr" id={statusId} role="status">Cargando histórico diario…</span>}
+    {history === null && <span className="ct-ratio-daily-error" id={statusId} role="alert">No se pudo cargar el histórico. Recargá Matriz.</span>}
+    {open && history && <history.RatioHistoryDialog pair={pair} quotes={snapshot.connected ? snapshot.quotes : undefined}
+      close={() => { setOpen(false); requestAnimationFrame(() => trigger.current?.focus()); }} />}
+  </>;
+}
 
 type WidgetSize = { width: number; height: number };
 type ResizeSpace = { right: number; neighbors: { left: number; top: number; right: number; bottom: number }[] };
@@ -306,6 +332,7 @@ function RatiosWidget({ widget, snapshot, command, search, busy }: {
             <td className="ct-ratios-actions">
               <RatioChartLink pair={pair} />
               <IntradayChartButton pair={pair} />
+              <DailyHistoryButton key={snapshot.context} pair={pair} snapshot={snapshot} />
               <button type="button" aria-label={`Editar ${label}`} title="Editar par" disabled={busy} onClick={() => begin(pair)}>✎</button>
               <button type="button" aria-label={`Invertir ${label}`} title={pair.c ? "Comparación (A/B)/C; editá la fórmula para cambiar el sentido" : "Invertir A/B"} disabled={busy || !!pair.c} onClick={() => void savePairs(cfg.pairs.map(p => p.id === pair.id ? { ...p, a: p.b, b: p.a } : p))}>⇄</button>
               <button type="button" aria-label={`Eliminar ${label}`} title="Eliminar ratio" disabled={busy} onClick={() => void savePairs(cfg.pairs.filter(p => p.id !== pair.id))}>×</button>

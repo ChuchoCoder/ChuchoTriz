@@ -235,6 +235,23 @@ async page => {
     const averageCell = row('T15E7').locator('td').nth(1);
     check((await averageCell.innerText()).includes(expectedText) && (await averageCell.innerText()).includes('3/9 ruedas') &&
       (await row('S29E7').innerText()).includes('2/9 ruedas'), 'TEM media por rueda, con feriados, fines de semana y volumen cero excluidos');
+    check(await averageCell.evaluate(cell => {
+      const tempo = document.createRange();
+      tempo.selectNode(cell.firstChild);
+      const rate = tempo.getBoundingClientRect(), count = cell.querySelector('small').getBoundingClientRect();
+      return count.left > rate.right && count.top < rate.bottom && count.bottom > rate.top;
+    }), 'La cobertura queda a la derecha de la TEM media en la misma línea');
+    const chartBounds = () => curve.evaluate(element => ({
+      plot: element.querySelector('.ct-curve-plot').clientHeight,
+      table: element.querySelector('.ct-curve-grid .ct-curve-table').clientHeight,
+      detailVisible: element.querySelector('.ct-curve-detail').getBoundingClientRect().bottom <= element.getBoundingClientRect().bottom + 1,
+    }));
+    await page.setViewportSize({ width: viewport.width, height: 760 });
+    const short = await chartBounds();
+    await page.setViewportSize(viewport);
+    await page.waitForFunction(previous => document.querySelector('.ct-curve-plot').clientHeight >= previous + 120, short.plot);
+    const tall = await chartBounds();
+    check(tall.table >= short.table + 120 && tall.detailVisible, 'El gráfico y la tabla crecen con el panel y el detalle sigue visible');
     const expectedDelta = (((165 / 100) ** (30 / 45) - 1) * 100 - expected) * 100;
     const deltaText = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2, signDisplay: 'exceptZero' }).format(expectedDelta);
     check(await row('T15E7').locator('td').nth(2).innerText() === deltaText, 'Δ pb compara la TEM actual con la TEM media sin redondeo previo');
@@ -567,6 +584,103 @@ async page => {
     await mepStatus.filter({ hasText: /Esperando precios de ambas patas/ }).waitFor({ timeout: 9000 });
     check(await bondTable.getByText('MEP de referencia no disponible').count() > 0,
       'La TIR queda pendiente con una pata de la referencia en otra rueda');
+    await page.evaluate(async () => {
+      const { securities } = window.mainStore.securityStore;
+      securities.push(...[['DIC26', '20261230'], ['ENE27', '20270129']].map(([code, maturityDateStr]) => ({
+        id: 'rx_DDF_DLR_' + code, symbolStr: 'DLR/' + code, marketId: 'rx', currency: 'ARS', cfiCode: 'FXXXSX', refData: { maturityDateStr },
+      })));
+      securities.push({ id: 'rx_DDF_DLR_SPOT', marketId: 'rx', currency: 'ARS', md: { refp: 1600, refdStr: '2026-11-30' } });
+      window.curveFixture.futures = { calls: [], onlyWithoutReference: false };
+      await chrome.storage.local.set({ 'DollarFutures:A3500:2026-11-26': 1580 });
+      const daily = window.mainStore.seriesStore.getDailySeries;
+      window.mainStore.seriesStore.getDailySeries = (id, from, to) => {
+        if (!id.startsWith('rx_DDF_DLR_')) return daily(id, from, to);
+        window.curveFixture.futures.calls.push([id, from, to]);
+        if (id === 'rx_DDF_DLR_SPOT') return Promise.resolve({ series: [{ date: '2026-11-27', close: 1590, volume: 0 }] });
+        if (window.curveFixture.futures.onlyWithoutReference) return Promise.resolve({ series: [{ date: '2026-11-29', close: 1632, volume: 10 }] });
+        const closes = id.endsWith('DIC26') ? [1605, 1621, 1632, 1700] : [1640, 1650, 1670, 1720];
+        return Promise.resolve({ series: ['2026-11-26','2026-11-27','2026-11-30','2026-12-01']
+          .map((date, i) => ({ date, close: closes[i], volume: 10 })) });
+      };
+    });
+    const futuresTab = curve.getByRole('button', { name: 'Futuros de dólar', exact: true });
+    check(await page.evaluate(() => !window.curveFixture.futures.calls.length), 'Futuros no consulta Matriz antes de abrir su vista');
+    await futuresTab.click();
+    const futures = curve.locator('.ct-futures-curve');
+    const contracts = futures.getByRole('region', { name: 'Contratos de futuros' });
+    const dec = contracts.getByRole('row').filter({hasText:'DLR/DIC26'});
+    const dollarSource = futures.getByRole('combobox', {name:'Referencia de dólar',exact:true});
+    await futures.getByText('1.608,47 ARS/USD · A 3500 · BCRA', {exact:true}).waitFor();
+    check(await dollarSource.inputValue() === 'auto' && await dec.locator('sup[aria-label="Referencias distintas"]').count() === 1,
+      'La referencia automática prefiere A 3500 y marca el Δ si el promedio incluye una referencia manual');
+    await dollarSource.selectOption('matriz');
+    await dec.getByText('24,33 %', {exact:true}).waitFor();
+    const decemberLabel = futures.locator('.ct-curve-ticker-labels > span').filter({hasText:'DLR/DIC26'});
+    const decemberRate = decemberLabel.locator('.ct-curve-ticker-rate');
+    await decemberRate.waitFor();
+    check(await decemberLabel.evaluate(label => {
+      const rate = label.querySelector('.ct-curve-ticker-rate');
+      return rate.textContent === '24,33 %' && rate.getBoundingClientRect().top > label.getBoundingClientRect().top;
+    }), 'La TNA vigente de futuros aparece debajo del ticker al comparar');
+    check(await futures.getByText('Rueda 30/11/2026', {exact:true}).isVisible() && await dec.getByText('2/2', {exact:true}).isVisible() &&
+      await futures.locator('.ct-curve-point').count() === 4, 'Futuros muestra TNA ACT/365 y promedio de las ruedas emparejadas');
+    check(await futures.getByText('1.600,00 ARS/USD · DLR/SPOT · Matriz', {exact:true}).isVisible(),
+      'La fuente Matriz usa el DLR/SPOT fechado de esa rueda');
+    await dollarSource.selectOption('bcra');
+    await futures.getByText('1.608,47 ARS/USD · A 3500 · BCRA', {exact:true}).waitFor();
+    check(await futures.getByRole('link', {name:'Serie A 3500 del BCRA'}).isVisible(),
+      'A 3500 se puede elegir explícitamente para usar su serie histórica');
+    await dollarSource.selectOption('matriz');
+    await futures.getByRole('combobox', {name:'Comparar con',exact:true}).selectOption('session');
+    await futures.getByLabel('Rueda histórica', {exact:true}).selectOption('2026-11-26');
+    const metrics = await page.evaluate(() => window.curveFixture.futures);
+    check(metrics.calls.length === 3 && metrics.calls.every(call => call[2] === Date.parse('2026-12-01') / 1000 - 1) &&
+      await futures.getByRole('button', {name:/DLR\/DIC26 · 26\/11\/2026/}).count() === 1,
+      'La comparación cambia de rueda sin refetch y excluye la vela diaria de hoy');
+    await futures.getByRole('checkbox', {name:'Comparar',exact:true}).uncheck();
+    check(await futures.locator('.ct-curve-point').count() === 2 &&
+      !await contracts.getByRole('columnheader', {name:'TNA comparada'}).count(), 'Se puede quitar la comparación de curva y tabla');
+    check(await decemberRate.textContent() === '24,33 %', 'La etiqueta conserva la TNA al ocultar la comparación');
+    await page.setViewportSize({width:390,height:850});
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('.ct-curve');
+      return panel && panel.scrollWidth <= panel.clientWidth + 1;
+    }, undefined, {timeout:3000});
+    check(await curve.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Los controles y la curva de futuros caben a 390 px');
+    await page.setViewportSize(viewport);
+    await futures.getByRole('button', {name:'Cargar referencia',exact:true}).click();
+    const refInput = futures.getByRole('textbox', {name:/Fecha y valor en ARS\/USD/});
+    await refInput.fill('2026-11-30\t1580,00');
+    await futures.getByRole('button', {name:'Guardar referencias',exact:true}).click();
+    await dec.getByText('40,04 %', {exact:true}).waitFor();
+    check(await page.evaluate(async () => (await chrome.storage.local.get('DollarFutures:A3500:2026-11-26'))['DollarFutures:A3500:2026-11-26']) === 1580 &&
+      await futures.getByText('1.580,00 ARS/USD · Referencia manual', {exact:true}).isVisible(),
+      'Cargar una referencia recalcula la TNA sin borrar referencias anteriores');
+    await futures.getByRole('button', {name:'Cargar referencia',exact:true}).click();
+    await futures.getByLabel('Referencia manual guardada').selectOption('2026-11-30');
+    await futures.getByRole('button', {name:'Quitar referencia manual',exact:true}).click();
+    await futures.getByText('1.600,00 ARS/USD · DLR/SPOT · Matriz', {exact:true}).waitFor();
+    check(await futures.getByLabel('Referencia manual guardada').inputValue() === '2026-11-26',
+      'Quitar una referencia manual recupera la fuente por defecto y conserva las demás fechas');
+    await futures.getByRole('button', {name:'Cargar referencia',exact:true}).click();
+    await page.evaluate(() => { window.curveFixture.futures.onlyWithoutReference = true; });
+    await futures.getByRole('button', {name:'Actualizar cierres',exact:true}).click();
+    await futures.getByText('Cargá una referencia para calcular la TNA de esta rueda.').waitFor();
+    check(await dec.getByText('1.632,00', {exact:true}).isVisible() && !await futures.locator('.ct-curve-point').count(),
+      'La falta de referencia conserva los precios sin simular una TNA');
+    await page.evaluate(() => {
+      window.mainStore.securityStore.securities.find(s => s.id === 'rx_DDF_DLR_SPOT').md = { refp: 1601, refdStr: '2026-11-29' };
+    });
+    await dollarSource.selectOption('auto');
+    await futures.getByRole('button', {name:'Actualizar cierres',exact:true}).click();
+    await futures.getByText('1.601,00 ARS/USD · DLR/SPOT · Matriz (provisoria)', {exact:true}).waitFor();
+    await futures.getByRole('button', {name:'Cargar referencia',exact:true}).click();
+    await futures.getByLabel('Tipo de carga').selectOption('bcra');
+    await futures.getByRole('textbox', {name:'Respuesta JSON del BCRA',exact:true}).fill(
+      JSON.stringify({status:200,results:[{idVariable:5,detalle:[{fecha:'2026-11-29',valor:1610}]}]}));
+    await futures.getByRole('button', {name:'Guardar referencias',exact:true}).click();
+    await futures.getByText('1.610,00 ARS/USD · A 3500 · BCRA', {exact:true}).waitFor();
+    check(await futures.getByText(/provisoria/).count() === 0, 'Importar el A 3500 reemplaza el DLR/SPOT provisorio para la misma fecha');
   } finally { page.off('request', observe); }
   return { checks };
 }

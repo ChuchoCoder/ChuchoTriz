@@ -51,8 +51,37 @@ compartido. El recorrido verifica los ocho instrumentos iniciales, la
 persistencia de cambios y exclusiones, y la carga desde un catálogo ficticio
 a T+1. También cubre corrección del vencimiento, rescate por VN 1000, cambio de rueda, selección
 por teclado, datos faltantes y ausencia de sondeo al salir. Se ejecuta en
-ambos temas. También verifica la tipografía del panel, la densidad de los controles, el tamaño de los rótulos del gráfico y el apilado en móvil. En Matriz, registrá qué especies y barras T+1 ofrece el catálogo
+ambos temas. También verifica la tipografía del panel, la densidad de los controles,
+el tamaño de los rótulos del gráfico y el apilado en móvil. En escritorio,
+el gráfico y la tabla crecen al disponer de más altura y la cobertura de ruedas
+queda a la derecha de la TEM media, en la misma línea. En Matriz, registrá qué especies y barras T+1 ofrece el catálogo
 del broker.
+
+### Curva de futuros de dólar
+
+En **Curva y tabla → Futuros de dólar**, la primera curva toma la última rueda
+anterior al día en curso con cierres negociados DLR en Matriz y referencia
+para esa fecha. El modo **Automática** usa el A 3500 por rueda.
+Si falta para el cierre más reciente, toma el DLR/SPOT de esa misma fecha
+y lo rotula como provisorio. La TNA es
+`(cierre / referencia - 1) × 365 / días corridos al vencimiento`.
+La comparación toma una rueda o promedia las TNA de las ruedas disponibles
+en el período. Cada observación usa la referencia y los días de esa rueda.
+La comparación muestra los contratos todavía vigentes en la rueda base.
+La vista consulta hasta 90 días al abrirse, sin sondeo recurrente. Si falta
+una referencia, **Cargar referencia** permite ingresar fecha y valor en
+ARS/USD separados por tabulación o punto y coma. La carga se guarda en la
+extensión y tiene prioridad para esa fecha. **Quitar referencia manual** recupera
+la fuente seleccionada para esa rueda. La serie A 3500 incluida abarca
+del 04/05/2026 al 02/12/2026. **Importar A 3500 del BCRA** admite el JSON
+de la serie para ampliar su cobertura y sustituye la referencia provisoria
+cuando llega el dato de esa fecha. La leyenda muestra las fuentes de las
+dos curvas y el Δ lleva un asterisco cuando compara fuentes distintas.
+El gráfico muestra debajo del ticker la TNA del punto etiquetado.
+Si ninguna fecha tiene una referencia, se muestran los últimos cierres
+sin calcular tasas. El grupo
+`capitalizables` valida apertura, comparación, falta de datos, y ancho de 390 px
+en ambos temas.
 
 ### Curva y detalle de bonos USD
 
@@ -260,7 +289,7 @@ El grupo `intraday-quotes` cuenta las lecturas de cotización de cuatro gráfico
 | TH-32 | `theme-controls` | Contraste de los iconos de navegación de Ratios en reposo y seleccionados, activación por teclado y ajuste con las etiquetas a 420 px. |
 | TH-33 | `theme-widgets` | Texto exacto y capitalización de los dos rótulos del menú Nuevo widget. |
 | Cadena de opciones | `options-grid` | Densidad, geometría y scroll mientras cargan las cotizaciones. |
-| Ratios | `ratio-operations`, `ratios-widget`, `ratio-history`, `ratio-chart`, `ratio-futures`, `intraday` | Recorridos dedicados en ambos temas. El histórico cubre el acceso desde el Monitor, su ausencia en el widget, posición, selección, rangos, estilos, bandas móviles y recuperación sin datos. |
+| Ratios | `ratio-operations`, `ratios-widget`, `ratio-history`, `ratio-chart`, `ratio-futures`, `intraday` | Recorridos dedicados en ambos temas. El histórico cubre el Monitor y el botón **1D** del widget, la fuente A 3500, los huecos, la selección, los rangos, las bandas y la recuperación sin datos. |
 
 Quedan como comprobaciones humanas de integración, no como pasos repetidos sobre
 la fixture:
