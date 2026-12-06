@@ -3,13 +3,14 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { checkFree, filesIn } from '../scripts/check-free.mjs';
+import { installHeatmapFixture } from './heatmap-fixture.mjs';
 import { fixtureTheme } from './qa/themes.mjs';
 
 checkFree({ built: true });
 const theme = fixtureTheme();
 const dist = new URL('../dist/', import.meta.url);
 const number = (field, id, label, value) => `<div class="ant-form-item ${field}"><label for="${id}">${label}</label><div class="ant-input-number-input-wrap"><input id="${id}" value="${value}"></div></div>`;
-function renderFixture(regression) {
+function renderFixture(regression, heatmap = false) {
   const files = filesIn(fileURLToPath(dist));
   const main = files.find(path => /^assets\/src-main\.tsx-[\w-]+\.js$/.test(path));
   const styles = JSON.parse(readFileSync(new URL('manifest.json', dist), 'utf8')).content_scripts[0].css
@@ -28,7 +29,7 @@ ${number('MiniOrderFormQuantity-amount-input', 'cantidad', 'Cantidad', '')}
 ${number('amount-show__div', 'mostrar', 'Cantidad a mostrar', '')}</form>
 <div class="MiniOrderForm_buttonsBlock"><button class="ButtonLimpiar" onclick="document.querySelector('#cantidad').value='';document.querySelector('#mostrar').value=''">Limpiar</button></div></div>
 <div class="ant-select-dropdown ant-select-dropdown-hidden" hidden><div id="demo-ticket-list"></div></div>
-<script src="/market-fixture.js${regression ? '?scenario=regression' : ''}"></script><script type="module" src="/${main}"></script></body></html>`;
+<script src="/market-fixture.js${regression ? '?scenario=regression' : ''}"></script>${heatmap ? '<script src="/heatmap-fixture.js"></script>' : ''}<script type="module" src="/${main}"></script></body></html>`;
 }
 
 // This harness runs only on loopback; it is never included in the extension ZIP.
@@ -220,6 +221,10 @@ createServer((request, response) => {
   const url = new URL(request.url, 'http://localhost');
   const path = url.pathname.slice(1) || 'index.html';
   const regression = url.searchParams.get('scenario') === 'regression';
+  if (path === 'heatmap-fixture.js') { response.setHeader('Content-Type', 'text/javascript; charset=utf-8'); response.end(`(${installHeatmapFixture.toString()})();`); return; }
+  if (/^(?:byma|a3_fyo)\/[a-z_]+$/.test(path) || path === 'fci') {
+    response.setHeader('Content-Type', 'text/html; charset=utf-8'); response.end(renderFixture(true, true)); return;
+  }
   if (path === 'market-fixture.js') { response.setHeader('Content-Type', 'text/javascript; charset=utf-8'); response.end(`(${installMarketFixture.toString()})(${regression});`); return; }
   if (path === 'fixture') { response.setHeader('Content-Type', 'text/html; charset=utf-8'); response.end(renderFixture(regression)); return; }
   const files = filesIn(fileURLToPath(dist));

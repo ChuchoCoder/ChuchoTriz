@@ -8,6 +8,7 @@ import "./ratios/RatioChart.css";
 
 const loadOptionsOperations = () => import("./OptionsOperations");
 const loadOptionsSimulator = () => import("./optionsSimulator/OptionsSimulator");
+const loadHeatmap = () => import("./heatmap/Heatmap");
 const loadCapitalizables = () => import("./capitalizables/Capitalizables");
 const loadRatioOperations = () => import("./ratios/RatioOperations");
 
@@ -54,6 +55,7 @@ export const toolTabs = [
   { id: "capitalizables", label: "Curva y tabla", icon: "curve" },
   { id: "simulator", label: "Simulador de opciones", icon: "simulator" },
   { id: "executions", label: "Operaciones de opciones", icon: "operations" },
+  { id: "heatmap", label: "Mapa de la rueda", icon: "heatmap" },
   presetsTab,
 ] as const;
 
@@ -64,10 +66,11 @@ export function sameTabClick(event: Pick<MouseEvent, "button" | "ctrlKey" | "met
 }
 
 export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, active = true, headerAction,
-  splitNavigation = false, presetSettings, presetRequest, tabHref }: {
+  marketPath, onMarketPanel, splitNavigation = false, presetSettings, presetRequest, tabHref }: {
   tab: ChuchoTrizTool; onTabChange: (tab: ChuchoTrizTool) => void;
   embedded?: boolean; active?: boolean; headerAction?: ReactNode; splitNavigation?: boolean;
   presetSettings?: ReactNode; presetRequest?: PresetEditorRequest;
+  marketPath?: string; onMarketPanel?: (path: string) => boolean | undefined;
   tabHref?: (tool: ChuchoTrizTool) => string;
 }) {
   const id = useId();
@@ -98,6 +101,9 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
     <div id={`${id}-ratios`} className="ct-tools-content" hidden={tab !== "ratios"}>
       <DeferredTool active={active && tab === "ratios"} keepMounted load={loadRatioOperations}
         toolProps={{ active: active && tab === "ratios" }} />
+    </div>
+    <div id={`${id}-heatmap`} className="ct-tools-content" hidden={tab !== "heatmap"}>
+      <DeferredTool active={active && tab === "heatmap"} load={loadHeatmap} toolProps={{ path: marketPath, onPanel: onMarketPanel }} />
     </div>
     <div id={`${id}-capitalizables`} className="ct-tools-content" hidden={tab !== "capitalizables"}>
       <DeferredTool active={active && tab === "capitalizables"} load={loadCapitalizables} toolProps={{}} />

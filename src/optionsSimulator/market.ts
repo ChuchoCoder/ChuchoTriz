@@ -51,7 +51,7 @@ export class MarketReader {
     clearTimeout(task.timer); this.pending.delete(msg.id);
     if (typeof msg.error === "string") task.reject(Error(msg.error)); else task.resolve(msg.result);
   };
-  constructor(private resource: "options-market-reader.js" | "options-position-reader.js" | "options-executions-reader.js" | "ratios-reader.js" | "ratio-operations-reader.js" | "ratio-chart-reader.js" = "options-market-reader.js") {
+  constructor(private resource: "heatmap-reader.js" | "options-market-reader.js" | "options-position-reader.js" | "options-executions-reader.js" | "ratios-reader.js" | "ratio-operations-reader.js" | "ratio-chart-reader.js" = "options-market-reader.js") {
     this.channel = `chuchotriz-${resource}-${crypto.randomUUID()}`;
     this.script.dataset.channel = this.channel;
     this.script.src = chrome.runtime.getURL(resource);
@@ -66,7 +66,7 @@ export class MarketReader {
     });
     document.documentElement.append(this.script);
   }
-  async call<T>(method: "catalog" | "snapshot" | "caucion" | "positions" | "verifyPositionContext" | "executions" | "ratiosState" | "ratiosSearch" | "ratiosAdd" | "ratiosEdit" | "ratiosRemove" | "ratiosResize" | "ratiosColumns" | "dollarAdd" | "dollarEdit" | "bookIntraday" | "ratioIntradayHistory" | "ratioIntradayQuotes" | "ratioDailyHistory" | "ratioHistoryContext" | "curveMarket" | "bondCurveMarket" | "dollarFuturesHistory" | "curveHistory" | "ratioContext" | "ratioSearch" | "ratioQuotes" | "ratioReferenceFactors" | "ratioWatchAlerts" | "ratioChart" | "verifyExecutionContext", params = {}, options?: { signal: AbortSignal; canDispatch?: () => boolean }): Promise<T> {
+  async call<T>(method: "heatmap" | "catalog" | "snapshot" | "caucion" | "positions" | "verifyPositionContext" | "executions" | "ratiosState" | "ratiosSearch" | "ratiosAdd" | "ratiosEdit" | "ratiosRemove" | "ratiosResize" | "ratiosColumns" | "dollarAdd" | "dollarEdit" | "bookIntraday" | "ratioIntradayHistory" | "ratioIntradayQuotes" | "ratioDailyHistory" | "ratioHistoryContext" | "curveMarket" | "bondCurveMarket" | "dollarFuturesHistory" | "curveHistory" | "ratioContext" | "ratioSearch" | "ratioQuotes" | "ratioReferenceFactors" | "ratioWatchAlerts" | "ratioChart" | "verifyExecutionContext", params = {}, options?: { signal: AbortSignal; canDispatch?: () => boolean }): Promise<T> {
     const { signal, canDispatch } = options ?? {};
     await this.ready;
     if (this.disposed || signal?.aborted || canDispatch?.() === false) throw Error("Lectura cerrada.");

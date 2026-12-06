@@ -1,5 +1,28 @@
 # Smoke y regresión de ChuchoTriz Free
 
+## Mapa de la rueda
+
+En Matriz, abrir **ChuchoTriz → Mapa de la rueda**. El tipo selecciona el panel nativo de BYMA, A3 o FCI y la moneda filtra sus especies. Al cerrar se vuelve al panel nativo elegido. Para probar el paquete local, ejecutar `npm run package:free` y `node tools/preview-free.mjs`, y abrir `/byma/lider?chuchotriz=mapa` en el puerto loopback indicado. Esta vista usa el paquete compilado y un catálogo simulado. La muestra de ON tiene 2.500 especies.
+
+El área corresponde a `md.voe`. CI y 24 h se suman cuando la identidad base nativa, el ticker, el CFI, la plaza y la rueda coinciden. La celda muestra `sec.change` de 24 h cuando ese plazo tiene monto positivo y variación, con CI como segunda opción. El detalle muestra cada aporte y el origen del color. Una sola pata confirmada puede aportar un monto parcial. Si Matriz sólo cataloga una serie, se muestra individualmente. La rueda es la fecha actual de Buenos Aires. Se exige un último negocio fechado o un cierre/ajuste del mismo día aplicado por el tick nativo de mercado.
+
+Abrir **Fuera del mapa** para examinar volumen cero, datos ausentes e identidades ambiguas. En cauciones la tasa no colorea el mapa. En A3 se requiere volumen efectivo de la especie. Los contratos operados y el volumen nominal no aportan área. Los índices de referencia de los paneles no son especies negociadas. En fondos se requiere un panel habilitado y monto comparable. Para deuda y títulos BYMA en USD se usan los vínculos nativos de la especie en pesos para separar MEP y cable. Una plaza sin confirmar queda fuera del total.
+
+El grupo `npm run test:regression -- --group=heatmap` recorre la carga diferida, selección, monto por plazo, cambio de plaza, secuencias atrasadas al actualizar, ausencia de datos, densidad, ancho de 390 px y reposo tras cerrar. Corre en claro y oscuro. Las pruebas de `scripts/heatmap-reader.test.mjs` cubren también fecha, reconexión, alias, plazos contradictorios y contratos sin monto.
+
+### Evidencia del 3 de diciembre de 2026
+
+| Prueba en el perfil compartido, con fixture | Claro | Oscuro |
+| --- | --- | --- |
+| Mapa de la rueda, incluidos el cambio de especie y el plegado por segundo clic, la carga de bonos por tandas, el verde de 0 %, el ajuste de la escala a 390 px y la recuperación del feed | 37/37 | 37/37 |
+| Arranque diferido y foco por teclado | 15/15 | 15/15 |
+| Controles de tema y accesos de la barra | 25/25 | 25/25 |
+
+- **Lectura real.** MCP Playwright del perfil compartido, Cocos Matriz 4.24.7. Se ejecutó transitoriamente la lógica del lector sobre los paneles nativos, con limpieza del canal al terminar. En Acciones · Líder ARS, 19 de 19 especies tenían monto en ambos plazos. En Bonos ARS, 90 de 433 tenían al menos un aporte y 69 tenían ambos. AL30 expuso IDs y secuencias distintos, con ARS 159.266.293.041,90 a 24 h y ARS 262.445.828.281,80 en CI. En A3, futuros financieros ARS, la primera lectura no tenía montos. Con el panel nativo poblado aparecieron 11 de 81 series con efectivo confirmado. Por ejemplo, GGAL/DIC26 trajo monto propio y DLR/DIC26 siguió sin él. Son observaciones de esa rueda. La interfaz integrada se ejercitó con el paquete compilado sobre el fixture.
+- **Datos de cierre.** En el cliente examinado, `processMarketDataTicks` decodifica MD y estado desde el mismo tick y los aplica juntos para una especie. Se observaron cierres con fecha de rueda, sin último negocio intradiario informado. Un último negocio presente de otra fecha descarta el monto aunque exista un cierre de hoy. La fecha de referencia del precio no fecha el volumen.
+- **Rendimiento.** Chrome compartido, CPU 4×, fixture y tres repeticiones con caché HTTP desactivada. Tiempo hasta el primer preset, desde navegación: base `e50c755` 1.424–4.571 ms (mediana 1.517), candidato 1.070–1.806 ms (mediana 1.473). En ninguno se solicitó el lector ni el módulo del mapa al arrancar. El rango no permite atribuir una mejora de arranque.
+- **Panel grande.** Cambiar desde Líder hasta el primer lienzo con 2.500 ON demandó 1.038 ms de mediana (1.036–1.263 ms, tres repeticiones a 4×). En 11,2 s con el mapa abierto se observó una lectura y 53 ms de JavaScript del documento. Tras cerrar hubo cero lecturas y 31 ms de JavaScript del documento en otro intervalo de 11,2 s. La extensión lee el catálogo en tandas, usa un lienzo, omite el envío y el dibujo de filas iguales y no abre conexiones ni agrega suscripciones al panel de Matriz.
+
 Para el **gráfico nativo de ratios**, ejecutar
 `tools/validate-ratio-chart.playwright.js` sobre `/fixture` del servidor
 `node tools/ratios-fixture.mjs`, con el MCP compartido. Los gráficos del fixture
