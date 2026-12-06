@@ -40,6 +40,13 @@ function installMarketFixture(regression) {
     local: {
       get: async key => { const data = readStorage(); return typeof key === 'string' ? { [key]: data[key] } : data; },
       set: async value => { localStorage.setItem(storageKey, JSON.stringify({ ...readStorage(), ...value })); listeners.forEach(listener => listener(Object.fromEntries(Object.entries(value).map(([key, newValue]) => [key, { newValue }])), 'local')); },
+      remove: async keys => {
+        const data = readStorage();
+        const changes = Object.fromEntries([keys].flat().filter(key => Object.hasOwn(data, key)).map(key => [key, { oldValue: data[key] }]));
+        for (const key of Object.keys(changes)) delete data[key];
+        localStorage.setItem(storageKey, JSON.stringify(data));
+        if (Object.keys(changes).length) listeners.forEach(listener => listener(changes, 'local'));
+      },
     }, onChanged: { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) },
   } };
   const expiry = new Date(); expiry.setDate(expiry.getDate() + 30);

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MarketReader } from "../optionsSimulator/market";
 import { positionStorageSalt } from "../optionsSimulator/positionStorage";
-import type { DailyHistory, ReadDailyHistory } from "./dailyRatioHistory";
+import type { DailyHistory, DailyHistoryRequest, ReadDailyHistory } from "./dailyRatioHistory";
 import { validPriceFactor } from "./model";
 import type { TradingInstrument, TradingQuote } from "./trading";
 
@@ -9,6 +9,11 @@ export interface RatioContext { contextId: string; storageScope: string; connect
 const supportedHost = () => /^(?:.+\.)?xoms\.com\.ar$|^remarkets\.matriz\.com\.ar$|^127\.0\.0\.1$/.test(location.hostname);
 const noFactors: Record<string, number> = {};
 const noReferenceIds: string[] = [];
+export function readRatioHistory(client: MarketReader, request: DailyHistoryRequest, signal: AbortSignal, isCurrent?: () => boolean) {
+  return client.call<DailyHistory>("ratioDailyHistory", request, {
+    signal, canDispatch: () => !document.hidden && (isCurrent?.() ?? true),
+  });
+}
 export function useRatioMarket(active: boolean, ids: string[], loadedScope: string | undefined, legacyReferenceIds = noReferenceIds) {
   const [market, setMarket] = useState<{ context?: RatioContext; quotes: Record<string, TradingQuote>; issue?: string }>({ quotes: {} });
   const reader = useRef<MarketReader | null>(null), current = useRef(market), wanted = useRef(ids), bookScope = useRef(loadedScope);
@@ -116,9 +121,7 @@ export function useRatioMarket(active: boolean, ids: string[], loadedScope: stri
   const readHistory = useCallback<ReadDailyHistory>((request, signal) => {
     const client = reader.current;
     if (!client) return Promise.reject(Error("Lectura de ratios cerrada."));
-    return client.call<DailyHistory>("ratioDailyHistory", request, {
-      signal, canDispatch: () => !document.hidden && current.current.context?.contextId === request.contextId,
-    });
+    return readRatioHistory(client, request, signal, () => current.current.context?.contextId === request.contextId);
   }, []);
   return { ...market, search, verify, readHistory, referenceFactors: legacyFactors?.contextId === contextId ? legacyFactors?.factors ?? noFactors : noFactors };
 }

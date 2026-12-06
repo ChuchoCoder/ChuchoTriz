@@ -70,7 +70,7 @@
     const ms = window.mainStore, ds = ms?.dashboardStore, ss = ms?.securityStore;
     if (!ds || !ss || !Array.isArray(ss.securities) || typeof ss.getSecurity !== "function" || typeof ds.createDashboard !== "function" || typeof ds.getDashboard !== "function") throw Error("Esperando el catálogo y los dashboards de Matriz.");
     const d = ds.currentDashboard;
-    const next = [ms, ds, ss, d, ms.profileStore?.activeAccount, ms.dmaWebSocket, ms.webSocketConnectionStatus];
+    const next = [ms, ds, ss, d, ms.profileStore?.activeAccount, ms.dmaWebSocket, ms.webSocketConnectionStatus, ms.dmaWebSocket?.socket];
     if (!identity || next.some((v, i) => v !== identity[i])) {
       identity = next; revision++; subscriptions.clear(); sequences.clear();
       for (const old of patched.keys()) if (old !== d) restore(old);
