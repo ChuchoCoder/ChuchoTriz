@@ -10,7 +10,9 @@ Abrir **Fuera del mapa** para examinar volumen cero, datos ausentes e identidade
 
 El grupo `npm run test:regression -- --group=heatmap` recorre la carga diferida, selección, monto por plazo, cambio de plaza, secuencias atrasadas al actualizar, ausencia de datos, densidad, ancho de 390 px y reposo tras cerrar. Corre en claro y oscuro. Las pruebas de `scripts/heatmap-reader.test.mjs` cubren también fecha, reconexión, alias, plazos contradictorios y contratos sin monto.
 
-### Evidencia del 3 de diciembre de 2026
+El ETF local MERV figura en ETF por su identidad en el catálogo. El panel nativo puede no enviar sus cotizaciones al abrir directamente. El mosaico muestra el último dato recibido de la rueda si está disponible y lo identifica en el detalle. La hora de lectura corresponde al momento en que la extensión consultó Matriz.
+
+### Evidencia del desarrollo, 3 y 4 de diciembre de 2026
 
 | Prueba en el perfil compartido, con fixture | Claro | Oscuro |
 | --- | --- | --- |

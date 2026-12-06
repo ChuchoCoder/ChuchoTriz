@@ -11,6 +11,11 @@
   const yieldTask = () => new Promise(resolve => setTimeout(() => resolve(), 0));
   let pending, index, stream, detached = false;
 
+  // Matriz assigns the local GFORCE ETF an equity CFI and no I.ETF membership.
+  function isLocalMervalEtf(s) {
+    return s.cfiCode === "ESXXXX" && /^bm_MERV_MERV[CD]?_(?:CI|24hs)$/.test(s.id) &&
+      typeof s.description === "string" && s.description.startsWith("ETF GFORCE MSCI MERVAL ");
+  }
   function belongs(s, path) {
     if (s.isProduct || s.isPortfolio) return false;
     if (path === "/fci") return s.marketSegmentId === "mf_MFCI";
@@ -22,9 +27,7 @@
       return s.marketId === "rx" && segment && (panel.startsWith("futuros") ? ["FXXXSX", "FXXXXX"].includes(cfi) : /^O[CP]/.test(cfi));
     }
     if (s.marketId !== "bm" || s.marketSegmentId !== "bm_MERV") return false;
-    // Matriz assigns the local GFORCE ETF an equity CFI and no I.ETF membership.
-    if (cfi === "ESXXXX" && /^bm_MERV_MERV[CD]?_(?:CI|24hs)$/.test(s.id) &&
-        typeof s.description === "string" && s.description.startsWith("ETF GFORCE MSCI MERVAL ")) return panel === "etf";
+    if (isLocalMervalEtf(s)) return panel === "etf";
     if (panel === "opciones") return bymaOptions.has(cfi);
     if (panel === "lider" || panel === "general") return cfi === "ESXXXX" && Array.isArray(s.indexes) && s.indexes.includes("I.MERVAL") === (panel === "lider");
     if (panel === "etf" || panel === "cedears") return cfi === "EMXXXX" && Array.isArray(s.indexes) && s.indexes.includes("I.ETF") === (panel === "etf");
@@ -117,7 +120,8 @@
       const name = spotTerm ? s.symbolStr.replace(/ \((?:CI|24hs)\)$/i, "") : s.symbolStr;
       const key = spotTerm ? s.cfiCode + "/" + name : id;
       const identity = paired ? "pair:" + id.slice(0, -suffix.length) : "id:" + id;
-      const group = groups.get(key) || { key, name, identity, legs: new Map(), ambiguous: false };
+      const group = groups.get(key) || { key, name, identity, legs: new Map(), ambiguous: false,
+        limitedFeed: op.path === "/byma/etf" && isLocalMervalEtf(s) };
       groups.set(key, group);
       const previous = seen.get(id);
       if (previous && previous.security === s) continue;
@@ -134,12 +138,12 @@
       group.legs.set(slot, { term, ...(venue === "UNKNOWN" ? {} : quote(s, day, now, stream.sequences)) });
     }
     if (!current(store, catalog, op) || day !== dateFormat.format(Date.now())) throw Error("Cambió la rueda o la conexión de Matriz.");
-    const rows = Array.from(groups.values(), g => ({ key: g.key, name: g.name, ambiguous: g.ambiguous,
+    const rows = Array.from(groups.values(), g => ({ key: g.key, name: g.name, ambiguous: g.ambiguous, limitedFeed: g.limitedFeed,
       legs: g.ambiguous ? [] : [...g.legs.values()] }));
     const previous = stream.rows;
     const unchanged = previous?.length === rows.length && rows.every((row, i) => {
       const last = previous[i];
-      return row.key === last.key && row.name === last.name && row.ambiguous === last.ambiguous &&
+      return row.key === last.key && row.name === last.name && row.ambiguous === last.ambiguous && row.limitedFeed === last.limitedFeed &&
         row.legs.length === last.legs.length && row.legs.every((leg, j) => {
           const old = last.legs[j];
           return leg.term === old.term && leg.amount === old.amount && leg.change === old.change;

@@ -112,6 +112,7 @@ async page => {
     check(await species.locator('option').count() === 2 && !(await species.textContent()).includes('MERV'), 'Acciones sin el ETF ni el índice de referencia');
     await type.selectOption('/byma/etf'); await detail.getByRole('heading', { name: 'MERV' }).waitFor();
     check((await detail.textContent()).includes('ARS 5.000.000') && await species.locator('option').count() === 3, 'MERV aporta su monto al panel ETF');
+    check(await detail.getByText(/último dato recibido de la rueda/i).isVisible(), 'El ETF MERV avisa cuando su actualización depende del dato recibido por Matriz');
     await type.selectOption('/byma/bonos');
     const collecting = controls.getByRole('status').filter({ hasText: 'Cargando cotizaciones' });
     await collecting.waitFor();

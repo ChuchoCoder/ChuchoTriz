@@ -1,5 +1,5 @@
 export type Leg = { term: string; amount?: number; change?: number };
-export type Instrument = { key: string; name: string; ambiguous: boolean; legs: Leg[] };
+export type Instrument = { key: string; name: string; ambiguous: boolean; limitedFeed?: boolean; legs: Leg[] };
 export type Snapshot = { rows: Instrument[]; venue?: string; venues: string[]; feedSeen: boolean; day: string; at: number };
 export function summarize(row: Instrument) {
   const known = row.legs.filter(leg => typeof leg.amount === "number" && Number.isFinite(leg.amount) && leg.amount >= 0);

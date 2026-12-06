@@ -119,7 +119,10 @@ function MapCanvas({ entries, selected, onPick }: { entries: Entry[]; selected?:
   }
   return <canvas ref={ref} role="img" aria-label="Mapa de montos por especie. Usá el selector de especie para recorrerlo por teclado."
     onClick={e => { const entry = hit(e); if (entry) onPick(entry.key); }}
-    onMouseMove={e => { const entry = hit(e); e.currentTarget.title = entry ? entry.name + " · " + pct(entry.change) : ""; }} />;
+    onMouseMove={e => {
+      const entry = hit(e);
+      e.currentTarget.title = entry ? entry.name + " · " + pct(entry.change) + (entry.limitedFeed ? " · Último dato recibido" : "") : "";
+    }} />;
 }
 
 export default function Heatmap({ path, onPanel }: { path?: string; onPanel?: (path: string) => boolean | undefined }) {
@@ -138,6 +141,7 @@ export default function Heatmap({ path, onPanel }: { path?: string; onPanel?: (p
   const weighted = useMemo(() => entries.filter(e => (e.amount ?? 0) > 0), [entries]);
   const outside = useMemo(() => entries.filter(e => !(e.amount && e.amount > 0)), [entries]);
   const total = useMemo(() => weighted.reduce((sum, e) => sum + e.amount!, 0), [weighted]);
+  const totalTitle = weighted.some(e => e.limitedFeed) ? "Incluye el último dato de la rueda recibido para MERV" : "Monto efectivo conocido";
   const current = entries.find(e => e.key === selected) ?? entries[0];
   const matches = useMemo(() => entries.filter(e => e.name.toUpperCase().includes(search.trim().toUpperCase())).slice(0, 100), [entries, search]);
   const unit = value?.venue === "MEP" || value?.venue === "EXT" ? "USD" : value?.venue;
@@ -163,7 +167,7 @@ export default function Heatmap({ path, onPanel }: { path?: string; onPanel?: (p
         setSelected(""); setSearch(""); setVenue(e.target.value);
       }}>{!value?.venues.length && <option value="">—</option>}{value?.venues.map(v => <option key={v} value={v}>{venueLabel(v)}</option>)}</select></label>
       {value && <>
-        <strong className="ct-heat-total" title="Monto efectivo conocido">{weighted.length ? unit + " " + short.format(total) : entries.some(e => e.amount === 0) ? money(0) : "Sin monto confirmado"}</strong>
+        <strong className="ct-heat-total" title={totalTitle}>{weighted.length ? unit + " " + short.format(total) : entries.some(e => e.amount === 0) ? money(0) : "Sin monto confirmado"}</strong>
         <span className="ct-heat-count">{weighted.length} de {entries.length} especies con área</span>
         <span className="ct-heat-clock">Rueda {value.day.split("-").reverse().join("/")} · Lectura {time.format(value.at)}</span>
         {result.collecting && <span className="ct-heat-collecting" role="status"><progress aria-hidden="true" /> Cargando cotizaciones…</span>}
@@ -182,6 +186,7 @@ export default function Heatmap({ path, onPanel }: { path?: string; onPanel?: (p
         <h3>Detalle de la especie</h3>{current ? <>
         <h4>{current.name}</h4><p>{current.status} · {money(current.amount)}</p>
         <p>Variación {pct(current.change)}{current.colorTerm && " · " + current.colorTerm}</p>
+        {current.limitedFeed && <p>El panel ETF de Matriz puede dejar de actualizar esta especie. Se muestra el último dato recibido de la rueda.</p>}
         {total > 0 && current.amount !== undefined && <p>{numbers.format(current.amount / total * 100)} % del monto conocido</p>}
         <label>Buscar especie<input type="search" placeholder="Ticker" value={search} onChange={e => setSearch(e.target.value)} /></label>
         <label>Especie<select aria-label="Especie" value={current.key} onChange={e => pick(e.target.value)}>
