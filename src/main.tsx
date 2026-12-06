@@ -8,6 +8,7 @@ import { createPresetSession } from "./PresetSession";
 import instrumentPresetsRepository, { autocompleteFor, StoredSettings } from "./InstrumentPresetsRepository";
 import { presetTickerFor, presetsFor } from "./PresetBook";
 import { SettingsMenu, type PresetSettingsRequest } from "./SettingsMenu";
+import { positionProjectionKey } from "./GeneralPreferences";
 import RatiosDashboard from "./ratios/RatiosDashboard";
 import RatioChart from "./ratios/RatioChart";
 import BookIntraday from "./BookIntraday";
@@ -28,18 +29,25 @@ if (typeof chrome.runtime?.getURL === "function") {
   const key = "TicketPositionVisible";
   const root = document.documentElement;
   let revision = 0;
+  let projectionUpdated = false;
   const publish = (value: unknown) => {
     revision++;
     root.dataset.ctTicketPositionVisible = String(value !== false);
   };
+  const publishProjection = (value: unknown) => {
+    projectionUpdated = true;
+    root.dataset.ctTicketPositionProjection = String(value !== false);
+  };
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && changes[key]) publish(changes[key].newValue);
+    if (area !== "local") return;
+    if (changes[key]) publish(changes[key].newValue);
+    if (changes[positionProjectionKey]) publishProjection(changes[positionProjectionKey].newValue);
   });
-  const initial = revision;
-  void chrome.storage.local.get(key).then(
-    values => { if (revision === initial) publish(values[key]); },
-    () => { if (revision === initial) publish(true); },
-  ).then(() => {
+  const publishInitial = (values: Record<string, unknown> = {}) => {
+    if (revision === 0) publish(values[key]);
+    if (!projectionUpdated) publishProjection(values[positionProjectionKey]);
+  };
+  void chrome.storage.local.get([key, positionProjectionKey]).then(publishInitial, () => publishInitial()).then(() => {
     const position = document.createElement("script");
     position.src = chrome.runtime.getURL("ticket-position.js");
     position.onload = position.onerror = () => position.remove();

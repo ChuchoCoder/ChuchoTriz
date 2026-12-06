@@ -112,6 +112,8 @@
   "src/components/RatioPanel.css",
   "src/components/RatioPanel.tsx",
   "src/InstrumentPresets.ts",
+  "src/GeneralPreferences.ts",
+  "src/GeneralSettings.tsx",
   "src/InstrumentPresetsOptions.test.tsx",
   "src/InstrumentPresetsOptions.tsx",
   "src/InstrumentPresetsRepository.test.ts",

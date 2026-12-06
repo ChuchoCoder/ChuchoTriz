@@ -139,11 +139,11 @@ visible fija o aleatoria, incluso mediante Autocompletar. **Mostrar todo**
 completa Cantidad y quita cualquier parcial anterior del borrador. El panel
 conserva su estado y, si está abierto, **Cantidad a mostrar** queda vacía.
 
-En **Configuración → Cantidades rápidas**, desmarcá **Habilitar cantidades rápidas**
+En **Configuración → General**, desmarcá **Habilitar cantidades rápidas**
 para quitar del ticket los botones y Autocompletar en todos los instrumentos.
 El ajuste se aplica sin recargar y conserva tus presets y preferencias por instrumento.
 
-En la misma pestaña, elegí **Sumar** en los presets que
+En **Cantidades rápidas**, elegí **Sumar** en los presets que
 quieras agregar al total. Por ejemplo, pulsar **10k** y luego **+1k** deja 11k.
 El botón con `+` se aplica por clic y conserva la cantidad a mostrar que ya tenga el ticket.
 
@@ -155,6 +155,10 @@ proyecta los saldos si se ejecutara la compra o la venta. Una orden en CI afecta
 ambos saldos y una orden a 24 h afecta el saldo de 24 h. Las especies en pesos,
 dólar MEP y cable se suman cuando el catálogo permite asociarlas, como AL30,
 AL30D y AL30C.
+
+Desmarcá **Mostrar proyección de tenencia** en **Configuración → General** para
+ocultar las columnas **Si comprás** y **Si vendés**. La tenencia actual y el botón
+**Usar** siguen disponibles. La proyección viene activada por defecto.
 
 **Usar** muestra cuántos nominales cargaría en **Cantidad**, actualiza la consulta
 y completa el campo según el último cálculo de Matriz para ese plazo.
@@ -174,14 +178,14 @@ Abrí **Configuración** desde el icono de ChuchoTriz en la barra izquierda de
 Matriz. La extensión no agrega un popup de configuración a la barra superior
 de Chrome.
 
-En **Cantidades rápidas**, activá **Mostrar herramientas en la barra izquierda**
-para abrir **Ratios**, **Simulador de opciones** y **Operaciones de opciones**
-con sus propios botones. El icono de ChuchoTriz abre **Configuración** con la
-pestaña **Cantidades rápidas**, desde donde podés volver al menú agrupado. La preferencia
+En **General**, activá **Mostrar herramientas en la barra izquierda** para abrir
+**Ratios**, **Curva y tabla**, **Simulador de opciones** y **Operaciones de opciones**
+con sus propios botones. El icono de ChuchoTriz abre **Configuración** con las
+pestañas **Cantidades rápidas** y **General**, desde donde podés volver al menú agrupado. La preferencia
 se guarda automáticamente y se conserva al recargar Matriz.
 
 Podés copiar cada enlace de la barra izquierda o del menú agrupado y abrirlo en otra pestaña. La
-URL de Matriz conserva su pantalla y agrega `chuchotriz=configuracion`,
+URL de Matriz conserva su pantalla y agrega `chuchotriz=configuracion`, `chuchotriz=general`,
 `chuchotriz=ratios`, `chuchotriz=simulador` o `chuchotriz=operaciones`.
 También podés cambiar de herramienta con Atrás y Adelante del navegador.
 

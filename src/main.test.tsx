@@ -6,11 +6,12 @@ import { parse } from "postcss";
 import { readFileSync } from "node:fs";
 const optionsCss = readFileSync("src/Options.css", "utf8");
 const settingsCss = readFileSync("src/SettingsMenu.css", "utf8");
+const toolsCss = readFileSync("src/ChuchoTrizTools.css", "utf8");
 
 // Read the shipped declarations; jsdom does not resolve custom properties or lay out CSS.
 function declarations(selector: string) {
   const result: Record<string, string> = {};
-  parse(optionsCss + settingsCss).walkRules(rule => {
+  parse(optionsCss + settingsCss + toolsCss).walkRules(rule => {
     if (rule.selectors.includes(selector)) rule.walkDecls(decl => { result[decl.prop] = decl.value; });
   });
   return result;
@@ -56,6 +57,20 @@ it.each(["light", "dark"])("keeps settings text, errors and primary actions legi
   const button = declarations(".options-window button.primary-button");
   expect(contrast(color(button.color), color(button.background))).toBeGreaterThanOrEqual(4.5);
   expect(contrast(color(button.color), color("var(--options-accent-hover)"))).toBeGreaterThanOrEqual(4.5);
+
+  const general = declarations(".ct-general-settings");
+  const embedded = {
+    ...declarations(".ct-free-settings-panel"),
+    ...declarations(`.ct-free-settings-panel[data-color-scheme="${scheme}"]`),
+    ...general,
+    ...declarations(`.ct-free-settings-panel[data-color-scheme="${scheme}"] .ct-general-settings`),
+  };
+  const errorColor = declarations('.ct-general-preference [role="alert"]').color;
+  for (const palette of [embedded, general]) {
+    const background = resolveColor(general.background, palette);
+    expect(contrast(resolveColor(general.color, palette), background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(resolveColor(errorColor, palette), background)).toBeGreaterThanOrEqual(4.5);
+  }
 });
 
 it("lets the embedded RAW editor use the available panel width", () => {
@@ -420,6 +435,33 @@ it("cancels a pending partial quantity when quick quantities are disabled", asyn
   await act(async () => { partial = ticket.showPartial(); });
   expect(ticket.amount.value).toBe("300");
   expect(partial.value).toBe("");
+});
+
+it("keeps General next to Cantidades rápidas and saves the projection preference independently", async () => {
+  const storage = autocompleteStorage({ QuickQuantitiesEnabled: false });
+  history.replaceState(null, "", "/?chuchotriz=general");
+  document.body.insertAdjacentHTML("beforeend", '<nav class="DirectAccessBar"></nav>');
+  await boot();
+  const panel = document.querySelector("#ct-free-settings-panel")!;
+  const general = [...panel.querySelectorAll<HTMLElement>(".ct-tools-tabs a")].find(tab => tab.textContent === "General")!;
+  const presets = general.previousElementSibling as HTMLElement;
+  const preferences = () => [...panel.querySelectorAll(".ct-general-preference label")];
+  expect(general.getAttribute("aria-pressed")).toBe("true");
+  expect(presets.textContent).toBe("Cantidades rápidas");
+  expect(preferences().map(label => label.textContent)).toEqual([
+    "Mostrar herramientas en la barra izquierda", "Habilitar cantidades rápidas", "Mostrar proyección de tenencia",
+  ]);
+  const projection = () => preferences()[2].querySelector<HTMLInputElement>("input")!;
+  expect(projection().checked).toBe(true);
+  await act(async () => { projection().click(); });
+  expect(chrome.storage.local.set).toHaveBeenCalledExactlyOnceWith({ TicketPositionProjectionEnabled: false });
+  expect(storage.saved.QuickQuantitiesEnabled).toBe(false);
+  await act(async () => { presets.click(); });
+  expect(preferences()).toHaveLength(0);
+  await act(async () => { general.click(); });
+  expect(projection().checked).toBe(false);
+  await act(async () => { storage.emit({ TicketPositionProjectionEnabled: true }); });
+  expect(projection().checked).toBe(true);
 });
 
 it("saves the checkbox per ticker, applies on future focus and keeps the choice across remounts", async () => {

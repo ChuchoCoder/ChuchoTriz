@@ -72,10 +72,6 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [quickQuantitiesEnabled, setQuickQuantitiesEnabled] = useState(true);
-  const [savingQuickQuantities, setSavingQuickQuantities] = useState(false);
-  const [quickQuantitiesError, setQuickQuantitiesError] = useState("");
-  const quickQuantitiesRevision = useRef(0);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [conflict, setConflict] = useState(false);
@@ -124,7 +120,6 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
       saved.current = { presets: draft };
       dirty.current = false; conflicted.current = false; setConflict(false);
       setPresets(draft);
-      setQuickQuantitiesEnabled(settings.quickQuantitiesEnabled);
       setRawText(rawTextFor(draft));
       setSelected(sortTickers(draft)[0] ?? "");
     } catch {
@@ -135,30 +130,11 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
   useEffect(() => {
     const stop = repository.watch(change => {
       if (loadingSettings.current) { loadingChanges.current = { ...loadingChanges.current, ...change }; return; }
-      if (change.quickQuantitiesEnabled !== undefined) {
-        quickQuantitiesRevision.current++;
-        setQuickQuantitiesEnabled(change.quickQuantitiesEnabled);
-        setQuickQuantitiesError("");
-      }
       if (change.book) receiveSettings({ presets: toDraft(change.book) });
     });
     void load();
     return stop;
   }, []);
-
-  async function saveQuickQuantities(enabled: boolean) {
-    const beforeSave = quickQuantitiesRevision.current;
-    setSavingQuickQuantities(true);
-    setQuickQuantitiesError("");
-    try {
-      await repository.saveQuickQuantitiesEnabled(enabled);
-      if (quickQuantitiesRevision.current === beforeSave) setQuickQuantitiesEnabled(enabled);
-    } catch {
-      setQuickQuantitiesError("No se pudo guardar la preferencia de cantidades rápidas. Reintentá.");
-    } finally {
-      setSavingQuickQuantities(false);
-    }
-  }
 
   useEffect(() => {
     const target = moveFocus.current;
@@ -392,17 +368,6 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
         {loading && <p role="status">Cargando configuración…</p>}
         {loadFailed && <button type="button" onClick={() => void load()}>Reintentar carga</button>}
         <fieldset disabled={loading || saving || loadFailed} className="options-fields">
-          <div className="quick-quantities-preference">
-            <label>
-              <input type="checkbox" checked={quickQuantitiesEnabled} aria-disabled={savingQuickQuantities || undefined}
-                aria-describedby="quick-quantities-description" onChange={event => {
-                  if (!savingQuickQuantities) void saveQuickQuantities(event.currentTarget.checked);
-                }} />
-              Habilitar cantidades rápidas
-            </label>
-            <p id="quick-quantities-description">Controla los botones y Autocompletar en todos los instrumentos del ticket.</p>
-            {quickQuantitiesError && <p className="options-error" role="alert">{quickQuantitiesError}</p>}
-          </div>
           <div className="preset-editor-toolbar">
             <div className="preset-editor-modes" role="group" aria-label="Modo de edición de presets">
               <button type="button" aria-pressed={editorMode === "visual"} onClick={() => switchEditorMode("visual")}>Visual</button>
