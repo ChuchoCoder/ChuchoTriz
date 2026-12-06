@@ -71,6 +71,33 @@ async (page, group) => {
       return distance < -1 || distance > gap + 1 || box.y >= previous.y + previous.height;
     })) throw Error('Restablecer, Descartar, Guardar y el estado deben quedar juntos en ese orden');
     await discard.click();
+    const tickerHeading = panel.locator('#selected-instrument');
+    const ticker = (await tickerHeading.textContent()).trim();
+    const removeLabel = `Quitar instrumento ${ticker}`;
+    const removeInstrument = panel.getByRole('button', { name: removeLabel, exact: true });
+    const removeIcon = removeInstrument.locator('svg[aria-hidden="true"]');
+    await contrast('TH-35', 'Icono para quitar el instrumento', removeIcon, { foreground: 'stroke', minimum: 3 });
+    const [tickerBox, removeBox] = await Promise.all([tickerHeading.boundingBox(), removeInstrument.boundingBox()]);
+    const tickerGap = removeBox.x - (tickerBox.x + tickerBox.width);
+    if (Math.abs(tickerGap - 8) > 1 || Math.abs(tickerBox.y + tickerBox.height / 2 - removeBox.y - removeBox.height / 2) > 1 ||
+        (await removeInstrument.textContent()).trim() || await removeInstrument.getAttribute('title') !== removeLabel) {
+      throw Error('La papelera debe estar alineada junto al ticker y tener un nombre accesible con el instrumento');
+    }
+    await removeInstrument.hover();
+    await contrast('TH-35', 'Icono para quitar al pasar el puntero', removeIcon, { foreground: 'stroke', minimum: 3 });
+    await removeInstrument.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    if (!await removeInstrument.evaluate(button => button === document.activeElement && button.matches(':focus-visible'))) {
+      throw Error('El botón para quitar instrumento debe mostrar el foco de teclado');
+    }
+    const configured = panel.getByRole('navigation', { name: 'Instrumentos configurados' });
+    const listedTicker = configured.getByText(ticker, { exact: true });
+    await removeInstrument.press('Enter');
+    await listedTicker.waitFor({ state: 'hidden' });
+    await discard.click();
+    await listedTicker.waitFor({ state: 'visible' });
+    cases.push({ id: 'TH-35', status: 'PASS', detail: 'Papelera junto al ticker, nombre accesible, foco y descarte de la eliminación' });
     await panel.getByRole('button', { name: 'Operaciones de opciones' }).click();
     await contrast('TH-07', 'Encabezado de una ejecución', panel.locator('.ct-operations-group h3').first());
     await panel.getByRole('button', { name: 'Ratios', exact: true }).click();

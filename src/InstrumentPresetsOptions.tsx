@@ -4,6 +4,7 @@ import repository, { StoredSettings } from "./InstrumentPresetsRepository";
 import { defaultBook, fallbackPresets, format, label, parse, presetTickerFor } from "./PresetBook";
 import { DraftPreset, DraftPresets, PresetValidationError, draftPresetText, serializePresets, toDraft } from "./InstrumentPresetsSettings";
 import chuchotrizIcon from "../public/logo48.png?inline";
+import ToolbarIcon from "./ToolbarIcon";
 import "./Options.css";
 function sortTickers(presets: DraftPresets): string[] {
   return Object.keys(presets).sort((a, b) => a.localeCompare(b, "es"));
@@ -88,6 +89,7 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
   const query = tickerQuery.trim().toUpperCase();
   const filteredTickers = tickers.filter(ticker => ticker.toUpperCase().includes(query));
   const values = presets[selected] ?? [];
+  const removeInstrumentLabel = `Quitar instrumento ${selected}`;
   const firstForAutocomplete = values.findIndex(preset => displayMode(preset) !== "add");
   const shortcutTicker = shortcut?.ticker ?? "";
   const sourceTicker = shortcut?.sourceTicker ?? null;
@@ -455,8 +457,13 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
             </aside>
             <section ref={instrumentDetail} className="instrument-detail" aria-labelledby="selected-instrument">
               {Object.hasOwn(presets, selected) ? <>
-                <div className="instrument-heading"><h2 id="selected-instrument">{selected}</h2>
-                  <button type="button" className="text-button" onClick={removeInstrument}>Quitar instrumento</button></div>
+                <div className="instrument-heading">
+                  <h2 id="selected-instrument">{selected}</h2>
+                  <button type="button" className="remove-instrument" onClick={removeInstrument}
+                    aria-label={removeInstrumentLabel} title={removeInstrumentLabel}>
+                    <ToolbarIcon name="clear" />
+                  </button>
+                </div>
                 {showingShortcut && sourceTicker && shortcutTicker !== selected && <p className="preset-hint">
                   {shortcutTicker} usa la configuración de {selected}.
                 </p>}

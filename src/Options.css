@@ -72,8 +72,10 @@
 .options-window .add-instrument input { font-size: 12px; padding: 7px; }
 .options-window .add-instrument button { padding: 4px 9px; color: var(--options-accent); }
 .options-window .instrument-detail { min-width: 0; min-height: 370px; container-type: inline-size; }
-.options-window .instrument-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.options-window .instrument-heading { display: flex; align-items: center; gap: 8px; }
 .options-window .instrument-heading h2 { overflow-wrap: anywhere; }
+.options-window button.remove-instrument { display: grid; place-items: center; flex: none; width: 36px; padding: 0; color: var(--options-muted); }
+.options-window button.remove-instrument:hover:not(:disabled) { color: var(--options-error); }
 .options-window button.text-button { border-color: transparent; color: var(--options-muted); padding-left: 0; padding-right: 0; font-size: 12px; }
 .options-window button.text-button:hover:not(:disabled) { color: var(--options-accent); background: transparent; border-color: transparent; }
 .options-window .preset-hint { font-size: 12px; margin: 3px 0 18px; }

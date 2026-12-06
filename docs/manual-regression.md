@@ -287,6 +287,7 @@ El grupo `intraday-quotes` cuenta las lecturas de cotización de cuatro gráfico
 | TH-32 | `theme-controls` | Contraste de los iconos de navegación de Ratios en reposo y seleccionados, activación por teclado y ajuste con las etiquetas a 420 px. |
 | TH-33 | `theme-widgets` | Texto exacto y capitalización de los dos rótulos del menú Nuevo widget. |
 | TH-34 | `theme-controls` | Ajuste general de Cantidades rápidas en claro y oscuro. Contraste, teclado, error de guardado, ticket sin controles ni Autocompletar al apagar, persistencia y recuperación de las preferencias por instrumento. |
+| TH-35 | `theme-controls` | Papelera junto al ticker seleccionado en Cantidades rápidas. Contraste normal y al pasar el puntero, etiqueta accesible, foco de teclado y descarte de la eliminación. |
 | Cadena de opciones | `options-grid` | Densidad, geometría y scroll mientras cargan las cotizaciones. |
 | Ratios | `ratio-operations`, `ratios-widget`, `ratio-history`, `ratio-chart`, `ratio-futures`, `intraday` | Recorridos dedicados en ambos temas. El histórico cubre el Monitor y el botón **1D** del widget, la fuente A 3500, los huecos, la selección, los rangos, las bandas y la recuperación sin datos. |
 
