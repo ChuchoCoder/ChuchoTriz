@@ -705,7 +705,8 @@ async page => {
     await refreshFutures.click();
     await invalidHistory.waitFor({ state: 'hidden' });
     await refreshFutures.and(page.locator(':enabled')).waitFor();
-    check(await dec.getByText('1.632,00', {exact:true}).isVisible(), 'Actualizar vuelve a mostrar los cierres después de una respuesta inválida');
+    check(!await futures.getByRole('alert').count() && await dec.getByText('1.632,00', {exact:true}).isVisible(),
+      'Actualizar vuelve a mostrar los cierres después de una respuesta inválida');
 
     const callsBeforePause = await page.evaluate(() => {
       const futures = window.curveFixture.futures;

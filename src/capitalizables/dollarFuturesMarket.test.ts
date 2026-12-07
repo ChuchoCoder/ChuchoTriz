@@ -37,7 +37,7 @@ it("forwards the range, refresh and cancellation to the futures reader only", as
   expect(dispose).toHaveBeenCalledTimes(1);
 });
 
-it.each([{ from: to, to: from }, { from: from + 1, to }, { from, to: Infinity }])(
+it.each([{ from: to, to: from }, { from: from + 1, to }, { from, to: Infinity }, { from: Date.parse("2026-08-01"), to }])(
   "rejects an invalid range before sending the request", async range => {
     const reader = openDollarFuturesHistoryReader();
     try {
@@ -52,6 +52,11 @@ it.each([
   { contracts: [], spot: [{ day: from - 86400000, value: 1600 }] },
   { contracts: [{ ticker, maturity, points: [{ day: to, value: NaN }] }], spot: [] },
   { contracts: [{ ticker, maturity: "2026-12-32", points: [] }], spot: [] },
+  { contracts: [{ ticker, maturity: "2026-11-30", points: [] }], spot: [] },
+  { contracts: [{ ticker, maturity, points: [] }, { ticker, maturity, points: [] }], spot: [] },
+  { contracts: [], spot: [{ day: to, value: 1600 }, { day: to, value: 1601 }] },
+  { contracts: [{ ticker, maturity, points: [{ day: to, value: 1600 }, { day: to, value: 1601 }] }], spot: [] },
+  { contracts: Array.from({ length: 25 }, (_, index) => ({ ticker: `DLR/ENE${String(index).padStart(2, "0")}`, maturity, points: [] })), spot: [] },
 ])("rejects malformed historical responses", async data => {
   call.mockResolvedValue(data);
   const reader = openDollarFuturesHistoryReader();
@@ -62,6 +67,15 @@ it.each([
 
 it("preserves a contract issue and unavailable spot within a valid response", async () => {
   const result = { contracts: [{ ticker, maturity, points: [], issue: "Matriz no completó los cierres del contrato." }], spot: [] };
+  call.mockResolvedValue(result);
+  const reader = openDollarFuturesHistoryReader();
+  try {
+    await expect(reader.read(request, new AbortController().signal)).resolves.toEqual(result);
+  } finally { reader.dispose(); }
+});
+
+it("accepts a dated spot snapshot appended after newer historical closes", async () => {
+  const result = { contracts: [], spot: [{ day: to, value: 1605 }, { day: from, value: 1600 }] };
   call.mockResolvedValue(result);
   const reader = openDollarFuturesHistoryReader();
   try {

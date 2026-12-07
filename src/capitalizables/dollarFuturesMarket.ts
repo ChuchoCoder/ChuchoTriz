@@ -1,6 +1,6 @@
 import { MarketReader } from "../optionsSimulator/market";
 import { dayMilliseconds, validDate } from "./calendar";
-import type { DollarFuturesHistory } from "./dollarFutures";
+import { futuresLookback, type DollarFuturesHistory } from "./dollarFutures";
 import { positive } from "./model";
 
 interface FuturesHistoryRequest {
@@ -16,18 +16,24 @@ const isDay = (value: unknown): value is number =>
 
 function isCloseSeries(series: unknown, { from, to }: FuturesHistoryRequest) {
   if (!Array.isArray(series)) return false;
+  const days = new Set<number>();
   for (const point of series as unknown[]) {
-    if (!isRecord(point) || !isDay(point.day) || point.day < from || point.day > to || !positive(point.value)) return false;
+    if (!isRecord(point) || !isDay(point.day) || days.has(point.day) ||
+      point.day < from || point.day > to || !positive(point.value)) return false;
+    days.add(point.day);
   }
   return true;
 }
 
 function isHistory(value: unknown, request: FuturesHistoryRequest): value is DollarFuturesHistory {
-  if (!isRecord(value) || !Array.isArray(value.contracts) || !isCloseSeries(value.spot, request)) return false;
+  if (!isRecord(value) || !Array.isArray(value.contracts) || value.contracts.length > 24 || !isCloseSeries(value.spot, request)) return false;
+  const tickers = new Set<string>();
   for (const contract of value.contracts as unknown[]) {
     if (!isRecord(contract) || typeof contract.ticker !== "string" || !/^DLR\/[A-Z]{3}\d{2}$/.test(contract.ticker) ||
-      !validDate(contract.maturity) || (contract.issue !== undefined && typeof contract.issue !== "string") ||
+      tickers.has(contract.ticker) || !validDate(contract.maturity) || Date.parse(contract.maturity) <= request.to ||
+      (contract.issue !== undefined && typeof contract.issue !== "string") ||
       !isCloseSeries(contract.points, request)) return false;
+    tickers.add(contract.ticker);
   }
   return true;
 }
@@ -36,7 +42,9 @@ export function openDollarFuturesHistoryReader() {
   const reader = new MarketReader("ratio-operations-reader.js");
   return {
     async read({ from, to, refresh }: FuturesHistoryRequest, signal: AbortSignal): Promise<DollarFuturesHistory> {
-      if (!isDay(from) || !isDay(to) || from > to) throw Error("Período de futuros inválido.");
+      if (!isDay(from) || !isDay(to) || from > to || to - from >= futuresLookback * dayMilliseconds) {
+        throw Error("Período de futuros inválido.");
+      }
       const request = { from, to, refresh };
       const result = await reader.call<unknown>("dollarFuturesHistory", request, { signal, canDispatch: () => !document.hidden });
       if (!isHistory(result, request)) throw Error("Matriz devolvió un histórico de futuros inválido.");
