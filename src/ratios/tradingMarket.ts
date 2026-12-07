@@ -162,14 +162,13 @@ export function useRatioMarket(active: boolean, ids: string[], loadedScope: stri
     const client = reader.current;
     const canDispatch = () => !signal.aborted && document.hidden && reader.current === client &&
       current.current.context?.contextId === expectedContextId;
-    if (!client || !canDispatch()) return;
+    if (!client || !canDispatch()) return false;
     const storageSalt = await positionStorageSalt();
-    if (!canDispatch()) return;
+    if (!canDispatch()) return false;
     const context = await readRatioContext(client, storageSalt, { signal, canDispatch });
-    if (!canDispatch() || context.contextId === expectedContextId) return;
-    // Keep the retry alive while the same account's socket is still offline.
-    if (!context.connected && context.storageScope === current.current.context?.storageScope) return;
+    if (!canDispatch() || context.contextId === expectedContextId) return false;
     setMarket(previous => previous.context?.contextId === expectedContextId ? { context, quotes: {} } : previous);
+    return true;
   }, []);
   return { ...market, search, verify, readHistory, refreshAlertContext, referenceFactors: legacyFactors?.contextId === contextId ? legacyFactors?.factors ?? noFactors : noFactors };
 }

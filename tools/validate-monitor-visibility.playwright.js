@@ -22,7 +22,7 @@ async page => {
   await page.goto(url.href, { waitUntil: 'domcontentloaded' });
   await page.bringToFront();
   const table = page.locator('.ro-monitor-table');
-  const row = table.getByRole('row').filter({ has: table.getByText('BMA/GGAL', { exact: true }) });
+  const row = table.getByRole('row').filter({ has: page.getByText('BMA/GGAL', { exact: true }) });
   const price = row.locator('td[title^="Última operación A:"]');
   const detection = page.getByRole('switch', { name: 'Detectar saltos intradiarios', exact: true });
   const notice = page.getByRole('complementary', { name: 'Aviso de salto intradiario', exact: true });
@@ -46,7 +46,10 @@ async page => {
   });
   const normal = [['BMA-2', 11950, 12000, 100], ['GGAL-2', 10998, 11000, 100]];
   for (let i = 0; i < 12; i++) {
-    await page.evaluate(({ at, levels }) => window.ratiosFixture.setAlertTime(at) || window.ratiosFixture.bookTicks(levels),
+    await page.evaluate(({ at, levels }) => {
+      window.ratiosFixture.setAlertTime(at);
+      window.ratiosFixture.bookTicks(levels);
+    },
       { at: start + 10000 * i, levels: normal });
   }
   await page.getByText(/^Calibrados [1-9]/).waitFor();
@@ -78,16 +81,54 @@ async page => {
     await page.waitForFunction(() => document.hidden, null, { polling: 100 });
     const beforeReconnect = await readCounts();
     await page.evaluate(() => {
-      const feed = window.mainStore.dmaWebSocket, old = feed.socket;
-      feed.socket = Object.assign(new EventTarget(), { readyState: 1 });
-      old.dispatchEvent(new Event('close'));
+      window.mainStore.webSocketConnectionStatus = false;
+      window.mainStore.dmaWebSocket.socket.dispatchEvent(new Event('close'));
+    });
+    // Briefly reopen while disconnected, then reconnect with the Monitor hidden again.
+    await page.bringToFront();
+    await page.getByText('Mercado desconectado; los precios elegidos y el registro se conservan.', { exact: true }).waitFor();
+    await other.bringToFront();
+    await page.waitForFunction(() => document.hidden, null, { polling: 100 });
+    const disconnected = await readCounts();
+    await page.evaluate(() => {
+      const topics = window.monitorReplacementTopics = new Set();
+      window.mainStore.dmaWebSocket = {
+        socket: Object.assign(new EventTarget(), { readyState: 1 }),
+        addSubscription(_topic, ids) { ids.forEach(id => topics.add(id)); },
+      };
+      window.mainStore.webSocketConnectionStatus = true;
     });
     await page.waitForFunction(watches => window.monitorVisibility.watches > watches, beforeReconnect.watches,
       { polling: 100, timeout: 15000 });
     const reconnected = await readCounts();
     assert(await page.evaluate(() => document.hidden) && reconnected.ended === beforeReconnect.ended + 1 &&
-      reconnected.context > beforeReconnect.context && reconnected.quotes === beforeReconnect.quotes,
+      reconnected.context > disconnected.context && reconnected.quotes === disconnected.quotes,
       'A replacement socket recovers alerts in the background without restarting table polling');
+    await notice.waitFor({ state: 'hidden' });
+    const replacementFrame = (seconds, levels) => page.evaluate(({ at, levels, sequence }) => new Promise((resolve, reject) => {
+      const socket = window.mainStore.dmaWebSocket.socket;
+      window.ratiosFixture.setAlertTime(at);
+      const frames = levels.map(([id, bid, ask, size], index) => {
+        if (!window.monitorReplacementTopics.has('book.' + id) || !window.monitorReplacementTopics.has('md.' + id)) {
+          throw Error('Missing native book or market subscription for ' + id);
+        }
+        return ['M', id, sequence + index, size, bid, ask, size].join('|');
+      });
+      const listen = ({ data }) => {
+        if (data?.kind !== 'ratioAlertQuotes' || !data.quotes.some(quote => quote.seq === sequence)) return;
+        window.removeEventListener('message', listen);
+        clearTimeout(timeout);
+        resolve();
+      };
+      const timeout = setTimeout(() => { window.removeEventListener('message', listen); reject(Error('Missing alert quote from replacement socket')); }, 4000);
+      window.addEventListener('message', listen);
+      socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(frames) }));
+    }), { at: start + 120000 + 1000 * seconds, levels, sequence: seconds * 10 + 1 });
+    for (let i = 0; i < 12; i++) await replacementFrame(i * 10, normal);
+    await replacementFrame(112, [['BMA-2', 11880, 11900, 3000]]);
+    await notice.getByText('BMA/GGAL', { exact: true }).waitFor();
+    assert(await page.evaluate(() => document.hidden) && (await readCounts()).quotes === disconnected.quotes && await marker.count() === 1,
+      'The new native subscription detects a jump while the same tab stays hidden');
     await page.bringToFront();
     await row.getByText('14.501,00', { exact: true }).waitFor();
   } finally {

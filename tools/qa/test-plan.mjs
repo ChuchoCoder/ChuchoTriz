@@ -18,7 +18,7 @@ const dedicated = [
   { group: 'ratio-futures', file: 'validate-ratio-futures.playwright.js', fixture: 'ratios' },
   { group: 'intraday', file: 'validate-intraday.playwright.js', fixture: 'ratios' },
   { group: 'monitor-startup', file: 'validate-monitor-startup.playwright.js', fixture: 'ratios' },
-  { group: 'monitor-visibility', file: 'validate-monitor-visibility.playwright.js', fixture: 'ratios' },
+  { group: 'monitor-visibility', file: 'validate-monitor-visibility.playwright.js', fixture: 'ratios', focusEmulation: false },
 ];
 const baseline = { group: 'baseline', file: 'validate-options-simulator.playwright.js', fixture: 'preview', expectedChecks: 34 };
 

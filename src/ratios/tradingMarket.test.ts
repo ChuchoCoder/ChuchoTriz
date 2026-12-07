@@ -87,12 +87,12 @@ it("refreshes only the alert context on hidden reconnects and clears quotes from
   await setHidden(true);
   call.mockClear();
   let connected = false;
-  call.mockImplementation(async () => ({ ...previous, contextId: "reconnect", connected }));
+  call.mockImplementation(async () => ({ ...previous, contextId: connected ? "reconnect" : "offline", connected }));
   const { signal } = new AbortController();
   await act(async () => state.refreshAlertContext(previous.contextId, signal));
-  expect(state.context).toBe(previous);
+  expect(state.context).toMatchObject({ contextId: "offline", connected: false });
   connected = true;
-  await act(async () => state.refreshAlertContext(previous.contextId, signal));
+  await act(async () => state.refreshAlertContext("offline", signal));
   expect(state.context?.contextId).toBe("reconnect");
   expect(state.quotes).toEqual({});
   expect(call.mock.calls.map(([method]) => method)).toEqual(["ratioContext", "ratioContext"]);

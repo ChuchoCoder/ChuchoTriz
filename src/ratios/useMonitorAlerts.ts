@@ -67,7 +67,7 @@ const noNotices: readonly RatioAlert[] = [];
 type AlertEvent = { contextId?: string; kind?: string; at?: number; quotes?: Parameters<MonitorAlertSignals["update"]>[1] };
 
 export function useMonitorAlerts(contextId: string | undefined, pairs: readonly AlertPair[], popups: boolean,
-  refreshContext: (contextId: string, signal: AbortSignal) => Promise<void>) {
+  refreshContext: (contextId: string, signal: AbortSignal) => Promise<boolean>) {
   const selection = useMemo(() => JSON.stringify([...pairs].sort((a, b) => a.id.localeCompare(b.id))), [pairs]);
   const key = contextId && `${contextId}:${selection}`;
   const showNotice = useRef(popups); showNotice.current = popups;
@@ -102,7 +102,7 @@ export function useMonitorAlerts(contextId: string | undefined, pairs: readonly 
         session.current = { contextId, signals };
         setState({ contextId, key, calibrated: 0, markers: empty, pending: noNotices, issue });
         timer = setTimeout(() => {
-          void refreshContext(contextId, signal).then(connect, connect);
+          void refreshContext(contextId, signal).then(changed => { if (!changed) connect(); }, connect);
         }, 5000);
       };
       client.onRatioAlertEvent = (payload: unknown) => {

@@ -225,7 +225,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const historyQuotes = market.context?.connected && (!historySample ||
     (historyPair && historyPair.c?.priceFactor === historySample.pair.c?.priceFactor)) ? quotes : undefined;
   const alertPreferences = useMonitorAlertPreferences(ready ? scope : undefined);
-  const alertContext = ready && view === "monitor" && market.context?.connected && alertPreferences.enabled ? marketContextId : undefined;
+  const alertContext = ready && view === "monitor" && alertPreferences.enabled ? marketContextId : undefined;
   const alertPairs = useMemo(() => alertContext ? watch.map(monitorAlertPair) : noAlertPairs, [alertContext, watch]);
   const monitorAlerts = useMonitorAlerts(alertContext, alertPairs, alertPreferences.popups, market.refreshAlertContext);
   const alertNotice = monitorAlerts.notice;
