@@ -237,6 +237,7 @@
   "src/ratios/monitorAlertSignals.test.ts",
   "src/ratios/useMonitorAlerts.ts",
   "src/ratios/tradingStorage.ts",
+  "src/ratios/tradingRegister.ts",
   "src/ratios/trading.test.ts",
   "src/ratios/tradingStorage.test.ts",
   "scripts/ratio-operations-reader.test.mjs",

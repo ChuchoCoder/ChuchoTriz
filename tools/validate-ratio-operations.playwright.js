@@ -698,8 +698,13 @@ async page => {
     const values=await chrome.storage.local.get(null),key=Object.entries(values).find(([,v])=>v?.operations?.some(o=>o.id===id))?.[0];
     if(!key)throw Error('Missing fixture journal');
     await new Promise(held=>{void navigator.locks.request(key,()=>new Promise(release=>{window.__qaReleaseNominalLock=release;held();}));});
+    return key;
   },id);
   const reviewReleaseLock=async()=>page.evaluate(()=>{window.__qaReleaseNominalLock?.();delete window.__qaReleaseNominalLock;});
+  const reviewWaitLock=async(key,queued)=>page.waitForFunction(async({key,queued})=>{
+    const {held,pending}=await navigator.locks.query();
+    return pending.filter(lock=>lock.name===key).length===(queued?1:0)&&held.some(lock=>lock.name===key)===queued;
+  },{key,queued});
   const currencyCloseId=await reviewOpen('MEP AL30','80000','50');
   await label('Precio cierre A').fill('81000');await label('Precio cierre B').fill('49');await label('Cantidad cierre B').fill('40');
   assert(await label('Cantidad cierre A').inputValue()==='40','Mixed currency nominal close copies equal open quantities without FX');
@@ -728,30 +733,38 @@ async page => {
   const revisionCloseId=await reviewOpen('BMA/GGAL','100','50');
   await label('Precio cierre A').fill('110');await label('Precio cierre B').fill('45');await label('Cantidad cierre A').fill('25');
   const beforeRejectedClose=JSON.stringify(await reviewRecord(revisionCloseId));
-  await reviewHoldLock(revisionCloseId);
+  const revisionLock=await reviewHoldLock(revisionCloseId);
   try{
     await click(button('Registrar cierre'));
-    await wait(()=>document.querySelector('.ro-register-close')?.disabled);
+    await reviewWaitLock(revisionLock,true);
     await page.evaluate(async id=>{const values=await chrome.storage.local.get(null);for(const [key,value] of Object.entries(values))if(value?.operations?.some(o=>o.id===id))await chrome.storage.local.set({[key]:{...value,revision:crypto.randomUUID()}});},revisionCloseId);
     await reviewReleaseLock();
     await wait(()=>document.querySelector('.ro-issue')?.textContent.includes('Otra pestaña'));
     assert(JSON.stringify(await reviewRecord(revisionCloseId))===beforeRejectedClose,'A revision change while awaiting the lock does not append exits');
   }finally{await reviewReleaseLock();}
+  checks.push('Concurrent revision changes reject a queued nominal close without appending exits');
   await page.waitForFunction(()=>document.querySelector('.ro-register-close')?.disabled===false);
-  await button('Registrar cierre').evaluate(e=>{e.click();e.click();});
+  await reviewHoldLock(revisionCloseId);
+  try{
+    await button('Registrar cierre').evaluate(e=>{e.click();e.click();});
+    await reviewWaitLock(revisionLock,true);
+  }finally{await reviewReleaseLock();}
   await reviewWaitHistory(revisionCloseId,[[25],[50]]);
+  await reviewWaitLock(revisionLock,false);
   await wait(()=>document.querySelector('[aria-label="Cantidad cierre A"]')?.value===''&&document.querySelector('[aria-label="Cantidad cierre B"]')?.value==='');
   assert((await reviewRecord(revisionCloseId)).legs.every(l=>l.exits.length===1),'A double click records each leg exactly once');
-  checks.push('Concurrent revision changes reject a pending nominal close; retry and double click record each exit exactly once');
+  checks.push('Retrying a nominal close with a double click queues one write and records each exit exactly once');
   const accountCloseId=await reviewOpen('BMA/GGAL','100','50');
   await label('Precio cierre A').fill('110');await label('Precio cierre B').fill('45');await label('Cantidad cierre A').fill('25');
   const beforeAccountClose=JSON.stringify(await reviewRecord(accountCloseId));
-  await reviewHoldLock(accountCloseId);
+  const accountLock=await reviewHoldLock(accountCloseId);
   try{
     await click(button('Registrar cierre'));
+    await reviewWaitLock(accountLock,true);
     await page.evaluate(()=>{mainStore.profileStore.activeAccount='OTHER-DEMO';});
     await wait(()=>document.querySelectorAll('.ro-monitor-table tbody tr').length===10);
     await reviewReleaseLock();
+    await reviewWaitLock(accountLock,false);
     await wait(()=>document.querySelector('.ro-row-handle')?.getAttribute('aria-disabled')==='false');
     assert(JSON.stringify(await reviewRecord(accountCloseId))===beforeAccountClose,'Account change before save leaves the original operation untouched');
   }finally{await reviewReleaseLock();}
