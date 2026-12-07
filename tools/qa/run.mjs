@@ -1,6 +1,6 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, openSync, closeSync, unlinkSync, existsSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
@@ -9,8 +9,8 @@ import { unzipSync } from 'fflate';
 import { checkFree } from '../../scripts/check-free.mjs';
 import { StdioClient } from './mcp-stdio.mjs';
 import { testPlan } from './test-plan.mjs';
-import { browserCode, openBrowserResults } from './browser-suite.mjs';
-import { newReport, runSuites, saveReport } from './run-report.mjs';
+import { browserCode, openBrowserResults, prepareBrowserTab, recoverBrowserTab } from './browser-suite.mjs';
+import { newReport, packagePath, runSuites, saveReport } from './run-report.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const { values } = parseArgs({ options: {
@@ -36,7 +36,13 @@ const checkpoint = () => saveReport(output, report);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function snapshotPackage(zip) {
-  const packed = unzipSync(zip);
+  const filenames = new Set();
+  const packed = unzipSync(zip, { filter({ name }) {
+    const normalized = name.toLowerCase();
+    if (filenames.has(normalized)) throw Error(`Duplicate packaged file: ${name}`);
+    filenames.add(normalized);
+    return true;
+  } });
   // Validate paths and the manifest before extracting anything from the archive.
   checkFree({ built: true, archive: packed });
   for (const [file, bytes] of Object.entries(packed)) {
@@ -46,11 +52,11 @@ function snapshotPackage(zip) {
   }
 }
 
-function planHash() {
-  const files = [...new Set([...suites.map(suite => suite.file), 'preview-free.mjs', 'ratios-fixture.mjs', 'qa/themes.mjs',
-    'qa/run.mjs', 'qa/test-plan.mjs', 'qa/mcp-stdio.mjs', 'qa/browser-suite.mjs', 'qa/run-report.mjs', '../scripts/check-free.mjs'])].sort();
-  return sha256(JSON.stringify([mode, values.group, suites, files.map(file => [file, sha256(readFileSync(join(root, 'tools', file)))])]));
-}
+const planFiles = [...new Set([...suites.map(suite => suite.file), 'preview-free.mjs', 'ratios-fixture.mjs', 'qa/themes.mjs',
+  'qa/run.mjs', 'qa/test-plan.mjs', 'qa/mcp-stdio.mjs', 'qa/browser-suite.mjs', 'qa/run-report.mjs', '../scripts/check-free.mjs',
+  '../scripts/security/vendored-picomatch.mjs', '../free-files.json'])].sort();
+const readPlan = () => new Map(planFiles.map(file => [file, readFileSync(join(root, 'tools', file))]));
+const planHash = sources => sha256(JSON.stringify([mode, values.group, suites, [...sources].map(([file, bytes]) => [file, sha256(bytes)])]));
 
 function fixtureUrl(kind, theme) {
   const key = `${theme}/${kind}`;
@@ -89,11 +95,18 @@ try {
   }
 
   const resume = values.resume === undefined ? undefined : resolve(values.resume);
-  const zip = readFileSync(join(root, 'releases', `chuchotriz-free-${metadata.version}.zip`));
-  report = newReport({ ...metadata, zipSHA256: sha256(zip), planSHA256: planHash() }, suites, resume);
+  const zip = readFileSync(resume ? packagePath(dirname(resume)) : join(root, 'releases', `chuchotriz-free-${metadata.version}.zip`));
+  const sources = readPlan();
+  const planSHA256 = planHash(sources);
+  const assertPlan = () => {
+    if (planHash(readPlan()) !== planSHA256) throw Error('The QA plan changed during execution. Restore it before resuming.');
+  };
+  const verified = newReport({ ...metadata, zipSHA256: sha256(zip), planSHA256 }, suites, resume);
+  snapshotPackage(zip);
+  writeFileSync(packagePath(output), zip);
+  report = verified;
   checkpoint();
-  if (report.pendingSuites.length) {
-    snapshotPackage(zip);
+  if (report.pendingSuites.length || report.activeTab) {
     if (process.platform !== 'win32' || !existsSync(launcher)) {
       throw Error('Shared ChuchoTriz launcher unavailable. Set CHUCHOTRIZ_BROWSER_LAUNCHER to Start-Browser.ps1 on Windows. No isolated browser fallback.');
     }
@@ -102,15 +115,30 @@ try {
     client.notify('notifications/initialized');
     const tools = await client.request('tools/list', {});
     if (!tools.tools.some(tool => tool.name === 'browser_run_code_unsafe')) throw Error('The shared MCP server does not expose browser_run_code_unsafe.');
+    if (report.activeTab) {
+      const closed = await recoverBrowserTab(client, report.activeTab);
+      console.log(closed ? 'Closed the interrupted QA tab.' : 'The interrupted QA tab is already gone.');
+      delete report.activeTab;
+      checkpoint();
+    }
     receiver = await openBrowserResults();
 
     await runSuites(report, suites, async suite => {
       const { id, group, theme, fixture, file, mcpTimeoutMs = 180000 } = suite;
       console.log(`QA ${id}...`);
+      assertPlan();
       const url = await fixtureUrl(fixture, theme);
-      const validator = readFileSync(join(root, 'tools', file), 'utf8').trim().replace(/;$/, '');
+      const validator = sources.get(file).toString('utf8').trim().replace(/;$/, '');
       const screenshot = join(output, `${theme}-${group}.png`);
-      return receiver.run(client, endpoint => browserCode(suite, { url, validator, screenshot, receiver: endpoint }), mcpTimeoutMs);
+      const token = randomUUID();
+      report.activeTab = { token, origin: new URL(url).origin };
+      checkpoint();
+      report.activeTab.targetId = await prepareBrowserTab(client, token);
+      checkpoint();
+      const outcome = await receiver.run(client, endpoint => browserCode(suite, { url, token, validator, screenshot, receiver: endpoint }), mcpTimeoutMs);
+      if (!outcome.cleanupError) delete report.activeTab;
+      assertPlan();
+      return outcome;
     }, () => {
       checkpoint();
       console.log(`  ${report.passed} PASS / ${report.failed} FAIL / ${report.blocked} BLOCKED (accumulated)`);
@@ -126,7 +154,7 @@ try {
   checkpoint();
 }
 console.log(`Report: ${join(output, 'report.md')}`);
-if (report.pendingSuites.length && report.zipSHA256) {
+if ((report.pendingSuites.length || report.activeTab) && report.zipSHA256) {
   console.log(`Resume: npm.cmd run test:${mode} -- ${values.group ? '--group=' + values.group + ' ' : ''}--resume="${join(output, 'report.json')}"`);
 }
-process.exitCode = report.failed || report.blocked || report.pendingSuites.length ? 1 : 0;
+process.exitCode = report.failed || report.blocked || report.pendingSuites.length || report.activeTab ? 1 : 0;

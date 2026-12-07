@@ -197,13 +197,16 @@ un checkpoint JSON después de cada suite confirmada. Una aserción que falla
 queda como `FAIL`. Un corte del MCP sin resultado confirmado deja la suite
 `BLOCKED` y pendiente, junto con las suites que todavía no se iniciaron. Ante
 un fallo del recorrido intenta guardar una captura del fixture por tema y grupo.
+El mismo directorio conserva los bytes del paquete verificado en `package.zip`.
 Los artefactos se ignoran en Git. Adjuntar al PR el resumen revisado o copiarlo a
 `docs/qa/` siguiendo la allowlist. No marcar aprobado un reporte parcial.
 
 Para retomar después de recuperar la conexión, usá el reporte de la ejecución
-interrumpida. El comando verifica el SHA-256 del ZIP original y el plan de
-pruebas, y ejecuta las suites pendientes en una carpeta nueva. Los fixtures
-sirven una copia de los archivos extraídos y verificados del ZIP.
+interrumpida junto con su `package.zip`. El comando verifica el SHA-256 del ZIP
+guardado y el plan de pruebas. Si quedó abierta la pestaña de la suite
+interrumpida, verifica su identidad y la cierra antes de ejecutar las suites
+pendientes en una carpeta nueva. Los fixtures sirven los archivos extraídos y
+verificados del ZIP guardado.
 
 ```powershell
 npm.cmd run test:regression -- --resume="test-results/qa-<fecha-UTC>/report.json"
@@ -213,8 +216,10 @@ Si la ejecución era de smoke, usá `npm.cmd run test:smoke` con el mismo argume
 Si usaste `--group`, repetí ese argumento. Las aserciones `FAIL` y las suites
 aprobadas conservan su resultado. Para volver a ejecutar aserciones que fallaron,
 iniciá una ejecución nueva del grupo correspondiente. El resultado queda
-confirmado cuando finaliza la suite y se cierra su pestaña de prueba. El reporte
-también puede recibir esa confirmación por loopback si el MCP pierde su respuesta.
+confirmado cuando finaliza la suite y se cierra su pestaña de prueba. Si una
+aserción y el cierre de la pestaña fallan, el reporte conserva el `FAIL` y
+registra el error de limpieza. El reporte también puede recibir la confirmación
+por loopback si el MCP pierde su respuesta.
 
 Para depurar un grupo sin repetir todo:
 

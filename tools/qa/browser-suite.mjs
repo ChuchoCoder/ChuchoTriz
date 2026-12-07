@@ -5,8 +5,9 @@ import { fixtureTheme } from './themes.mjs';
 
 const maxOutcomeBytes = 1024 * 1024;
 const outcomeGraceMs = 1000;
-const isOutcome = value => value?.status === 'COMPLETED' && value.result !== undefined ||
-  ['FAIL', 'BLOCKED'].includes(value?.status) && typeof value.detail === 'string';
+const isOutcome = value => (value?.status === 'COMPLETED' && value.result !== undefined ||
+  ['FAIL', 'BLOCKED'].includes(value?.status) && typeof value.detail === 'string') &&
+  (value.cleanupError === undefined || typeof value.cleanupError === 'string');
 
 export function browserFailure(detail, checking, interrupted) {
   const disconnected = /Target page, context or browser has been closed|browser.*disconnected|Page crashed|Session closed/i.test(detail);
@@ -75,13 +76,60 @@ export async function openBrowserResults() {
   };
 }
 
-export function browserCode({ theme, groupArgument }, { url, validator, screenshot, receiver }) {
+function tabMarker(token) {
+  return 'about:blank#chuchotriz-qa-' + token;
+}
+
+async function browserTool(client, code) {
+  return toolJSON(await client.request('tools/call', {
+    name: 'browser_run_code_unsafe', arguments: { code },
+  }));
+}
+
+export async function prepareBrowserTab(client, token) {
+  const result = await browserTool(client, `async currentPage => {
+    const session = await currentPage.context().newCDPSession(currentPage);
+    try {
+      return await session.send('Target.createTarget', { url: ${JSON.stringify(tabMarker(token))} });
+    } finally { await session.detach().catch(() => {}); }
+  }`);
+  if (typeof result?.targetId !== 'string' || !/^[a-f\d]{32}$/i.test(result.targetId)) throw Error('Missing QA tab identity.');
+  return result.targetId;
+}
+
+export async function recoverBrowserTab(client, { token, targetId, origin }) {
+  const result = await browserTool(client, `async currentPage => {
+    const browser = currentPage.context().browser();
+    const session = await browser.newBrowserCDPSession();
+    const marker = ${JSON.stringify(tabMarker(token))};
+    const targetId = ${JSON.stringify(targetId ?? null)};
+    const origin = ${JSON.stringify(origin)};
+    try {
+      const { targetInfos } = await session.send('Target.getTargets');
+      const target = targetInfos.find(info => info.type === 'page' &&
+        (info.url === marker || (info.targetId === targetId && info.url.startsWith(origin + '/'))));
+      if (!target) {
+        if (targetInfos.some(info => info.targetId === targetId)) throw Error('The QA tab left its fixture. Close it manually before resuming.');
+        return { closed: false };
+      }
+      const { success } = await session.send('Target.closeTarget', { targetId: target.targetId });
+      if (!success) throw Error('Could not close the interrupted QA tab.');
+      return { closed: true };
+    } finally { await session.detach().catch(() => {}); }
+  }`);
+  if (typeof result?.closed !== 'boolean') throw Error('Could not confirm cleanup of the interrupted QA tab.');
+  return result.closed;
+}
+
+export function browserCode({ theme, groupArgument }, { url, token, validator, screenshot, receiver }) {
   return `async currentPage => {
     const errors = [], blocked = [], origin = ${JSON.stringify(new URL(url).origin)};
     const classify = ${browserFailure.toString()};
     let page, session, checking = false, crashed = false, outcome;
     try {
-      page = await currentPage.context().newPage();
+      const context = currentPage.context(), marker = ${JSON.stringify(tabMarker(token))};
+      page = context.pages().find(candidate => candidate.url() === marker);
+      if (!page) page = await context.waitForEvent('page', { predicate: candidate => candidate.url() === marker, timeout: 6000 });
       page.on('crash', () => { crashed = true; });
       session = await page.context().newCDPSession(page);
       page.on('pageerror', error => errors.push(error.message));
@@ -138,7 +186,7 @@ export function browserCode({ theme, groupArgument }, { url, validator, screensh
       if (session) await session.detach().catch(() => {});
       if (page && !page.isClosed()) {
         try { await page.close(); } catch (error) {
-          if (outcome?.status !== 'BLOCKED') outcome = { status: 'BLOCKED', detail: 'Could not close the QA tab: ' + error.message };
+          if (!page.isClosed()) outcome.cleanupError = 'Could not close the QA tab: ' + error.message;
         }
       }
     }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -68,4 +69,35 @@ test('assertion failures stay confirmed while invalid outcomes stay pending', as
 
   writeFileSync(join(output, 'report.json'), JSON.stringify({ ...report, cases: [] }));
   assert.throws(() => newReport(metadata, suites, join(output, 'report.json')), /Incomplete case results/);
+});
+
+test('a failed assertion survives a tab cleanup failure and leaves the next suite pending', async t => {
+  const output = mkdtempSync(join(tmpdir(), 'chuchotriz-qa-test-'));
+  t.after(() => rmSync(output, { recursive: true, force: true }));
+  const activeTab = { token: randomUUID(), origin: 'http://127.0.0.1:41001' };
+  const report = { ...newReport(metadata, suites), activeTab };
+  const seen = [];
+  await runSuites(report, suites, async suite => {
+    seen.push(suite.id);
+    return { status: 'FAIL', detail: 'assertion failed', cleanupError: 'tab did not close' };
+  }, () => saveReport(output, report));
+  assert.deepEqual(seen, ['dark/opening']);
+  assert.deepEqual(report.pendingSuites, ['light/opening']);
+  assert.deepEqual(report.cases.map(({ status, detail }) => [status, detail]), [
+    ['FAIL', 'assertion failed'], ['BLOCKED', 'dark/opening: tab did not close'],
+  ]);
+  const resumed = newReport(metadata, suites, join(output, 'report.json'));
+  assert.equal(resumed.cases[0].status, 'FAIL');
+  assert.deepEqual(resumed.activeTab, activeTab);
+});
+
+test('a checkpoint cannot carry a truncated passing baseline', async t => {
+  const output = mkdtempSync(join(tmpdir(), 'chuchotriz-qa-test-'));
+  t.after(() => rmSync(output, { recursive: true, force: true }));
+  const baseline = testPlan('regression', 'baseline');
+  const report = newReport(metadata, baseline);
+  report.completedSuites.push('dark/baseline');
+  report.cases.push({ id: 'baseline-1', group: 'baseline', theme: 'dark', status: 'PASS', detail: 'first check' });
+  saveReport(output, report);
+  assert.throws(() => newReport(metadata, baseline, join(output, 'report.json')), /Incomplete case results/);
 });
