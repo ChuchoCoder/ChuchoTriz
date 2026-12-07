@@ -7,7 +7,7 @@ import { RatioHistory } from "./RatioHistory";
 import { IntradayChartButton, IntradayDialog } from "./IntradayChart";
 import ToolbarIcon from "../ToolbarIcon";
 import { GridActionIcon, GridColumnPicker, GridRowHandle, GridSortHeader, monitorColumns, operationColumns, useGridColumns, nextGridSort, reorderGridRows, sortGridRows, type GridSort, type GridValue } from "./RatioGrid";
-import { calculateRatio, currencyLabel, currentPriceFactor, defaultRatioFormat, missingPriceFactor, numberLabel, pairKey, pairLabel, ratioLabel, ratioTimeLabel, ratioUpdatedAt, referenceCFormula, referenceCQuote, tradeLabel } from "./model";
+import { calculateRatio, currencyLabel, defaultRatioFormat, missingPriceFactor, numberLabel, pairKey, pairLabel, ratioLabel, ratioTimeLabel, ratioUpdatedAt, referenceCFormula, referenceCQuote, tradeLabel } from "./model";
 import { formatOptionInput } from "../optionsSimulator/format";
 import { OptionQuoteValue } from "../optionsSimulator/OptionQuoteValue";
 import { numeric } from "../optionsSimulator/model";
@@ -17,8 +17,9 @@ import { alertPairKey, type AlertPair, type RatioAlert } from "./monitorAlertSig
 import { datedSpotReference, formatRatioDeviation, marketDay, movingCloseCount, ratioDeviation, type CloseBand } from "./dailyRatioHistory";
 import { useMonitorCloseBands } from "./useMonitorCloseBands";
 import { spotId, useOfficialDollar } from "./officialDollar";
-import { readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
-import { applyDefaultWatch, bestBookPrice, closeOperation, closeOperationByQuantity, closeOperationIndependently, needsCloseReference, partialCloseQuantities, validateIndependentClose, closedQuantity, correctOperation, counterpart, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, invertWatchPair, isMonitorOnly, isRateInstrument, resolveDefaultWatch,
+import { readTradingBook, tradingStorageKey } from "./tradingStorage";
+import { registerQuantityClose, updateReviewedClose, updateTradingRegister, type TradingRegisterSession } from "./tradingRegister";
+import { applyDefaultWatch, bestBookPrice, closeOperation, needsCloseReference, partialCloseQuantities, validateIndependentClose, closedQuantity, correctOperation, counterpart, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, invertWatchPair, isMonitorOnly, isRateInstrument, resolveDefaultWatch, resolveOperationFactor, resolveReferenceFactor,
   canTradeReference, closeMetrics, currentSpread, dollarFuturePesoLeg, goalComparison, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, sameCurrency,
   parseSpreadGoal, recordedCloses, reviseRecordedClose, spreadAt, spreadGoalInput, spreadGoalReached, suggestedReferenceQuantity, tradingLegNames, validateBook, validateOperation, type CloseCorrection, type OperationReference, type TradingLegIndex, type RatioOperation, type TradingBook, type TradingInstrument, type TradingLeg, type TradingPair, type TradingQuote } from "./trading";
 import styles from "./RatioOperations.css?inline";
@@ -121,17 +122,6 @@ const positiveInput = (value: string) => {
   const number = Number(value);
   return number > 0 && Number.isFinite(number);
 };
-function resolveReferenceFactor<T extends TradingInstrument | undefined>(instrument: T, factors: Record<string, number>, quote?: TradingQuote): T {
-  if (!instrument) return instrument;
-  const factor = currentPriceFactor(instrument, quote) ?? (Object.hasOwn(factors, instrument.id) ? factors[instrument.id] : undefined);
-  return factor === instrument.priceFactor ? instrument : { ...instrument, priceFactor: factor };
-}
-function resolveOperationFactor(operation: RatioOperation, factors: Record<string, number>): RatioOperation {
-  const reference = operation.reference;
-  if (!reference) return operation;
-  const instrument = resolveReferenceFactor(reference.instrument, factors);
-  return instrument === reference.instrument ? operation : { ...operation, reference: { ...reference, instrument } };
-}
 const operationPair = (o: RatioOperation) => {
   const [a, b] = o.reference?.invertPair ? [o.legs[1], o.legs[0]] : o.legs;
   return { a: a.instrument, b: b.instrument, c: o.reference?.instrument };
@@ -343,23 +333,22 @@ export default function RatioOperations({ active }: { active: boolean }) {
     });
   }, [quotes]);
 
-  async function commit(change: (book: TradingBook) => TradingBook): Promise<boolean> {
+  async function runBookWrite(write: (register: TradingRegisterSession) => Promise<TradingBook>): Promise<boolean> {
     const source = current.current.session, context = marketRef.current.context;
     if (!current.current.active || pending.current || !source || source.error || !context || source.scope !== context.storageScope) { setIssue("Esperá a que se cargue el registro de la cuenta activa."); return false; }
     pending.current = true; setBusy(true); setIssue("");
     try {
-      const next = change(source.book);
-      const saved = await saveTradingBook(tradingStorageKey(source.scope), source.book, {
-        ...next,
-        watch: next.watch.map(pair => pair.c ? { ...pair, c: resolveReferenceFactor(pair.c, factors) } : pair),
-        operations: next.operations.map(operation => resolveOperationFactor(operation, factors)),
-      }, () => marketRef.current.verify(context));
+      const saved = await write({ scope: source.scope, book: source.book, referenceFactors: factors,
+        verifyAccount: () => marketRef.current.verify(context) });
       if (current.current.session?.scope === source.scope && marketRef.current.context?.storageScope === source.scope) setSession({ scope: source.scope, book: saved });
       return current.current.active && marketRef.current.context?.storageScope === source.scope;
     } catch (error) {
       if (marketRef.current.context?.storageScope === source.scope) setIssue(error instanceof Error ? error.message : "No se pudo guardar el registro.");
       return false;
     } finally { pending.current = false; setBusy(false); }
+  }
+  function commit(change: (book: TradingBook) => TradingBook): Promise<boolean> {
+    return runBookWrite(register => updateTradingRegister(register, change));
   }
   async function loadDefaults(restore: boolean) {
     const context = marketRef.current.context, generation = defaultsGeneration.current;
@@ -660,18 +649,25 @@ export default function RatioOperations({ active }: { active: boolean }) {
     (!referenceOnlyAtClose || positiveInput(closeReferencePrice));
   async function registerClose(fraction?: number) {
     if (!op) return;
-    if (fraction === undefined && (!closeQuantities || closeIssue)) { setIssue(closeIssue || "Ingresá una cantidad válida para el cierre."); return; }
-    const snapshot = JSON.stringify(op);
-    const ok = await commit(base => {
-      const latest = base.operations.find(o => o.id === op.id);
-      if (!latest || JSON.stringify(latest) !== snapshot) throw Error("La operación cambió; revisá sus cantidades antes de registrar el cierre.");
+    if (fraction === undefined && (!closeQuantities || closeIssue || (!independentQuantities && !closeDraft))) {
+      setIssue(closeIssue || "Ingresá una cantidad válida para el cierre.");
+      return;
+    }
+    const ok = await runBookWrite(register => {
       const prices = closePrices.map(Number);
       const at = closeInput?.at ? new Date(closeInput.at + ":00-03:00").toISOString() : new Date().toISOString();
       const referencePrice = referenceOnlyAtClose ? Number(closeReferencePrice) : undefined;
-      const next = fraction !== undefined ? closeOperation(latest, fraction, prices, at, referencePrice)
-        : independentQuantities ? closeOperationIndependently(latest, closeQuantities!, prices, at, referencePrice)
-          : closeOperationByQuantity(latest, closeDraft!.leg, numeric(closeDraft!.value), prices, at, referencePrice);
-      return { ...base, operations: base.operations.map(o => o.id === latest.id ? next : o) };
+      if (fraction !== undefined) {
+        return updateReviewedClose(register, { id: op.id, snapshot: JSON.stringify(op) },
+          latest => closeOperation(latest, fraction, prices, at, referencePrice));
+      }
+      const close = { id: op.id, prices, at, referencePrice };
+      if (independentQuantities && closeQuantities) {
+        return registerQuantityClose(register, { ...close, snapshot: JSON.stringify(op), quantities: closeQuantities });
+      }
+      if (closeDraft) return registerQuantityClose(register, { ...close, snapshot: closeDraft.snapshot,
+        leg: closeDraft.leg, quantity: numeric(closeDraft.value) });
+      throw Error("Ingresá una cantidad válida para el cierre.");
     });
     if (ok) { setCloseDraft(undefined); setClosePriceDraft(undefined); setAll(true); setNotice("Cierre registrado localmente con los precios ingresados."); }
   }
