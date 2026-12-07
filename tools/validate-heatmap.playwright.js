@@ -169,7 +169,12 @@ async page => {
     check((await layout()).footerVisible, 'La escala conserva su lugar cuando no hay especies');
     await type.selectOption('/byma/lider'); await map.locator('canvas').waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
-    check(await map.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Sin desborde horizontal a 390 px');
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('.ct-heat');
+      const bounds = panel?.getBoundingClientRect();
+      return bounds?.right <= innerWidth + 1 && panel.scrollWidth <= panel.clientWidth + 1;
+    }, undefined, { timeout: 3000 });
+    check(true, 'Sin desborde horizontal a 390 px');
     check(await controls.evaluate(el => {
       const box = el.getBoundingClientRect();
       return Array.from(el.children).every(node => {
