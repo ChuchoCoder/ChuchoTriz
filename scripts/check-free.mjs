@@ -76,7 +76,7 @@ export function assertFreeText(text, path) {
     `Source map or possible secret found in ${path}`);
 }
 
-export function checkFree({ built = false, directory = root, distDirectory = join(directory, 'dist') } = {}) {
+export function checkFree({ built = false, directory = root, distDirectory = join(directory, 'dist'), archive } = {}) {
   assertVendoredPicomatch(new URL('../vendor/picomatch/', import.meta.url));
   const allowed = readJson(join(directory, 'free-files.json'));
   const paths = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
@@ -92,14 +92,15 @@ export function checkFree({ built = false, directory = root, distDirectory = joi
   }
   assertManifest(readJson(join(directory, 'manifest.json')));
   if (built) {
-    const output = distDirectory;
     const staticFiles = ['manifest.json', 'index.html', ...allowed.filter(path => path.startsWith('public/')).map(path => path.slice(7))];
-    const files = filesIn(output);
+    const files = archive ? Object.keys(archive) : filesIn(distDirectory);
+    const read = file => archive ? Buffer.from(archive[file]).toString('utf8') : readFileSync(join(distDirectory, file), 'utf8');
     for (const path of files) {
       assert(staticFiles.includes(path) || builtEntryAssets.test(path) || builtToolScripts.test(path), `Unexpected packaged file: ${path}`);
-      if (/\.(?:js|css|json|html|txt)$/.test(path)) assertFreeText(readFileSync(join(output, path), 'utf8'), path);
+      if (/\.(?:js|css|json|html|txt)$/.test(path)) assertFreeText(read(path), path);
     }
-    const manifest = readJson(join(output, 'manifest.json'));
+    assert(files.includes('manifest.json'), 'Missing packaged manifest');
+    const manifest = JSON.parse(read('manifest.json'));
     assertManifest(manifest, true);
     const input = readJson(join(directory, 'manifest.json'));
     assert(manifest.version === input.version, 'Stale build version');

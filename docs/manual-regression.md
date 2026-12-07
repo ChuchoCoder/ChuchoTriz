@@ -201,9 +201,9 @@ Los artefactos se ignoran en Git. Adjuntar al PR el resumen revisado o copiarlo 
 `docs/qa/` siguiendo la allowlist. No marcar aprobado un reporte parcial.
 
 Para retomar después de recuperar la conexión, usá el reporte de la ejecución
-interrumpida. El comando conserva el ZIP y `dist`, verifica su contenido y el
-plan de pruebas, y ejecuta las suites pendientes en una carpeta nueva. Los
-fixtures sirven una copia de los archivos verificados para esa ejecución.
+interrumpida. El comando verifica el SHA-256 del ZIP original y el plan de
+pruebas, y ejecuta las suites pendientes en una carpeta nueva. Los fixtures
+sirven una copia de los archivos extraídos y verificados del ZIP.
 
 ```powershell
 npm.cmd run test:regression -- --resume="test-results/qa-<fecha-UTC>/report.json"

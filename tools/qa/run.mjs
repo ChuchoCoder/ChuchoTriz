@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { parseArgs } from 'node:util';
 import { unzipSync } from 'fflate';
-import { filesIn } from '../../scripts/check-free.mjs';
+import { checkFree } from '../../scripts/check-free.mjs';
 import { StdioClient } from './mcp-stdio.mjs';
 import { testPlan } from './test-plan.mjs';
 import { browserCode, openBrowserResults } from './browser-suite.mjs';
@@ -35,21 +35,15 @@ const servers = new Map();
 const checkpoint = () => saveReport(output, report);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
-function snapshotPackage() {
-  const zip = readFileSync(join(root, 'releases', `chuchotriz-free-${metadata.version}.zip`));
+function snapshotPackage(zip) {
   const packed = unzipSync(zip);
-  const dist = join(root, 'dist');
-  const files = filesIn(dist);
-  if (files.length !== Object.keys(packed).length ||
-      files.some(file => !Object.hasOwn(packed, file) || !readFileSync(join(dist, file)).equals(packed[file]))) {
-    throw Error('The fixture dist does not match the ZIP. Restore the tested build before resuming.');
-  }
-  for (const file of files) {
+  // Validate paths and the manifest before extracting anything from the archive.
+  checkFree({ built: true, archive: packed });
+  for (const [file, bytes] of Object.entries(packed)) {
     const path = join(fixtureDist, file);
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, packed[file]);
+    writeFileSync(path, bytes);
   }
-  return sha256(zip);
 }
 
 function planHash() {
@@ -95,9 +89,11 @@ try {
   }
 
   const resume = values.resume === undefined ? undefined : resolve(values.resume);
-  report = newReport({ ...metadata, zipSHA256: snapshotPackage(), planSHA256: planHash() }, suites, resume);
+  const zip = readFileSync(join(root, 'releases', `chuchotriz-free-${metadata.version}.zip`));
+  report = newReport({ ...metadata, zipSHA256: sha256(zip), planSHA256: planHash() }, suites, resume);
   checkpoint();
   if (report.pendingSuites.length) {
+    snapshotPackage(zip);
     if (process.platform !== 'win32' || !existsSync(launcher)) {
       throw Error('Shared ChuchoTriz launcher unavailable. Set CHUCHOTRIZ_BROWSER_LAUNCHER to Start-Browser.ps1 on Windows. No isolated browser fallback.');
     }
