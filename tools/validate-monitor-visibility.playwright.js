@@ -12,10 +12,10 @@ async foreground => {
   const page = await opened, session = await context.newCDPSession(page);
   const { targetInfo } = await session.send('Target.getTargetInfo');
   const { windowId } = await browser.send('Browser.getWindowForTarget', { targetId: target.targetId });
-  await session.detach();
+  await session.send('Emulation.setFocusEmulationEnabled', { enabled: false });
   const show = async () => {
     await browser.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
-    await page.bringToFront();
+    await browser.send('Target.activateTarget', { targetId: target.targetId });
   };
   const hide = async () => {
     // The debugger can report two selected tabs as visible. Minimize only the
@@ -49,6 +49,7 @@ async foreground => {
     });
     await show();
     await page.goto(url.href, { waitUntil: 'domcontentloaded' });
+    await show();
     await page.getByRole('link', { name: 'Configuración (ChuchoTriz)', exact: true }).click();
     await page.getByRole('button', { name: 'Ratios', exact: true }).click();
     const table = page.locator('.ro-monitor-table');
@@ -161,6 +162,7 @@ async foreground => {
     await row.getByText('14.501,00', { exact: true }).waitFor();
     return { checks };
   } finally {
+    await session.detach().catch(() => {});
     await page.close();
     await browser.detach();
   }
