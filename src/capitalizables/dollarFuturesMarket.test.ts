@@ -55,7 +55,7 @@ it.each([
   { contracts: [{ ticker: "DLR/NOV26", maturity: "2026-11-30", points: [] }], spot: [] },
   { contracts: [{ ticker: "DLR/XYZ26", maturity, points: [] }], spot: [] },
   { contracts: [{ ticker: "DLR/DIC27", maturity, points: [] }], spot: [] },
-  { contracts: [{ ticker, maturity: "2027-01-30", points: [] }], spot: [] },
+  { contracts: [{ ticker: "DLR/ENE26", maturity, points: [] }], spot: [] },
   { contracts: [{ ticker, maturity, points: [] }, { ticker, maturity, points: [] }], spot: [] },
   { contracts: [], spot: [{ day: to, value: 1600 }, { day: to, value: 1601 }] },
   { contracts: [{ ticker, maturity, points: [{ day: to, value: 1600 }, { day: to, value: 1601 }] }], spot: [] },
