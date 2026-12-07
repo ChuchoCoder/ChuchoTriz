@@ -1,18 +1,19 @@
 // Local, simulated data only. Serves the verified production package for UI review.
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkFree, filesIn } from '../scripts/check-free.mjs';
 import { fixtureTheme } from './qa/themes.mjs';
 
-checkFree({ built: true });
+const dist = process.env.CHUCHOTRIZ_QA_DIST ?? fileURLToPath(new URL('../dist/', import.meta.url));
+checkFree({ built: true, distDirectory: dist });
 const theme = fixtureTheme();
-const dist = new URL('../dist/', import.meta.url);
+const files = filesIn(dist);
 const number = (field, id, label, value) => `<div class="ant-form-item ${field}"><label for="${id}">${label}</label><div class="ant-input-number-input-wrap"><input id="${id}" value="${value}"></div></div>`;
 function renderFixture(regression) {
-  const files = filesIn(fileURLToPath(dist));
   const main = files.find(path => /^assets\/src-main\.tsx-[\w-]+\.js$/.test(path));
-  const styles = JSON.parse(readFileSync(new URL('manifest.json', dist), 'utf8')).content_scripts[0].css
+  const styles = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8')).content_scripts[0].css
     .map(path => `<link rel="stylesheet" href="/${path}">`).join('');
   return `<!doctype html><html lang="es" data-theme="${theme.attribute}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ChuchoTriz · SIMULACIÓN</title>
 ${styles}${theme.style}<style>@media(max-width:600px){#ToolPanel{display:none}#MiniOrderForm{right:0!important}}</style><body style="font:16px sans-serif">
@@ -222,10 +223,9 @@ createServer((request, response) => {
   const regression = url.searchParams.get('scenario') === 'regression';
   if (path === 'market-fixture.js') { response.setHeader('Content-Type', 'text/javascript; charset=utf-8'); response.end(`(${installMarketFixture.toString()})(${regression});`); return; }
   if (path === 'fixture') { response.setHeader('Content-Type', 'text/html; charset=utf-8'); response.end(renderFixture(regression)); return; }
-  const files = filesIn(fileURLToPath(dist));
   if (!files.includes(path)) { response.writeHead(404); response.end(); return; }
   response.setHeader('Content-Type', (mime[path.split('.').pop()] ?? 'text/plain') + '; charset=utf-8');
-  response.end(readFileSync(new URL(path, dist)));
+  response.end(readFileSync(join(dist, path)));
 }).listen(previewPort, '127.0.0.1', function () {
   console.log(`Local preview: http://127.0.0.1:${this.address().port}`);
   console.log('Open /fixture for a simulated Matriz chain and local preferences. No broker connection.');

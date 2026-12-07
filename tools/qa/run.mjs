@@ -1,7 +1,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, openSync, closeSync, unlinkSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { parseArgs } from 'node:util';
@@ -22,6 +22,7 @@ const launcher = process.env.CHUCHOTRIZ_BROWSER_LAUNCHER ?? join(process.env.LOC
 const reports = join(root, 'test-results');
 mkdirSync(reports, { recursive: true });
 const output = mkdtempSync(join(reports, `qa-${new Date().toISOString().replace(/[:.]/g, '-')}-`));
+const fixtureDist = join(output, 'dist');
 const metadata = { mode, startedAt: new Date().toISOString(), commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
   dirty: !!execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim(),
   version: JSON.parse(readFileSync(join(root, 'manifest.json'))).version, selectedGroup: values.group,
@@ -34,7 +35,7 @@ const servers = new Map();
 const checkpoint = () => saveReport(output, report);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
-function packageHash() {
+function snapshotPackage() {
   const zip = readFileSync(join(root, 'releases', `chuchotriz-free-${metadata.version}.zip`));
   const packed = unzipSync(zip);
   const dist = join(root, 'dist');
@@ -43,12 +44,17 @@ function packageHash() {
       files.some(file => !Object.hasOwn(packed, file) || !readFileSync(join(dist, file)).equals(packed[file]))) {
     throw Error('The fixture dist does not match the ZIP. Restore the tested build before resuming.');
   }
+  for (const file of files) {
+    const path = join(fixtureDist, file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, packed[file]);
+  }
   return sha256(zip);
 }
 
 function planHash() {
   const files = [...new Set([...suites.map(suite => suite.file), 'preview-free.mjs', 'ratios-fixture.mjs', 'qa/themes.mjs',
-    'qa/run.mjs', 'qa/test-plan.mjs', 'qa/mcp-stdio.mjs', 'qa/browser-suite.mjs', 'qa/run-report.mjs'])].sort();
+    'qa/run.mjs', 'qa/test-plan.mjs', 'qa/mcp-stdio.mjs', 'qa/browser-suite.mjs', 'qa/run-report.mjs', '../scripts/check-free.mjs'])].sort();
   return sha256(JSON.stringify([mode, values.group, suites, files.map(file => [file, sha256(readFileSync(join(root, 'tools', file)))])]));
 }
 
@@ -58,6 +64,7 @@ function fixtureUrl(kind, theme) {
   const runner = kind === 'ratios' ? 'ratios-fixture.mjs' : 'preview-free.mjs';
   const child = spawn(process.execPath, [join(root, 'tools', runner)], { cwd: root, env: {
     ...process.env, CHUCHOTRIZ_PREVIEW_PORT: '0', CHUCHOTRIZ_PREVIEW_THEME: theme,
+    CHUCHOTRIZ_QA_DIST: fixtureDist,
   }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const ready = new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(Error(`Fixture startup timed out: ${key}`)), 10000);
@@ -88,7 +95,7 @@ try {
   }
 
   const resume = values.resume === undefined ? undefined : resolve(values.resume);
-  report = newReport({ ...metadata, zipSHA256: packageHash(), planSHA256: planHash() }, suites, resume);
+  report = newReport({ ...metadata, zipSHA256: snapshotPackage(), planSHA256: planHash() }, suites, resume);
   checkpoint();
   if (report.pendingSuites.length) {
     if (process.platform !== 'win32' || !existsSync(launcher)) {
@@ -124,6 +131,6 @@ try {
 }
 console.log(`Report: ${join(output, 'report.md')}`);
 if (report.pendingSuites.length && report.zipSHA256) {
-  console.log(`Resume: npm run test:${mode} -- ${values.group ? '--group=' + values.group + ' ' : ''}--resume="${join(output, 'report.json')}"`);
+  console.log(`Resume: npm.cmd run test:${mode} -- ${values.group ? '--group=' + values.group + ' ' : ''}--resume="${join(output, 'report.json')}"`);
 }
 process.exitCode = report.failed || report.blocked || report.pendingSuites.length ? 1 : 0;

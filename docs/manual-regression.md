@@ -202,13 +202,14 @@ Los artefactos se ignoran en Git. Adjuntar al PR el resumen revisado o copiarlo 
 
 Para retomar después de recuperar la conexión, usá el reporte de la ejecución
 interrumpida. El comando conserva el ZIP y `dist`, verifica su contenido y el
-plan de pruebas, y ejecuta las suites pendientes en una carpeta nueva.
+plan de pruebas, y ejecuta las suites pendientes en una carpeta nueva. Los
+fixtures sirven una copia de los archivos verificados para esa ejecución.
 
 ```powershell
-npm run test:regression -- --resume="test-results/qa-<fecha-UTC>/report.json"
+npm.cmd run test:regression -- --resume="test-results/qa-<fecha-UTC>/report.json"
 ```
 
-Si la ejecución era de smoke, usá `npm run test:smoke` con el mismo argumento.
+Si la ejecución era de smoke, usá `npm.cmd run test:smoke` con el mismo argumento.
 Si usaste `--group`, repetí ese argumento. Las aserciones `FAIL` y las suites
 aprobadas conservan su resultado. Para volver a ejecutar aserciones que fallaron,
 iniciá una ejecución nueva del grupo correspondiente. El resultado queda
@@ -218,7 +219,7 @@ también puede recibir esa confirmación por loopback si el MCP pierde su respue
 Para depurar un grupo sin repetir todo:
 
 ```powershell
-npm run test:regression -- --group=scope
+npm.cmd run test:regression -- --group=scope
 ```
 
 Ese reporte ejecuta el grupo en ambos temas y se marca **PARTIAL**, aun si el grupo aprueba. Los grupos disponibles

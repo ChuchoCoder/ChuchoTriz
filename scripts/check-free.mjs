@@ -76,7 +76,7 @@ export function assertFreeText(text, path) {
     `Source map or possible secret found in ${path}`);
 }
 
-export function checkFree({ built = false, directory = root } = {}) {
+export function checkFree({ built = false, directory = root, distDirectory = join(directory, 'dist') } = {}) {
   assertVendoredPicomatch(new URL('../vendor/picomatch/', import.meta.url));
   const allowed = readJson(join(directory, 'free-files.json'));
   const paths = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
@@ -92,7 +92,7 @@ export function checkFree({ built = false, directory = root } = {}) {
   }
   assertManifest(readJson(join(directory, 'manifest.json')));
   if (built) {
-    const output = join(directory, 'dist');
+    const output = distDirectory;
     const staticFiles = ['manifest.json', 'index.html', ...allowed.filter(path => path.startsWith('public/')).map(path => path.slice(7))];
     const files = filesIn(output);
     for (const path of files) {

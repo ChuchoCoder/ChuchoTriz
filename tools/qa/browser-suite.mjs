@@ -4,8 +4,14 @@ import { toolJSON } from './mcp-stdio.mjs';
 import { fixtureTheme } from './themes.mjs';
 
 const maxOutcomeBytes = 1024 * 1024;
+const outcomeGraceMs = 1000;
 const isOutcome = value => value?.status === 'COMPLETED' && value.result !== undefined ||
   ['FAIL', 'BLOCKED'].includes(value?.status) && typeof value.detail === 'string';
+
+export function browserFailure(detail, checking, interrupted) {
+  const disconnected = /Target page, context or browser has been closed|browser.*disconnected|Page crashed|Session closed/i.test(detail);
+  return { status: checking && !interrupted && !disconnected ? 'FAIL' : 'BLOCKED', detail };
+}
 
 export async function openBrowserResults() {
   const pending = new Map();
@@ -41,10 +47,20 @@ export async function openBrowserResults() {
       const controller = new AbortController();
       try {
         const rpc = client.request('tools/call', { name: 'browser_run_code_unsafe', arguments: { code: buildCode(receiver) } },
-          timeout, controller.signal).then(toolJSON);
-        const outcome = await Promise.race([result, rpc]);
-        if (!isOutcome(outcome)) throw Error('Invalid browser outcome.');
-        return outcome;
+          timeout, controller.signal).then(raw => {
+          const outcome = toolJSON(raw);
+          if (!isOutcome(outcome)) throw Error('Invalid browser outcome.');
+          return outcome;
+        });
+        return await Promise.race([result, rpc]);
+      } catch (error) {
+        // The closed tab may already have sent its outcome over loopback.
+        let timer;
+        try {
+          const late = await Promise.race([result, new Promise(resolve => { timer = setTimeout(resolve, outcomeGraceMs); })]);
+          if (late) return late;
+          throw error;
+        } finally { clearTimeout(timer); }
       } finally {
         pending.delete(path);
         controller.abort();
@@ -62,9 +78,11 @@ export async function openBrowserResults() {
 export function browserCode({ theme, groupArgument }, { url, validator, screenshot, receiver }) {
   return `async currentPage => {
     const errors = [], blocked = [], origin = ${JSON.stringify(new URL(url).origin)};
-    let page, session, checking = false, outcome;
+    const classify = ${browserFailure.toString()};
+    let page, session, checking = false, crashed = false, outcome;
     try {
       page = await currentPage.context().newPage();
+      page.on('crash', () => { crashed = true; });
       session = await page.context().newCDPSession(page);
       page.on('pageerror', error => errors.push(error.message));
       await page.route('**/*', route => {
@@ -112,16 +130,15 @@ export function browserCode({ theme, groupArgument }, { url, validator, screensh
       outcome = { status: 'COMPLETED', result };
     } catch (error) {
       const detail = error?.message ?? String(error);
-      const interrupted = !page || page.isClosed() || /Target page, context or browser has been closed|browser.*disconnected/i.test(detail);
-      outcome = { status: checking && !interrupted ? 'FAIL' : 'BLOCKED', detail };
-      if (page && !page.isClosed() && new URL(page.url()).origin === origin) {
+      outcome = classify(detail, checking, crashed || !page || page.isClosed());
+      if (page && !crashed && !page.isClosed() && new URL(page.url()).origin === origin) {
         await page.screenshot({ path: ${JSON.stringify(screenshot)}, timeout: 5000 }).catch(() => {});
       }
     } finally {
       if (session) await session.detach().catch(() => {});
       if (page && !page.isClosed()) {
         try { await page.close(); } catch (error) {
-          outcome = { status: 'BLOCKED', detail: 'Could not close the QA tab: ' + error.message };
+          if (outcome?.status !== 'BLOCKED') outcome = { status: 'BLOCKED', detail: 'Could not close the QA tab: ' + error.message };
         }
       }
     }
