@@ -1,0 +1,30 @@
+# Revisión del PR #162 · Mapa de la rueda
+
+- Versión de la extensión `0.0.46`, base `eb4ec05`, código del mapa `4565a48`, validadores `5b8ce6f`.
+- ZIP Free verificado. SHA-256 `E845EA27717DC07A57E90F1FFACFFD08BCA4AE82C43F09BA9FD9F98F4FA5D6BF`.
+- Pruebas del 6 de diciembre de 2026, hora de Buenos Aires. Playwright MCP del perfil Free compartido sobre datos de prueba en loopback.
+
+## Correcciones
+
+- Volver a una selección anterior espera una lectura nueva. El lector conserva la secuencia máxima por serie al alternar plazas y acepta vínculos nativos inversos entre pesos y dólares.
+- Durante los primeros reintentos se muestra la carga. Si después quedan aportes pendientes, se indica que los datos son parciales y el sondeo normal puede completar la rueda.
+- MERV avisa si falta un monto confirmado en ETF. Cuando lo tiene, el detalle identifica el último dato de la rueda recibido por Matriz.
+
+## Validación
+
+| Caso | Entorno | Tema | Estado | Evidencia |
+| --- | --- | --- | --- | --- |
+| Unitarias | Vitest | Ambos cuando aplica | PASS | 741/741 |
+| Lectores y ejecutor de QA | Node | No aplica | PASS | 142/142, incluidas 9 del lector del mapa |
+| Seguridad, manifiesto y paquete | Local y GitHub | No aplica | PASS | La auditoría superó el umbral moderado. El archivo de dependencias coincide con la base. |
+| Mapa antes de esta revisión | Playwright MCP, `ab5ad0d` | Claro | PASS | 38/38 |
+| Mapa antes de esta revisión | Playwright MCP, `ab5ad0d` | Oscuro | PASS | 38/38 |
+| Mapa con las correcciones | Playwright MCP, `5b8ce6f` | Claro | BLOCKED | El servidor agotó el tiempo de respuesta. Repetir el grupo `heatmap` al restablecer el MCP. |
+| Mapa con las correcciones | Playwright MCP, `5b8ce6f` | Oscuro | BLOCKED | El servidor agotó el tiempo de respuesta. |
+| Controles de tema | Playwright MCP, `5b8ce6f` | Claro | FAIL | El grupo se detuvo en TH-32, ajuste de Ratios a 420 px. Comparación en la base pendiente por el timeout del MCP. |
+| Controles de tema | Playwright MCP, `5b8ce6f` | Oscuro | FAIL | El grupo se detuvo en TH-32, ajuste de Ratios a 420 px. |
+| Matriz de la revisión actual | Mercado real | Claro y oscuro | NOT RUN | Repetir durante la rueda si se necesita comprobar la actualización directa de MERV. La versión local del 4 de diciembre se probó con AL30 y AO28. |
+
+## Rendimiento
+
+Comparación aislada del lector en Node, con el mismo fixture de 2.500 ON, catálogo indexado, secuencia fija y 20 lecturas intercaladas por variante tras 4 de calentamiento. Base `42e32d0` 28,65–44,66 ms (percentil 50 superior de 32,08 ms), candidato `5b8ce6f` 27,47–37,03 ms (30,91 ms). Los intervalos se superponen. La medición de arranque y puntero quedó pendiente por el timeout del MCP. La evidencia de navegador de la etapa de desarrollo figura en la [guía del mapa](../manual-regression.md#mapa-de-la-rueda).

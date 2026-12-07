@@ -12,6 +12,8 @@ El grupo `npm run test:regression -- --group=heatmap` recorre la carga diferida,
 
 El ETF local MERV figura en ETF por su identidad en el catálogo. El panel nativo puede no enviar sus cotizaciones al abrir directamente. El mosaico muestra el último dato recibido de la rueda si está disponible y lo identifica en el detalle. La hora de lectura corresponde al momento en que la extensión consultó Matriz.
 
+La revisión del PR #162 y el resultado de las pruebas en la base 0.0.46 se registran en [el reporte del mapa de la rueda](qa/mapa-de-la-rueda-pr162-2026-12-06.md).
+
 ### Evidencia del desarrollo, 3 y 4 de diciembre de 2026
 
 | Prueba en el perfil compartido, con fixture | Claro | Oscuro |
