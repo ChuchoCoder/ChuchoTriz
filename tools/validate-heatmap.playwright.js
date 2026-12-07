@@ -193,8 +193,12 @@ async page => {
     await canvas.click({ position: { x: 6, y: 6 } });
     await detail.getByRole('heading', { name: 'GGAL', exact: true }).waitFor();
     await page.setViewportSize({ width: 1360, height: 860 });
-    const count = await page.evaluate(() => window.heatmapRequests);
     await panel.getByRole('button', { name: 'Volver a Matriz', exact: true }).click();
+    await map.waitFor({ state: 'hidden' });
+    const count = await page.evaluate(async () => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return window.heatmapRequests;
+    });
     await page.waitForTimeout(10200);
     check(count === await page.evaluate(() => window.heatmapRequests), 'Sin lecturas posteriores al cierre');
     return { checks };
