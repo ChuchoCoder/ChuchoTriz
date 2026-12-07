@@ -190,6 +190,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const [monitorSort, setMonitorSort] = useState<GridSort>(), [operationsSort, setOperationsSort] = useState<GridSort>();
   const [historySelection, setHistorySelection] = useState<HistorySelection>();
   const [alertChart, setAlertChart] = useState<{ contextId: string; alert: RatioAlert; trigger: HTMLButtonElement }>();
+  const alertSwitch = useRef<HTMLInputElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null);
   const historyPanelId = useId();
   const gridSortVersion = useRef({ watch: 0, operations: 0 });
@@ -811,7 +812,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
     {view === "monitor" && <div className="ro-monitor">
       <div className="ro-grid-tools"><GridColumnPicker label="Monitor" columns={monitorColumns} preferences={monitorPreferences} /><small>Arrastrá ⠿ para mover · con foco, usá ↑/↓</small><button type="button" className="ro-manual-order" disabled={!monitorSort} onClick={() => changeGridSort("watch")}>Orden manual</button></div>
       <div className="ro-alert-controls" role="group" aria-label="Alertas dinámicas">
-        <label><input type="checkbox" role="switch" checked={alertPreferences.enabled} disabled={alertPreferences.disabled}
+        <label><input ref={alertSwitch} type="checkbox" role="switch" checked={alertPreferences.enabled} disabled={alertPreferences.disabled}
           onChange={event => void alertPreferences.change("enabled", event.target.checked)} />Detectar saltos intradiarios</label>
         <label><input type="checkbox" checked={alertPreferences.popups} disabled={alertPreferences.disabled || !alertPreferences.enabled}
           onChange={event => void alertPreferences.change("popups", event.target.checked)} />Mostrar aviso emergente</label>
@@ -830,7 +831,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
         initialView={chartFromAlert.c ? "spread" : "comparison"} close={() => {
           const { trigger } = alertChart;
           setAlertChart(undefined);
-          requestAnimationFrame(() => trigger.focus());
+          requestAnimationFrame(() => (trigger.isConnected ? trigger : alertSwitch.current)?.focus());
         }} />}
       <div className={historyPair ? "ro-monitor-content--history" : undefined}>
       <div>

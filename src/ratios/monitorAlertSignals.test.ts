@@ -13,6 +13,50 @@ function learn(signals: MonitorAlertSignals) {
 }
 
 describe("dynamic Monitor alerts", () => {
+  it("filters an ordinary MEP move of about 0.11% even if the midpoint moves too", () => {
+    const signals = new MonitorAlertSignals([pair]);
+    const a = levels("A", 84_370, 84_380, 3290), b = levels("B", 50.90, 50.9059, 1220);
+    for (let i = 0; i < 12; i++) signals.update(start + i * 10_000, [a, b]);
+    const quote = levels("B", 50.8441, 50.85, 1220);
+    expect(signals.calibrated).toBe(1);
+    expect(signals.update(start + 111_000, [quote]).alerts).toEqual([]);
+    expect(signals.update(start + 115_000, [quote]).alerts).toEqual([]);
+  });
+
+  it("waits for an ordinary price move to persist and drops an intervening reversal", () => {
+    const signals = new MonitorAlertSignals([pair]);
+    learn(signals);
+    const jump = book("A", 99.5);
+    expect(signals.update(start + 111_000, [jump]).alerts).toEqual([]);
+    expect(signals.update(start + 112_000, normal).alerts).toEqual([]);
+    expect(signals.update(start + 114_000, [jump]).alerts).toEqual([]);
+    expect(signals.update(start + 116_000, [jump]).alerts).toEqual([]);
+    expect(signals.update(start + 117_000, [jump]).alerts).toMatchObject([{ evidence: "midpoint" }]);
+  });
+
+  it("requires fresh confirmation after a quote gap or a crossed book", () => {
+    const signals = new MonitorAlertSignals([pair]);
+    learn(signals);
+    const jump = book("A", 99.5);
+    expect(signals.update(start + 111_000, [jump]).alerts).toEqual([]);
+    expect(signals.update(start + 129_000, [jump]).alerts).toEqual([]);
+    expect(signals.update(start + 130_000, [{ ...jump, bid: normal[0].bid }]).alerts).toEqual([]);
+    expect(signals.update(start + 133_000, [jump]).alerts).toEqual([]);
+    expect(signals.update(start + 136_000, [jump]).alerts).toMatchObject([{ evidence: "midpoint" }]);
+  });
+
+  it("limits repeat price alerts in the same direction and keeps an exceptional block immediate", () => {
+    const signals = new MonitorAlertSignals([pair]);
+    learn(signals);
+    const jump = book("A", 99.5);
+    expect(signals.update(start + 111_000, [jump]).alerts).toEqual([]);
+    expect(signals.update(start + 114_000, [jump]).alerts).toHaveLength(1);
+    expect(signals.update(start + 115_000, normal).alerts).toEqual([]);
+    expect(signals.update(start + 120_000, [jump]).alerts).toEqual([]);
+    expect(signals.update(start + 124_000, [jump]).alerts).toEqual([]);
+    expect(signals.update(start + 125_000, [book("A", 99.5, 1000)]).alerts).toMatchObject([{ evidence: "size" }]);
+  });
+
   it.each([
     ["BMA/GGAL", levels("A", 8745, 8750), levels("B", 4592.5, 4610), levels("B", 4600, 4602.5)],
     ["PESOS 7D/1D", levels("A", 24, 24.1), levels("B", 21.9, 22.7), levels("B", 22.1, 22.5)],
@@ -64,7 +108,9 @@ describe("dynamic Monitor alerts", () => {
     for (let i = 0; i < 12; i++) {
       signals.update(start + i * 10_000, [...normal, book("C", i % 2 ? 101 : 99), book("D", 50)]);
     }
-    const update = signals.update(start + 111_000, [book("A", 99.5), book("C", 99.5)]);
+    const moved = [book("A", 99.5), book("C", 99.5)];
+    expect(signals.update(start + 111_000, moved).alerts).toEqual([]);
+    const update = signals.update(start + 114_000, moved);
     expect(update.calibrated).toBe(2);
     expect(update.alerts).toMatchObject([{ pairId: "ab", evidence: "midpoint" }]);
     const drift = new MonitorAlertSignals([pair]);
@@ -79,8 +125,10 @@ describe("dynamic Monitor alerts", () => {
     learn(signals);
     signals.configure([{ ...pair }, { id: "cb", a: "C", b: "B" }]);
     expect(signals.calibrated).toBe(1);
-    expect(signals.update(start + 111_000, [book("A", 99)]).alerts).toMatchObject([{ direction: "buy" }]);
-    expect(signals.update(start + 112_000, [book("A", 101)]).alerts).toMatchObject([{ direction: "sell" }]);
+    expect(signals.update(start + 111_000, [book("A", 99)]).alerts).toEqual([]);
+    expect(signals.update(start + 114_000, [book("A", 99)]).alerts).toMatchObject([{ direction: "buy" }]);
+    expect(signals.update(start + 115_000, [book("A", 101)]).alerts).toEqual([]);
+    expect(signals.update(start + 118_000, [book("A", 101)]).alerts).toMatchObject([{ direction: "sell" }]);
     signals.configure([{ ...pair, a: "B", b: "A" }]);
     expect(signals.calibrated).toBe(0);
   });
@@ -92,7 +140,8 @@ describe("dynamic Monitor alerts", () => {
     const crossed = book("A", 99);
     expect(signals.update(start + 111_000, [{ ...crossed, bid: normal[0].bid }]).alerts).toEqual([]);
     expect(signals.update(start + 112_000, [{ id: "A", ask: { price: 99.85, size: 100 } }]).alerts).toEqual([]);
-    expect(signals.update(start + 113_000, [{ id: "A", ask: crossed.ask }]).alerts)
+    expect(signals.update(start + 113_000, [{ id: "A", ask: crossed.ask }]).alerts).toEqual([]);
+    expect(signals.update(start + 116_000, [{ id: "A", ask: crossed.ask }]).alerts)
       .toMatchObject([{ direction: "buy", evidence: "one-sided", a: crossed.ask, b: b.bid }]);
   });
 
@@ -125,7 +174,8 @@ describe("dynamic Monitor alerts", () => {
       signals.update(at, [...normal, ref("REF", 200, at)]);
     }
     expect(signals.update(start + 111_000, [ref("REF", 199, start - 60 * 60_000)]).alerts).toEqual([]);
-    const resumed = signals.update(start + 112_000, [ref("REF", 199, start + 112_000)]);
+    expect(signals.update(start + 112_000, [ref("REF", 199, start + 112_000)]).alerts).toEqual([]);
+    const resumed = signals.update(start + 115_000, [ref("REF", 199, start + 112_000)]);
     expect(resumed.alerts).toMatchObject([{ direction: "sell", reference: 1.99, driver: "C", large: false }]);
   });
 
@@ -141,7 +191,8 @@ describe("dynamic Monitor alerts", () => {
     current.update(start + 111_000, [referenceBook]);
     expired.update(start + 111_000, [referenceBook]);
     const affected = [book("A", 99)];
-    expect(current.update(start + 112_000, affected).alerts).toMatchObject([{ reference: 2, direction: "buy" }]);
-    expect(expired.update(start + 112_000, affected).alerts).toEqual([]);
+    expect(current.update(start + 112_000, affected).alerts).toEqual([]);
+    expect(current.update(start + 115_000, affected).alerts).toMatchObject([{ reference: 2, direction: "buy" }]);
+    expect(expired.update(start + 115_000, affected).alerts).toEqual([]);
   });
 });

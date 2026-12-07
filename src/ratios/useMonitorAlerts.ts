@@ -64,6 +64,8 @@ interface WatchState {
 }
 const empty = new Map<string, RatioAlert>();
 const noNotices: readonly RatioAlert[] = [];
+const noticeLifetime = 90_000;
+const markerLifetime = 5 * 60_000;
 type AlertEvent = { contextId?: string; kind?: string; at?: number; quotes?: Parameters<MonitorAlertSignals["update"]>[1] };
 
 export function useMonitorAlerts(contextId: string | undefined, pairs: readonly AlertPair[], popups: boolean) {
@@ -138,6 +140,36 @@ export function useMonitorAlerts(contextId: string | undefined, pairs: readonly 
     if (!popups) setState(previous => previous?.pending.length ? { ...previous, pending: noNotices } : previous);
   }, [popups]);
   const display = state?.key === key ? state : undefined;
+  const markers = display?.markers ?? empty;
   const notices = popups ? display?.pending ?? noNotices : noNotices;
-  return { markers: display?.markers ?? empty, notice: notices[0], noticeCount: notices.length, calibrated: display?.calibrated ?? 0, issue: display?.issue, dismiss };
+  useEffect(() => {
+    if (!key || (!markers.size && !notices.length)) return;
+    let nextExpiry = Infinity;
+    for (const alert of markers.values()) nextExpiry = Math.min(nextExpiry, alert.at + markerLifetime);
+    for (const alert of notices) nextExpiry = Math.min(nextExpiry, alert.at + noticeLifetime);
+    let timer: ReturnType<typeof setTimeout>;
+    function expire() {
+      clearTimeout(timer);
+      const now = Date.now();
+      if (now < nextExpiry) {
+        timer = setTimeout(expire, nextExpiry - now);
+        return;
+      }
+      setState(previous => {
+        if (!previous || previous.key !== key) return previous;
+        return {
+          ...previous,
+          markers: new Map([...previous.markers].filter(([, alert]) => alert.at + markerLifetime > now)),
+          pending: previous.pending.filter(alert => alert.at + noticeLifetime > now),
+        };
+      });
+    }
+    expire();
+    document.addEventListener("visibilitychange", expire);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", expire);
+    };
+  }, [key, markers, notices]);
+  return { markers, notice: notices[0], noticeCount: notices.length, calibrated: display?.calibrated ?? 0, issue: display?.issue, dismiss };
 }
