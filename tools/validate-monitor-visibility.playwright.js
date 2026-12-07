@@ -1,0 +1,97 @@
+// Packaged Monitor in two tabs on the offline Ratios fixture.
+async page => {
+  const url = new URL(page.url());
+  if (url.hostname !== '127.0.0.1' || url.pathname !== '/fixture' || url.search) throw Error('Use the offline Ratios fixture.');
+  url.searchParams.set('chuchotriz', 'ratios');
+  const checks = [], assert = (value, detail) => { if (!value) throw Error(detail); checks.push(detail); };
+  await page.addInitScript(() => {
+    window.monitorVisibility = { context: 0, quotes: 0, watches: 0, ended: 0 };
+    const watchRequests = new Set();
+    window.addEventListener('message', ({ source, origin, data }) => {
+      if (source !== window || origin !== location.origin || !data?.channel?.startsWith('chuchotriz-ratio-operations-reader.js-')) return;
+      const state = window.monitorVisibility;
+      if (data.kind === 'request') {
+        if (data.method === 'ratioContext') state.context++;
+        if (data.method === 'ratioQuotes') state.quotes++;
+        if (data.method === 'ratioWatchAlerts') watchRequests.add(data.id);
+      }
+      if (data.kind === 'response' && watchRequests.delete(data.id) && data.result === true) state.watches++;
+      if (data.kind === 'ratioAlertEnded') state.ended++;
+    });
+  });
+  await page.goto(url.href, { waitUntil: 'domcontentloaded' });
+  await page.bringToFront();
+  const table = page.locator('.ro-monitor-table');
+  const row = table.getByRole('row').filter({ has: table.getByText('BMA/GGAL', { exact: true }) });
+  const price = row.locator('td[title^="Última operación A:"]');
+  const detection = page.getByRole('switch', { name: 'Detectar saltos intradiarios', exact: true });
+  const notice = page.getByRole('complementary', { name: 'Aviso de salto intradiario', exact: true });
+  const marker = row.getByRole('button', { name: 'Ver alerta de BMA/GGAL', exact: true });
+  const readCounts = () => page.evaluate(() => ({ ...window.monitorVisibility }));
+  await page.waitForFunction(() => window.monitorVisibility.quotes >= 2, null, { polling: 100, timeout: 12000 });
+  await price.waitFor();
+  await detection.press('Space');
+  await page.waitForFunction(() => window.monitorVisibility.watches === 1, null, { polling: 100 });
+
+  const start = await page.evaluate(() => {
+    const NativeDate = Date;
+    let now = NativeDate.now();
+    window.ratiosFixture.setAlertTime = value => { now = value; };
+    window.Date = new Proxy(NativeDate, {
+      apply: date => new date(now).toString(),
+      construct: (date, args, target) => Reflect.construct(date, args.length ? args : [now], target),
+      get: (date, key, receiver) => key === 'now' ? () => now : Reflect.get(date, key, receiver),
+    });
+    return now;
+  });
+  const normal = [['BMA-2', 11950, 12000, 100], ['GGAL-2', 10998, 11000, 100]];
+  for (let i = 0; i < 12; i++) {
+    await page.evaluate(({ at, levels }) => window.ratiosFixture.setAlertTime(at) || window.ratiosFixture.bookTicks(levels),
+      { at: start + 10000 * i, levels: normal });
+  }
+  await page.getByText(/^Calibrados [1-9]/).waitFor();
+  const other = await page.context().newPage();
+  try {
+    await other.bringToFront();
+    await page.waitForFunction(() => document.hidden, null, { polling: 100 });
+    const before = await readCounts();
+    await page.evaluate(at => {
+      window.ratiosFixture.price('BMA-2', 14501);
+      window.ratiosFixture.setAlertTime(at);
+      window.ratiosFixture.bookTicks([['BMA-2', 11880, 11900, 3000]]);
+    }, start + 112000);
+    await notice.getByText('BMA/GGAL', { exact: true }).waitFor();
+    assert(await marker.count() === 1, 'A native socket jump produces a notice and a marker while the Monitor tab is hidden');
+    await new Promise(resolve => setTimeout(resolve, 2800));
+    const hidden = await readCounts();
+    assert(await page.evaluate(() => document.hidden) && hidden.context === before.context && hidden.quotes === before.quotes,
+      'The hidden Monitor sends no periodic context or quote requests during multiple refresh intervals');
+    assert(hidden.watches === before.watches && hidden.ended === before.ended, 'Hiding keeps the calibrated alert subscription open');
+
+    await page.bringToFront();
+    await row.getByText('14.501,00', { exact: true }).waitFor();
+    const resumed = await readCounts();
+    assert(resumed.context > hidden.context && resumed.quotes > hidden.quotes && resumed.watches === hidden.watches,
+      'Returning refreshes the displayed quote and keeps the same alert subscription');
+
+    await other.bringToFront();
+    await page.waitForFunction(() => document.hidden, null, { polling: 100 });
+    const beforeReconnect = await readCounts();
+    await page.evaluate(() => {
+      const feed = window.mainStore.dmaWebSocket, old = feed.socket;
+      feed.socket = Object.assign(new EventTarget(), { readyState: 1 });
+      old.dispatchEvent(new Event('close'));
+    });
+    await page.waitForFunction(watches => window.monitorVisibility.watches > watches, beforeReconnect.watches,
+      { polling: 100, timeout: 15000 });
+    const reconnected = await readCounts();
+    assert(await page.evaluate(() => document.hidden) && reconnected.ended === beforeReconnect.ended + 1 &&
+      reconnected.context > beforeReconnect.context && reconnected.quotes === beforeReconnect.quotes,
+      'A replacement socket recovers alerts in the background without restarting table polling');
+    await page.bringToFront();
+    await row.getByText('14.501,00', { exact: true }).waitFor();
+  } finally {
+    await other.close();
+  }
+  return { checks };
+}

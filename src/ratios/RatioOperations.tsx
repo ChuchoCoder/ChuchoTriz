@@ -227,7 +227,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const alertPreferences = useMonitorAlertPreferences(ready ? scope : undefined);
   const alertContext = ready && view === "monitor" && market.context?.connected && alertPreferences.enabled ? marketContextId : undefined;
   const alertPairs = useMemo(() => alertContext ? watch.map(monitorAlertPair) : noAlertPairs, [alertContext, watch]);
-  const monitorAlerts = useMonitorAlerts(alertContext, alertPairs, alertPreferences.popups);
+  const monitorAlerts = useMonitorAlerts(alertContext, alertPairs, alertPreferences.popups, market.refreshAlertContext);
   const alertNotice = monitorAlerts.notice;
   const noticePair = alertNotice && watch.find(pair => pair.id === alertNotice.pairId);
   const chartFromAlert = alertContext && alertChart?.contextId === alertContext

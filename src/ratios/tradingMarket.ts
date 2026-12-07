@@ -9,6 +9,12 @@ export interface RatioContext { contextId: string; storageScope: string; connect
 const supportedHost = () => /^(?:.+\.)?xoms\.com\.ar$|^remarkets\.matriz\.com\.ar$|^127\.0\.0\.1$/.test(location.hostname);
 const noFactors: Record<string, number> = {};
 const noReferenceIds: string[] = [];
+type ReadOptions = { signal: AbortSignal; canDispatch: () => boolean };
+async function readRatioContext(client: MarketReader, storageSalt: string, options: ReadOptions) {
+  const context = await client.call<RatioContext>("ratioContext", { storageSalt }, options);
+  if (!/^[a-f0-9]{64}$/.test(context.storageScope) || typeof context.contextId !== "string") throw Error("Contexto de cuenta no disponible.");
+  return context;
+}
 export function readRatioHistory(client: MarketReader, request: DailyHistoryRequest, signal: AbortSignal, isCurrent?: () => boolean) {
   return client.call<DailyHistory>("ratioDailyHistory", request, {
     signal, canDispatch: () => !document.hidden && (isCurrent?.() ?? true),
@@ -24,14 +30,24 @@ export function useRatioMarket(active: boolean, ids: string[], loadedScope: stri
     if (!active) { setMarket({ quotes: {} }); return; }
     if (!supportedHost()) { setMarket({ quotes: {}, issue: "Abrí Ratios desde ChuchoTriz dentro de Matriz para leer cotizaciones y guardar el registro de la cuenta activa." }); return; }
     const client = new MarketReader("ratio-operations-reader.js"); reader.current = client;
-    let closed = false, timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout>, polling: AbortController | undefined;
+    let visible = !document.hidden;
+    const pause = () => {
+      clearTimeout(timer);
+      polling?.abort();
+      polling = undefined;
+    };
     const tick = async () => {
+      if (document.hidden) return;
+      const controller = polling = new AbortController();
+      const isCurrent = () => !controller.signal.aborted && !document.hidden;
+      const options = { signal: controller.signal, canDispatch: isCurrent };
       let confirmed: RatioContext | undefined;
       try {
         const storageSalt = await positionStorageSalt();
-        const context = await client.call<RatioContext>("ratioContext", { storageSalt });
-        if (closed) return;
-        if (!/^[a-f0-9]{64}$/.test(context.storageScope) || typeof context.contextId !== "string") throw Error("Contexto de cuenta no disponible.");
+        if (!isCurrent()) return;
+        const context = await readRatioContext(client, storageSalt, options);
+        if (!isCurrent()) return;
         confirmed = context;
         const source = current.current.context;
         setMarket(previous => ({ context, quotes: previous.context?.contextId === context.contextId ? previous.quotes : {}, issue: context.connected ? undefined : "Mercado desconectado; los precios elegidos y el registro se conservan." }));
@@ -39,25 +55,44 @@ export function useRatioMarket(active: boolean, ids: string[], loadedScope: stri
         if (source?.storageScope !== context.storageScope || bookScope.current !== context.storageScope) return;
         const selection = [...wanted.current], quotes: Record<string, TradingQuote> = {};
         for (let n = 0; n < selection.length; n += 100) {
-          const response = await client.call<{ contextId: string; instruments: Record<string, TradingQuote> }>("ratioQuotes", { contextId: context.contextId, ids: selection.slice(n, n + 100) });
-          if (closed) return;
+          const response = await client.call<{ contextId: string; instruments: Record<string, TradingQuote> }>(
+            "ratioQuotes", { contextId: context.contextId, ids: selection.slice(n, n + 100) }, options);
+          if (!isCurrent()) return;
           if (response.contextId !== context.contextId) throw Error("Cambió el contexto durante la lectura de ratios.");
           Object.assign(quotes, response.instruments);
         }
-        const verify = await client.call<RatioContext>("ratioContext", { storageSalt });
-        if (!closed && verify.contextId === context.contextId && JSON.stringify(selection) === JSON.stringify(wanted.current)) setMarket({ context, quotes, issue: context.connected ? undefined : "Mercado desconectado." });
+        const verify = await readRatioContext(client, storageSalt, options);
+        if (isCurrent() && verify.contextId === context.contextId && JSON.stringify(selection) === JSON.stringify(wanted.current)) setMarket({ context, quotes, issue: context.connected ? undefined : "Mercado desconectado." });
       } catch (error) {
-        if (closed) return;
+        if (!isCurrent()) return;
         let context: RatioContext | undefined;
         if (confirmed) {
-          try { context = await client.call<RatioContext>("ratioContext", { storageSalt: await positionStorageSalt() }); } catch { /* An unverified account must clear the previous scope. */ }
+          try {
+            const storageSalt = await positionStorageSalt();
+            if (isCurrent()) context = await readRatioContext(client, storageSalt, options);
+          } catch { /* An unverified account must clear the previous scope. */ }
         }
-        if (!closed) setMarket({ context, quotes: {}, issue: error instanceof Error ? error.message : "No se pudo leer Ratios." });
+        if (isCurrent()) setMarket({ context, quotes: {}, issue: error instanceof Error ? error.message : "No se pudo leer Ratios." });
+      } finally {
+        if (isCurrent()) {
+          polling = undefined;
+          timer = setTimeout(() => void tick(), 1200);
+        }
       }
-      finally { if (!closed) timer = setTimeout(() => void tick(), 1200); }
     };
+    const visibilityChanged = () => {
+      if (visible === !document.hidden) return;
+      visible = !document.hidden;
+      if (visible) void tick(); else pause();
+    };
+    document.addEventListener("visibilitychange", visibilityChanged);
     void tick();
-    return () => { closed = true; clearTimeout(timer); reader.current = null; client.dispose(); };
+    return () => {
+      document.removeEventListener("visibilitychange", visibilityChanged);
+      pause();
+      reader.current = null;
+      client.dispose();
+    };
   }, [active]);
   const contextId = market.context?.contextId;
   const referenceKey = useMemo(() => JSON.stringify([...new Set(legacyReferenceIds)].sort()), [legacyReferenceIds]);
@@ -123,5 +158,18 @@ export function useRatioMarket(active: boolean, ids: string[], loadedScope: stri
     if (!client) return Promise.reject(Error("Lectura de ratios cerrada."));
     return readRatioHistory(client, request, signal, () => current.current.context?.contextId === request.contextId);
   }, []);
-  return { ...market, search, verify, readHistory, referenceFactors: legacyFactors?.contextId === contextId ? legacyFactors?.factors ?? noFactors : noFactors };
+  const refreshAlertContext = useCallback(async (expectedContextId: string, signal: AbortSignal) => {
+    const client = reader.current;
+    const canDispatch = () => !signal.aborted && document.hidden && reader.current === client &&
+      current.current.context?.contextId === expectedContextId;
+    if (!client || !canDispatch()) return;
+    const storageSalt = await positionStorageSalt();
+    if (!canDispatch()) return;
+    const context = await readRatioContext(client, storageSalt, { signal, canDispatch });
+    if (!canDispatch() || context.contextId === expectedContextId) return;
+    // Keep the retry alive while the same account's socket is still offline.
+    if (!context.connected && context.storageScope === current.current.context?.storageScope) return;
+    setMarket(previous => previous.context?.contextId === expectedContextId ? { context, quotes: {} } : previous);
+  }, []);
+  return { ...market, search, verify, readHistory, refreshAlertContext, referenceFactors: legacyFactors?.contextId === contextId ? legacyFactors?.factors ?? noFactors : noFactors };
 }

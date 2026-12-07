@@ -66,7 +66,8 @@ const empty = new Map<string, RatioAlert>();
 const noNotices: readonly RatioAlert[] = [];
 type AlertEvent = { contextId?: string; kind?: string; at?: number; quotes?: Parameters<MonitorAlertSignals["update"]>[1] };
 
-export function useMonitorAlerts(contextId: string | undefined, pairs: readonly AlertPair[], popups: boolean) {
+export function useMonitorAlerts(contextId: string | undefined, pairs: readonly AlertPair[], popups: boolean,
+  refreshContext: (contextId: string, signal: AbortSignal) => Promise<void>) {
   const selection = useMemo(() => JSON.stringify([...pairs].sort((a, b) => a.id.localeCompare(b.id))), [pairs]);
   const key = contextId && `${contextId}:${selection}`;
   const showNotice = useRef(popups); showNotice.current = popups;
@@ -86,24 +87,27 @@ export function useMonitorAlerts(contextId: string | undefined, pairs: readonly 
       ...initial, markers: new Map([...previous.markers].filter(([, alert]) => pairKeys.has(alert.pairKey))),
       pending: previous.pending.filter(alert => pairKeys.has(alert.pairKey)),
     } : initial);
-    let closed = false, reader: MarketReader | undefined, timer: ReturnType<typeof setTimeout>;
+    const controller = new AbortController(), { signal } = controller;
+    let reader: MarketReader | undefined, timer: ReturnType<typeof setTimeout>;
     const connect = () => {
-      if (closed) return;
+      if (signal.aborted) return;
       let calibratedCount = signals.calibrated;
       const client = new MarketReader("ratio-operations-reader.js");
       reader = client;
       const retry = (issue: string) => {
-        if (closed || reader !== client) return;
+        if (signal.aborted || reader !== client) return;
         reader = undefined;
         client.dispose();
         signals = new MonitorAlertSignals(configured);
         session.current = { contextId, signals };
         setState({ contextId, key, calibrated: 0, markers: empty, pending: noNotices, issue });
-        timer = setTimeout(connect, 5000);
+        timer = setTimeout(() => {
+          void refreshContext(contextId, signal).then(connect, connect);
+        }, 5000);
       };
       client.onRatioAlertEvent = (payload: unknown) => {
         const event = payload as AlertEvent | null;
-        if (closed || reader !== client || event?.contextId !== contextId) return;
+        if (signal.aborted || reader !== client || event?.contextId !== contextId) return;
         if (event.kind === "ratioAlertEnded") { retry("Esperando una conexión de mercado para las alertas."); return; }
         if (typeof event.at !== "number" || !event.quotes || Math.abs(Date.now() - event.at) > 5000) return;
         const update = signals.update(event.at, event.quotes);
@@ -125,12 +129,12 @@ export function useMonitorAlerts(contextId: string | undefined, pairs: readonly 
         });
       };
       void client.call("ratioWatchAlerts", { contextId, ids, references }).then(() => {
-        if (!closed && reader === client) setState(previous => previous?.key === key && previous.issue ? { ...previous, issue: undefined } : previous);
+        if (!signal.aborted && reader === client) setState(previous => previous?.key === key && previous.issue ? { ...previous, issue: undefined } : previous);
       }).catch(error => retry(error instanceof Error ? error.message : "Puntas de Matriz no disponibles."));
     };
     connect();
-    return () => { closed = true; clearTimeout(timer); reader?.dispose(); };
-  }, [contextId, key, selection]);
+    return () => { controller.abort(); clearTimeout(timer); reader?.dispose(); };
+  }, [contextId, key, selection, refreshContext]);
 
   const dismiss = (pairId: string) => setState(previous => previous?.pending.length
     ? { ...previous, pending: previous.pending.filter(alert => alert.pairId !== pairId) } : previous);
