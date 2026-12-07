@@ -468,10 +468,12 @@ async (page, screenshots) => {
   await detection.press('Space');
   assert(await started.evaluate(handle => handle.result), 'Global activation attaches to the existing Matriz fixture socket');
   await started.dispose();
-  const testStart = await page.evaluate(() => {
+  const lastAlertStep = 537;
+  const testStart = await page.evaluate(lastStep => {
     // The profile is shared with Matriz. A Playwright Clock would change every tab.
     const realDate = Date;
-    let now = realDate.now();
+    const sessionEnd = window.ratiosFixture.sessionStart + 86_400_000;
+    let now = Math.min(realDate.now(), sessionEnd - lastStep * 1_000 - 1);
     window.ratiosFixture.setAlertTime = value => { now = value; };
     window.Date = new Proxy(realDate, {
       apply: date => new date(now).toString(),
@@ -479,7 +481,7 @@ async (page, screenshots) => {
       get: (date, key, receiver) => key === 'now' ? () => now : Reflect.get(date, key, receiver),
     });
     return now;
-  });
+  }, lastAlertStep);
   const frame = async (seconds, books) => {
     await page.evaluate(({ levels, now }) => new Promise((resolve, reject) => {
       window.ratiosFixture.setAlertTime(now);
@@ -553,7 +555,7 @@ async (page, screenshots) => {
   await page.waitForFunction(() => document.activeElement?.matches('.ro-alert-marker[aria-label="Ver alerta de BMA/GGAL"]'));
   await marker.press('Enter');
   await monitorRatioDialog.getByRole('img').waitFor();
-  await regainVisibilityAt(537);
+  await regainVisibilityAt(lastAlertStep);
   await marker.waitFor({ state: 'hidden' });
   assert(await monitorRatioDialog.isVisible(), 'The row marker expires while its already open chart remains usable');
   await page.keyboard.press('Escape');

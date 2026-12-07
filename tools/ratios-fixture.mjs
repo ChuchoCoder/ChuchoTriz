@@ -117,6 +117,7 @@ function install() {
       return { series };
     } } };
   window.ratiosFixture = {
+    sessionStart,
     price(id, value) { const s = securities.find(s => s.id === id); s.md.lst = value; s.md.seq++; },
     bookTicks(levels) {
       const frames = levels.map(([id, bid, ask, size]) => ['M', id, ++bookSequence, size, bid, ask, size].join('|'));
