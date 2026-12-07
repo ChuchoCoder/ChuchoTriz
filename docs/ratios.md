@@ -84,7 +84,8 @@ cuenta los pares con suficientes observaciones. La detección espera puntas
 recientes con cantidad visible en ambas patas y una referencia C vigente cuando
 la fila la usa. Una señal de precio tiene un piso relativo de aproximadamente
 0,30 % y debe superar la banda de ruido del par, venir acompañada por el punto
-medio y seguir presente en otra actualización al menos tres segundos después.
+medio y seguir presente al menos tres segundos. Si pasan más de quince segundos
+entre actualizaciones que confirman el salto, la confirmación empieza de nuevo.
 Sin un punto medio comparable, el piso sube a aproximadamente 0,60 %. En un
 mismo sentido, las señales de precio se espacian dos minutos. Una mejora de
 aproximadamente 0,20 % con un tamaño excepcional puede avisar en el acto, aunque

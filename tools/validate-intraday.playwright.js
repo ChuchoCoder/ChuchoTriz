@@ -535,7 +535,8 @@ async (page, screenshots) => {
   checks.push('Both simultaneously affected pairs have a notice and a keyboard-accessible chart');
   await regainVisibilityAt(205);
   await notice.waitFor({ state: 'hidden' });
-  assert(await marker.isVisible(), 'The notice expires without another quote and keeps its row marker available');
+  assert(await marker.isVisible() && await detection.evaluate(element => document.activeElement === element),
+    'The focused notice expires without another quote, keeps its row marker and returns focus to the switch');
   await popups.click();
   await notice.waitFor({ state: 'hidden' });
   await page.locator('.ro-alert-controls input[type="checkbox"]:not([role]):enabled:not(:checked)').waitFor();
