@@ -41,7 +41,7 @@
     const socket = store.dmaWebSocket?.socket;
     if (index && index.catalog === catalog && index.length === catalog.length && index.socket === socket &&
         index.path === op.path && !op.refresh && Date.now() - index.at < 60000) return index;
-    const candidates = [], mep = new Set(), cable = new Set();
+    const candidates = [], pesoIds = new Set(), mep = new Set(), cable = new Set();
     const length = catalog.length;
     for (let i = 0; i < length; i++) {
       if (i && i % 450 === 0) { await yieldTask(); if (!current(store, catalog, op)) throw Error("Lectura interrumpida."); }
@@ -49,6 +49,7 @@
       if (!s || !belongs(s, op.path) || typeof s.id !== "string" || typeof s.symbolStr !== "string" ||
           !s.id.length || s.id.length > 180 || !s.symbolStr.trim() || s.symbolStr.length > 120) continue;
       if (s.currency === "ARS" && s.marketId === "bm") {
+        pesoIds.add(s.id);
         if (typeof s.securityMepId === "string") mep.add(s.securityMepId);
         if (typeof s.securityCableId === "string") cable.add(s.securityCableId);
       }
@@ -58,7 +59,8 @@
     for (const s of candidates) {
       let venue = s.currency;
       if (s.marketId === "bm" && s.cfiCode !== "RPXXXX" && ["USD","EXT"].includes(venue)) {
-        const local = mep.has(s.id), abroad = cable.has(s.id);
+        const local = mep.has(s.id) || pesoIds.has(s.securityMepId);
+        const abroad = cable.has(s.id) || pesoIds.has(s.securityCableId);
         if (local && !abroad && venue === "USD") venue = "MEP";
         else if (!local && (abroad || venue === "EXT")) venue = "EXT";
         else venue = "UNKNOWN";
@@ -99,8 +101,8 @@
     const venues = [...byVenue.keys()].sort();
     const venue = venues.includes(op.venue) ? op.venue : venues.includes("ARS") ? "ARS" : venues[0];
     const selected = byVenue.get(venue) || [], now = Date.now(), day = dateFormat.format(now);
-    if (!stream || stream.catalog !== catalog || stream.socket !== op.socket || stream.day !== day || stream.venue !== venue || stream.path !== op.path) {
-      stream = { catalog, socket: op.socket, day, venue, path: op.path, sequences: new Map() };
+    if (!stream || stream.catalog !== catalog || stream.socket !== op.socket || stream.day !== day || stream.path !== op.path) {
+      stream = { catalog, socket: op.socket, day, path: op.path, sequences: new Map() };
     }
     const groups = new Map(), seen = new Map(), books = new WeakMap();
     let feedSeen = false;
@@ -140,7 +142,7 @@
     if (!current(store, catalog, op) || day !== dateFormat.format(Date.now())) throw Error("Cambió la rueda o la conexión de Matriz.");
     const rows = Array.from(groups.values(), g => ({ key: g.key, name: g.name, ambiguous: g.ambiguous, limitedFeed: g.limitedFeed,
       legs: g.ambiguous ? [] : [...g.legs.values()] }));
-    const previous = stream.rows;
+    const previous = stream.venue === venue ? stream.rows : undefined;
     const unchanged = previous?.length === rows.length && rows.every((row, i) => {
       const last = previous[i];
       return row.key === last.key && row.name === last.name && row.ambiguous === last.ambiguous && row.limitedFeed === last.limitedFeed &&
@@ -149,6 +151,7 @@
           return leg.term === old.term && leg.amount === old.amount && leg.change === old.change;
         });
     });
+    stream.venue = venue;
     stream.rows = rows;
     return { venues, venue, day, at: now, feedSeen, rows: op.hasRows && unchanged ? undefined : rows };
   }

@@ -16,8 +16,8 @@ const noRows: Entry[] = [];
 
 function useSnapshot(path: string | undefined, venue: string, refresh: number) {
   const [visible, setVisible] = useState(!document.hidden);
-  const [result, setResult] = useState<{ key: string; value?: Snapshot; error?: string; collecting?: boolean }>();
-  const key = JSON.stringify([path, venue, refresh]);
+  const request = useMemo(() => ({ path, venue, refresh }), [path, venue, refresh]);
+  const [result, setResult] = useState<{ request: typeof request; value?: Snapshot; error?: string; collecting?: boolean; partial?: boolean }>();
   const client = useRef<MarketReader | null>(null);
   useEffect(() => {
     const change = () => { if (document.hidden) setResult(undefined); setVisible(!document.hidden); };
@@ -32,6 +32,7 @@ function useSnapshot(path: string | undefined, venue: string, refresh: number) {
   }, [visible, path]);
   useEffect(() => {
     const reader = client.current;
+    const { path, venue, refresh } = request;
     if (!visible || !path || !reader) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>, attempts = 0;
@@ -48,15 +49,15 @@ function useSnapshot(path: string | undefined, venue: string, refresh: number) {
         const hasAmounts = value.rows.some(row => row.legs.some(leg => leg.amount !== undefined));
         const waiting = comparable && !hasAmounts && attempts < 2;
         // Native panels can deliver one species first and fill the rest in batches.
-        const collecting = comparable && attempts < 4 &&
-          value.rows.some(row => row.legs.some(leg => leg.amount === undefined));
+        const partial = comparable && value.rows.some(row => row.legs.some(leg => leg.amount === undefined));
+        const collecting = partial && attempts < 4;
         if (waiting || collecting) delay = 900;
-        if (!waiting) setResult({ key, value, collecting });
+        if (!waiting) setResult({ request, value, collecting, partial });
       } catch (e) {
         if (controller.signal.aborted) return;
         lastRows = undefined; // A timed-out response may already have advanced the page-side snapshot.
         if (attempts < 2) delay = 900;
-        else setResult({ key, error: e instanceof Error ? e.message : "No se pudo leer el mercado." });
+        else setResult({ request, error: e instanceof Error ? e.message : "No se pudo leer el mercado." });
       } finally {
         attempts++;
         if (!controller.signal.aborted) timer = setTimeout(() => void read(), delay);
@@ -64,8 +65,8 @@ function useSnapshot(path: string | undefined, venue: string, refresh: number) {
     }
     void read();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [visible, key, path, venue, refresh]);
-  return visible && result?.key === key ? result : undefined;
+  }, [visible, request]);
+  return visible && result?.request === request ? result : undefined;
 }
 
 function MapCanvas({ entries, selected, onPick }: { entries: Entry[]; selected?: string; onPick: (key: string) => void }) {
@@ -121,7 +122,8 @@ function MapCanvas({ entries, selected, onPick }: { entries: Entry[]; selected?:
     onClick={e => { const entry = hit(e); if (entry) onPick(entry.key); }}
     onMouseMove={e => {
       const entry = hit(e);
-      e.currentTarget.title = entry ? entry.name + " · " + pct(entry.change) + (entry.limitedFeed ? " · Último dato recibido" : "") : "";
+      const title = entry ? entry.name + " · " + pct(entry.change) + (entry.limitedFeed ? " · Último dato recibido" : "") : "";
+      if (title !== e.currentTarget.title) e.currentTarget.title = title;
     }} />;
 }
 
@@ -170,7 +172,9 @@ export default function Heatmap({ path, onPanel }: { path?: string; onPanel?: (p
         <strong className="ct-heat-total" title={totalTitle}>{weighted.length ? unit + " " + short.format(total) : entries.some(e => e.amount === 0) ? money(0) : "Sin monto confirmado"}</strong>
         <span className="ct-heat-count">{weighted.length} de {entries.length} especies con área</span>
         <span className="ct-heat-clock">Rueda {value.day.split("-").reverse().join("/")} · Lectura {time.format(value.at)}</span>
-        {result.collecting && <span className="ct-heat-collecting" role="status"><progress aria-hidden="true" /> Cargando cotizaciones…</span>}
+        {result.partial && <span className="ct-heat-collecting" role="status">
+          {result.collecting ? <><progress aria-hidden="true" /> Cargando cotizaciones…</> : "Datos parciales"}
+        </span>}
       </>}
       <button type="button" onClick={() => setRefresh(n => n + 1)} disabled={!panel || !!loading || !!unavailable}>Actualizar</button>
     </div>
@@ -186,7 +190,9 @@ export default function Heatmap({ path, onPanel }: { path?: string; onPanel?: (p
         <h3>Detalle de la especie</h3>{current ? <>
         <h4>{current.name}</h4><p>{current.status} · {money(current.amount)}</p>
         <p>Variación {pct(current.change)}{current.colorTerm && " · " + current.colorTerm}</p>
-        {current.limitedFeed && <p>El panel ETF de Matriz puede dejar de actualizar esta especie. Se muestra el último dato recibido de la rueda.</p>}
+        {current.limitedFeed && <p>{current.amount === undefined
+          ? "Matriz aún no entregó un monto confirmado de esta rueda para MERV en el panel ETF."
+          : "El panel ETF de Matriz puede dejar de actualizar esta especie. Se muestra el último dato recibido de la rueda."}</p>}
         {total > 0 && current.amount !== undefined && <p>{numbers.format(current.amount / total * 100)} % del monto conocido</p>}
         <label>Buscar especie<input type="search" placeholder="Ticker" value={search} onChange={e => setSearch(e.target.value)} /></label>
         <label>Especie<select aria-label="Especie" value={current.key} onChange={e => pick(e.target.value)}>

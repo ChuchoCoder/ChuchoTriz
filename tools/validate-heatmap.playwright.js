@@ -113,17 +113,27 @@ async page => {
     await type.selectOption('/byma/etf'); await detail.getByRole('heading', { name: 'MERV' }).waitFor();
     check((await detail.textContent()).includes('ARS 5.000.000') && await species.locator('option').count() === 3, 'MERV aporta su monto al panel ETF');
     check(await detail.getByText(/último dato recibido de la rueda/i).isVisible(), 'El ETF MERV avisa cuando su actualización depende del dato recibido por Matriz');
+    await page.evaluate(() => {
+      const merv = window.mainStore.securityStore.securities.find(s => s.symbolStr === 'MERV');
+      merv.md.seq++; merv.md.voe = undefined;
+    });
+    await refresh.click();
+    await species.selectOption('ESXXXX/MERV');
+    await detail.getByText(/Matriz aún no entregó un monto confirmado/).waitFor();
+    check(await detail.getByText('Monto sin dato · Sin dato').isVisible(), 'MERV sin monto en ETF explica la ausencia del dato');
     await type.selectOption('/byma/bonos');
     const collecting = controls.getByRole('status').filter({ hasText: 'Cargando cotizaciones' });
     await collecting.waitFor();
     check(await detail.getByRole('heading', { name: 'AL30', exact: true }).isVisible() && await map.getByText('1 de 2 especies con área').isVisible(),
       'AL30 aparece con el indicador de carga mientras faltan otras especies');
+    await controls.getByText('Datos parciales', { exact: true }).waitFor({ timeout: 7500 });
+    check(await map.getByText('1 de 2 especies con área').isVisible(), 'Al terminar los reintentos rápidos el mapa sigue indicando que faltan datos');
     await page.evaluate(() => {
       const gd30 = window.mainStore.securityStore.securities.find(s => s.symbolStr === 'GD30');
       gd30.md.seq++; gd30.md.voe = 450000;
     });
-    await map.getByText('2 de 2 especies con área').waitFor();
-    check(await collecting.isHidden(), 'El indicador desaparece cuando llega el monto del segundo bono');
+    await map.getByText('2 de 2 especies con área').waitFor({ timeout: 15000 });
+    check(await controls.getByRole('status').isHidden(), 'El indicador desaparece cuando llega el monto del segundo bono en el sondeo normal');
     const green = await bands.nth(3).locator('i').evaluate(el => getComputedStyle(el).backgroundColor);
     const zeroTile = await canvas.evaluate(el => {
       const ctx = el.getContext('2d');
@@ -140,6 +150,11 @@ async page => {
     check(!(await detail.textContent()).includes('ON0'), 'Descarta panel anterior');
     await type.selectOption('/byma/ons'); await map.getByText(/2500 de 2500/).waitFor();
     check(await map.locator('canvas').count() === 1 && await detail.locator('select option').count() <= 101, '2500 especies con un lienzo y selección acotada');
+    await page.evaluate(() => { window.mainStore.webSocketConnectionStatus = false; });
+    await type.selectOption('/byma/lider'); await type.selectOption('/byma/ons');
+    check(await canvas.isHidden() && await map.getByRole('status').filter({ hasText: 'calculando' }).isVisible(),
+      'Volver rápido a la misma categoría espera una lectura nueva');
+    await page.evaluate(() => { window.mainStore.webSocketConnectionStatus = true; });
     await page.evaluate(() => {
       for (const s of window.mainStore.securityStore.securities.filter(s => s.cfiCode === 'DYXTXR')) s.md.seq = 0;
     });

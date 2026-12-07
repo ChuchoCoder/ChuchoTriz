@@ -35,11 +35,36 @@ test('requires dated market data, rejects a previous trade even if a current clo
   s.securityState.closingDateTimeStr = '2020-01-02'; assert.equal((await leg()).amount, undefined);
   delete s.md.voe; assert.equal((await leg()).amount, undefined);
 });
+test('keeps the sequence watermark when switching between ARS and MEP', async () => {
+  const ars = bond();
+  const mep = { ...bond(), id: 'bm_MERV_AL30D_24hs', symbolStr: 'AL30D', currency: 'USD' };
+  ars.securityMepId = mep.id;
+  const f = setup([ars, mep]);
+  assert.equal((await f.read()).rows[0].legs[0].amount, 4000);
+  assert.equal((await f.read('MEP')).rows[0].name, 'AL30D');
+  ars.md.seq--; ars.md.voe = 9000;
+  const { rows } = await f.read('ARS', { hasRows: true });
+  assert.equal(rows[0].name, 'AL30');
+  assert.equal(rows[0].legs[0].amount, undefined);
+});
 test('excludes a shared MD object across settlement records and unresolved USD places', async () => {
   const ci = bond('CI'), normal = bond(); ci.md = normal.md;
   const usd = { ...bond(), id: 'bm_MERV_AL30D_24hs', symbolStr: 'AL30D', currency: 'USD' };
   const f = setup([ci, normal, usd]); assert.equal((await f.read()).rows[0].ambiguous, true);
   assert.equal((await f.read('UNKNOWN')).rows[0].legs[0].amount, undefined);
+});
+test('uses reverse native peso links and leaves contradictory plaza links unresolved', async () => {
+  const ars = bond();
+  const mep = { ...bond(), id: 'bm_MERV_AL30D_24hs', symbolStr: 'AL30D', currency: 'USD', securityMepId: ars.id };
+  const cable = { ...bond(), id: 'bm_MERV_AL30C_24hs', symbolStr: 'AL30C', currency: 'USD', securityCableId: ars.id };
+  const conflicting = { ...bond(), id: 'bm_MERV_A_24hs', symbolStr: 'A', currency: 'USD',
+    securityMepId: ars.id, securityCableId: ars.id };
+  const f = setup([ars, mep, cable, conflicting]);
+  assert.equal((await f.read('MEP')).rows[0].name, 'AL30D');
+  assert.equal((await f.read('EXT')).rows[0].name, 'AL30C');
+  const { rows } = await f.read('UNKNOWN');
+  assert.equal(rows[0].name, 'A');
+  assert.equal(rows[0].legs[0].amount, undefined);
 });
 test('rejects a contradictory settlement suffix and a zero amount with reported trades', async () => {
   const wrong = bond('CI'); wrong.settlementType = '2';
