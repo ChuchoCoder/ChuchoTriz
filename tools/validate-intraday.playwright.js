@@ -453,6 +453,21 @@ async (page, screenshots) => {
   const notice = page.getByRole('complementary', { name: 'Aviso de salto intradiario', exact: true });
   const marker = monitorTable.getByRole('button', { name: 'Ver alerta de BMA/GGAL', exact: true });
   assert(!await detection.isChecked() && await popups.isChecked(), 'The Monitor starts with global detection disabled');
+  const lastAlertStep = 537;
+  const testStart = await page.evaluate(lastStep => {
+    // Set the fixture clock before activation so the reference seed observes the same timeline.
+    // The profile is shared with Matriz. A Playwright Clock would change every tab.
+    const realDate = Date;
+    const sessionEnd = window.ratiosFixture.sessionStart + 86_400_000;
+    let now = Math.min(realDate.now(), sessionEnd - lastStep * 1_000 - 1);
+    window.ratiosFixture.setAlertTime = value => { now = value; };
+    window.Date = new Proxy(realDate, {
+      apply: date => new date(now).toString(),
+      construct: (date, args, target) => Reflect.construct(date, args.length ? args : [now], target),
+      get: (date, key, receiver) => key === 'now' ? () => now : Reflect.get(date, key, receiver),
+    });
+    return now;
+  }, lastAlertStep);
   const started = await page.evaluateHandle(() => ({ result: new Promise(resolve => {
     let requestId;
     const listen = ({ data }) => {
@@ -468,20 +483,6 @@ async (page, screenshots) => {
   await detection.press('Space');
   assert(await started.evaluate(handle => handle.result), 'Global activation attaches to the existing Matriz fixture socket');
   await started.dispose();
-  const lastAlertStep = 537;
-  const testStart = await page.evaluate(lastStep => {
-    // The profile is shared with Matriz. A Playwright Clock would change every tab.
-    const realDate = Date;
-    const sessionEnd = window.ratiosFixture.sessionStart + 86_400_000;
-    let now = Math.min(realDate.now(), sessionEnd - lastStep * 1_000 - 1);
-    window.ratiosFixture.setAlertTime = value => { now = value; };
-    window.Date = new Proxy(realDate, {
-      apply: date => new date(now).toString(),
-      construct: (date, args, target) => Reflect.construct(date, args.length ? args : [now], target),
-      get: (date, key, receiver) => key === 'now' ? () => now : Reflect.get(date, key, receiver),
-    });
-    return now;
-  }, lastAlertStep);
   const frame = async (seconds, books) => {
     await page.evaluate(({ levels, now }) => new Promise((resolve, reject) => {
       window.ratiosFixture.setAlertTime(now);
