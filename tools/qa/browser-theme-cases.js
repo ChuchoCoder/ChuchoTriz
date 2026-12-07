@@ -124,6 +124,8 @@ async (page, group) => {
     }
     const viewport = page.viewportSize();
     await page.setViewportSize({ ...viewport, width: 420 });
+    // The settings panel recomputes its right edge on the frame following resize.
+    await page.waitForFunction(() => document.querySelector('#ct-free-settings-panel')?.getBoundingClientRect().right === innerWidth);
     const stepsFit = await ratioSteps.evaluate(nav => {
       const bounds = nav.getBoundingClientRect();
       return [...nav.querySelectorAll('button')].every(button => {
