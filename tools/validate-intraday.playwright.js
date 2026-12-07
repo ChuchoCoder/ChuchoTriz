@@ -119,8 +119,11 @@ async (page, screenshots) => {
     [...cell.querySelectorAll(':scope > a, :scope > button, .ct-intraday-chart-button > svg')]
       .map(action => action.getBoundingClientRect().left));
   const [simpleActions, referenceActions] = await Promise.all([actionPositions(simpleRatioRow), actionPositions(referenceRatioRow)]);
-  assert(simpleActions.length === 6 && simpleActions.every((left, index) => Math.abs(left - referenceActions[index]) < 0.5),
-    'Widget actions and chart icons share columns across A/B and Referencia C rows');
+  // Six controls, including daily history, plus the icon inside the intraday control.
+  assert(simpleActions.length === 7 && referenceActions.length === 7 &&
+    simpleActions.every((left, index) => Math.abs(left - referenceActions[index]) < 0.5),
+    'Widget actions and chart icons share columns across A/B and Referencia C rows' +
+    ` (${simpleActions.join(', ')} / ${referenceActions.join(', ')})`);
 
   await simpleRatioButton.press('Enter');
   const simpleRatioDialog = page.getByRole('dialog', { name: 'BMA/GGAL', exact: true });
