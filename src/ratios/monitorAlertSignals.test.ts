@@ -57,6 +57,17 @@ describe("dynamic Monitor alerts", () => {
     expect(signals.update(start + 125_000, [book("A", 99.5, 1000)]).alerts).toMatchObject([{ evidence: "size" }]);
   });
 
+  it("updates typical sizes as older quotes leave the calibration window", () => {
+    const signals = new MonitorAlertSignals([pair]);
+    for (let i = 0; i < 120; i++) {
+      signals.update(start + i * 10_000, [book("A", 100, i < 109 ? 1000 : 100), normal[1]]);
+    }
+    const move = book("A", 99.75, 500);
+    expect(signals.update(start + 1_191_000, [move]).alerts).toEqual([]);
+    for (let i = 120; i <= 240; i++) signals.update(start + i * 10_000, normal);
+    expect(signals.update(start + 2_401_000, [move]).alerts).toMatchObject([{ evidence: "size" }]);
+  });
+
   it.each([
     ["BMA/GGAL", levels("A", 8745, 8750), levels("B", 4592.5, 4610), levels("B", 4600, 4602.5)],
     ["PESOS 7D/1D", levels("A", 24, 24.1), levels("B", 21.9, 22.7), levels("B", 22.1, 22.5)],

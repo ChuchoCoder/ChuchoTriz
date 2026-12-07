@@ -38,6 +38,7 @@ interface Band { center: number; threshold: number }
 interface Calibration {
   samples: Observation[];
   band?: Band;
+  typicalSizes?: Partial<Record<Leg, number>>;
   episodeAt?: number;
   priceCandidate?: { evidence: PriceEvidence; since: number; lastSeen: number };
   lastPriceAlertAt?: number;
@@ -85,10 +86,15 @@ function executableRatio(a: TradingDepthLevel | undefined, b: TradingDepthLevel 
 
 const favorableMove = (side: Direction, value: number, reference: number) => side === "buy" ? reference - value : value - reference;
 
-function exceptionalSize(sample: Observation, prior: Observation, history: Observation[], improvement: Record<Leg, number>) {
+function typicalSize(state: Calibration, leg: Leg) {
+  const sizes = state.typicalSizes ??= {};
+  return sizes[leg] ??= median(state.samples.map(item => item[leg].size));
+}
+
+function exceptionalSize(sample: Observation, prior: Observation, state: Calibration, improvement: Record<Leg, number>) {
   const legs: Leg[] = improvement.a >= improvement.b ? ["a", "b"] : ["b", "a"];
   return legs.find(leg => improvement[leg] >= minimumJump && sample[leg].size >= 4 * prior[leg].size &&
-    sample[leg].size >= 4 * median(history.map(item => item[leg].size)));
+    sample[leg].size >= 4 * typicalSize(state, leg));
 }
 
 function confirmPrice(state: Calibration, at: number, evidence: PriceEvidence | undefined) {
@@ -113,7 +119,7 @@ function signal(pair: AlertPair, sample: Observation, prior: Observation, state:
   const driver = changeC > Math.max(Math.abs(changeA), Math.abs(changeB)) ? "C" : Math.abs(changeA) >= Math.abs(changeB) ? "A" : "B";
   const driverLeg = driver === "C" ? undefined : driver === "A" ? "a" : "b";
   const improvement = favorableMove(side, sample.value, prior.value);
-  const sizeLeg = improvement >= minimumBlockMove ? exceptionalSize(sample, prior, state.samples, {
+  const sizeLeg = improvement >= minimumBlockMove ? exceptionalSize(sample, prior, state, {
     a: favorableMove(side, changeA, 0), b: favorableMove(side, changeB, 0),
   }) : undefined;
   let confirmation: AlertEvidence;
@@ -135,7 +141,7 @@ function signal(pair: AlertPair, sample: Observation, prior: Observation, state:
   state.priceCandidate = undefined;
 
   const large = confirmation.evidence === "size" || (driverLeg !== undefined &&
-    sample[driverLeg].size >= 2 * median(state.samples.map(item => item[driverLeg].size)));
+    sample[driverLeg].size >= 2 * typicalSize(state, driverLeg));
   return { pairId: pair.id, pairKey: alertPairKey(pair), at: sample.at, direction: side, move: sample.value - prior.value,
     a, b, reference: sample.reference, driver, large, ...confirmation };
 }
@@ -145,6 +151,7 @@ function observe(pair: AlertPair, side: Direction, state: Calibration, sample: O
   const oldest = samples.findIndex(item => sample.at - item.at <= calibrationWindow);
   if (oldest !== 0) {
     samples.splice(0, oldest < 0 ? samples.length : oldest);
+    state.typicalSizes = undefined;
     state.band = samples.length >= minimumSamples ? band(samples) : undefined;
   }
   const prior = samples.findLast(item => sample.at - item.at >= 30_000 && sample.at - item.at <= bookMaxAge);
@@ -164,6 +171,7 @@ function observe(pair: AlertPair, side: Direction, state: Calibration, sample: O
   // Let a lasting repricing enter the baseline after the initial episode.
   if (newInterval && (state.episodeAt === undefined || sample.at - state.episodeAt >= bookMaxAge)) {
     samples.push(sample);
+    state.typicalSizes = undefined;
     if (samples.length >= minimumSamples) state.band = band(samples);
   }
 }
