@@ -1,32 +1,62 @@
 import { spawn, execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync, openSync, closeSync, unlinkSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, openSync, closeSync, unlinkSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
-import { StdioClient, toolJSON } from './mcp-stdio.mjs';
+import { parseArgs } from 'node:util';
+import { unzipSync } from 'fflate';
+import { filesIn } from '../../scripts/check-free.mjs';
+import { StdioClient } from './mcp-stdio.mjs';
 import { testPlan } from './test-plan.mjs';
-import { fixtureTheme } from './themes.mjs';
+import { browserCode, openBrowserResults } from './browser-suite.mjs';
+import { newReport, runSuites, saveReport } from './run-report.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const mode = process.argv.includes('--smoke') ? 'smoke' : 'regression';
+const { values } = parseArgs({ options: {
+  smoke: { type: 'boolean' }, group: { type: 'string' }, resume: { type: 'string' }, build: { type: 'boolean' },
+} });
+const mode = values.smoke ? 'smoke' : 'regression';
+const suites = testPlan(mode, values.group);
 const launcher = process.env.CHUCHOTRIZ_BROWSER_LAUNCHER ?? join(process.env.LOCALAPPDATA ?? '', 'AgentBrowsers/ChuchoTriz/Start-Browser.ps1');
-const output = join(root, 'test-results', `qa-${new Date().toISOString().replaceAll(':', '-').replaceAll('.', '-')}`);
-mkdirSync(output, { recursive: true });
-const report = { mode, startedAt: new Date().toISOString(), commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
+const reports = join(root, 'test-results');
+mkdirSync(reports, { recursive: true });
+const output = mkdtempSync(join(reports, `qa-${new Date().toISOString().replace(/[:.]/g, '-')}-`));
+const metadata = { mode, startedAt: new Date().toISOString(), commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
   dirty: !!execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim(),
-  version: JSON.parse(readFileSync(join(root, 'manifest.json'))).version, cases: [], manual: 'See docs/manual-regression.md: installed Matriz, live freshness and human visual review.' };
+  version: JSON.parse(readFileSync(join(root, 'manifest.json'))).version, selectedGroup: values.group,
+  expectedSuites: testPlan(mode).map(suite => suite.id),
+  manual: 'See docs/manual-regression.md: installed Matriz, live freshness and human visual review.' };
+let report = newReport(metadata, suites);
 const lock = join(tmpdir(), 'chuchotriz-free-qa.lock');
-let lockFd, client;
+let lockFd, client, receiver;
 const servers = new Map();
-const call = async (code, timeout) => toolJSON(await client.request('tools/call', { name: 'browser_run_code_unsafe', arguments: { code } }, timeout));
+const checkpoint = () => saveReport(output, report);
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+
+function packageHash() {
+  const zip = readFileSync(join(root, 'releases', `chuchotriz-free-${metadata.version}.zip`));
+  const packed = unzipSync(zip);
+  const dist = join(root, 'dist');
+  const files = filesIn(dist);
+  if (files.length !== Object.keys(packed).length ||
+      files.some(file => !Object.hasOwn(packed, file) || !readFileSync(join(dist, file)).equals(packed[file]))) {
+    throw Error('The fixture dist does not match the ZIP. Restore the tested build before resuming.');
+  }
+  return sha256(zip);
+}
+
+function planHash() {
+  const files = [...new Set([...suites.map(suite => suite.file), 'preview-free.mjs', 'ratios-fixture.mjs', 'qa/themes.mjs',
+    'qa/run.mjs', 'qa/test-plan.mjs', 'qa/mcp-stdio.mjs', 'qa/browser-suite.mjs', 'qa/run-report.mjs'])].sort();
+  return sha256(JSON.stringify([mode, values.group, suites, files.map(file => [file, sha256(readFileSync(join(root, 'tools', file)))])]));
+}
 
 function fixtureUrl(kind, theme) {
   const key = `${theme}/${kind}`;
   if (servers.has(key)) return servers.get(key).ready;
   const runner = kind === 'ratios' ? 'ratios-fixture.mjs' : 'preview-free.mjs';
-  const processArgs = [join(root, 'tools', runner)];
-  const child = spawn(process.execPath, processArgs, { cwd: root, env: {
+  const child = spawn(process.execPath, [join(root, 'tools', runner)], { cwd: root, env: {
     ...process.env, CHUCHOTRIZ_PREVIEW_PORT: '0', CHUCHOTRIZ_PREVIEW_THEME: theme,
   }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const ready = new Promise((resolve, reject) => {
@@ -48,98 +78,52 @@ function fixtureUrl(kind, theme) {
   return ready;
 }
 
-function save() {
-  report.finishedAt = new Date().toISOString();
-  report.passed = report.cases.filter(c => c.status === 'PASS').length;
-  report.failed = report.cases.filter(c => c.status !== 'PASS').length;
-  const escape = s => String(s ?? '').replaceAll('|', '\\|').replaceAll('\n', ' ');
-  report.complete = !report.selectedGroup && report.failed === 0 && report.completedSuites?.length === report.expectedSuites?.length;
-  writeFileSync(join(output, 'report.json'), JSON.stringify(report, null, 2) + '\n');
-  writeFileSync(join(output, 'report.md'), `# ChuchoTriz ${report.version} — ${mode}${report.selectedGroup ? ' (PARTIAL: ' + report.selectedGroup + ')' : ''}\n\nCommit: ${report.commit}${report.dirty ? ' (working tree modified)' : ''}\n\n${report.passed} PASS / ${report.failed} FAIL. ${report.complete ? 'All suites in this mode completed in both themes.' : 'Incomplete or deliberately partial run.'} Synthetic data only.\n\nExpected suites: ${(report.expectedSuites ?? []).join(', ')}.\nCompleted: ${(report.completedSuites ?? []).join(', ')}.\n\n| Theme | Group | Case | Result | Detail |\n| --- | --- | --- | --- | --- |\n${report.cases.map(c => `| ${escape(c.theme)} | ${escape(c.group)} | ${escape(c.id)} | ${c.status} | ${escape(c.detail)} |`).join('\n')}\n\nManual: ${report.manual}\n`);
-}
 try {
-  const selected = process.argv.find(arg => arg.startsWith('--group='))?.slice(8);
-  const suites = testPlan(mode, selected);
-  report.expectedSuites = testPlan(mode).map(suite => suite.id);
-  report.completedSuites = [];
-  if (selected) report.selectedGroup = selected;
-  if (process.platform !== 'win32' || !existsSync(launcher)) throw Error('Shared ChuchoTriz launcher unavailable. Set CHUCHOTRIZ_BROWSER_LAUNCHER to Start-Browser.ps1 on Windows. No isolated browser fallback.');
   try { lockFd = openSync(lock, 'wx'); writeFileSync(lockFd, String(process.pid)); }
   catch { throw Error(`Another QA run holds ${lock}. If interrupted, verify that its recorded PID is gone before removing the lock.`); }
-  report.zipSHA256 = createHash('sha256').update(readFileSync(join(root, `releases/chuchotriz-free-${report.version}.zip`))).digest('hex');
-  client = new StdioClient('pwsh', ['-NoLogo', '-NoProfile', '-File', launcher, '-Mcp']);
-  await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'chuchotriz-free-qa', version: '1.0.0' } });
-  client.notify('notifications/initialized');
-  const tools = await client.request('tools/list', {});
-  if (!tools.tools.some(t => t.name === 'browser_run_code_unsafe')) throw Error('The shared MCP server does not expose browser_run_code_unsafe. Update its configured launcher; no fallback browser will be opened.');
-  for (const { id, group, theme, fixture, file, expectedChecks, groupArgument, mcpTimeoutMs = 180000 } of suites) {
-    console.log(`QA ${id}...`);
-    try {
-      const url = await fixtureUrl(fixture, theme);
-      const origin = new URL(url).origin;
-      const suite = readFileSync(join(root, 'tools', file), 'utf8').trim().replace(/;$/, '');
-      const result = await call(`async currentPage => {
-        const page = await currentPage.context().newPage();
-        const errors = [], blocked = [], origin = ${JSON.stringify(origin)};
-        let session;
-        try {
-          session = await page.context().newCDPSession(page);
-          page.on('pageerror', error => errors.push(error.message));
-          await page.route('**/*', route => {
-            const target = new URL(route.request().url()).origin;
-            if (target === origin) return route.continue();
-            blocked.push(target); return route.abort();
-          });
-          await page.routeWebSocket('**/*', socket => { blocked.push(new URL(socket.url()).origin); socket.close(); });
-          await page.addInitScript(ownedOrigin => {
-            if (location.origin !== ownedOrigin || sessionStorage.getItem('ct-qa-started')) return;
-            localStorage.clear(); sessionStorage.setItem('ct-qa-started', '1');
-          }, origin);
-          await session.send('Emulation.setFocusEmulationEnabled', {enabled:true});
-          await page.setViewportSize({width:1440,height:1000});
-          await page.emulateMedia({colorScheme:${JSON.stringify(theme)}});
-          page.setDefaultTimeout(6000);
-          await page.goto(${JSON.stringify(url)}, {waitUntil:'domcontentloaded', timeout:15000});
-          await page.bringToFront();
-          const actual = await page.evaluate(() => ({
-            fixture: document.documentElement.dataset.theme,
-            scheme: getComputedStyle(document.documentElement).colorScheme,
-            media: matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark',
-          }));
-          if (actual.fixture !== ${JSON.stringify(fixtureTheme(theme).attribute)}
-            || actual.scheme !== ${JSON.stringify(theme)} || actual.media !== ${JSON.stringify(theme)}) {
-            throw Error('Unexpected fixture theme: ' + JSON.stringify(actual));
-          }
-          const result = await (${suite})(page, ${JSON.stringify(groupArgument) ?? 'undefined'});
-          if (errors.length) throw Error('Uncaught page errors: ' + errors.join('; '));
-          if (blocked.length) throw Error('Unexpected external requests were blocked: ' + blocked.join(', '));
-          return result;
-        } catch (error) {
-          if (new URL(page.url()).origin === origin) await page.screenshot({path:${JSON.stringify(join(output, `${theme}-${group}.png`))}, timeout:5000}).catch(() => {});
-          throw error;
-        } finally {
-          if (session) await session.detach().catch(() => {});
-          await page.close();
-        }
-      }`, mcpTimeoutMs);
-      if (expectedChecks && (result.checks?.length !== expectedChecks || result.passed !== expectedChecks)) throw Error('Incomplete baseline result');
-      const cases = result.cases ?? result.checks?.map((detail, i) => ({ id: `${group}-${i + 1}`, status: 'PASS', detail }));
-      if (!cases?.length || cases.some(c => !['PASS', 'FAIL'].includes(c.status) || typeof c.detail !== 'string')) throw Error('Incomplete case result');
-      report.cases.push(...cases.map(c => ({ ...c, group, theme })));
-      report.completedSuites.push(id);
-    } catch (error) {
-      report.cases.push({ id: group, group, theme, status: 'FAIL', detail: error.message });
+
+  if (values.build && values.resume === undefined) {
+    if (!process.env.npm_execpath) throw Error('Run the packaged browser QA command through npm.');
+    execFileSync(process.execPath, [process.env.npm_execpath, 'run', 'package:free'], { cwd: root, stdio: 'inherit' });
+  }
+
+  const resume = values.resume === undefined ? undefined : resolve(values.resume);
+  report = newReport({ ...metadata, zipSHA256: packageHash(), planSHA256: planHash() }, suites, resume);
+  checkpoint();
+  if (report.pendingSuites.length) {
+    if (process.platform !== 'win32' || !existsSync(launcher)) {
+      throw Error('Shared ChuchoTriz launcher unavailable. Set CHUCHOTRIZ_BROWSER_LAUNCHER to Start-Browser.ps1 on Windows. No isolated browser fallback.');
     }
-    save();
-    console.log(`  ${report.passed} PASS / ${report.failed} FAIL (accumulated)`);
+    client = new StdioClient('pwsh', ['-NoLogo', '-NoProfile', '-File', launcher, '-Mcp']);
+    await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'chuchotriz-free-qa', version: '1.0.0' } });
+    client.notify('notifications/initialized');
+    const tools = await client.request('tools/list', {});
+    if (!tools.tools.some(tool => tool.name === 'browser_run_code_unsafe')) throw Error('The shared MCP server does not expose browser_run_code_unsafe.');
+    receiver = await openBrowserResults();
+
+    await runSuites(report, suites, async suite => {
+      const { id, group, theme, fixture, file, mcpTimeoutMs = 180000 } = suite;
+      console.log(`QA ${id}...`);
+      const url = await fixtureUrl(fixture, theme);
+      const validator = readFileSync(join(root, 'tools', file), 'utf8').trim().replace(/;$/, '');
+      const screenshot = join(output, `${theme}-${group}.png`);
+      return receiver.run(client, endpoint => browserCode(suite, { url, validator, screenshot, receiver: endpoint }), mcpTimeoutMs);
+    }, () => {
+      checkpoint();
+      console.log(`  ${report.passed} PASS / ${report.failed} FAIL / ${report.blocked} BLOCKED (accumulated)`);
+    });
   }
 } catch (error) {
-  report.cases.push({ id: 'infrastructure', status: 'FAIL', detail: error.message });
+  report.cases.push({ id: 'infrastructure', status: 'BLOCKED', detail: error.message });
 } finally {
+  await receiver?.close();
   await client?.close();
   for (const { child } of servers.values()) child.kill();
   if (lockFd !== undefined) { closeSync(lockFd); unlinkSync(lock); }
-  save();
+  checkpoint();
 }
 console.log(`Report: ${join(output, 'report.md')}`);
-process.exitCode = report.failed ? 1 : 0;
+if (report.pendingSuites.length && report.zipSHA256) {
+  console.log(`Resume: npm run test:${mode} -- ${values.group ? '--group=' + values.group + ' ' : ''}--resume="${join(output, 'report.json')}"`);
+}
+process.exitCode = report.failed || report.blocked || report.pendingSuites.length ? 1 : 0;

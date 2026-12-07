@@ -192,10 +192,28 @@ antes de eliminarlo; no cerrar ni terminar procesos del navegador para limpiarlo
 
 Cada ejecución guarda `report.json` y `report.md` en una carpeta nueva bajo
 `test-results/qa-<fecha-UTC>/`, con commit, indicador de cambios locales, versión,
-SHA-256 del ZIP, suites esperadas/completadas y resultados por tema. Ante un fallo
-del recorrido intenta guardar una captura del fixture identificada por tema y grupo.
+SHA-256 del ZIP, suites completadas y pendientes y resultados por tema. Guarda
+un checkpoint JSON después de cada suite confirmada. Una aserción que falla
+queda como `FAIL`. Un corte del MCP sin resultado confirmado deja la suite
+`BLOCKED` y pendiente, junto con las suites que todavía no se iniciaron. Ante
+un fallo del recorrido intenta guardar una captura del fixture por tema y grupo.
 Los artefactos se ignoran en Git. Adjuntar al PR el resumen revisado o copiarlo a
 `docs/qa/` siguiendo la allowlist. No marcar aprobado un reporte parcial.
+
+Para retomar después de recuperar la conexión, usá el reporte de la ejecución
+interrumpida. El comando conserva el ZIP y `dist`, verifica su contenido y el
+plan de pruebas, y ejecuta las suites pendientes en una carpeta nueva.
+
+```powershell
+npm run test:regression -- --resume="test-results/qa-<fecha-UTC>/report.json"
+```
+
+Si la ejecución era de smoke, usá `npm run test:smoke` con el mismo argumento.
+Si usaste `--group`, repetí ese argumento. Las aserciones `FAIL` y las suites
+aprobadas conservan su resultado. Para volver a ejecutar aserciones que fallaron,
+iniciá una ejecución nueva del grupo correspondiente. El resultado queda
+confirmado cuando finaliza la suite y se cierra su pestaña de prueba. El reporte
+también puede recibir esa confirmación por loopback si el MCP pierde su respuesta.
 
 Para depurar un grupo sin repetir todo:
 

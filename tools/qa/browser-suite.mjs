@@ -1,0 +1,131 @@
+import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { toolJSON } from './mcp-stdio.mjs';
+import { fixtureTheme } from './themes.mjs';
+
+const maxOutcomeBytes = 1024 * 1024;
+const isOutcome = value => value?.status === 'COMPLETED' && value.result !== undefined ||
+  ['FAIL', 'BLOCKED'].includes(value?.status) && typeof value.detail === 'string';
+
+export async function openBrowserResults() {
+  const pending = new Map();
+  const server = createServer({ requestTimeout: 10000, connectionsCheckingInterval: 1000 }, async (request, response) => {
+    const accept = pending.get(request.url);
+    if (request.method !== 'POST' || !accept) { response.writeHead(404).end(); return; }
+    if (request.headers['content-type']?.split(';')[0] !== 'application/json') { response.writeHead(415).end(); return; }
+    try {
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of request) {
+        size += chunk.length;
+        if (size > maxOutcomeBytes) { response.writeHead(413).end(); return; }
+        chunks.push(chunk);
+      }
+      const outcome = JSON.parse(Buffer.concat(chunks));
+      if (!isOutcome(outcome) || pending.get(request.url) !== accept) { response.writeHead(400).end(); return; }
+      pending.delete(request.url);
+      response.writeHead(204).end();
+      accept(outcome);
+    } catch { if (!response.destroyed) response.writeHead(400).end(); }
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => { server.removeListener('error', reject); resolve(); });
+  });
+
+  return {
+    async run(client, buildCode, timeout) {
+      const path = '/' + randomUUID();
+      const receiver = `http://127.0.0.1:${server.address().port}${path}`;
+      const result = new Promise(resolve => pending.set(path, resolve));
+      const controller = new AbortController();
+      try {
+        const rpc = client.request('tools/call', { name: 'browser_run_code_unsafe', arguments: { code: buildCode(receiver) } },
+          timeout, controller.signal).then(toolJSON);
+        const outcome = await Promise.race([result, rpc]);
+        if (!isOutcome(outcome)) throw Error('Invalid browser outcome.');
+        return outcome;
+      } finally {
+        pending.delete(path);
+        controller.abort();
+      }
+    },
+    close() {
+      return new Promise(resolve => {
+        server.close(resolve);
+        server.closeAllConnections();
+      });
+    },
+  };
+}
+
+export function browserCode({ theme, groupArgument }, { url, validator, screenshot, receiver }) {
+  return `async currentPage => {
+    const errors = [], blocked = [], origin = ${JSON.stringify(new URL(url).origin)};
+    let page, session, checking = false, outcome;
+    try {
+      page = await currentPage.context().newPage();
+      session = await page.context().newCDPSession(page);
+      page.on('pageerror', error => errors.push(error.message));
+      await page.route('**/*', route => {
+        const target = new URL(route.request().url()).origin;
+        if (target === origin) return route.continue();
+        blocked.push(target); return route.abort();
+      });
+      await session.send('Network.enable');
+      await session.send('Network.setBlockedURLs', { urls: ['ws://*', 'wss://*'] });
+      session.on('Network.webSocketCreated', event => blocked.push(new URL(event.url).origin));
+      // Install before navigation. routeWebSocket can stall while attaching to the blank CDP tab.
+      await page.addInitScript(ownedOrigin => {
+        if (location.origin !== ownedOrigin) return;
+        const attemptsKey = 'ct-qa-websocket-attempts';
+        const attempts = JSON.parse(sessionStorage.getItem(attemptsKey) ?? '[]');
+        Object.defineProperty(window, '__ctQaWebSocketAttempts', { value: attempts });
+        window.WebSocket = new Proxy(window.WebSocket, { construct(_target, [url]) {
+          attempts.push(new URL(url, location.href).origin);
+          sessionStorage.setItem(attemptsKey, JSON.stringify(attempts));
+          throw Error('WebSocket blocked in the QA fixture.');
+        } });
+        if (sessionStorage.getItem('ct-qa-started')) return;
+        localStorage.clear(); sessionStorage.setItem('ct-qa-started', '1');
+      }, origin);
+      await session.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.emulateMedia({ colorScheme: ${JSON.stringify(theme)} });
+      page.setDefaultTimeout(6000);
+      await page.goto(${JSON.stringify(url)}, { waitUntil: 'domcontentloaded', timeout: 15000 });
+      await page.bringToFront();
+      const actual = await page.evaluate(() => ({
+        fixture: document.documentElement.dataset.theme,
+        scheme: getComputedStyle(document.documentElement).colorScheme,
+        media: matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark',
+      }));
+      if (actual.fixture !== ${JSON.stringify(fixtureTheme(theme).attribute)} ||
+          actual.scheme !== ${JSON.stringify(theme)} || actual.media !== ${JSON.stringify(theme)}) {
+        throw Error('Unexpected fixture theme: ' + JSON.stringify(actual));
+      }
+      checking = true;
+      const result = await (${validator})(page, ${JSON.stringify(groupArgument) ?? 'undefined'});
+      blocked.push(...await page.evaluate(() => window.__ctQaWebSocketAttempts ?? []));
+      if (errors.length) throw Error('Uncaught page errors: ' + errors.join('; '));
+      if (blocked.length) throw Error('Unexpected external requests were blocked: ' + blocked.join(', '));
+      outcome = { status: 'COMPLETED', result };
+    } catch (error) {
+      const detail = error?.message ?? String(error);
+      const interrupted = !page || page.isClosed() || /Target page, context or browser has been closed|browser.*disconnected/i.test(detail);
+      outcome = { status: checking && !interrupted ? 'FAIL' : 'BLOCKED', detail };
+      if (page && !page.isClosed() && new URL(page.url()).origin === origin) {
+        await page.screenshot({ path: ${JSON.stringify(screenshot)}, timeout: 5000 }).catch(() => {});
+      }
+    } finally {
+      if (session) await session.detach().catch(() => {});
+      if (page && !page.isClosed()) {
+        try { await page.close(); } catch (error) {
+          outcome = { status: 'BLOCKED', detail: 'Could not close the QA tab: ' + error.message };
+        }
+      }
+    }
+    await currentPage.request.post(${JSON.stringify(receiver)}, { data: outcome, timeout: 5000 }).catch(() => {});
+    return outcome;
+  }`;
+}
