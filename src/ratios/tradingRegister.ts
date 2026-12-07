@@ -1,5 +1,5 @@
 import { closeOperationByQuantity, closeOperationIndependently, resolveOperationFactor, resolveReferenceFactor,
-  type TradingBook, type TradingLegIndex } from "./trading";
+  type RatioOperation, type TradingBook, type TradingLegIndex } from "./trading";
 import { saveTradingBook, tradingStorageKey } from "./tradingStorage";
 
 export interface TradingRegisterSession {
@@ -9,9 +9,12 @@ export interface TradingRegisterSession {
   verifyAccount(): Promise<void>;
 }
 
-type QuantityClose = {
+type ReviewedOperation = {
   id: string;
   snapshot: string;
+};
+
+type QuantityClose = ReviewedOperation & {
   prices: number[];
   at: string;
   referencePrice?: number;
@@ -27,16 +30,21 @@ export async function updateTradingRegister(session: TradingRegisterSession, cha
   }, session.verifyAccount);
 }
 
-export function registerQuantityClose(session: TradingRegisterSession, close: QuantityClose): Promise<TradingBook> {
+export function updateReviewedClose(session: TradingRegisterSession, reviewed: ReviewedOperation,
+  close: (operation: RatioOperation) => RatioOperation): Promise<TradingBook> {
   return updateTradingRegister(session, book => {
-    const operation = book.operations.find(candidate => candidate.id === close.id);
-    if (!operation || JSON.stringify(operation) !== close.snapshot) {
+    const operation = book.operations.find(candidate => candidate.id === reviewed.id);
+    if (!operation || JSON.stringify(operation) !== reviewed.snapshot) {
       throw Error("La operación cambió; revisá sus cantidades antes de registrar el cierre.");
     }
-    const { prices, at, referencePrice } = close;
-    const updated = "quantities" in close
-      ? closeOperationIndependently(operation, close.quantities, prices, at, referencePrice)
-      : closeOperationByQuantity(operation, close.leg, close.quantity, prices, at, referencePrice);
-    return { ...book, operations: book.operations.map(candidate => candidate.id === close.id ? updated : candidate) };
+    const updated = close(operation);
+    return { ...book, operations: book.operations.map(candidate => candidate.id === operation.id ? updated : candidate) };
   });
+}
+
+export function registerQuantityClose(session: TradingRegisterSession, close: QuantityClose): Promise<TradingBook> {
+  const { prices, at, referencePrice } = close;
+  return updateReviewedClose(session, close, operation => "quantities" in close
+    ? closeOperationIndependently(operation, close.quantities, prices, at, referencePrice)
+    : closeOperationByQuantity(operation, close.leg, close.quantity, prices, at, referencePrice));
 }

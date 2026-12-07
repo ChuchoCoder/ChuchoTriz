@@ -18,7 +18,7 @@ import { datedSpotReference, formatRatioDeviation, marketDay, movingCloseCount, 
 import { useMonitorCloseBands } from "./useMonitorCloseBands";
 import { spotId, useOfficialDollar } from "./officialDollar";
 import { readTradingBook, tradingStorageKey } from "./tradingStorage";
-import { registerQuantityClose, updateTradingRegister, type TradingRegisterSession } from "./tradingRegister";
+import { registerQuantityClose, updateReviewedClose, updateTradingRegister, type TradingRegisterSession } from "./tradingRegister";
 import { applyDefaultWatch, bestBookPrice, closeOperation, needsCloseReference, partialCloseQuantities, validateIndependentClose, closedQuantity, correctOperation, counterpart, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, invertWatchPair, isMonitorOnly, isRateInstrument, resolveDefaultWatch, resolveOperationFactor, resolveReferenceFactor,
   canTradeReference, closeMetrics, currentSpread, dollarFuturePesoLeg, goalComparison, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, sameCurrency,
   parseSpreadGoal, recordedCloses, reviseRecordedClose, spreadAt, spreadGoalInput, spreadGoalReached, suggestedReferenceQuantity, tradingLegNames, validateBook, validateOperation, type CloseCorrection, type OperationReference, type TradingLegIndex, type RatioOperation, type TradingBook, type TradingInstrument, type TradingLeg, type TradingPair, type TradingQuote } from "./trading";
@@ -657,19 +657,17 @@ export default function RatioOperations({ active }: { active: boolean }) {
       const prices = closePrices.map(Number);
       const at = closeInput?.at ? new Date(closeInput.at + ":00-03:00").toISOString() : new Date().toISOString();
       const referencePrice = referenceOnlyAtClose ? Number(closeReferencePrice) : undefined;
-      if (fraction === undefined) {
-        const close = { id: op.id, snapshot: JSON.stringify(op), prices, at, referencePrice };
-        if (independentQuantities && closeQuantities) return registerQuantityClose(register, { ...close, quantities: closeQuantities });
-        if (closeDraft) return registerQuantityClose(register, { ...close, snapshot: closeDraft.snapshot,
-          leg: closeDraft.leg, quantity: numeric(closeDraft.value) });
-        throw Error("Ingresá una cantidad válida para el cierre.");
+      if (fraction !== undefined) {
+        return updateReviewedClose(register, { id: op.id, snapshot: JSON.stringify(op) },
+          latest => closeOperation(latest, fraction, prices, at, referencePrice));
       }
-      return updateTradingRegister(register, base => {
-        const latest = base.operations.find(o => o.id === op.id);
-        if (!latest || JSON.stringify(latest) !== JSON.stringify(op)) throw Error("La operación cambió; revisá sus cantidades antes de registrar el cierre.");
-        const next = closeOperation(latest, fraction, prices, at, referencePrice);
-        return { ...base, operations: base.operations.map(o => o.id === latest.id ? next : o) };
-      });
+      const close = { id: op.id, prices, at, referencePrice };
+      if (independentQuantities && closeQuantities) {
+        return registerQuantityClose(register, { ...close, snapshot: JSON.stringify(op), quantities: closeQuantities });
+      }
+      if (closeDraft) return registerQuantityClose(register, { ...close, snapshot: closeDraft.snapshot,
+        leg: closeDraft.leg, quantity: numeric(closeDraft.value) });
+      throw Error("Ingresá una cantidad válida para el cierre.");
     });
     if (ok) { setCloseDraft(undefined); setClosePriceDraft(undefined); setAll(true); setNotice("Cierre registrado localmente con los precios ingresados."); }
   }
