@@ -71,6 +71,33 @@ async (page, group) => {
       return distance < -1 || distance > gap + 1 || box.y >= previous.y + previous.height;
     })) throw Error('Restablecer, Descartar, Guardar y el estado deben quedar juntos en ese orden');
     await discard.click();
+    const tickerHeading = panel.locator('#selected-instrument');
+    const ticker = (await tickerHeading.textContent()).trim();
+    const removeLabel = `Quitar instrumento ${ticker}`;
+    const removeInstrument = panel.getByRole('button', { name: removeLabel, exact: true });
+    const removeIcon = removeInstrument.locator('svg[aria-hidden="true"]');
+    await contrast('TH-35', 'Icono para quitar el instrumento', removeIcon, { foreground: 'stroke', minimum: 3 });
+    const [tickerBox, removeBox] = await Promise.all([tickerHeading.boundingBox(), removeInstrument.boundingBox()]);
+    const tickerGap = removeBox.x - (tickerBox.x + tickerBox.width);
+    if (Math.abs(tickerGap - 8) > 1 || Math.abs(tickerBox.y + tickerBox.height / 2 - removeBox.y - removeBox.height / 2) > 1 ||
+        (await removeInstrument.textContent()).trim() || await removeInstrument.getAttribute('title') !== removeLabel) {
+      throw Error('La papelera debe estar alineada junto al ticker y tener un nombre accesible con el instrumento');
+    }
+    await removeInstrument.hover();
+    await contrast('TH-35', 'Icono para quitar al pasar el puntero', removeIcon, { foreground: 'stroke', minimum: 3 });
+    await removeInstrument.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    if (!await removeInstrument.evaluate(button => button === document.activeElement && button.matches(':focus-visible'))) {
+      throw Error('El botón para quitar instrumento debe mostrar el foco de teclado');
+    }
+    const configured = panel.getByRole('navigation', { name: 'Instrumentos configurados' });
+    const listedTicker = configured.getByText(ticker, { exact: true });
+    await removeInstrument.press('Enter');
+    await listedTicker.waitFor({ state: 'hidden' });
+    await discard.click();
+    await listedTicker.waitFor({ state: 'visible' });
+    cases.push({ id: 'TH-35', status: 'PASS', detail: 'Papelera junto al ticker, nombre accesible, foco y descarte de la eliminación' });
     await panel.getByRole('button', { name: 'Operaciones de opciones' }).click();
     await contrast('TH-07', 'Encabezado de una ejecución', panel.locator('.ct-operations-group h3').first());
     await panel.getByRole('button', { name: 'Ratios', exact: true }).click();
@@ -111,11 +138,15 @@ async (page, group) => {
     cases.push({ id: 'TH-32', status: 'PASS', detail: 'Iconos y etiquetas de las tres pestañas de Ratios alineados a 420 px' });
 
     const menu = page.getByRole('link', { name: 'Configuración (ChuchoTriz)' });
+    const generalTab = panel.getByRole('button', { name: 'General', exact: true });
     const preference = panel.getByRole('checkbox', { name: 'Mostrar herramientas en la barra izquierda' });
+    const sidebarPreference = panel.locator('.ct-general-preference').filter({
+      has: page.getByRole('checkbox', { name: 'Mostrar herramientas en la barra izquierda' }),
+    });
     const rail = page.locator('.DirectAccessBar');
     const shortcuts = rail.locator('.ct-free-tool-shortcut');
-    await panel.getByRole('button', { name: 'Cantidades rápidas' }).click();
-    await contrast('TH-25', 'Preferencia de la barra izquierda', panel.locator('.ct-sidebar-preference label'));
+    await generalTab.click();
+    await contrast('TH-25', 'Preferencia de la barra izquierda', sidebarPreference.locator('label'));
     if (await preference.isChecked() || await shortcuts.count() !== 0) throw Error('El modo inicial debe agrupar las herramientas');
     await page.evaluate(() => {
       const save = chrome.storage.local.set;
@@ -125,18 +156,22 @@ async (page, group) => {
       };
     });
     await preference.click();
-    const error = panel.getByRole('alert').filter({ hasText: 'No se pudo guardar la preferencia' });
+    const error = sidebarPreference.getByRole('alert');
     await contrast('TH-26', 'Error al guardar la preferencia', error);
     if (await preference.isChecked() || await shortcuts.count() !== 0) throw Error('Un error de guardado debe conservar el modo actual');
     await preference.check();
     await panel.getByRole('heading', { name: 'ChuchoTriz · Configuración', exact: true }).waitFor();
     const tabs = panel.locator('.ct-tools-tabs .ct-tool-icon-button');
+    if (!await generalTab.evaluate(tab => tab.previousElementSibling?.textContent.trim() === 'Cantidades rápidas')) {
+      throw Error('General debe quedar al lado de Cantidades rápidas');
+    }
+    await panel.getByRole('button', { name: 'Cantidades rápidas', exact: true }).click();
     const presetsTab = panel.getByRole('button', { name: 'Cantidades rápidas', exact: true, pressed: true });
     await contrast('TH-30', 'Pestaña Cantidades rápidas seleccionada en Configuración', presetsTab);
     const controls = await presetsTab.getAttribute('aria-controls');
-    if (await tabs.count() !== 1 || await shortcuts.count() !== 5
+    if (await tabs.count() !== 2 || await shortcuts.count() !== 5
         || !await panel.locator(`[id="${controls}"]`).isVisible()) {
-      throw Error('Configuración debe conservar la pestaña Cantidades rápidas y mostrar cinco accesos independientes');
+      throw Error('Configuración debe conservar Cantidades rápidas y General y mostrar cinco accesos independientes');
     }
     await contrast('TH-27', 'Icono de Ratios en la barra izquierda', shortcuts.first().locator('svg'), { foreground: 'stroke', minimum: 3 });
     const targets = [
@@ -163,13 +198,15 @@ async (page, group) => {
     await menu.click();
     await panel.getByRole('heading', { name: 'ChuchoTriz · Configuración', exact: true }).waitFor();
     await presetsTab.waitFor();
+    await generalTab.click();
     if (!await preference.isChecked()) throw Error('La preferencia debe conservarse al recargar');
     await panel.getByRole('button', { name: 'Volver a Matriz' }).click();
     await page.goto(new URL('#chuchotriz', page.url()).href);
     await panel.getByRole('heading', { name: 'ChuchoTriz · Configuración', exact: true }).waitFor();
+    await generalTab.click();
     await preference.focus();
     await page.evaluate(() => chrome.storage.local.set({ ChuchoTrizSidebarShortcuts: false }));
-    await panel.getByRole('button', { name: 'Cantidades rápidas', pressed: true }).waitFor();
+    await panel.getByRole('button', { name: 'General', pressed: true }).waitFor();
     if (!await preference.evaluate(checkbox => checkbox === document.activeElement)) {
       throw Error('Un cambio recibido desde almacenamiento debe mantener el foco en el editor');
     }
@@ -177,14 +214,73 @@ async (page, group) => {
     await executions.waitFor();
     await rail.evaluate(element => { element.style.display = 'none'; });
     await panel.getByRole('button', { name: 'Ratios', exact: true }).waitFor();
-    await presetsTab.waitFor();
+    await generalTab.waitFor();
     await rail.evaluate(element => element.style.removeProperty('display'));
     await executions.waitFor();
     await panel.getByRole('heading', { name: 'ChuchoTriz · Configuración', exact: true }).waitFor();
     await preference.uncheck();
-    await panel.getByRole('button', { name: 'Cantidades rápidas', pressed: true }).waitFor();
+    await panel.getByRole('button', { name: 'General', pressed: true }).waitFor();
     if (await shortcuts.count() !== 0) throw Error('Desactivar debe devolver las herramientas al menú');
-    cases.push({ id: 'TH-29', status: 'PASS', detail: 'Tres accesos, foco, persistencia, editor y regreso al menú agrupado' });
+    cases.push({ id: 'TH-29', status: 'PASS', detail: 'Cuatro accesos, foco, persistencia, pestaña General y regreso al menú agrupado' });
+
+    const quickQuantities = panel.getByRole('checkbox', { name: 'Habilitar cantidades rápidas' });
+    const quickPreference = panel.locator('.ct-general-preference').filter({
+      has: page.getByRole('checkbox', { name: 'Habilitar cantidades rápidas' }),
+    });
+    const preferenceLabel = quickPreference.locator('label');
+    const ticketPresets = page.locator('#MiniOrderForm #root-chuchotriz');
+    const quantity = page.locator('#cantidad');
+    const openQuickQuantities = async () => {
+      await menu.click();
+      await generalTab.click();
+      await quickQuantities.and(panel.locator('input:enabled')).waitFor();
+    };
+    await contrast('TH-34', 'Cantidades rápidas activadas', preferenceLabel);
+    await contrast('TH-34', 'Alcance del ajuste general', quickPreference.locator('p').first());
+    if (!await quickQuantities.isChecked()) throw Error('Las cantidades rápidas deben iniciar activadas');
+    const instrumentSettings = { InstrumentPresets: { AL30: [{ cantidad: 742, mostrar: 0 }] }, 'AutocompleteInstrument:AL30': true };
+    await page.evaluate(values => chrome.storage.local.set(values), instrumentSettings);
+    await page.getByRole('button', { name: '742', exact: true }).waitFor({ state: 'attached' });
+    await page.evaluate(() => {
+      const save = chrome.storage.local.set;
+      chrome.storage.local.set = async value => {
+        chrome.storage.local.set = save;
+        if (value.QuickQuantitiesEnabled === false) throw Error('Simulated storage failure');
+        return save(value);
+      };
+    });
+    await quickQuantities.press('Space');
+    await contrast('TH-34', 'Error al guardar el ajuste general', quickPreference.getByRole('alert'));
+    if (!await quickQuantities.isChecked() || await ticketPresets.count() !== 1) throw Error('Un error debe conservar el ticket activo');
+    await quantity.evaluate(input => { input.value = '25'; });
+    await quickQuantities.press('Space');
+    await ticketPresets.waitFor({ state: 'detached' });
+    await contrast('TH-34', 'Cantidades rápidas desactivadas', preferenceLabel);
+    if (await quickQuantities.isChecked() || await quantity.inputValue() !== '25' ||
+        !await quickQuantities.evaluate(input => document.activeElement === input && input.matches(':focus-visible'))) {
+      throw Error('Al apagar se deben mantener la cantidad y el foco del ajuste');
+    }
+
+    await page.reload();
+    await openQuickQuantities();
+    if (await quickQuantities.isChecked() || await ticketPresets.count()) throw Error('El ajuste apagado debe persistir al recargar');
+    await panel.getByRole('button', { name: 'Volver a Matriz' }).click();
+    await page.locator('#precio').focus();
+    if (await quantity.inputValue()) throw Error('Autocompletar debe quedar apagado para todos los instrumentos');
+    await quantity.fill('17');
+    await openQuickQuantities();
+    await quickQuantities.press('Space');
+    await ticketPresets.waitFor({ state: 'attached' });
+    const stored = await page.evaluate(() => chrome.storage.local.get(null));
+    for (const [key, value] of Object.entries(instrumentSettings)) {
+      if (JSON.stringify(stored[key]) !== JSON.stringify(value)) throw Error(`Se modificó la preferencia ${key}`);
+    }
+    if (await quantity.inputValue() !== '17') throw Error('Reactivar debe conservar la cantidad manual');
+    await panel.getByRole('button', { name: 'Volver a Matriz' }).click();
+    await quantity.fill('');
+    await page.locator('#precio').focus();
+    await page.waitForFunction(() => document.getElementById('cantidad').value === '742');
+    cases.push({ id: 'TH-34', status: 'PASS', detail: 'Apagado global, reintento, teclado, persistencia, cantidad manual y recuperación de Autocompletar' });
 
     await page.addInitScript(() => {
       window.chrome = { storage: {
@@ -220,8 +316,15 @@ async (page, group) => {
     const select = (term = 'CI') => page.evaluate(value => window.ctUseTicketPositionFixture(value), term);
     const expectRows = async (ci, next) => {
       await panel.locator('table').waitFor();
-      const result = await panel.locator('tbody').evaluate(element => [...element.rows].map(row => [...row.cells].map(cell => cell.textContent)));
-      if (JSON.stringify(result) !== JSON.stringify([ci, next])) throw Error(`Saldos incorrectos: ${JSON.stringify(result)}`);
+      const expected = JSON.stringify([ci, next]);
+      await page.waitForFunction(expected => {
+        const rows = Array.from(document.querySelectorAll('#ct-ticket-position tbody tr'), row =>
+          Array.from(row.cells, cell => cell.textContent));
+        return JSON.stringify(rows) === expected;
+      }, expected, { timeout: 6000 }).catch(async () => {
+        const result = await panel.locator('tbody').evaluate(element => [...element.rows].map(row => [...row.cells].map(cell => cell.textContent)));
+        throw Error(`Saldos incorrectos. Esperado ${expected}, observado ${JSON.stringify(result)}`);
+      });
     };
     await select();
     await qty.fill('2500');
@@ -295,6 +398,36 @@ async (page, group) => {
     await select();
     await panel.locator('table').waitFor();
     cases.push({ id: 'TP-06', status: 'PASS', detail: 'CI y 24 h, cruz y ojo con teclado, borrador conservado, preferencia oculta/visible tras recarga, pausa y recarga de posición' });
+
+    const settings = page.locator('#ct-free-settings-panel');
+    const projection = settings.getByRole('checkbox', { name: 'Mostrar proyección de tenencia' });
+    await qty.fill('2500');
+    await page.getByRole('link', { name: 'Configuración (ChuchoTriz)' }).click();
+    await settings.getByRole('button', { name: 'General', exact: true }).click();
+    const projectionPreference = settings.locator('.ct-general-preference').filter({
+      has: page.getByRole('checkbox', { name: 'Mostrar proyección de tenencia' }),
+    });
+    await contrast('TP-14', 'Preferencia de proyección de tenencia', projectionPreference.locator('label'));
+    if (!await projection.isChecked()) throw Error('La proyección debe iniciar habilitada');
+    await projection.uncheck();
+    await panel.getByRole('columnheader', { name: 'Si comprás' }).waitFor({ state: 'hidden' });
+    await panel.getByRole('columnheader', { name: 'Si vendés' }).waitFor({ state: 'hidden' });
+    await contrast('TP-14', 'Tenencia actual sin proyección', panel.locator('.ct-current').first());
+    await panel.getByRole('button', { name: /^Usar 10\.000/ }).waitFor();
+    if (await qty.inputValue() !== '2500') throw Error('Apagar la proyección debe conservar Cantidad');
+    await page.reload();
+    await projection.and(settings.locator('input:enabled')).waitFor();
+    if (await projection.isChecked()) throw Error('La proyección apagada debe persistir al recargar');
+    await select();
+    await panel.getByRole('columnheader', { name: 'Tenencia actual' }).waitFor();
+    await panel.getByRole('columnheader', { name: 'Si vendés' }).waitFor({ state: 'hidden' });
+    await projection.check();
+    await settings.getByRole('button', { name: 'Volver a Matriz' }).click();
+    await qty.fill('2500');
+    await panel.getByRole('columnheader', { name: 'Si comprás' }).waitFor();
+    await expectRows(['CI', '12.500', '15.000', '10.000'], ['24 h', '10.000', '12.500', '7.500']);
+    await qty.fill('');
+    cases.push({ id: 'TP-14', status: 'PASS', detail: 'General controla las columnas proyectadas sin ocultar la tenencia ni Usar; persiste y se reactiva' });
 
     await page.evaluate(() => {
       const portfolio = Object.getPrototypeOf(window.mainStore.portfolioStore);
