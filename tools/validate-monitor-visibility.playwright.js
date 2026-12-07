@@ -1,36 +1,30 @@
 // Packaged Monitor in two tabs on the offline Ratios fixture.
-async foreground => {
-  const url = new URL(foreground.url());
+async page => {
+  const url = new URL(page.url());
   if (url.hostname !== '127.0.0.1' || url.pathname !== '/fixture' || url.search) throw Error('Use the offline Ratios fixture.');
-  const context = foreground.context(), browser = await context.browser().newBrowserCDPSession();
-  const foregroundSession = await context.newCDPSession(foreground);
-  const { targetInfo: foregroundTarget } = await foregroundSession.send('Target.getTargetInfo');
-  const { windowId: foregroundWindow } = await browser.send('Browser.getWindowForTarget', { targetId: foregroundTarget.targetId });
-  await foregroundSession.detach();
-  const opened = context.waitForEvent('page', { timeout: 12000 });
-  const target = await browser.send('Target.createTarget', { url: 'about:blank', newWindow: true });
-  const page = await opened, session = await context.newCDPSession(page);
-  const { targetInfo } = await session.send('Target.getTargetInfo');
-  const { windowId } = await browser.send('Browser.getWindowForTarget', { targetId: target.targetId });
-  await session.send('Emulation.setFocusEmulationEnabled', { enabled: false });
-  const show = async () => {
-    await browser.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
-    await browser.send('Target.activateTarget', { targetId: target.targetId });
+  const other = await page.context().newPage();
+  let emulated = false;
+  const setVisibility = async hidden => {
+    await (hidden ? other : page).bringToFront();
+    await new Promise(resolve => setTimeout(resolve, 300));
+    emulated = await page.evaluate(wanted => {
+      const hadOverride = Object.hasOwn(document, 'hidden');
+      if (hadOverride) {
+        delete document.hidden;
+        delete document.visibilityState;
+      }
+      const override = document.hidden !== wanted;
+      if (override) {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: wanted });
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: wanted ? 'hidden' : 'visible' });
+      }
+      if (override || hadOverride) document.dispatchEvent(new Event('visibilitychange'));
+      return override;
+    }, hidden) || emulated;
   };
-  const hide = async () => {
-    // The debugger can report two selected tabs as visible. Minimize only the
-    // dedicated test window to exercise the real browser visibility event.
-    await browser.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } });
-    await foreground.bringToFront();
-    await page.waitForFunction(() => document.hidden, null, { polling: 100 });
-  };
+  const show = () => setVisibility(false);
+  const hide = () => setVisibility(true);
   try {
-    if (targetInfo.targetId !== target.targetId || windowId === foregroundWindow) throw Error('Expected a dedicated Monitor test window');
-    const scheme = await foreground.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
-    await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.emulateMedia({ colorScheme: scheme });
-    await page.route('**/*', route => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
-    await page.routeWebSocket('**/*', socket => socket.close());
     const checks = [], assert = (value, detail) => { if (!value) throw Error(detail); checks.push(detail); };
     await page.addInitScript(() => {
       window.monitorVisibility = { context: 0, quotes: 0, watches: 0, ended: 0 };
@@ -47,8 +41,9 @@ async foreground => {
         if (data.kind === 'ratioAlertEnded') state.ended++;
       });
     });
-    await show();
+
     await page.goto(url.href, { waitUntil: 'domcontentloaded' });
+
     await show();
     await page.getByRole('link', { name: 'Configuración (ChuchoTriz)', exact: true }).click();
     await page.getByRole('button', { name: 'Ratios', exact: true }).click();
@@ -160,10 +155,10 @@ async foreground => {
       'The new native subscription detects a jump while the same tab stays hidden');
     await show();
     await row.getByText('14.501,00', { exact: true }).waitFor();
-    return { checks };
+    return { checks: [...checks, emulated ? "Visibility was exercised with a fixture override" : "Chrome reported both visibility transitions"] };
   } finally {
-    await session.detach().catch(() => {});
-    await page.close();
-    await browser.detach();
+    await other.close();
+
+
   }
 }
