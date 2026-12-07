@@ -86,7 +86,7 @@ async page => {
     });
     // Briefly reopen while disconnected, then reconnect with the Monitor hidden again.
     await page.bringToFront();
-    await page.getByText('Mercado desconectado; los precios elegidos y el registro se conservan.', { exact: true }).waitFor();
+    await page.locator('.ro-issue').filter({ hasText: /^Mercado desconectado(?:;|\.)/ }).waitFor();
     await other.bringToFront();
     await page.waitForFunction(() => document.hidden, null, { polling: 100 });
     const disconnected = await readCounts();

@@ -398,11 +398,13 @@
   function subscribeQuotes(c, instruments) {
     check(typeof c.ms.dmaWebSocket?.addSubscription === "function", "Las suscripciones de mercado todavía no están disponibles.");
     const fresh = instruments.filter(instrument => instrument && !subscribed.has(instrument.id));
-    if (!fresh.length) return;
-    c.ms.dmaWebSocket.addSubscription("md", fresh.map(({ id }) => "md." + id));
-    const priced = fresh.filter(instrument => !instrument.monitorOnly);
-    if (priced.length) c.ms.dmaWebSocket.addSubscription("book", priced.map(({ id }) => "book." + id));
-    fresh.forEach(({ id }) => subscribed.add(id));
+    for (let start = 0; start < fresh.length; start += 100) {
+      const batch = fresh.slice(start, start + 100);
+      c.ms.dmaWebSocket.addSubscription("md", batch.map(({ id }) => "md." + id));
+      const priced = batch.filter(instrument => !instrument.monitorOnly);
+      if (priced.length) c.ms.dmaWebSocket.addSubscription("book", priced.map(({ id }) => "book." + id));
+      batch.forEach(({ id }) => subscribed.add(id));
+    }
   }
   function watchAlertQuotes(c, channel, ids, references = []) {
     const socket = c.ms.dmaWebSocket?.socket;

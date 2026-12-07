@@ -75,6 +75,15 @@ test('finds the dollar header spot by aliases with null settlement and subscribe
   f.securities.at(-2).md.lst = 1573;
   assert.equal((await f.quotes(['rx_DDF_DLR_SPOT'])).result.instruments.rx_DDF_DLR_SPOT.last, 1573);
 });
+test('uses batches of at most 100 native topics when restoring a large alert watch', async () => {
+  const f = fixture(), ids = Array.from({ length: 101 }, (_, i) => `SYN${i}`);
+  f.securities.push(...ids.map(id => ({ ...f.securities[0], id })));
+  f.ms.dmaWebSocket.socket = Object.assign(new EventTarget(), { readyState: 1 });
+  const { contextId } = await f.context();
+  assert.equal((await f.request('ratioWatchAlerts', { contextId, ids })).result, true);
+  assert.deepEqual(f.subscriptions.map(([topic, names]) => [topic, names.length]),
+    [['md', 100], ['book', 100], ['md', 1], ['book', 1]]);
+});
 test('projects A3 future contract units without scaling the native quote', async () => {
   const f = fixture(), c = await f.context();
   const future = { id: 'rx_DDF_DLR_NOV26', symbolStr: 'DLR/NOV26', marketId: 'rx', currency: 'ARS', cfiCode: 'FXXXSX', settlementType: null,
