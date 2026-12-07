@@ -33,7 +33,7 @@ test('allows only reviewed tool chunks on the Matriz hosts in production', () =>
   const built = manifest();
   const [script] = built.content_scripts;
   script.js = ['assets/main.tsx-loader-example.js'];
-  const resources = ['assets/OptionsSimulator-example.js', 'assets/OptionsOperations-example.js', 'assets/RatioOperations-example.js', 'assets/ChuchoTrizTools-example.css'];
+  const resources = ['assets/OptionsSimulator-example.js', 'assets/OptionsOperations-example.js', 'assets/RatioOperations-example.js', 'assets/calendar-example.js', 'assets/ChuchoTrizTools-example.css'];
   built.web_accessible_resources = [{ resources, matches: script.matches }];
   assert.doesNotThrow(() => assertManifest(built, true));
   for (const path of ['assets/unknown-example.js', 'assets/OptionsSimulator-example.css']) {
