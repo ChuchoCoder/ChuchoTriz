@@ -80,8 +80,10 @@ dos curvas y el Δ lleva un asterisco cuando compara fuentes distintas.
 El gráfico muestra debajo del ticker la TNA del punto etiquetado.
 Si ninguna fecha tiene una referencia, se muestran los últimos cierres
 sin calcular tasas. El grupo
-`capitalizables` valida apertura, comparación, falta de datos, y ancho de 390 px
-en ambos temas.
+`capitalizables` valida apertura, comparación, falta de datos y ancho de 390 px
+en ambos temas. También comprueba que una respuesta inválida conserve el último
+cierre válido, que **Actualizar cierres** recupere el histórico y que salir de
+Futuros retire una lectura en curso.
 
 ### Curva y detalle de bonos USD
 
