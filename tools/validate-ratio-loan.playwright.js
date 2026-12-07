@@ -1,0 +1,104 @@
+// Run on the Ratios loopback fixture with the shared Playwright MCP.
+async page => {
+  if (!/^http:\/\/127\.0\.0\.1:\d+\/fixture$/.test(page.url())) throw Error('Select the local Ratios fixture.');
+  const button = name => page.getByRole('button', { name, exact: true });
+  const field = name => page.getByLabel(name, { exact: true });
+  const assert = (ok, detail) => { if (!ok) throw Error(detail); };
+  const checks = [];
+  const detail = page.locator('.ro-detail');
+  const entryDate = field('Fecha/hora de apertura · Argentina');
+  const loanButton = button('Préstamo de valores · GGAL');
+  const start = field('Inicio del préstamo · Argentina');
+  const rate = field('TNA promedio (%)');
+  const base = field('Precio base · ARS');
+  const interest = detail.locator('.ro-pnl-lines > div').filter({ hasText: 'Interés estimado del préstamo' });
+  const data = () => page.evaluate(async () => Object.values(await chrome.storage.local.get(null)).find(value => value?.operations?.length).operations[0]);
+  const showInterest = async value => {
+    await interest.getByText(`ARS ${value}`, { exact: true }).waitFor();
+  };
+
+  await page.clock.setFixedTime(new Date('2026-01-08T13:00:00.000Z'));
+  await page.addInitScript(() => {
+    let store;
+    Object.defineProperty(window, 'mainStore', { configurable: true, get: () => store, set: next => {
+      store = next;
+      for (const instrument of next.securityStore.securities.filter(i => ['BMA-2', 'GGAL-2'].includes(i.id))) {
+        instrument.cfiCode = 'ESXXXX';
+        Object.assign(instrument.refData, { totalAmountFactor: 1, contractMultiplier: 1, roundLot: 1 });
+      }
+    } });
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('link', { name: 'Configuración' }).click();
+  await button('Ratios').click();
+  const row = page.locator('.ro-monitor-table tr').filter({ has: button('Invertir BMA/GGAL') });
+  await row.getByRole('button', { name: 'Abrir operación', exact: true }).click();
+  await entryDate.fill('2026-01-02T11:00');
+  await field('Cantidad A').fill('100');
+  await field('Precio de entrada A').fill('100');
+  await field('Precio de entrada B').fill('50');
+  await button('Abrir operación').click();
+  await loanButton.waitFor();
+  assert(await detail.getByRole('button', { name: /Préstamo de valores/ }).count() === 1, 'Only the short leg offers a loan');
+  await loanButton.press('Enter');
+  assert(await loanButton.getAttribute('aria-expanded') === 'true' && await rate.inputValue() === '2', 'Keyboard opens the settings with 2% TNA');
+  assert(await start.inputValue() === '' && await start.getAttribute('min') === '2026-01-05', '24 h requires a manual date from the first settlement day');
+  await start.fill('2026-01-03');
+  await button('Guardar estimación').click();
+  assert(!await start.evaluate(input => input.validity.valid) && !(await data()).legs[1].securitiesLoan, 'An invalid start does not enable the loan');
+  await start.fill('2026-01-10');
+  await button('Guardar estimación').click();
+  await page.getByRole('alert').filter({ hasText: 'Ingresá una fecha efectiva de liquidación para el préstamo de 24 h.' }).waitFor();
+  assert(!(await data()).legs[1].securitiesLoan, 'A weekend after the minimum still cannot be saved');
+  await start.fill('2026-01-05');
+  await rate.press('Tab');
+  const layout = await page.locator('.ro-loan-fields').evaluate(grid => {
+    const { left, right } = grid.getBoundingClientRect();
+    const inputs = [...grid.querySelectorAll('input')];
+    const fits = inputs.every(input => input.getBoundingClientRect().left >= left && input.getBoundingClientRect().right <= right + 1);
+    const luminance = color => color.match(/[0-9]+/g).slice(0, 3).map(Number).map(value => value / 255)
+      .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+      .reduce((sum, value, index) => sum + [.2126, .7152, .0722][index] * value, 0);
+    const contrast = (a, b) => (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+    const surface = luminance(getComputedStyle(grid.closest('.ct-ratio-ops')).backgroundColor);
+    const style = getComputedStyle(inputs[2]);
+    return { fits, focus: inputs[2] === document.activeElement && inputs[2].matches(':focus-visible'),
+      focusContrast: contrast(luminance(style.outlineColor), surface),
+      textContrast: contrast(luminance(style.color), luminance(style.backgroundColor)) };
+  });
+  assert(layout.fits && layout.focus && layout.focusContrast >= 3 && layout.textContrast >= 4.5,
+    'Loan inputs fit and show legible text and keyboard focus: ' + JSON.stringify(layout));
+  await button('Guardar estimación').click();
+  await showInterest('1,64');
+  await loanButton.and(page.locator(':focus')).waitFor();
+  assert((await data()).legs[1].securitiesLoan.basePrice === undefined, 'An empty base uses the entry price');
+  await loanButton.press('Enter');
+  await button('Cancelar').press('Enter');
+  await loanButton.and(page.locator(':focus')).waitFor();
+  checks.push('Loan appears only on the short leg, accepts keyboard input, validates a 24 h start and uses the entry price by default');
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('link', { name: 'Configuración' }).click();
+  await button('Ratios').click();
+  await button('3 · Operaciones abiertas (1)').click();
+  await showInterest('1,64');
+  await loanButton.click();
+  await rate.fill('4');
+  await base.fill('100');
+  await button('Guardar estimación').click();
+  await showInterest('6,58');
+  assert((await data()).legs[1].securitiesLoan.annualRate === 4, 'A revised average is persisted');
+  checks.push('Persisted settings reload and the new TNA and base price recalculate earlier days');
+
+  for (const [date, action, cost] of [['2026-01-06', 'Cerrar 25%', '5,48'], ['2026-01-07', 'Cerrar todo', '3,84']]) {
+    await field('Fecha/hora del cierre · Argentina').fill(date + 'T11:00');
+    await field('Precio cierre A').fill('100');
+    await field('Precio cierre B').fill('50');
+    await button(action).click();
+    await showInterest(cost);
+  }
+  assert((await data()).legs[1].exits.map(exit => exit.quantity).join(',') === '50,150', 'Only the recorded remaining quantity accrues after a partial close');
+  assert(await loanButton.count() === 0, 'A fully closed operation keeps its cost and leaves the settings read-only');
+  checks.push('Backdated partial and total closures freeze the respective short quantities');
+  return { checks, count: checks.length, productionBundle: true, syntheticOnly: true };
+}

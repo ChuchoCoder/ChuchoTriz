@@ -230,9 +230,9 @@ elegir otra comparación, editá el widget o quitá y agregá la fila del Monito
 Cada operación guarda su referencia aunque después quites la fila.
 
 Los guardados con una operación que incluye C usan el esquema 4. Si incluyen
-una operación cuya brecha usa B/A, usan el esquema 5. La extensión lee los
-esquemas anteriores. Para abrir un registro que usa el esquema 5 hace falta
-una versión de la extensión compatible con ese esquema.
+una operación cuya brecha usa B/A, usan el esquema 5. Al guardar un préstamo
+de valores, el registro pasa al esquema 6 para que las versiones que lo abran
+puedan descontar ese interés del neto. La extensión lee los esquemas anteriores.
 Después de actualizar la extensión, recargá las pestañas de Matriz.
 
 ## Pares del monitor
@@ -314,7 +314,19 @@ movimiento reducido se usa una marca estática breve.
   con distinta cantidad B se conserva esa cantidad hasta cambiar A o los
   instrumentos, sin modificar cantidades históricas al corregir otro campo.
 - Cada operación conserva entradas, cantidades, factores y tasas. Su neto incluye
-  los gastos de apertura y el cierre estimado al último precio. En **Registrar
+  los gastos de apertura y el cierre estimado al último precio. Para una pata
+  short de contado, **Estimar préstamo** permite guardar la fecha efectiva de
+  inicio en Argentina, una TNA promedio y un precio base opcional en la moneda
+  y unidad de cotización de la pata. Si el precio queda vacío se usa la entrada.
+  Para una pata 24 h, indicá el día en que liquidó. El formulario usa el
+  calendario de BYMA incluido para excluir fines de semana y jornadas sin
+  liquidación. Fuera de su cobertura, comprobá los feriados al elegir la fecha.
+  El interés simple se
+  calcula sobre días corridos con divisor 365 y se muestra por separado. El
+  realizado descuenta el interés hasta la fecha de cada cierre, y el pendiente
+  descuenta el interés del saldo hasta la fecha actual. Cambiar la TNA o el
+  precio recalcula el período completo. Los cargos del boleto quedan fuera de
+  la estimación. En **Registrar
   cierre**, ingresá la cantidad de cualquiera de las patas. Las demás se calculan
   con la proporción que queda abierta, al lote más cercano. Debajo de cada campo
   se ve la cantidad abierta y la que quedaría después. Los precios de cierre no

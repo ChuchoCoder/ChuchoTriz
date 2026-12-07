@@ -18,10 +18,10 @@ import { datedSpotReference, formatRatioDeviation, marketDay, movingCloseCount, 
 import { useMonitorCloseBands } from "./useMonitorCloseBands";
 import { spotId, useOfficialDollar } from "./officialDollar";
 import { readTradingBook, tradingStorageKey } from "./tradingStorage";
-import { registerQuantityClose, updateReviewedClose, updateTradingRegister, type TradingRegisterSession } from "./tradingRegister";
+import { registerQuantityClose, updateReviewedClose, updateReviewedSecuritiesLoan, updateTradingRegister, type TradingRegisterSession } from "./tradingRegister";
 import { applyDefaultWatch, bestBookPrice, closeOperation, needsCloseReference, partialCloseQuantities, validateIndependentClose, closedQuantity, correctOperation, counterpart, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, invertWatchPair, isMonitorOnly, isRateInstrument, resolveDefaultWatch, resolveOperationFactor, resolveReferenceFactor,
-  canTradeReference, closeMetrics, currentSpread, dollarFuturePesoLeg, goalComparison, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, sameCurrency,
-  parseSpreadGoal, recordedCloses, reviseRecordedClose, spreadAt, spreadGoalInput, spreadGoalReached, suggestedReferenceQuantity, tradingLegNames, validateBook, validateOperation, type CloseCorrection, type OperationReference, type TradingLegIndex, type RatioOperation, type TradingBook, type TradingInstrument, type TradingLeg, type TradingPair, type TradingQuote } from "./trading";
+  canEstimateSecuritiesLoan, canTradeReference, closeMetrics, currentSpread, dollarFuturePesoLeg, earliestSecuritiesLoanDate, goalComparison, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, sameCurrency,
+  parseSpreadGoal, recordedCloses, reviseRecordedClose, spreadAt, spreadGoalInput, spreadGoalReached, suggestedReferenceQuantity, tradingLegNames, validateBook, validateOperation, type CloseCorrection, type OperationReference, type SecuritiesLoan, type TradingLegIndex, type RatioOperation, type TradingBook, type TradingInstrument, type TradingLeg, type TradingPair, type TradingQuote } from "./trading";
 import styles from "./RatioOperations.css?inline";
 import { installToolStyles } from "../toolStyles";
 
@@ -49,6 +49,14 @@ function focusHistoryWhenChipIsRemoved(chip: HTMLButtonElement | null) {
 }
 interface GridDrag { kind: GridKind; scope: string; revision: string; ids: string[]; from: string }
 interface CloseDraft { id: string; snapshot: string; leg: TradingLegIndex; value: string }
+interface LoanDraft {
+  operation: RatioOperation;
+  leg: TradingLegIndex;
+  trigger: HTMLButtonElement;
+  startDate: string;
+  annualRate: string;
+  basePrice: string;
+}
 interface ClosePrice { value: string; fromMarket?: boolean }
 interface ClosePriceDraft { key: string; prices: (ClosePrice | undefined)[]; reference?: ClosePrice; at?: string; independentQuantities?: string[] }
 type BookSide = "bid" | "ask";
@@ -185,6 +193,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const removeDialogTitle = useId();
   const [closePriceDraft, setClosePriceDraft] = useState<ClosePriceDraft>();
   const [closeDraft, setCloseDraft] = useState<CloseDraft>();
+  const [loanDraft, setLoanDraft] = useState<LoanDraft>();
+  const loanFocus = useRef<HTMLButtonElement>(null);
   const [pickerSession, setPickerSession] = useState(0);
   const [loadingDefaults, setLoadingDefaults] = useState(false), defaultsAttempt = useRef<string | undefined>(undefined), defaultsGeneration = useRef(0);
   const [monitorSort, setMonitorSort] = useState<GridSort>(), [operationsSort, setOperationsSort] = useState<GridSort>();
@@ -240,6 +250,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   }
   const priceSearch = useCallback(async (query: string) => (await market.search(query)).filter(i => !isMonitorOnly(i)), [market.search]);
   const op = ready ? book.operations.find(o => o.id === selected) : undefined;
+  const loanInput = op?.id === loanDraft?.operation.id ? loanDraft : undefined;
   const edited = ready && edit ? book.operations.find(o => o.id === edit.id) : undefined;
   const partiallyClosed = !!edited?.legs.some(l => l.exits.length);
   const closePriceKey = useMemo(() => {
@@ -320,6 +331,12 @@ export default function RatioOperations({ active }: { active: boolean }) {
   }, [ready, scope, book.watchDefaults]);
 
   useEffect(() => { setClosePriceDraft(undefined); setCloseDraft(undefined); }, [closePriceKey]);
+  useEffect(() => { setLoanDraft(undefined); }, [scope, selected, view]);
+  useEffect(() => {
+    if (loanDraft || busy || !loanFocus.current) return;
+    loanFocus.current.focus();
+    loanFocus.current = null;
+  }, [loanDraft, busy]);
   useEffect(() => {
     setDraft(previous => {
       const a = resolveEntryPrice(previous.pa, previous.sourceA, quotes[previous.a?.id || ""]);
@@ -689,8 +706,48 @@ export default function RatioOperations({ active }: { active: boolean }) {
     }
     return ok;
   }
-  const pnlLines = (o: RatioOperation, field: "realized" | "pending" | "net" | "gross" | "commission" | "ddmm") => operationPnl(o, quotes).map(p =>
-    <span key={p.currency} className={field === "commission" || field === "ddmm" ? "" : signed(p[field])} title={p.issue}>{money(p[field], p.currency)}</span>);
+  function editSecuritiesLoan(operation: RatioOperation, leg: TradingLeg, index: TradingLegIndex, trigger: HTMLButtonElement) {
+    const loan = leg.securitiesLoan;
+    setLoanDraft({
+      operation, leg: index, trigger, annualRate: loan ? String(loan.annualRate) : "2", basePrice: loan?.basePrice === undefined ? "" : String(loan.basePrice),
+      startDate: loan?.startDate ?? (leg.instrument.settlement === "1" ? earliestSecuritiesLoanDate(operation.openedAt, "1") : ""),
+    });
+    setIssue(""); setNotice("");
+  }
+
+  function dismissLoanEdit(draft: LoanDraft) {
+    loanFocus.current = draft.trigger;
+    setLoanDraft(undefined);
+  }
+
+  async function saveSecuritiesLoan(draft: LoanDraft, remove = false) {
+    const { operation, leg: index } = draft;
+    const loan: SecuritiesLoan = { startDate: draft.startDate, annualRate: draft.annualRate === "" ? NaN : Number(draft.annualRate) };
+    if (draft.basePrice !== "") loan.basePrice = Number(draft.basePrice);
+    const reviewed = { id: operation.id, snapshot: JSON.stringify(operation) };
+    const saved = await runBookWrite(register => updateReviewedSecuritiesLoan(register, reviewed, index, remove ? undefined : loan));
+    if (saved) {
+      dismissLoanEdit(draft);
+      setNotice(remove ? "Estimación del préstamo eliminada." : "Estimación del préstamo guardada.");
+    }
+  }
+
+  const pnlCache = new Map<RatioOperation, ReturnType<typeof operationPnl>>();
+  const pnlNow = Date.now();
+  function pnlFor(o: RatioOperation) {
+    const cached = pnlCache.get(o);
+    if (cached) return cached;
+    const result = operationPnl(o, quotes, pnlNow);
+    pnlCache.set(o, result);
+    return result;
+  }
+  const pnlLines = (o: RatioOperation, field: "realized" | "pending" | "net" | "gross" | "commission" | "ddmm" | "loanInterest") => pnlFor(o)
+    .filter(p => field !== "loanInterest" || p.loanInterest !== undefined)
+    .map(p => {
+      const cost = field === "commission" || field === "ddmm" || field === "loanInterest";
+      const estimated = p.loanInterest !== undefined && (field === "realized" || field === "pending" || field === "net");
+      return <span key={p.currency} className={cost ? "" : signed(p[field])} title={(field === "loanInterest" ? undefined : p.issue) ?? (estimated ? "Incluye interés estimado del préstamo de valores" : undefined)}>{money(p[field], p.currency)}</span>;
+    });
   function operationValue(o: RatioOperation, closed = isClosed(o)) {
     if (closed) {
       const closing = closedMetrics.get(o.id);
@@ -721,7 +778,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
       <Tag className={reached ? "ro-up" : ""} title={compact && o.targetRatio !== null ? "Objetivo de ratio" : undefined}>{o.targetRatio === null ? "Sin objetivo de ratio" : `${compact ? "" : "Objetivo "}${comparisonSymbol(goalComparison(o.direction))} ${pairRatioLabel(o.targetRatio, a.instrument, b.instrument)}${status}`}</Tag>
     </>;
   }
-  const selectedPnl = op ? operationPnl(op, quotes) : [];
+  const selectedPnl = op ? pnlFor(op) : [];
+  const loanLeg = op && loanInput && !isClosed(op) ? op.legs[loanInput.leg] : undefined;
   const bothPairedLegsOpen = op && remaining(op.legs[0]) > 0 && remaining(op.legs[1]) > 0;
   const shownRatio = (raw: number | undefined, percent: boolean) => raw === undefined ? undefined : percent ? (raw - 1) * 100 : raw;
   const monitorRows = projectGrid(watch, "watch", monitorSort, (pair, column) => {
@@ -746,7 +804,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
     if (column === "ratio") {
       return shownRatio(operationValue(operation), !!operation.reference || sameCurrency(a.instrument, b.instrument));
     }
-    if (column === "realized" || column === "pending" || column === "net") return operationPnl(operation, quotes).find(p => p.currency === sortCurrency)?.[column];
+    if (column === "realized" || column === "pending" || column === "net") return pnlFor(operation).find(p => p.currency === sortCurrency)?.[column];
     return undefined;
   });
   const monitorRowIds = monitorRows.map(row => row.id), operationsRowIds = operationsRows.map(row => row.id);
@@ -1005,10 +1063,41 @@ export default function RatioOperations({ active }: { active: boolean }) {
           {op.reference && <small>C de entrada · {numberLabel(op.reference.entry)}</small>}
         </header>
         <div className="ro-detail-summary">
-          <div className="ro-pnl-lines">{([ ["gross", "Resultado bruto"], ["commission", "Comisión · apertura + cierre"], ["ddmm", "DDMM · apertura + cierre"], ["net", "Neto al desarme"], ["realized", "Realizado neto"], ["pending", "Remanente neto"] ] as const).map(([field, label]) => <div key={field}><span>{label}</span><strong>{pnlLines(op, field)}</strong></div>)}</div>
-          <table><thead><tr><th>Pata</th><th>Entrada</th><th>Abierta / total</th></tr></thead><tbody>{op.legs.map((l, i) => <tr key={i}><td>{l.side === 1 ? "Long" : "Short"} {l.instrument.symbol}<small>DDMM {input(l.ddmm)}%</small></td><td>{numberLabel(l.entry)}</td><td>{numberLabel(remaining(l))} / {numberLabel(l.quantity)}</td></tr>)}</tbody></table>
+          <div className="ro-pnl-lines">
+            {([ ["gross", "Resultado bruto"], ["commission", "Comisión · apertura + cierre"], ["ddmm", "DDMM · apertura + cierre"], ["net", "Neto al desarme"], ["realized", "Realizado neto"], ["pending", "Remanente neto"] ] as const).map(([field, label]) => <div key={field}><span>{label}</span><strong>{pnlLines(op, field)}</strong></div>)}
+            {selectedPnl.some(p => p.loanInterest !== undefined) && <div><span>Interés estimado del préstamo</span><strong>{pnlLines(op, "loanInterest")}</strong></div>}
+          </div>
+          <table><thead><tr><th>Pata</th><th>Entrada</th><th>Abierta / total</th></tr></thead><tbody>{op.legs.map((leg, index) => <tr key={leg.instrument.id}>
+            <td>{sideLabel(leg.side)} {leg.instrument.symbol}<small>DDMM {input(leg.ddmm)}%</small>
+              {leg.securitiesLoan && <small>Préstamo · {numberLabel(leg.securitiesLoan.annualRate)}% TNA</small>}
+              {!isClosed(op) && canEstimateSecuritiesLoan(leg) && <button type="button" className="ro-loan-edit"
+                aria-label={`Préstamo de valores · ${leg.instrument.symbol}`} aria-expanded={!!loanLeg && loanInput?.leg === index}
+                disabled={!available} onClick={event => editSecuritiesLoan(op, leg, index as TradingLegIndex, event.currentTarget)}>{leg.securitiesLoan ? "Editar préstamo" : "Estimar préstamo"}</button>}
+            </td><td>{numberLabel(leg.entry)}</td><td>{numberLabel(remaining(leg))} / {numberLabel(leg.quantity)}</td>
+          </tr>)}</tbody></table>
         </div>
         {selectedPnl.some(p => p.issue) && <p className="ro-issue">{selectedPnl.find(p => p.issue)?.issue}</p>}
+        {loanInput && loanLeg && <form className="ro-close-form ro-loan-form" aria-label={`Estimar préstamo de ${loanLeg.instrument.symbol}`}
+          onSubmit={event => { event.preventDefault(); void saveSecuritiesLoan(loanInput); }}>
+          <h4>Préstamo de valores · {loanLeg.instrument.symbol}</h4>
+          <div className="ro-loan-fields">
+            <label>Inicio del préstamo · Argentina<input type="date" required disabled={!available} value={loanInput.startDate}
+              min={earliestSecuritiesLoanDate(loanInput.operation.openedAt, loanLeg.instrument.settlement)}
+              onChange={e => setLoanDraft({ ...loanInput, startDate: e.target.value })} /></label>
+            <label>TNA promedio (%)<input type="number" min="0" max={Number.MAX_SAFE_INTEGER} step="any" required disabled={!available} value={loanInput.annualRate}
+              onChange={e => setLoanDraft({ ...loanInput, annualRate: e.target.value })} /></label>
+            <label>Precio base · {currencyLabel(loanLeg.instrument.currency)}<input type="number" min={Number.MIN_VALUE} step="any" disabled={!available}
+              placeholder={String(loanLeg.entry)} value={loanInput.basePrice}
+              onChange={e => setLoanDraft({ ...loanInput, basePrice: e.target.value })} /></label>
+          </div>
+          <small>{loanLeg.instrument.settlement === "2" && "Para 24 h, ingresá la fecha efectiva de liquidación. "}
+            Precio base vacío usa el precio de entrada. Interés por días corridos sobre 365, sin gastos del boleto.</small>
+          <div className="ro-close-actions">
+            <button type="submit" className="ro-primary" disabled={!available}>Guardar estimación</button>
+            <button type="button" disabled={!available} onClick={() => { dismissLoanEdit(loanInput); setIssue(""); }}>Cancelar</button>
+            {loanLeg.securitiesLoan && <button type="button" disabled={!available} onClick={() => void saveSecuritiesLoan(loanInput, true)}>Quitar estimación</button>}
+          </div>
+        </form>}
         {closeQuotes && !isClosed(op) && <section className="ro-close-form" aria-labelledby="ro-close-title"><h4 id="ro-close-title">Registrar cierre</h4>
           {op.legs[2] && <label className="ro-compare"><input type="checkbox" checked={!!independentQuantities} disabled={!available} onChange={e => {
             changeCloseInput({ independentQuantities: e.target.checked ? [] : undefined });

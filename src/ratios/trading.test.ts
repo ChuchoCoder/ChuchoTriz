@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { applyDefaultWatch, bestBookPrice, DEFAULT_WATCH_PAIRS, resolveDefaultWatch, closeOperation, closeOperationByQuantity, partialCloseQuantities, correctOperation, counterpart, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, goalReached, invertWatchPair, isClosed, operationPnl, pairRatioLabel, parseGoal, validateBook, validateOperation, type RatioOperation, type TradingInstrument } from "./trading";
 import { calculateRatio, instrumentDetail, pairLabel } from "./model";
-import { canTradeReference, closeMetrics, closeOperationIndependently, currentSpread, dollarFuturePesoLeg, isMonitorOnly, parseSpreadGoal, recordedCloses, remaining, reviseRecordedClose, spreadAt, spreadGoalReached, suggestedReferenceQuantity, tradingBookSchema } from "./trading";
+import { canTradeReference, closeMetrics, closeOperationIndependently, currentSpread, dollarFuturePesoLeg, earliestSecuritiesLoanDate, isMonitorOnly, parseSpreadGoal, recordedCloses, remaining, reviseRecordedClose, spreadAt, spreadGoalReached, suggestedReferenceQuantity, tradingBookSchema } from "./trading";
 
 const instrument = (id: string, currency = "ARS"): TradingInstrument => ({ id, symbol: id, market: "bm", currency, settlement: "2", cfi: "ESXXXX", amountFactor: 1, quantityStep: 1, quantityUnit: "nominales" });
 const defaultInstrument = (symbol: string): TradingInstrument => symbol === "DLR/SPOT" ? { ...instrument("rx_DDF_DLR_SPOT"), symbol, market: "rx", settlement: "Referencia", cfi: "MRIXXX", monitorOnly: true } : instrument(symbol, symbol === "AL30D" ? "USD" : symbol === "AL30C" ? "EXT" : "ARS");
@@ -139,6 +139,65 @@ it("charges entry and estimated exit fees on both long and short", () => {
   expect(p.gross).toBe(2000); expect(p.commission).toBe(400); expect(p.ddmm).toBe(59);
   expect(p.net).toBe(1541); expect(p.realized).toBe(0); expect(p.pending).toBe(1541);
   o.legs.forEach(l => { l.factor = .01; }); expect(operationPnl(o, quotes)[0].net).toBeCloseTo(15.41);
+});
+it("accrues simple loan interest in the short leg currency and freezes each repurchased quantity", () => {
+  const o = operation();
+  const short = o.legs[1];
+  short.instrument = instrument("B", "USD");
+  short.entry = 5000;
+  short.factor = .01;
+  short.securitiesLoan = { startDate: "2026-01-02", annualRate: 2 };
+  const quotes = { A: { last: 110 }, B: { last: 4500 } };
+  const now = Date.parse("2026-01-06T02:59:59.000Z"); // Still January 5 in Argentina.
+  const closedAt = "2026-01-04T02:59:59.000Z"; // January 3 in Argentina.
+  const partial = closeOperation(o, .25, [110, 4500], closedAt);
+  const [long, shortPnl] = operationPnl(partial, quotes, now);
+  const noLoan: RatioOperation = { ...partial, legs: [partial.legs[0], { ...partial.legs[1], securitiesLoan: undefined }] };
+  const baseline = operationPnl(noLoan, quotes, now)[1];
+  const daily = 50 * .02 / 365;
+  expect(long.loanInterest).toBeUndefined();
+  expect(shortPnl.loanInterest).toBeCloseTo((50 * 1 + 150 * 3) * daily);
+  expect(shortPnl.realized).toBeCloseTo(baseline.realized - 50 * daily);
+  expect(shortPnl.pending).toBeCloseTo(baseline.pending! - 150 * 3 * daily);
+  expect(shortPnl.net).toBeCloseTo(baseline.net! - shortPnl.loanInterest!);
+  expect(operationPnl(partial, {}, now)[1]).toMatchObject({ realized: shortPnl.realized, loanInterest: shortPnl.loanInterest, pending: undefined });
+  expect(operationPnl(partial, quotes, now + 1000)[1].loanInterest).toBeCloseTo(shortPnl.loanInterest! + 150 * daily);
+
+  const adjusted = partial.legs[1];
+  adjusted.securitiesLoan = { startDate: "2026-01-02", annualRate: 4 };
+  expect(operationPnl(partial, quotes, now)[1].realized).toBeCloseTo(baseline.realized - 50 * 2 * daily);
+  adjusted.securitiesLoan = { startDate: "2026-01-02", annualRate: 4, basePrice: 2500 };
+  expect(operationPnl(partial, quotes, now)[1].loanInterest).toBeCloseTo(shortPnl.loanInterest!);
+  const closed = closeOperation(partial, 1, [110, 4500], new Date(now).toISOString());
+  expect(operationPnl(closed, {}, now + 10 * 86400000)[1].loanInterest).toBeCloseTo(shortPnl.loanInterest!);
+  const book = { ...emptyBook(), operations: [closed] };
+  expect(tradingBookSchema(book.watch, book.operations)).toBe(6);
+  expect(() => validateBook(book)).toThrow(/esquema 6/);
+  expect(validateBook(JSON.parse(JSON.stringify({ ...book, schema: 6 }))).operations).toEqual([closed]);
+});
+it("uses the local opening date and skips days without settlement for 24 h", () => {
+  expect(earliestSecuritiesLoanDate("2026-01-03T02:00:00.000Z", "1")).toBe("2026-01-02");
+  expect(earliestSecuritiesLoanDate("2026-01-03T02:00:00.000Z", "2")).toBe("2026-01-05");
+  expect(earliestSecuritiesLoanDate("2026-12-04T13:00:00.000Z", "2")).toBe("2026-12-09");
+  expect(earliestSecuritiesLoanDate("2027-01-08T13:00:00.000Z", "2")).toBe("2027-01-11");
+});
+it("validates the loan start and retains its settings across ordinary position corrections", () => {
+  const o = operation();
+  const loan = { startDate: "2026-01-02", annualRate: 2 };
+  o.legs[1].securitiesLoan = loan;
+  const corrected = correctOperation(o, operation());
+  expect(corrected.legs[1].securitiesLoan).toEqual(loan);
+  expect(operationPnl(o, { A: { last: 100 }, B: { last: 50 } }, Date.parse(o.openedAt))[0].loanInterest).toBe(0);
+  // Saturday and Sunday accrue when the Friday loan stays open through Monday.
+  expect(operationPnl(o, {}, Date.parse("2026-01-05T13:00:00.000Z"))[0].loanInterest).toBeCloseTo(200 * 50 * .02 * 3 / 365);
+  for (const invalid of [{ ...loan, startDate: "2026-01-01" }, { ...loan, startDate: "2026-02-30" },
+    { ...loan, annualRate: -1 }, { ...loan, annualRate: 1e300 }, { ...loan, basePrice: 0 }]) {
+    o.legs[1].securitiesLoan = invalid;
+    expect(() => validateOperation(o)).toThrow(/préstamo/);
+  }
+  o.legs[1].securitiesLoan = undefined;
+  o.legs[0].securitiesLoan = loan;
+  expect(() => validateOperation(o)).toThrow(/préstamo/);
 });
 it("freezes partial close history and realized P&L across market updates and reloads", () => {
   const o = closeOperation(operation(), .25, [110, 45], exitAt);

@@ -1,5 +1,7 @@
-import { closeOperationByQuantity, closeOperationIndependently, resolveOperationFactor, resolveReferenceFactor,
-  type RatioOperation, type TradingBook, type TradingLegIndex } from "./trading";
+import { possibleSettlementDay } from "../capitalizables/calendar";
+import { canEstimateSecuritiesLoan, closeOperationByQuantity, closeOperationIndependently, earliestSecuritiesLoanDate,
+  isClosed, resolveOperationFactor, resolveReferenceFactor,
+  type RatioOperation, type SecuritiesLoan, type TradingBook, type TradingLegIndex } from "./trading";
 import { saveTradingBook, tradingStorageKey } from "./tradingStorage";
 
 export interface TradingRegisterSession {
@@ -30,16 +32,41 @@ export async function updateTradingRegister(session: TradingRegisterSession, cha
   }, session.verifyAccount);
 }
 
-export function updateReviewedClose(session: TradingRegisterSession, reviewed: ReviewedOperation,
-  close: (operation: RatioOperation) => RatioOperation): Promise<TradingBook> {
+function updateReviewedOperation(session: TradingRegisterSession, reviewed: ReviewedOperation,
+  update: (operation: RatioOperation) => RatioOperation, staleMessage: string): Promise<TradingBook> {
   return updateTradingRegister(session, book => {
     const operation = book.operations.find(candidate => candidate.id === reviewed.id);
     if (!operation || JSON.stringify(operation) !== reviewed.snapshot) {
-      throw Error("La operación cambió; revisá sus cantidades antes de registrar el cierre.");
+      throw Error(staleMessage);
     }
-    const updated = close(operation);
+    const updated = update(operation);
     return { ...book, operations: book.operations.map(candidate => candidate.id === operation.id ? updated : candidate) };
   });
+}
+
+export function updateReviewedClose(session: TradingRegisterSession, reviewed: ReviewedOperation,
+  close: (operation: RatioOperation) => RatioOperation): Promise<TradingBook> {
+  return updateReviewedOperation(session, reviewed, close, "La operación cambió; revisá sus cantidades antes de registrar el cierre.");
+}
+
+export function updateReviewedSecuritiesLoan(session: TradingRegisterSession, reviewed: ReviewedOperation,
+  index: TradingLegIndex, loan?: SecuritiesLoan): Promise<TradingBook> {
+  return updateReviewedOperation(session, reviewed, operation => {
+    const source = operation.legs[index];
+    if (isClosed(operation) || !source || !canEstimateSecuritiesLoan(source)) {
+      throw Error("Sólo podés editar el préstamo de una pata short en una operación abierta.");
+    }
+    if (loan && source.instrument.settlement === "2" &&
+      (!possibleSettlementDay(loan.startDate) || loan.startDate < earliestSecuritiesLoanDate(operation.openedAt, "2"))) {
+      throw Error("Ingresá una fecha efectiva de liquidación para el préstamo de 24 h.");
+    }
+    const legs: RatioOperation["legs"] = [...operation.legs];
+    const leg = { ...source };
+    if (loan) leg.securitiesLoan = loan;
+    else delete leg.securitiesLoan;
+    legs[index] = leg;
+    return { ...operation, legs };
+  }, "La operación cambió. Volvé a abrir la configuración del préstamo.");
 }
 
 export function registerQuantityClose(session: TradingRegisterSession, close: QuantityClose): Promise<TradingBook> {
