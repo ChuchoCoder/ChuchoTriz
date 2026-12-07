@@ -661,7 +661,9 @@ async page => {
   manualRecord=await manual();assert(JSON.stringify(manualRecord.legs.map(l=>l.exits.map(e=>e.quantity)))==='[[25,15,60],[50,30,120]]','Manual full close keeps all earlier exits');
   checks.push('Stale nominal close drafts require a fresh quantity; a full nominal close takes both exact remainders');
   await click(button('1 · Monitor'));
-  await click(page.locator('.ro-monitor-table tr').filter({has:button('Invertir BMA/GGAL')}).getByRole('button',{name:'Abrir operación',exact:true}));
+  const openLotOperation = page.locator('.ro-monitor-table tr').filter({has:button('Invertir BMA/GGAL')}).getByRole('button',{name:'Abrir operación',exact:true});
+  await openLotOperation.press('Enter');
+  await page.getByRole('form', { name: 'Abrir operación de ratio', exact: true }).waitFor();
   await page.evaluate(()=>{const s=mainStore.securityStore.securities.find(s=>s.id==='BMA');if(!mainStore.securityStore.securities.some(s=>s.id==='LOT10'))mainStore.securityStore.securities.push({...s,id:'LOT10',symbolStr:'LOT10',refData:{...s.refData,roundLot:10}});});
   await choose('Instrumento A','LOT10');await label('Cantidad A').fill('100');await label('Precio de entrada A').fill('100');await label('Precio de entrada B').fill('50');await click(button('Abrir operación'));await button('Registrar cierre').waitFor();
   const lotCloseId=(await book()).operations.at(-1).id;
