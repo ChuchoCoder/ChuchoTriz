@@ -121,7 +121,7 @@ export async function recoverBrowserTab(client, { token, targetId, origin }) {
   return result.closed;
 }
 
-export function browserCode({ theme, groupArgument }, { url, token, validator, screenshot, receiver }) {
+export function browserCode({ theme, groupArgument, focusEmulation = true }, { url, token, validator, screenshot, receiver }) {
   return `async currentPage => {
     const errors = [], blocked = [], origin = ${JSON.stringify(new URL(url).origin)};
     const classify = ${browserFailure.toString()};
@@ -155,7 +155,7 @@ export function browserCode({ theme, groupArgument }, { url, token, validator, s
         if (sessionStorage.getItem('ct-qa-started')) return;
         localStorage.clear(); sessionStorage.setItem('ct-qa-started', '1');
       }, origin);
-      await session.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      if (${focusEmulation}) await session.send('Emulation.setFocusEmulationEnabled', { enabled: true });
       await page.setViewportSize({ width: 1440, height: 1000 });
       await page.emulateMedia({ colorScheme: ${JSON.stringify(theme)} });
       page.setDefaultTimeout(6000);
