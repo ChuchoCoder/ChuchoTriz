@@ -598,10 +598,12 @@ async page => {
         const request = futures.requests.at(-1);
         if (!request || message?.channel !== request.channel || message.id !== request.id) return;
         if (message.kind === 'retire') futures.retired.push(message.id);
-        if (message.kind === 'response' && futures.invalidResponse) {
+        if (message.kind === 'response' && futures.invalidResponse && Array.isArray(message.result?.contracts)) {
           futures.invalidResponse = false;
           event.stopImmediatePropagation();
-          window.postMessage({ ...message, result: { contracts: null, spot: [] } }, location.origin);
+          const contracts = message.result.contracts.map(contract => contract.ticker === 'DLR/DIC26'
+            ? { ...contract, maturity: '2027-01-30' } : contract);
+          window.postMessage({ ...message, result: { ...message.result, contracts } }, location.origin);
         }
       });
       await chrome.storage.local.set({ 'DollarFutures:A3500:2026-11-26': 1580 });
@@ -611,7 +613,7 @@ async page => {
         futures.calls.push([id, from, to]);
         const reply = series => Promise.resolve(futures.pause).then(() => ({ series }));
         if (id === 'rx_DDF_DLR_SPOT') return reply([{ date: '2026-11-27', close: 1590, volume: 0 }]);
-        if (futures.onlyWithoutReference) return reply([{ date: '2026-11-29', close: 1632, volume: 10 }]);
+        if (futures.onlyWithoutReference) return reply([{ date: '2026-11-29', close: futures.unmatchedClose ?? 1632, volume: 10 }]);
         const closes = id.endsWith('DIC26') ? [1605, 1621, 1632, 1700] : [1640, 1650, 1670, 1720];
         return reply(['2026-11-26','2026-11-27','2026-11-30','2026-12-01']
           .map((date, i) => ({ date, close: closes[i], volume: 10 })));
@@ -701,12 +703,13 @@ async page => {
     await page.evaluate(() => { window.curveFixture.futures.invalidResponse = true; });
     await refreshFutures.click();
     await invalidHistory.waitFor();
-    check(await dec.getByText('1.632,00', {exact:true}).isVisible(), 'Una respuesta inválida muestra el error y conserva el último cierre válido');
+    check(await dec.getByText('1.632,00', {exact:true}).isVisible(), 'Un vencimiento incompatible con el ticker muestra el error y conserva el último cierre válido');
+    await page.evaluate(() => { window.curveFixture.futures.unmatchedClose = 1642; });
     await refreshFutures.click();
+    await dec.getByText('1.642,00', {exact:true}).waitFor();
     await invalidHistory.waitFor({ state: 'hidden' });
     await refreshFutures.and(page.locator(':enabled')).waitFor();
-    check(!await futures.getByRole('alert').count() && await dec.getByText('1.632,00', {exact:true}).isVisible(),
-      'Actualizar vuelve a mostrar los cierres después de una respuesta inválida');
+    check(!await futures.getByRole('alert').count(), 'Actualizar muestra un cierre nuevo después de una respuesta inválida');
 
     const callsBeforePause = await page.evaluate(() => {
       const futures = window.curveFixture.futures;
@@ -727,7 +730,7 @@ async page => {
       });
     }
     await futuresTab.click();
-    await dec.getByText('1.632,00', {exact:true}).waitFor();
+    await dec.getByText('1.642,00', {exact:true}).waitFor();
     check(pendingRequest.params.refresh === true && !await invalidHistory.count(),
       'Salir de Futuros cancela la recarga en curso y reabrir recupera los cierres');
   } finally { page.off('request', observe); }

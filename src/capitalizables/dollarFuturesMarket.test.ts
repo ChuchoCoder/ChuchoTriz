@@ -52,11 +52,16 @@ it.each([
   { contracts: [], spot: [{ day: from - 86400000, value: 1600 }] },
   { contracts: [{ ticker, maturity, points: [{ day: to, value: NaN }] }], spot: [] },
   { contracts: [{ ticker, maturity: "2026-12-32", points: [] }], spot: [] },
-  { contracts: [{ ticker, maturity: "2026-11-30", points: [] }], spot: [] },
+  { contracts: [{ ticker: "DLR/NOV26", maturity: "2026-11-30", points: [] }], spot: [] },
+  { contracts: [{ ticker: "DLR/XYZ26", maturity, points: [] }], spot: [] },
+  { contracts: [{ ticker: "DLR/DIC27", maturity, points: [] }], spot: [] },
+  { contracts: [{ ticker, maturity: "2027-01-30", points: [] }], spot: [] },
   { contracts: [{ ticker, maturity, points: [] }, { ticker, maturity, points: [] }], spot: [] },
   { contracts: [], spot: [{ day: to, value: 1600 }, { day: to, value: 1601 }] },
   { contracts: [{ ticker, maturity, points: [{ day: to, value: 1600 }, { day: to, value: 1601 }] }], spot: [] },
-  { contracts: Array.from({ length: 25 }, (_, index) => ({ ticker: `DLR/ENE${String(index).padStart(2, "0")}`, maturity, points: [] })), spot: [] },
+  { contracts: Array.from({ length: 25 }, (_, index) => ({
+    ticker: `DLR/ENE${27 + index}`, maturity: `${2027 + index}-01-29`, points: [],
+  })), spot: [] },
 ])("rejects malformed historical responses", async data => {
   call.mockResolvedValue(data);
   const reader = openDollarFuturesHistoryReader();

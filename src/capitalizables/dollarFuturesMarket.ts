@@ -9,6 +9,7 @@ interface FuturesHistoryRequest {
   refresh: boolean;
 }
 
+const monthCodes = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const isDay = (value: unknown): value is number =>
@@ -25,12 +26,18 @@ function isCloseSeries(series: unknown, { from, to }: FuturesHistoryRequest) {
   return true;
 }
 
+function matchesMaturity(ticker: string, maturity: unknown, to: number) {
+  if (!validDate(maturity) || Date.parse(maturity) <= to) return false;
+  const month = monthCodes[Number(maturity.slice(5, 7)) - 1];
+  return ticker === `DLR/${month}${maturity.slice(2, 4)}`;
+}
+
 function isHistory(value: unknown, request: FuturesHistoryRequest): value is DollarFuturesHistory {
   if (!isRecord(value) || !Array.isArray(value.contracts) || value.contracts.length > 24 || !isCloseSeries(value.spot, request)) return false;
   const tickers = new Set<string>();
   for (const contract of value.contracts as unknown[]) {
-    if (!isRecord(contract) || typeof contract.ticker !== "string" || !/^DLR\/[A-Z]{3}\d{2}$/.test(contract.ticker) ||
-      tickers.has(contract.ticker) || !validDate(contract.maturity) || Date.parse(contract.maturity) <= request.to ||
+    if (!isRecord(contract) || typeof contract.ticker !== "string" || tickers.has(contract.ticker) ||
+      !matchesMaturity(contract.ticker, contract.maturity, request.to) ||
       (contract.issue !== undefined && typeof contract.issue !== "string") ||
       !isCloseSeries(contract.points, request)) return false;
     tickers.add(contract.ticker);
