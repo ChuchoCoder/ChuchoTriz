@@ -590,17 +590,31 @@ async page => {
         id: 'rx_DDF_DLR_' + code, symbolStr: 'DLR/' + code, marketId: 'rx', currency: 'ARS', cfiCode: 'FXXXSX', refData: { maturityDateStr },
       })));
       securities.push({ id: 'rx_DDF_DLR_SPOT', marketId: 'rx', currency: 'ARS', md: { refp: 1600, refdStr: '2026-11-30' } });
-      window.curveFixture.futures = { calls: [], onlyWithoutReference: false };
+      const futures = window.curveFixture.futures = { calls: [], requests: [], retired: [], onlyWithoutReference: false };
+      window.addEventListener('message', event => {
+        if (event.source !== window || event.origin !== location.origin) return;
+        const message = event.data;
+        if (message?.kind === 'request' && message.method === 'dollarFuturesHistory') futures.requests.push(message);
+        const request = futures.requests.at(-1);
+        if (!request || message?.channel !== request.channel || message.id !== request.id) return;
+        if (message.kind === 'retire') futures.retired.push(message.id);
+        if (message.kind === 'response' && futures.invalidResponse) {
+          futures.invalidResponse = false;
+          event.stopImmediatePropagation();
+          window.postMessage({ ...message, result: { contracts: null, spot: [] } }, location.origin);
+        }
+      });
       await chrome.storage.local.set({ 'DollarFutures:A3500:2026-11-26': 1580 });
       const daily = window.mainStore.seriesStore.getDailySeries;
       window.mainStore.seriesStore.getDailySeries = (id, from, to) => {
         if (!id.startsWith('rx_DDF_DLR_')) return daily(id, from, to);
-        window.curveFixture.futures.calls.push([id, from, to]);
-        if (id === 'rx_DDF_DLR_SPOT') return Promise.resolve({ series: [{ date: '2026-11-27', close: 1590, volume: 0 }] });
-        if (window.curveFixture.futures.onlyWithoutReference) return Promise.resolve({ series: [{ date: '2026-11-29', close: 1632, volume: 10 }] });
+        futures.calls.push([id, from, to]);
+        const reply = series => Promise.resolve(futures.pause).then(() => ({ series }));
+        if (id === 'rx_DDF_DLR_SPOT') return reply([{ date: '2026-11-27', close: 1590, volume: 0 }]);
+        if (futures.onlyWithoutReference) return reply([{ date: '2026-11-29', close: 1632, volume: 10 }]);
         const closes = id.endsWith('DIC26') ? [1605, 1621, 1632, 1700] : [1640, 1650, 1670, 1720];
-        return Promise.resolve({ series: ['2026-11-26','2026-11-27','2026-11-30','2026-12-01']
-          .map((date, i) => ({ date, close: closes[i], volume: 10 })) });
+        return reply(['2026-11-26','2026-11-27','2026-11-30','2026-12-01']
+          .map((date, i) => ({ date, close: closes[i], volume: 10 })));
       };
     });
     const futuresTab = curve.getByRole('button', { name: 'Futuros de dólar', exact: true });
@@ -681,6 +695,40 @@ async page => {
     await futures.getByRole('button', {name:'Guardar referencias',exact:true}).click();
     await futures.getByText('1.610,00 ARS/USD · A 3500 · BCRA', {exact:true}).waitFor();
     check(await futures.getByText(/provisoria/).count() === 0, 'Importar el A 3500 reemplaza el DLR/SPOT provisorio para la misma fecha');
+
+    const refreshFutures = futures.getByRole('button', { name: 'Actualizar cierres', exact: true });
+    const invalidHistory = futures.getByRole('alert').filter({ hasText: 'Matriz devolvió un histórico de futuros inválido.' });
+    await page.evaluate(() => { window.curveFixture.futures.invalidResponse = true; });
+    await refreshFutures.click();
+    await invalidHistory.waitFor();
+    check(await dec.getByText('1.632,00', {exact:true}).isVisible(), 'Una respuesta inválida muestra el error y conserva el último cierre válido');
+    await refreshFutures.click();
+    await invalidHistory.waitFor({ state: 'hidden' });
+    await refreshFutures.and(page.locator(':enabled')).waitFor();
+    check(await dec.getByText('1.632,00', {exact:true}).isVisible(), 'Actualizar vuelve a mostrar los cierres después de una respuesta inválida');
+
+    const callsBeforePause = await page.evaluate(() => {
+      const futures = window.curveFixture.futures;
+      futures.pause = new Promise(resolve => { futures.resume = resolve; });
+      return futures.calls.length;
+    });
+    await refreshFutures.click();
+    await page.waitForFunction(count => window.curveFixture.futures.calls.length > count, callsBeforePause);
+    const pendingRequest = await page.evaluate(() => window.curveFixture.futures.requests.at(-1));
+    try {
+      await curve.getByRole('button', { name: 'Bonos USD', exact: true }).click();
+      await page.waitForFunction(id => window.curveFixture.futures.retired.includes(id), pendingRequest.id);
+    } finally {
+      await page.evaluate(() => {
+        const futures = window.curveFixture.futures;
+        futures.resume();
+        delete futures.pause;
+      });
+    }
+    await futuresTab.click();
+    await dec.getByText('1.632,00', {exact:true}).waitFor();
+    check(pendingRequest.params.refresh === true && !await invalidHistory.count(),
+      'Salir de Futuros cancela la recarga en curso y reabrir recupera los cierres');
   } finally { page.off('request', observe); }
   return { checks };
 }

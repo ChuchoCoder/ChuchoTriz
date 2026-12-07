@@ -94,6 +94,8 @@
   "src/capitalizables/DollarFuturesCurve.tsx",
   "src/capitalizables/dollarFutures.ts",
   "src/capitalizables/dollarFutures.test.ts",
+  "src/capitalizables/dollarFuturesMarket.ts",
+  "src/capitalizables/dollarFuturesMarket.test.ts",
   "src/capitalizables/officialDollar.json",
   "src/capitalizables/Configuration.tsx",
   "src/capitalizables/CurveChart.tsx",
