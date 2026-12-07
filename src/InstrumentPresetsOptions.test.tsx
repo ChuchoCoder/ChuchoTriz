@@ -111,6 +111,23 @@ afterEach(async () => {
 });
 
 describe("Opciones por instrumento", () => {
+  it("places the remove button beside the ticker and removes the instrument from the draft", async () => {
+    await act(async () => root.render(<InstrumentPresetsOptions embedded />));
+    const ticker = container.querySelector("#selected-instrument")!;
+    expect(ticker.textContent).toBe("AL30");
+    const remove = ticker.nextElementSibling as HTMLButtonElement;
+    expect(remove.tagName).toBe("BUTTON");
+    expect(remove.getAttribute("aria-label")).toBe("Quitar instrumento AL30");
+    expect(remove.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(remove.textContent).toBe("");
+
+    await act(async () => remove.click());
+    expect(displayedTickers()).not.toContain("AL30");
+    expect(set).not.toHaveBeenCalled();
+    await act(async () => button("Descartar cambios").click());
+    expect(displayedTickers()).toContain("AL30");
+  });
+
   it("edits Sumar per preset and keeps it when switching through RAW and saving", async () => {
     await chooseMode("add");
     expect(chips()[0]).toBe("+200k");

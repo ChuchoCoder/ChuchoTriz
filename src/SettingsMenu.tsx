@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import ChuchoTrizTools, { sameTabClick, toolTabs, type ChuchoTrizTool } from "./ChuchoTrizTools";
 import type { PresetEditorRequest } from "./InstrumentPresetsOptions";
+import { sidebarShortcutsKey, useBooleanPreference } from "./GeneralPreferences";
 import { containsChangedElements, observePageStructure } from "./pageStructure";
 import ToolbarIcon from "./ToolbarIcon";
 import chuchotrizIcon from "../public/logo48.png?inline";
@@ -17,11 +18,11 @@ const toolPaths = {
   simulator: "simulador",
   executions: "operaciones",
   presets: "configuracion",
+  general: "general",
 } as const satisfies Record<ChuchoTrizTool | "menu", string>;
 type MenuRoute = keyof typeof toolPaths;
 const pathTools = new Map(Object.entries(toolPaths).map(([tool, path]) => [path as string, tool as MenuRoute]));
-const sidebarShortcutsKey = "ChuchoTrizSidebarShortcuts";
-const shortcutTabs = toolTabs.filter(tool => tool.id !== "presets");
+const shortcutTabs = toolTabs.filter(tool => tool.id !== "presets" && tool.id !== "general");
 const headerSelector = ".HeaderDMA";
 const toolsSelector = "#ToolPanel";
 const drawerSelector = "#ToolPanel .ToolContent";
@@ -73,49 +74,6 @@ function bounds() {
 
 export type PresetSettingsRequest = PresetEditorRequest & { returnFocus: () => HTMLElement | null };
 
-function useSidebarShortcuts() {
-  const [enabled, setEnabled] = useState<boolean | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const revision = useRef(0);
-
-  useEffect(() => {
-    let disposed = false;
-    const initialRevision = revision.current;
-    const handleChange = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
-      if (area !== "local" || !(sidebarShortcutsKey in changes)) return;
-      revision.current++;
-      setEnabled(changes[sidebarShortcutsKey].newValue === true);
-      setError("");
-    };
-    chrome.storage.onChanged.addListener(handleChange);
-    void chrome.storage.local.get(sidebarShortcutsKey).then(values => {
-      if (!disposed && revision.current === initialRevision) setEnabled(values[sidebarShortcutsKey] === true);
-    }, () => {
-      if (disposed || revision.current !== initialRevision) return;
-      setEnabled(false);
-      setError("No se pudo leer la preferencia de la barra izquierda.");
-    });
-    return () => { disposed = true; chrome.storage.onChanged.removeListener(handleChange); };
-  }, []);
-
-  async function save(next: boolean) {
-    const beforeSave = revision.current;
-    setSaving(true);
-    setError("");
-    try {
-      await chrome.storage.local.set({ [sidebarShortcutsKey]: next });
-      if (revision.current === beforeSave) setEnabled(next);
-    } catch {
-      setError("No se pudo guardar la preferencia. Volvé a intentar.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return { enabled, saving, error, save };
-}
-
 export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettingsRequest }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -130,7 +88,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
   const returnFocus = useRef<PresetSettingsRequest["returnFocus"] | null>(null);
   const panel = useRef<HTMLElement>(null);
   const [colorScheme, setColorScheme] = useState("dark");
-  const sidebar = useSidebarShortcuts();
+  const sidebar = useBooleanPreference(sidebarShortcutsKey, false);
   const [railVisible, setRailVisible] = useState(false);
   const observeRail = sidebar.enabled === true && slot !== null;
   const navigationReady = sidebar.enabled !== null;
@@ -413,20 +371,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
       <ChuchoTrizTools tab={tab} onTabChange={tool => { setTab(tool); navigateToTool(tool); }} embedded
         active={open && (selectedTool !== "menu" || navigationReady)}
         tabHref={tool => toolUrl(hostUrl, tool)}
-        splitNavigation={splitNavigation} presetRequest={presetRequest} presetSettings={
-          <div className="ct-sidebar-preference">
-            <label>
-              <input type="checkbox" checked={sidebar.enabled === true} disabled={!navigationReady}
-                aria-disabled={sidebar.saving || undefined}
-                onChange={event => {
-                  if (sidebar.saving) return;
-                  void sidebar.save(event.currentTarget.checked);
-                }} />
-              Mostrar herramientas en la barra izquierda
-            </label>
-            {sidebar.error && <span role="alert">{sidebar.error}</span>}
-          </div>
-        } headerAction={
+        splitNavigation={splitNavigation} presetRequest={presetRequest} sidebarPreference={sidebar} headerAction={
         <button ref={closeButton} type="button" aria-label="Volver a Matriz" onClick={close}>×</button>
       } />
     </section>}

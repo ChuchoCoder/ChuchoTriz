@@ -14,3 +14,12 @@
 .ct-tool-icon-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .ct-tool-icon { flex: none; }
 .ct-tool-status { margin: 0; padding: 12px; }
+.ct-general-settings { display: grid; align-content: start; gap: 16px; padding: 16px; overflow-y: auto;
+  background: var(--settings-header, #212936); color: var(--settings-text, #ededed); --general-error: #ffb1ba; }
+.ct-free-settings-panel[data-color-scheme="light"] .ct-general-settings { --general-error: #a3212d; }
+.ct-general-preference { display: grid; gap: 4px; }
+.ct-general-preference label { display: inline-flex; justify-self: start; align-items: center; gap: 8px; cursor: pointer; }
+.ct-general-preference input { flex: none; margin: 0; accent-color: #7149a9; }
+.ct-tools .ct-general-preference input:focus-visible { outline-color: currentColor; }
+.ct-general-preference p { margin: 0 0 0 21px; font-size: 12px; }
+.ct-general-preference [role="alert"] { color: var(--general-error); }

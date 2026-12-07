@@ -71,7 +71,7 @@ describe("InstrumentPresetsRepository.watch", () => {
     const get = vi.fn().mockResolvedValue({});
     vi.stubGlobal("chrome", { storage: { local: { get } } });
     expect(await instrumentPresetsRepository.readSettings()).toEqual({
-      book: defaultBook, autocompleteByInstrument: {},
+      book: defaultBook, quickQuantitiesEnabled: true, autocompleteByInstrument: {},
     });
     get.mockResolvedValue({ Autocomplete: true, "AutocompleteInstrument:AL30": false,
       "AutocompleteInstrument:GD30": true, "AutocompleteInstrument:GGAL": "invalid" });

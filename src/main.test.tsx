@@ -6,11 +6,12 @@ import { parse } from "postcss";
 import { readFileSync } from "node:fs";
 const optionsCss = readFileSync("src/Options.css", "utf8");
 const settingsCss = readFileSync("src/SettingsMenu.css", "utf8");
+const toolsCss = readFileSync("src/ChuchoTrizTools.css", "utf8");
 
 // Read the shipped declarations; jsdom does not resolve custom properties or lay out CSS.
 function declarations(selector: string) {
   const result: Record<string, string> = {};
-  parse(optionsCss + settingsCss).walkRules(rule => {
+  parse(optionsCss + settingsCss + toolsCss).walkRules(rule => {
     if (rule.selectors.includes(selector)) rule.walkDecls(decl => { result[decl.prop] = decl.value; });
   });
   return result;
@@ -56,6 +57,20 @@ it.each(["light", "dark"])("keeps settings text, errors and primary actions legi
   const button = declarations(".options-window button.primary-button");
   expect(contrast(color(button.color), color(button.background))).toBeGreaterThanOrEqual(4.5);
   expect(contrast(color(button.color), color("var(--options-accent-hover)"))).toBeGreaterThanOrEqual(4.5);
+
+  const general = declarations(".ct-general-settings");
+  const embedded = {
+    ...declarations(".ct-free-settings-panel"),
+    ...declarations(`.ct-free-settings-panel[data-color-scheme="${scheme}"]`),
+    ...general,
+    ...declarations(`.ct-free-settings-panel[data-color-scheme="${scheme}"] .ct-general-settings`),
+  };
+  const errorColor = declarations('.ct-general-preference [role="alert"]').color;
+  for (const palette of [embedded, general]) {
+    const background = resolveColor(general.background, palette);
+    expect(contrast(resolveColor(general.color, palette), background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(resolveColor(errorColor, palette), background)).toBeGreaterThanOrEqual(4.5);
+  }
 });
 
 it("lets the embedded RAW editor use the available panel width", () => {
@@ -366,6 +381,87 @@ it("uses each preset's mode even when the old global preference is stored", asyn
 
   await click("1k");
   expect(ticket.amount.value).toBe("1000");
+});
+
+it("keeps quick quantities off on startup and form replacement, and resumes the latest settings on enable", async () => {
+  const { emit } = autocompleteStorage({ QuickQuantitiesEnabled: false,
+    InstrumentPresets: { AL30: [{ cantidad: 100, mostrar: 0 }] }, "AutocompleteInstrument:AL30": true });
+  const current = createForm();
+  document.body.append(current.form);
+  await boot();
+  await act(async () => { current.price.focus(); });
+  expect(current.amount.value).toBe("");
+  expect(current.form.querySelector("#root-chuchotriz")).toBeNull();
+
+  const replacement = createForm("25");
+  await act(async () => {
+    current.form.replaceWith(replacement.form);
+    emit({ InstrumentPresets: { AL30: [{ cantidad: 200, mostrar: 0 }] } });
+  });
+  expect(replacement.form.querySelector("#root-chuchotriz")).toBeNull();
+  await act(async () => { emit({ QuickQuantitiesEnabled: true }); });
+  presetButton(replacement.form, "200");
+  expect(autocompleteCheckbox(replacement.form, "AL30").checked).toBe(true);
+  expect(replacement.amount.value).toBe("25");
+  await act(async () => { replacement.amount.value = ""; replacement.price.focus(); });
+  expect(replacement.amount.value).toBe("200");
+});
+
+it.each([true, false])("respects enabled=%s when the ticket gets focus before settings finish loading", async enabled => {
+  let finishRead!: (values: Record<string, unknown>) => void;
+  const read = new Promise<Record<string, unknown>>(resolve => { finishRead = resolve; });
+  vi.mocked(chrome.storage.local.get).mockImplementation(async key => key === null ? read : {});
+  const ticket = createForm();
+  document.body.append(ticket.form);
+  await boot();
+  await act(async () => { ticket.price.focus(); });
+  expect(ticket.form.querySelector("#root-chuchotriz")).toBeNull();
+  expect(ticket.amount.value).toBe("");
+  await act(async () => { finishRead({ QuickQuantitiesEnabled: enabled,
+    InstrumentPresets: { AL30: [{ cantidad: 100, mostrar: 0 }] }, "AutocompleteInstrument:AL30": true }); });
+  expect(ticket.amount.value).toBe(enabled ? "100" : "");
+});
+
+it("cancels a pending partial quantity when quick quantities are disabled", async () => {
+  const { emit } = autocompleteStorage({ InstrumentPresets: { AL30: [{ cantidad: 300, mostrar: 30 }] } });
+  const ticket = createForm();
+  document.body.append(ticket.form);
+  await boot();
+  await act(async () => { presetButton(ticket.form, "300/30").click(); });
+  expect(ticket.amount.value).toBe("300");
+  await act(async () => { emit({ QuickQuantitiesEnabled: false }); });
+  expect(ticket.form.querySelector("#root-chuchotriz")).toBeNull();
+  let partial!: HTMLInputElement;
+  await act(async () => { partial = ticket.showPartial(); });
+  expect(ticket.amount.value).toBe("300");
+  expect(partial.value).toBe("");
+});
+
+it("keeps General next to Cantidades rápidas and saves the projection preference independently", async () => {
+  const storage = autocompleteStorage({ QuickQuantitiesEnabled: false });
+  history.replaceState(null, "", "/?chuchotriz=general");
+  document.body.insertAdjacentHTML("beforeend", '<nav class="DirectAccessBar"></nav>');
+  await boot();
+  const panel = document.querySelector("#ct-free-settings-panel")!;
+  const general = [...panel.querySelectorAll<HTMLElement>(".ct-tools-tabs a")].find(tab => tab.textContent === "General")!;
+  const presets = general.previousElementSibling as HTMLElement;
+  const preferences = () => [...panel.querySelectorAll(".ct-general-preference label")];
+  expect(general.getAttribute("aria-pressed")).toBe("true");
+  expect(presets.textContent).toBe("Cantidades rápidas");
+  expect(preferences().map(label => label.textContent)).toEqual([
+    "Mostrar herramientas en la barra izquierda", "Habilitar cantidades rápidas", "Mostrar proyección de tenencia",
+  ]);
+  const projection = () => preferences()[2].querySelector<HTMLInputElement>("input")!;
+  expect(projection().checked).toBe(true);
+  await act(async () => { projection().click(); });
+  expect(chrome.storage.local.set).toHaveBeenCalledExactlyOnceWith({ TicketPositionProjectionEnabled: false });
+  expect(storage.saved.QuickQuantitiesEnabled).toBe(false);
+  await act(async () => { presets.click(); });
+  expect(preferences()).toHaveLength(0);
+  await act(async () => { general.click(); });
+  expect(projection().checked).toBe(false);
+  await act(async () => { storage.emit({ TicketPositionProjectionEnabled: true }); });
+  expect(projection().checked).toBe(true);
 });
 
 it("saves the checkbox per ticker, applies on future focus and keeps the choice across remounts", async () => {
