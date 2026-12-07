@@ -2,7 +2,6 @@
 async foreground => {
   const url = new URL(foreground.url());
   if (url.hostname !== '127.0.0.1' || url.pathname !== '/fixture' || url.search) throw Error('Use the offline Ratios fixture.');
-  url.searchParams.set('chuchotriz', 'ratios');
   const context = foreground.context(), browser = await context.browser().newBrowserCDPSession();
   const foregroundSession = await context.newCDPSession(foreground);
   const { targetInfo: foregroundTarget } = await foregroundSession.send('Target.getTargetInfo');
@@ -48,8 +47,10 @@ async foreground => {
         if (data.kind === 'ratioAlertEnded') state.ended++;
       });
     });
+    await show();
     await page.goto(url.href, { waitUntil: 'domcontentloaded' });
-    await page.bringToFront();
+    await page.getByRole('link', { name: 'Configuración (ChuchoTriz)', exact: true }).click();
+    await page.getByRole('button', { name: 'Ratios', exact: true }).click();
     const table = page.locator('.ro-monitor-table');
     const row = table.getByRole('row').filter({ has: page.getByText('BMA/GGAL', { exact: true }) });
     const price = row.locator('td[title^="Última operación A:"]');
@@ -57,7 +58,10 @@ async foreground => {
     const notice = page.getByRole('complementary', { name: 'Aviso de salto intradiario', exact: true });
     const marker = row.getByRole('button', { name: 'Ver alerta de BMA/GGAL', exact: true });
     const readCounts = () => page.evaluate(() => ({ ...window.monitorVisibility }));
-    await page.waitForFunction(() => window.monitorVisibility.quotes >= 2, null, { polling: 100, timeout: 12000 });
+    await page.waitForFunction(() => window.monitorVisibility.quotes >= 2, null, { polling: 100, timeout: 12000 }).catch(async error => {
+      const state = await page.evaluate(() => ({ hidden: document.hidden, counts: window.monitorVisibility, issue: document.querySelector('.ro-issue')?.textContent }));
+      throw Error(`Monitor startup ${JSON.stringify(state)}: ${error.message}`);
+    });
     await price.waitFor();
     await detection.press('Space');
     await page.waitForFunction(() => window.monitorVisibility.watches === 1, null, { polling: 100 });
