@@ -193,10 +193,11 @@
   }
 
   let form, panel, status, table, tableTitle, orderTerm, rows, fill, close, show, selection, snapshot, inFlight, fillRequest;
+  // Use elapsed time for local deadlines and wall time for Matriz's report date.
   let nextRefresh = 0, failure, pendingReads = 0, queued = false, poll;
   function currentPosition() {
-    const now = Date.now();
-    if (snapshot && now - snapshot.readAt < 2 * refreshMs && isCurrentReport(snapshot.reportedAt, now)) return snapshot.position;
+    if (snapshot && performance.now() - snapshot.readAt < 2 * refreshMs &&
+        isCurrentReport(snapshot.reportedAt, Date.now())) return snapshot.position;
   }
 
   function text(element, value) {
@@ -342,7 +343,7 @@
         if (ticket === selection) {
           snapshot = undefined;
           failure = "timeout";
-          nextRefresh = Date.now() + refreshMs;
+          nextRefresh = performance.now() + refreshMs;
         }
         schedule();
         resolve();
@@ -360,7 +361,7 @@
         if (report !== reader.detailedPositionReport || !isCurrentReport(reportedAt, Date.now())) {
           throw Error("Reporte de posición sin verificar");
         }
-        snapshot = { position: readPosition(report, ticket), reportedAt, readAt: Date.now() };
+        snapshot = { position: readPosition(report, ticket), reportedAt, readAt: performance.now() };
       } catch {
         if (!request.expired && ticket === selection) {
           snapshot = undefined;
@@ -371,7 +372,7 @@
         pendingReads--;
         if (inFlight === request) {
           inFlight = undefined;
-          if (ticket === selection) nextRefresh = Date.now() + refreshMs;
+          if (ticket === selection) nextRefresh = performance.now() + refreshMs;
         }
         schedule();
       }
@@ -418,12 +419,12 @@
       selection = ticket;
       snapshot = fillRequest = undefined;
       failure = undefined;
-      nextRefresh = Date.now() + 200;
+      nextRefresh = performance.now() + 200;
     }
     render(ticket);
     if (opening) (ticket ? close : quantity)?.focus();
     if (closing) show?.focus();
-    if (ticket && !inFlight && pendingReads < maxPendingReads && Date.now() >= nextRefresh) void refresh(selection);
+    if (ticket && !inFlight && pendingReads < maxPendingReads && performance.now() >= nextRefresh) void refresh(selection);
   }
 
   function schedule() {
