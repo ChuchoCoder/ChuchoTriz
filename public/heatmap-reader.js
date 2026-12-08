@@ -116,6 +116,43 @@
       : emptyQuote };
   }
 
+  function instrumentGroups() {
+    const groups = new Map(), seen = new Map(), books = new WeakMap();
+    return {
+      values: () => groups.values(),
+      add({ listing, security }, position) {
+        const { id, symbol, cfi, market, segment, settlement: settlementType, limitedFeed, md } = listing;
+        // Canonical BYMA identities include the settlement. An option underlying
+        // identifies its underlying share, never the contract itself.
+        const settlement = String(settlementType);
+        const suffix = settlement === "1" ? "_CI" : settlement === "2" ? "_24hs" : "";
+        const explicitTerm = id.endsWith("_CI") ? "_CI" : id.endsWith("_24hs") ? "_24hs" : "";
+        const spotTerm = market === "bm" && (suffix || explicitTerm);
+        const mismatched = spotTerm && explicitTerm && explicitTerm !== suffix;
+        const paired = market === "bm" && suffix && id.endsWith(suffix) && id.startsWith("bm_MERV_");
+        const slot = spotTerm && suffix ? suffix === "_CI" ? "CI" : "24 h" : id;
+        const name = spotTerm ? symbol.replace(/ \((?:CI|24hs)\)$/i, "") : symbol;
+        const key = spotTerm ? cfi + "/" + name : id;
+        const identity = paired ? "pair:" + id.slice(0, -suffix.length) : "id:" + id;
+        const group = groups.get(key) || { key, name, identity, legs: new Map(), ambiguous: false, limitedFeed };
+        groups.set(key, group);
+        const previous = seen.get(id);
+        if (previous && previous.security === security) return;
+        const owner = md && books.get(md);
+        if (mismatched || previous || owner || group.identity !== identity || group.legs.has(slot)) {
+          group.ambiguous = true;
+          if (previous) previous.group.ambiguous = true;
+          if (owner) owner.ambiguous = true;
+        }
+        seen.set(id, { security, group });
+        if (md) books.set(md, group);
+        const term = spotTerm && suffix ? slot : market === "rx" ? "Contrato" : cfi === "RPXXXX" ? "Caución" :
+          segment === "mf_MFCI" ? "Cuotaparte" : "Serie individual";
+        group.legs.set(slot, { term, position });
+      },
+    };
+  }
+
   function checkSnapshot(store, catalog, op, day) {
     const at = Date.now();
     if (!current(store, catalog, op) || day !== dateFormat.format(at)) throw Error("Cambió la rueda o la conexión de Matriz.");
@@ -134,6 +171,7 @@
       stream = { store, socket: op.socket, day, sequences: new Map() };
     }
     const previous = stream.snapshot?.selected === selected ? stream.snapshot : undefined;
+    const initialGroups = previous ? undefined : instrumentGroups();
     const series = [];
     let changed = !previous;
     let sameGroups = !!previous;
@@ -148,6 +186,7 @@
       }
       const earlier = previous?.series[i];
       const next = readSeries(selected[i], earlier, day, observedAt, stream.sequences, venue !== "UNKNOWN", op.path === "/byma/etf");
+      initialGroups?.add(next, i);
       if (next.seq > 0) feedSeen = true;
       if (next !== earlier) {
         changed = true;
@@ -174,38 +213,12 @@
       stream.snapshot = { ...previous, series, rows };
       return { venues, venue, day, at, feedSeen, rows: op.hasRows && !changedRows.size ? undefined : rows };
     }
-    const groups = new Map(), seen = new Map(), books = new WeakMap();
-    for (let i = 0; i < series.length; i++) {
-      if (i && i % 250 === 0) { await yieldTask(); if (!current(store, catalog, op)) throw Error("Lectura interrumpida."); }
-      const { listing, security } = series[i];
-      const { id, symbol, cfi, market, segment, settlement: settlementType, limitedFeed, md } = listing;
-      // Canonical BYMA identities include the settlement. An option underlying
-      // identifies its underlying share, never the contract itself.
-      const settlement = String(settlementType);
-      const suffix = settlement === "1" ? "_CI" : settlement === "2" ? "_24hs" : "";
-      const explicitTerm = id.endsWith("_CI") ? "_CI" : id.endsWith("_24hs") ? "_24hs" : "";
-      const spotTerm = market === "bm" && (suffix || explicitTerm);
-      const mismatched = spotTerm && explicitTerm && explicitTerm !== suffix;
-      const paired = market === "bm" && suffix && id.endsWith(suffix) && id.startsWith("bm_MERV_");
-      const slot = spotTerm && suffix ? suffix === "_CI" ? "CI" : "24 h" : id;
-      const name = spotTerm ? symbol.replace(/ \((?:CI|24hs)\)$/i, "") : symbol;
-      const key = spotTerm ? cfi + "/" + name : id;
-      const identity = paired ? "pair:" + id.slice(0, -suffix.length) : "id:" + id;
-      const group = groups.get(key) || { key, name, identity, legs: new Map(), ambiguous: false, limitedFeed };
-      groups.set(key, group);
-      const previous = seen.get(id);
-      if (previous && previous.security === security) continue;
-      const owner = md && books.get(md);
-      if (mismatched || previous || owner || group.identity !== identity || group.legs.has(slot)) {
-        group.ambiguous = true;
-        if (previous) previous.group.ambiguous = true;
-        if (owner) owner.ambiguous = true;
+    const groups = initialGroups ?? instrumentGroups();
+    if (!initialGroups) {
+      for (let i = 0; i < series.length; i++) {
+        if (i && i % 250 === 0) { await yieldTask(); if (!current(store, catalog, op)) throw Error("Lectura interrumpida."); }
+        groups.add(series[i], i);
       }
-      seen.set(id, { security, group });
-      if (md) books.set(md, group);
-      const term = spotTerm && suffix ? slot : market === "rx" ? "Contrato" : cfi === "RPXXXX" ? "Caución" :
-        segment === "mf_MFCI" ? "Cuotaparte" : "Serie individual";
-      group.legs.set(slot, { term, position: i });
     }
     const plan = [], rows = [], rowForSeries = [];
     for (const g of groups.values()) {
