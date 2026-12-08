@@ -193,7 +193,7 @@
   }
 
   let form, panel, status, table, tableTitle, orderTerm, rows, fill, close, show, selection, snapshot, inFlight, fillRequest;
-  let nextRefresh = 0, failure, pendingReads = 0, queued = false;
+  let nextRefresh = 0, failure, pendingReads = 0, queued = false, poll;
   function currentPosition() {
     const now = Date.now();
     if (snapshot && now - snapshot.readAt < 2 * refreshMs && isCurrentReport(snapshot.reportedAt, now)) return snapshot.position;
@@ -274,7 +274,6 @@
     status = panel.querySelector("[role=status]");
     table = panel.querySelector(".ct-ticket-position-projection");
     tableTitle = panel.querySelector(".ct-ticket-position-label strong");
-    text(tableTitle, projecting ? "Proyección" : "Tenencia");
     orderTerm = panel.querySelector(".ct-ticket-position-label span");
     rows = [...table.querySelectorAll("tbody tr")];
     close = panel.querySelector(".ct-ticket-position-close");
@@ -382,9 +381,15 @@
 
   const currentForm = () => document.getElementById("MiniOrderForm");
   const formObserver = new MutationObserver(records => {
-    if (records.some(record => !panel?.contains(record.target))) schedule();
+    if (!document.hidden && records.some(record => !panel?.contains(record.target))) schedule();
   });
+  function stopPolling() {
+    clearInterval(poll);
+    poll = undefined;
+  }
+
   function reconcile() {
+    if (document.hidden) return;
     const nextForm = currentForm();
     if (form !== nextForm) {
       formObserver.disconnect();
@@ -393,9 +398,13 @@
       if (form) formObserver.observe(form, { subtree: true, childList: true, attributes: true,
         attributeFilter: ["aria-expanded", "aria-valuenow", "disabled", "readonly", "title", "value"] });
     }
+    const visible = isVisible();
+    // Matriz can change the native stores without changing the form's DOM.
+    if (form && visible) poll ??= setInterval(schedule, 500);
+    else stopPolling();
     if (!form) return;
     if (panel?.parentElement !== form) mount();
-    const visible = isVisible();
+    text(tableTitle, projecting ? "Proyección" : "Tenencia");
     const quantity = form.querySelector(quantitySelector);
     const focused = document.activeElement;
     const opening = visible && focused === show;
@@ -411,19 +420,18 @@
     render(ticket);
     if (opening) (ticket ? close : quantity)?.focus();
     if (closing) show?.focus();
-    if (ticket && !inFlight && pendingReads < maxPendingReads && !document.hidden && Date.now() >= nextRefresh) void refresh(selection);
+    if (ticket && !inFlight && pendingReads < maxPendingReads && Date.now() >= nextRefresh) void refresh(selection);
   }
 
   function schedule() {
-    if (queued) return;
+    if (document.hidden || queued) return;
     queued = true;
     queueMicrotask(() => { queued = false; reconcile(); });
   }
 
-  new MutationObserver(() => { if (form !== currentForm()) schedule(); }).observe(document.body, { subtree: true, childList: true });
+  new MutationObserver(() => { if (!document.hidden && form !== currentForm()) schedule(); }).observe(document.body, { subtree: true, childList: true });
   new MutationObserver(() => {
     projecting = root.getAttribute(projectionAttribute) !== "false";
-    if (tableTitle) text(tableTitle, projecting ? "Proyección" : "Tenencia");
     schedule();
   }).observe(root, { attributes: true, attributeFilter: [preferenceAttribute, projectionAttribute] });
   for (const event of ["input", "change", "focusin", "focusout"]) {
@@ -433,7 +441,9 @@
       schedule();
     }, true);
   }
-  document.addEventListener("visibilitychange", schedule);
-  setInterval(schedule, 500);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stopPolling();
+    else schedule();
+  });
   reconcile();
 })();

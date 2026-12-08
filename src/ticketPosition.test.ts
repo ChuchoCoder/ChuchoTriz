@@ -73,6 +73,11 @@ beforeEach(() => {
     constructor(callback: MutationCallback) { super(callback); observers.push(this); }
   });
   vi.stubGlobal("mainStore", { profileStore: profile, portfolioStore: portfolio, securityStore: catalog });
+  const listen = document.addEventListener.bind(document);
+  vi.spyOn(document, "addEventListener").mockImplementation((type, listener, options) => {
+    if (type === "visibilitychange") visibilityListeners.push(listener);
+    listen(type, listener, options);
+  });
   portfolio.detailedPositionReport = withRows(holding(al30, 0, 80), holding(al30d, 1, -25), holding(al30c, 0, 5));
   reportRequest.mockReset().mockImplementation(async () => read());
   catalog.securities = [al30, al30Ci, al30d, al30c];
@@ -80,8 +85,11 @@ beforeEach(() => {
 });
 
 const observers: MutationObserver[] = [];
+const visibilityListeners: EventListenerOrEventListenerObject[] = [];
 afterEach(() => {
   observers.splice(0).forEach(observer => observer.disconnect());
+  visibilityListeners.splice(0).forEach(listener => document.removeEventListener("visibilitychange", listener));
+  vi.restoreAllMocks();
   document.body.replaceChildren();
   document.documentElement.removeAttribute("data-ct-ticket-position-visible");
   vi.useRealTimers();
@@ -107,6 +115,54 @@ it("groups pesos, D and C, using the report's effective settlement even for a 24
   await wait();
   expect(row(0)).toEqual(["CI", "85", "85", "85"]);
   expect(row(1)).toEqual(["24 h", "60", "80", "40"]);
+});
+
+it("pauses polling when the panel is closed, the tab is hidden or the form is absent", async () => {
+  let hidden = false;
+  vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+  const lookup = vi.spyOn(document, "getElementById");
+  const formLookups = () => lookup.mock.calls.filter(([id]) => id === "MiniOrderForm").length;
+  const setHidden = (value: boolean) => {
+    hidden = value;
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  new Function(script)();
+  await wait();
+  document.documentElement.setAttribute("data-ct-ticket-position-visible", "false");
+  await wait();
+  lookup.mockClear();
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(formLookups()).toBe(0);
+
+  document.documentElement.removeAttribute("data-ct-ticket-position-visible");
+  await wait();
+  expect(panel().hidden).toBe(false);
+  setHidden(true);
+  lookup.mockClear();
+  const reads = reportRequest.mock.calls.length;
+  fixture();
+  setQuantity("19");
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(formLookups()).toBe(0);
+  expect(reportRequest).toHaveBeenCalledTimes(reads);
+
+  setHidden(false);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(panel().parentElement?.id).toBe("MiniOrderForm");
+  expect(panel().hidden).toBe(false);
+  await wait();
+  expect(reportRequest).toHaveBeenCalledTimes(reads + 1);
+  expect(qty().value).toBe("19");
+
+  document.getElementById("MiniOrderForm")!.remove();
+  await wait();
+  lookup.mockClear();
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(formLookups()).toBe(0);
+  fixture();
+  await wait();
+  expect(panel().hidden).toBe(false);
+  expect(reportRequest).toHaveBeenCalledTimes(reads + 2);
 });
 
 it("does not sell a future long in CI and only writes the native quantity field", async () => {
