@@ -74,17 +74,13 @@
   }
   const emptyQuote = {};
 
-  function quote({ amount, volume, nominal, last, timestamp, closeDay, closePrice, basis, change, market }, day, now) {
+  function quote({ amount, volume, nominal, last, timestamp, stamp, closeDay, closePrice, basis, change, market }, day) {
     if (!Number.isFinite(amount) || amount < 0 ||
         (amount === 0 && (volume > 0 || nominal > 0 || (market === "rx" && volume !== 0)))) return emptyQuote;
     // Closing MD can have no last trade timestamp or price. Require a dated close
     // from the selected session in that case. Matriz applies MD and securityState
     // from the same splitMDTick in one action for non-portfolio securities.
-    const stamp = typeof timestamp === "string" && /T.*(?:Z|[+-]\d\d:\d\d)$/.test(timestamp) ? Date.parse(timestamp) : NaN;
-    if (timestamp) {
-      if (!(Number.isFinite(stamp) && dateFormat.format(stamp) === day)) return emptyQuote;
-      if (stamp > now) return { retryAt: stamp };
-    } else if (!(closeDay === day && last == null && closePrice > 0)) return emptyQuote;
+    if (!timestamp && !(last == null && closePrice > 0)) return emptyQuote;
     // Matriz expresses cauciones as TNA. Only a price variation belongs on the scale.
     const datedBasis = basis === "cls" || basis === "set" ? closeDay === day : Number.isFinite(stamp);
     return { amount, change: datedBasis && Number.isFinite(change) ? change : undefined };
@@ -93,23 +89,37 @@
   function readSeries(security, previous, day, now, sequences, comparable, etf) {
     const { id, symbolStr, cfiCode, marketId, marketSegmentId, settlementType, md } = security;
     const seq = md?.seq;
-    const valid = comparable && Number.isSafeInteger(seq) && seq > 0 && seq >= (sequences.get(id) ?? 0);
-    if (valid) sequences.set(id, seq);
     const state = security.securityState;
     const closeDay = marketId === "bm" ? state?.closingDateTimeStr : state?.settlementDateTimeStr;
     const closePrice = marketId === "bm" ? state?.closingPrice : state?.settlementPrice;
     const amount = md?.voe, volume = md?.vol, nominal = md?.von, last = md?.lst, timestamp = md?.lstdStr;
+    let stamp = previous?.stamp, tradeDay = previous?.tradeDay;
+    if (timestamp !== previous?.timestamp) {
+      stamp = typeof timestamp === "string" && /T.*(?:Z|[+-]\d\d:\d\d)$/.test(timestamp) ? Date.parse(timestamp) : NaN;
+      tradeDay = Number.isFinite(stamp) ? dateFormat.format(stamp) : undefined;
+    }
+    // A tick from a previous wheel must not raise today's sequence watermark.
+    const dated = timestamp ? tradeDay === day && stamp <= now : closeDay === day;
+    const valid = comparable && dated && Number.isSafeInteger(seq) && seq > 0 && seq >= (sequences.get(id) ?? 0);
+    if (valid) sequences.set(id, seq);
     const basis = security.varChgLastPriceProp;
     const change = valid && cfiCode !== "RPXXXX" && amount > 0 ? security.change : undefined;
     const limitedFeed = etf && isLocalMervalEtf(security);
-    const inputs = [id, symbolStr, cfiCode, marketId, marketSegmentId, settlementType, limitedFeed, md, seq,
-      valid, amount, volume, nominal, last, timestamp, closeDay, closePrice, basis, change];
-    const retryAt = previous?.quote.retryAt;
-    if (previous && (retryAt === undefined || now < retryAt) &&
-      inputs.every((value, i) => Object.is(value, previous.inputs[i]))) return previous;
-    return { inputs, security, quote: valid
-      ? quote({ amount, volume, nominal, last, timestamp, closeDay, closePrice, basis, change, market: marketId }, day, now)
+    const old = previous?.listing;
+    const listing = old && old.id === id && old.symbol === symbolStr && old.cfi === cfiCode && old.market === marketId &&
+      old.segment === marketSegmentId && old.settlement === settlementType && old.md === md && old.limitedFeed === limitedFeed
+      ? old : { id, symbol: symbolStr, cfi: cfiCode, market: marketId, segment: marketSegmentId, settlement: settlementType, md, limitedFeed };
+    const inputs = [seq, valid, amount, volume, nominal, last, timestamp, closeDay, closePrice, basis, change];
+    if (old === listing && inputs.every((value, i) => Object.is(value, previous.inputs[i]))) return previous;
+    return { listing, inputs, security, seq, timestamp, stamp, tradeDay, quote: valid
+      ? quote({ amount, volume, nominal, last, timestamp, stamp, closeDay, closePrice, basis, change, market: marketId }, day)
       : emptyQuote };
+  }
+
+  function checkSnapshot(store, catalog, op, day) {
+    const at = Date.now();
+    if (!current(store, catalog, op) || day !== dateFormat.format(at)) throw Error("Cambió la rueda o la conexión de Matriz.");
+    return at;
   }
   async function snapshot(op) {
     const store = window.mainStore, catalog = store?.securityStore?.securities;
@@ -126,6 +136,9 @@
     const previous = stream.snapshot?.selected === selected ? stream.snapshot : undefined;
     const series = [];
     let changed = !previous;
+    let sameGroups = !!previous;
+    const changedRows = new Set();
+    let feedSeen = false;
     let observedAt = now;
     for (let i = 0; i < selected.length; i++) {
       if (i && i % 250 === 0) {
@@ -135,20 +148,37 @@
       }
       const earlier = previous?.series[i];
       const next = readSeries(selected[i], earlier, day, observedAt, stream.sequences, venue !== "UNKNOWN", op.path === "/byma/etf");
-      if (next !== earlier) changed = true;
+      if (next.seq > 0) feedSeen = true;
+      if (next !== earlier) {
+        changed = true;
+        if (sameGroups && next.listing !== earlier.listing) sameGroups = false;
+        if (sameGroups && (next.quote.amount !== earlier.quote.amount || next.quote.change !== earlier.quote.change)) {
+          const row = previous.rowForSeries[i];
+          if (row !== undefined) changedRows.add(row);
+        }
+      }
       series.push(next);
     }
     if (!changed) {
-      if (!current(store, catalog, op) || day !== dateFormat.format(Date.now())) throw Error("Cambió la rueda o la conexión de Matriz.");
-      return { venues, venue, day, at: now, feedSeen: previous.feedSeen, rows: op.hasRows ? undefined : previous.rows };
+      return { venues, venue, day, at: checkSnapshot(store, catalog, op, day), feedSeen, rows: op.hasRows ? undefined : previous.rows };
+    }
+    if (sameGroups) {
+      const rows = changedRows.size ? previous.rows.slice() : previous.rows;
+      let count = 0;
+      for (const i of changedRows) {
+        if (count && count % 250 === 0) { await yieldTask(); if (!current(store, catalog, op)) throw Error("Lectura interrumpida."); }
+        rows[i] = { ...rows[i], legs: previous.plan[i].map(({ term, position }) => ({ term, ...series[position].quote })) };
+        count++;
+      }
+      const at = checkSnapshot(store, catalog, op, day);
+      stream.snapshot = { ...previous, series, rows };
+      return { venues, venue, day, at, feedSeen, rows: op.hasRows && !changedRows.size ? undefined : rows };
     }
     const groups = new Map(), seen = new Map(), books = new WeakMap();
-    let feedSeen = false;
     for (let i = 0; i < series.length; i++) {
       if (i && i % 250 === 0) { await yieldTask(); if (!current(store, catalog, op)) throw Error("Lectura interrumpida."); }
-      const { inputs, security, quote: { amount, change } } = series[i];
-      const [id, symbol, cfi, market, segment, settlementType, limitedFeed, md, seq] = inputs;
-      if (seq > 0) feedSeen = true;
+      const { listing, security } = series[i];
+      const { id, symbol, cfi, market, segment, settlement: settlementType, limitedFeed, md } = listing;
       // Canonical BYMA identities include the settlement. An option underlying
       // identifies its underlying share, never the contract itself.
       const settlement = String(settlementType);
@@ -175,11 +205,17 @@
       if (md) books.set(md, group);
       const term = spotTerm && suffix ? slot : market === "rx" ? "Contrato" : cfi === "RPXXXX" ? "Caución" :
         segment === "mf_MFCI" ? "Cuotaparte" : "Serie individual";
-      group.legs.set(slot, { term, amount, change });
+      group.legs.set(slot, { term, position: i });
     }
-    if (!current(store, catalog, op) || day !== dateFormat.format(Date.now())) throw Error("Cambió la rueda o la conexión de Matriz.");
-    const rows = Array.from(groups.values(), g => ({ key: g.key, name: g.name, ambiguous: g.ambiguous, limitedFeed: g.limitedFeed,
-      legs: g.ambiguous ? [] : [...g.legs.values()] }));
+    const plan = [], rows = [], rowForSeries = [];
+    for (const g of groups.values()) {
+      const legs = g.ambiguous ? [] : [...g.legs.values()];
+      for (const { position } of legs) rowForSeries[position] = rows.length;
+      plan.push(legs);
+      rows.push({ key: g.key, name: g.name, ambiguous: g.ambiguous, limitedFeed: g.limitedFeed,
+        legs: legs.map(({ term, position }) => ({ term, ...series[position].quote })) });
+    }
+    const at = checkSnapshot(store, catalog, op, day);
     const unchanged = previous?.rows.length === rows.length && rows.every((row, i) => {
       const last = previous.rows[i];
       return row.key === last.key && row.name === last.name && row.ambiguous === last.ambiguous && row.limitedFeed === last.limitedFeed &&
@@ -188,8 +224,8 @@
           return leg.term === old.term && leg.amount === old.amount && leg.change === old.change;
         });
     });
-    stream.snapshot = { selected, series, rows, feedSeen };
-    return { venues, venue, day, at: now, feedSeen, rows: op.hasRows && unchanged ? undefined : rows };
+    stream.snapshot = { selected, series, rows, plan, rowForSeries };
+    return { venues, venue, day, at, feedSeen, rows: op.hasRows && unchanged ? undefined : rows };
   }
   async function receive(event) {
     const m = event.data;

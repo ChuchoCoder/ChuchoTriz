@@ -74,11 +74,29 @@ test('accepts a current trade that arrives during a yield and retries a future t
       return setImmediate(resolve);
     },
   });
-  assert.equal((await f.read()).rows.at(-1).legs[0].amount, 99);
+  const snapshot = await f.read();
+  assert.equal(snapshot.rows.at(-1).legs[0].amount, 99);
+  assert.equal(snapshot.at, now);
   last.md = { seq: 12, voe: 100, lstdStr: new Date(now + 10).toISOString() };
   assert.equal((await f.read()).rows.at(-1).legs[0].amount, undefined);
   now += 10;
   assert.equal((await f.read('ARS', { hasRows: true })).rows.at(-1).legs[0].amount, 100);
+});
+test('a previous-wheel quote cannot raise the watermark on the same socket', async () => {
+  let now = Date.parse('2026-12-08T15:00:00Z');
+  class Clock extends Date { static now() { return now; } }
+  const ars = bond();
+  ars.md = { seq: 999, voe: 4000, lstdStr: new Date(now).toISOString() };
+  const f = setup([ars], '/byma/bonos', { Date: Clock });
+  const amount = async () => (await f.read()).rows[0].legs[0].amount;
+  assert.equal(await amount(), 4000);
+  const old = ars.md;
+  now += 24 * 3600 * 1000;
+  assert.equal(await amount(), undefined);
+  const tick = { seq: 1, voe: 150, lstdStr: new Date(now).toISOString() };
+  ars.md = tick; assert.equal(await amount(), 150);
+  ars.md = old; assert.equal(await amount(), undefined);
+  ars.md = { ...tick, seq: 2, voe: 200 }; assert.equal(await amount(), 200);
 });
 test('rechecks same-sequence mutations and native alias identity on an unchanged catalogue', async () => {
   const [ci, normal] = [bond('CI'), bond()];
