@@ -28,3 +28,18 @@
 ## Rendimiento
 
 Comparación aislada del lector en Node, con el mismo fixture de 2.500 ON, catálogo indexado, secuencia fija y 20 lecturas intercaladas por variante tras 4 de calentamiento. Base `42e32d0` 28,65–44,66 ms (percentil 50 superior de 32,08 ms), candidato `5b8ce6f` 27,47–37,03 ms (30,91 ms). Los intervalos se superponen. La medición de arranque y puntero quedó pendiente por el timeout del MCP. La evidencia de navegador de la etapa de desarrollo figura en la [guía del mapa](../manual-regression.md#mapa-de-la-rueda).
+
+## Actualización del 8 de diciembre
+
+Se integró `main` en `f35a3bf`, incluidos los íconos del PR #173. El mapa usa dos trazos con los tonos verde y rojo de `ToolbarIcon` y el mismo cambio de paleta según el tema. El ícono sólo añade dos trazos al componente existente. La carga del mapa sigue diferida y el ícono no genera consultas ni trabajo periódico.
+
+Playwright MCP del perfil Free con datos simulados. Compilación `ca9a068`, ZIP SHA-256 `0bed4b0da977ad368e287e8babcd9e3b3098cec470a2961e456744f8f29ffa78`.
+
+| Caso | Tema | Estado | Evidencia |
+| --- | --- | --- | --- |
+| Mapa de la rueda | Claro | PASS | 41/41 |
+| Mapa de la rueda | Oscuro | PASS | 41/41 |
+| Controles de tema y accesos | Claro | PASS | 85/85, incluido Ratios a 420 px |
+| Controles de tema y accesos | Oscuro | PASS | 85/85, incluido Ratios a 420 px |
+| Ícono del mapa en menú y barra izquierda | Claro | PASS | Contraste de 4,78:1 a 5,47:1 |
+| Ícono del mapa en menú y barra izquierda | Oscuro | PASS | Contraste de 4,98:1 a 6,80:1 |
