@@ -395,6 +395,8 @@
     const nextForm = currentForm();
     if (form !== nextForm) {
       formObserver.disconnect();
+      panel?.remove();
+      show?.remove();
       form = nextForm;
       panel = show = selection = snapshot = fillRequest = undefined;
       if (form) formObserver.observe(form, { subtree: true, childList: true, attributes: true,

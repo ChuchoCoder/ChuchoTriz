@@ -165,9 +165,12 @@ it("pauses polling when the panel is closed, the tab is hidden or the form is ab
   expect(reportRequest).toHaveBeenCalledTimes(reads + 2);
 });
 
-it("discovers a mounted ticket when Matriz assigns the form id later", async () => {
+it("follows the form id when Matriz assigns or reassigns it to mounted nodes", async () => {
   const form = document.getElementById("MiniOrderForm")!;
   form.id = "PendingForm";
+  const replacement = form.cloneNode(true) as HTMLElement;
+  replacement.id = "WaitingForm";
+  document.body.append(replacement);
   new Function(script)();
   await wait();
   expect(panel()).toBeNull();
@@ -176,6 +179,13 @@ it("discovers a mounted ticket when Matriz assigns the form id later", async () 
   await wait();
   expect(panel()?.parentElement).toBe(form);
   expect(row(0)[1]).toBe("85");
+
+  form.id = "PreviousForm";
+  replacement.id = "MiniOrderForm";
+  await wait();
+  expect(panel()?.parentElement).toBe(replacement);
+  expect(document.querySelectorAll("#ct-ticket-position")).toHaveLength(1);
+  expect(document.querySelectorAll(".ct-ticket-position-show")).toHaveLength(1);
 });
 
 it("does not sell a future long in CI and only writes the native quantity field", async () => {
