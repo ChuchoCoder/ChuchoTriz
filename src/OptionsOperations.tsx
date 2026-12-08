@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import ToolbarIcon from "./ToolbarIcon";
 import { MarketReader } from "./optionsSimulator/market";
 import { executionClipboard, executionFormatters, groupExecutions, normalizeExecutionLocale, type ExecutionGroup, type ExecutionLocale, type OptionExecution, type OptionKind } from "./optionExecutions";
 import styles from "./OptionsOperations.css?inline";
@@ -28,19 +29,6 @@ const localesFrom = (values: Record<string, unknown>): Record<LocaleField, Execu
 });
 const contextChanged = "Cambió la cuenta o la sesión de Matriz. Volvé a cargar las operaciones.";
 
-const iconPaths = {
-  refresh: "M20 11a8 8 0 1 0-2 6m2-12v6h-6",
-  copy: "M8 8h12v12H8zM16 8V4H4v12h4",
-  check: "m5 12 4 4L19 6",
-  previous: "m15 6-6 6 6 6",
-  next: "m9 6 6 6-6 6",
-};
-
-function OperationIcon({ icon }: { icon: keyof typeof iconPaths }) {
-  return <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none"
-    stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={iconPaths[icon]} /></svg>;
-}
-
 function CopyButton({ label, disabled, notice, onCopy }: {
   label: string;
   disabled: boolean;
@@ -49,7 +37,7 @@ function CopyButton({ label, disabled, notice, onCopy }: {
 }) {
   const copied = !!notice && !notice.error;
   return <button type="button" disabled={disabled} className="ct-operations-copy-button" data-copied={copied || undefined} onClick={onCopy}>
-    <OperationIcon icon={copied ? "check" : "copy"} />
+    <ToolbarIcon name={copied ? "check" : "copy"} />
     <span className="ct-operations-copy-label">
       <span aria-hidden="true">{label}</span>
       <span aria-live="polite">{copied ? "Copiado!" : label}</span>
@@ -90,9 +78,9 @@ function OperationsSide({ label, rows, averaged, format, disabled, notice, onCop
       </tr>)}</tbody>
     </table></div> : <p className="ct-operations-empty">Sin ejecuciones de {label.toLowerCase()}.</p>}
     {pages > 1 && <div className="ct-operations-toolbar ct-operations-pagination" role="group" aria-label={`Páginas de ${label}`}>
-      <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}><OperationIcon icon="previous" />Anterior</button>
+      <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}><ToolbarIcon name="chevronLeft" />Anterior</button>
       <span>Página {page + 1} de {pages}</span>
-      <button type="button" disabled={page === pages - 1} onClick={() => setPage(page + 1)}>Siguiente<OperationIcon icon="next" /></button>
+      <button type="button" disabled={page === pages - 1} onClick={() => setPage(page + 1)}>Siguiente<ToolbarIcon name="chevronRight" /></button>
     </div>}
   </div>;
 }
@@ -261,7 +249,7 @@ export default function OptionsOperations({ embedded }: { embedded: boolean }) {
   return <section className="ct-operations" aria-label="Operaciones de opciones">
     <div className="ct-operations-toolbar">
       <button type="button" disabled={busy} onClick={() => void refresh()}>
-        <OperationIcon icon="refresh" />{busy && !report ? "Leyendo…" : "Actualizar desde Matriz"}
+        <ToolbarIcon name="refresh" />{busy && !report ? "Leyendo…" : "Actualizar desde Matriz"}
       </button>
       <label>Formato de números <select value={locales.numbers} disabled={busy || localePending}
         onChange={event => { setCopyNotice(undefined); void saveLocale("numbers", event.target.value); }}>

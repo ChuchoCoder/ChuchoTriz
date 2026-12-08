@@ -4,7 +4,10 @@
 
   const quantitySelector = ".MiniOrderFormQuantity-amount-input .ant-input-number-input-wrap > input";
   const preferenceAttribute = "data-ct-ticket-position-visible";
-  const isVisible = () => document.documentElement.getAttribute(preferenceAttribute) !== "false";
+  const projectionAttribute = "data-ct-ticket-position-projection";
+  const root = document.documentElement;
+  const isVisible = () => root.getAttribute(preferenceAttribute) !== "false";
+  let projecting = root.getAttribute(projectionAttribute) !== "false";
   const refreshMs = 20_000;
   const requestTimeoutMs = 10_000;
   const maxPendingReads = 2;
@@ -189,11 +192,12 @@
         sameQuantity(rounded, sellable)) return rounded;
   }
 
-  let form, panel, status, table, orderTerm, rows, fill, close, show, selection, snapshot, inFlight, fillRequest;
-  let nextRefresh = 0, failure, pendingReads = 0, queued = false;
+  let form, panel, status, table, tableTitle, orderTerm, rows, fill, close, show, selection, snapshot, inFlight, fillRequest;
+  // Use elapsed time for local deadlines and wall time for Matriz's report date.
+  let nextRefresh = 0, failure, pendingReads = 0, queued = false, poll;
   function currentPosition() {
-    const now = Date.now();
-    if (snapshot && now - snapshot.readAt < 2 * refreshMs && isCurrentReport(snapshot.reportedAt, now)) return snapshot.position;
+    if (snapshot && performance.now() - snapshot.readAt < 2 * refreshMs &&
+        isCurrentReport(snapshot.reportedAt, Date.now())) return snapshot.position;
   }
 
   function text(element, value) {
@@ -220,15 +224,18 @@
     text(status, notice);
     table.hidden = false;
     table.title = reportLabel;
-    text(orderTerm, term === "CI" ? "Orden en CI" : "Orden a 24 h");
-    const value = Number(ticket.quantity.getAttribute("aria-valuenow"));
-    const amount = ticket.quantity.value.trim() && value > 0 && validQuantity(value) ? value : 0;
-    for (const [row, balance, delta] of [[rows[0], position.ci, term === "CI" ? amount : 0], [rows[1], position.at24h, amount]]) {
-      const buy = balance + delta;
-      const sell = balance - delta;
-      text(row.cells[1], format.format(balance));
-      text(row.cells[2], amount && validQuantity(buy) ? format.format(buy) : "—");
-      text(row.cells[3], amount && validQuantity(sell) ? format.format(sell) : "—");
+    text(rows[0].cells[1], format.format(position.ci));
+    text(rows[1].cells[1], format.format(position.at24h));
+    if (projecting) {
+      text(orderTerm, term === "CI" ? "Orden en CI" : "Orden a 24 h");
+      const value = Number(ticket.quantity.getAttribute("aria-valuenow"));
+      const amount = ticket.quantity.value.trim() && value > 0 && validQuantity(value) ? value : 0;
+      for (const [row, balance, delta] of [[rows[0], position.ci, term === "CI" ? amount : 0], [rows[1], position.at24h, amount]]) {
+        const buy = balance + delta;
+        const sell = balance - delta;
+        text(row.cells[2], amount && validQuantity(buy) ? format.format(buy) : "—");
+        text(row.cells[3], amount && validQuantity(sell) ? format.format(sell) : "—");
+      }
     }
     const quantity = usableQuantity(ticket, position);
     fill.hidden = quantity === undefined;
@@ -252,7 +259,7 @@
     panel.innerHTML = `
       <div class="ct-ticket-position-projection" aria-live="polite" aria-atomic="true" hidden>
         <div class="ct-ticket-position-label" id="ct-ticket-projection-label"><strong>Proyección</strong><span></span></div>
-        <table aria-label="Tenencia actual y proyecciones" aria-describedby="ct-ticket-projection-label">
+        <table aria-label="Tenencia del instrumento por plazo" aria-describedby="ct-ticket-projection-label">
           <thead><tr><th scope="col">Plazo</th><th scope="col">Tenencia actual</th><th scope="col" class="ct-buy">Si comprás</th><th scope="col" class="ct-sell">Si vendés</th></tr></thead>
           <tbody>
             <tr><th scope="row">CI</th><td class="ct-current"></td><td class="ct-buy"></td><td class="ct-sell"></td></tr>
@@ -263,10 +270,12 @@
       <span class="ct-ticket-position-status" role="status"></span>
       <button type="button" class="ct-ticket-position-fill" hidden></button>
       <button type="button" class="ct-ticket-position-close" aria-label="Ocultar tenencia" title="Ocultar tenencia">
-        <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m4 4 8 8m0-8-8 8"/></svg>
+        <svg class="ct-tool-icon" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="var(--ct-icon-red, currentColor)" stroke-width="1.5" stroke-linecap="round"><path d="m4 4 8 8m0-8-8 8"/></svg>
       </button>`;
     status = panel.querySelector("[role=status]");
     table = panel.querySelector(".ct-ticket-position-projection");
+    tableTitle = panel.querySelector(".ct-ticket-position-label strong");
+    text(tableTitle, projecting ? "Proyección" : "Tenencia");
     orderTerm = panel.querySelector(".ct-ticket-position-label span");
     rows = [...table.querySelectorAll("tbody tr")];
     close = panel.querySelector(".ct-ticket-position-close");
@@ -315,7 +324,7 @@
       show.setAttribute("aria-label", "Mostrar tenencia");
       show.setAttribute("aria-controls", panel.id);
       show.title = "Mostrar tenencia";
-      show.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>';
+      show.innerHTML = '<svg class="ct-tool-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="var(--ct-icon-blue, currentColor)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>';
       number.after(show);
     }
     show.hidden = visible;
@@ -334,7 +343,7 @@
         if (ticket === selection) {
           snapshot = undefined;
           failure = "timeout";
-          nextRefresh = Date.now() + refreshMs;
+          nextRefresh = performance.now() + refreshMs;
         }
         schedule();
         resolve();
@@ -352,7 +361,7 @@
         if (report !== reader.detailedPositionReport || !isCurrentReport(reportedAt, Date.now())) {
           throw Error("Reporte de posición sin verificar");
         }
-        snapshot = { position: readPosition(report, ticket), reportedAt, readAt: Date.now() };
+        snapshot = { position: readPosition(report, ticket), reportedAt, readAt: performance.now() };
       } catch {
         if (!request.expired && ticket === selection) {
           snapshot = undefined;
@@ -363,7 +372,7 @@
         pendingReads--;
         if (inFlight === request) {
           inFlight = undefined;
-          if (ticket === selection) nextRefresh = Date.now() + refreshMs;
+          if (ticket === selection) nextRefresh = performance.now() + refreshMs;
         }
         schedule();
       }
@@ -372,22 +381,34 @@
     return request.promise;
   }
 
-  const currentForm = () => document.getElementById("MiniOrderForm");
+  const formId = "MiniOrderForm";
+  const currentForm = () => document.getElementById(formId);
   const formObserver = new MutationObserver(records => {
-    if (records.some(record => !panel?.contains(record.target))) schedule();
+    if (!document.hidden && records.some(record => !panel?.contains(record.target))) schedule();
   });
+  function stopPolling() {
+    clearInterval(poll);
+    poll = undefined;
+  }
+
   function reconcile() {
+    if (document.hidden) return;
     const nextForm = currentForm();
     if (form !== nextForm) {
       formObserver.disconnect();
+      panel?.remove();
+      show?.remove();
       form = nextForm;
       panel = show = selection = snapshot = fillRequest = undefined;
       if (form) formObserver.observe(form, { subtree: true, childList: true, attributes: true,
         attributeFilter: ["aria-expanded", "aria-valuenow", "disabled", "readonly", "title", "value"] });
     }
+    const visible = isVisible();
+    // Matriz can change the native stores without changing the form's DOM.
+    if (form && visible) poll ??= setInterval(schedule, 500);
+    else stopPolling();
     if (!form) return;
     if (panel?.parentElement !== form) mount();
-    const visible = isVisible();
     const quantity = form.querySelector(quantitySelector);
     const focused = document.activeElement;
     const opening = visible && focused === show;
@@ -398,22 +419,30 @@
       selection = ticket;
       snapshot = fillRequest = undefined;
       failure = undefined;
-      nextRefresh = Date.now() + 200;
+      nextRefresh = performance.now() + 200;
     }
     render(ticket);
     if (opening) (ticket ? close : quantity)?.focus();
     if (closing) show?.focus();
-    if (ticket && !inFlight && pendingReads < maxPendingReads && !document.hidden && Date.now() >= nextRefresh) void refresh(selection);
+    if (ticket && !inFlight && pendingReads < maxPendingReads && performance.now() >= nextRefresh) void refresh(selection);
   }
 
   function schedule() {
-    if (queued) return;
+    if (document.hidden || queued) return;
     queued = true;
     queueMicrotask(() => { queued = false; reconcile(); });
   }
 
-  new MutationObserver(() => { if (form !== currentForm()) schedule(); }).observe(document.body, { subtree: true, childList: true });
-  new MutationObserver(schedule).observe(document.documentElement, { attributes: true, attributeFilter: [preferenceAttribute] });
+  new MutationObserver(records => {
+    if (document.hidden) return;
+    if (records.some(({ type, target }) => type === "childList" || target === form || target.id === formId) &&
+        form !== currentForm()) schedule();
+  }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["id"] });
+  new MutationObserver(() => {
+    projecting = root.getAttribute(projectionAttribute) !== "false";
+    if (tableTitle) text(tableTitle, projecting ? "Proyección" : "Tenencia");
+    schedule();
+  }).observe(root, { attributes: true, attributeFilter: [preferenceAttribute, projectionAttribute] });
   for (const event of ["input", "change", "focusin", "focusout"]) {
     document.addEventListener(event, ({ target }) => {
       if (!form?.contains(target)) return;
@@ -421,7 +450,9 @@
       schedule();
     }, true);
   }
-  document.addEventListener("visibilitychange", schedule);
-  setInterval(schedule, 500);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stopPolling();
+    else schedule();
+  });
   reconcile();
 })();

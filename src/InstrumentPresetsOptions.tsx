@@ -4,6 +4,7 @@ import repository, { StoredSettings } from "./InstrumentPresetsRepository";
 import { defaultBook, fallbackPresets, format, label, parse, presetTickerFor } from "./PresetBook";
 import { DraftPreset, DraftPresets, PresetValidationError, draftPresetText, serializePresets, toDraft } from "./InstrumentPresetsSettings";
 import chuchotrizIcon from "../public/logo48.png?inline";
+import ToolbarIcon from "./ToolbarIcon";
 import styles from "./Options.css?inline";
 import { installToolStyles } from "./toolStyles";
 
@@ -87,6 +88,7 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
   const query = tickerQuery.trim().toUpperCase();
   const filteredTickers = tickers.filter(ticker => ticker.toUpperCase().includes(query));
   const values = presets[selected] ?? [];
+  const removeInstrumentLabel = `Quitar instrumento ${selected}`;
   const firstForAutocomplete = values.findIndex(preset => displayMode(preset) !== "add");
   const shortcutTicker = shortcut?.ticker ?? "";
   const sourceTicker = shortcut?.sourceTicker ?? null;
@@ -131,7 +133,7 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
   useEffect(() => {
     const stop = repository.watch(change => {
       if (loadingSettings.current) { loadingChanges.current = { ...loadingChanges.current, ...change }; return; }
-      receiveSettings({ presets: change.book ? toDraft(change.book) : saved.current.presets });
+      if (change.book) receiveSettings({ presets: toDraft(change.book) });
     });
     void load();
     return stop;
@@ -404,7 +406,7 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
                       }
                     }} />
                   <button type="button" aria-label="Limpiar búsqueda" disabled={!tickerQuery}
-                    onClick={() => { setTickerQuery(""); searchInput.current?.focus(); }}>×</button>
+                    onClick={() => { setTickerQuery(""); searchInput.current?.focus(); }}><ToolbarIcon name="close" /></button>
                 </div>
               </div>
               <nav className="instrument-list" aria-label="Instrumentos configurados" tabIndex={embedded ? 0 : undefined}>
@@ -418,13 +420,18 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
                 <div><input id="new-instrument" type="text" value={newTicker} placeholder="Ej. AL30" autoComplete="off"
                   onChange={event => setNewTicker(event.target.value)}
                   onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); addInstrument(); } }} />
-                  <button type="button" onClick={addInstrument} aria-label="Agregar instrumento">+</button></div>
+                  <button type="button" onClick={addInstrument} aria-label="Agregar instrumento"><ToolbarIcon name="plus" /></button></div>
               </div>
             </aside>
             <section ref={instrumentDetail} className="instrument-detail" aria-labelledby="selected-instrument">
               {Object.hasOwn(presets, selected) ? <>
-                <div className="instrument-heading"><h2 id="selected-instrument">{selected}</h2>
-                  <button type="button" className="text-button" onClick={removeInstrument}>Quitar instrumento</button></div>
+                <div className="instrument-heading">
+                  <h2 id="selected-instrument">{selected}</h2>
+                  <button type="button" className="remove-instrument" onClick={removeInstrument}
+                    aria-label={removeInstrumentLabel} title={removeInstrumentLabel}>
+                    <ToolbarIcon name="clear" />
+                  </button>
+                </div>
                 {showingShortcut && sourceTicker && shortcutTicker !== selected && <p className="preset-hint">
                   {shortcutTicker} usa la configuración de {selected}.
                 </p>}
@@ -481,15 +488,15 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
                       <button type="button" className="edit-preset"
                         aria-label={`${active ? "Terminar edición del" : "Editar"} preset ${index + 1} de ${selected}`}
                         title={active ? "Terminar edición" : "Editar preset"}
-                        onClick={() => active ? finishEditing(index) : beginEditing(index)}>{active ? "✓" : "✎"}</button>
+                        onClick={() => active ? finishEditing(index) : beginEditing(index)}><ToolbarIcon name={active ? "check" : "edit"} /></button>
                       <button type="button" className="move-preset" data-direction="up" disabled={index === 0}
                         aria-label={`Subir preset ${index + 1} de ${selected}`} title="Subir preset"
-                        onClick={() => movePreset(index, -1)}>↑</button>
+                        onClick={() => movePreset(index, -1)}><ToolbarIcon name="chevronUp" /></button>
                       <button type="button" className="move-preset" data-direction="down" disabled={index === values.length - 1}
                         aria-label={`Bajar preset ${index + 1} de ${selected}`} title="Bajar preset"
-                        onClick={() => movePreset(index, 1)}>↓</button>
+                        onClick={() => movePreset(index, 1)}><ToolbarIcon name="chevronDown" /></button>
                       <button type="button" className="remove-preset" aria-label={`Quitar preset ${index + 1} de ${selected}`}
-                      onClick={() => removePreset(index)}>×</button>
+                      onClick={() => removePreset(index)}><ToolbarIcon name="close" /></button>
                     </div>
                     {active && active.mode === "random" && <p className="preset-range" aria-live="polite">
                       {summary.detail ? `${summary.detail} unidades · +0% a +3% · Nuevo sorteo al aplicar.` : "Usá un divisor entero desde 2."}

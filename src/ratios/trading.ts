@@ -35,6 +35,20 @@ export interface RatioOperation {
   targetRatio: number | null; legs: TradingLegs; reference?: OperationReference;
 }
 export interface TradingBook { schema: 1 | 2 | 3 | 4 | 5; revision: string; watchDefaults?: 1; watch: TradingPair[]; operations: RatioOperation[] }
+
+export function resolveReferenceFactor<T extends TradingInstrument | undefined>(instrument: T, factors: Record<string, number>, quote?: TradingQuote): T {
+  if (!instrument) return instrument;
+  const factor = currentPriceFactor(instrument, quote) ?? (Object.hasOwn(factors, instrument.id) ? factors[instrument.id] : undefined);
+  return factor === instrument.priceFactor ? instrument : { ...instrument, priceFactor: factor };
+}
+
+export function resolveOperationFactor(operation: RatioOperation, factors: Record<string, number>): RatioOperation {
+  const reference = operation.reference;
+  if (!reference) return operation;
+  const instrument = resolveReferenceFactor(reference.instrument, factors);
+  return instrument === reference.instrument ? operation : { ...operation, reference: { ...reference, instrument } };
+}
+
 export function tradingBookSchema(watch: readonly TradingPair[], operations: readonly RatioOperation[] = []): TradingBook["schema"] {
   if (operations.some(o => o.reference?.invertPair)) return 5;
   if (operations.some(o => o.reference)) return 4;

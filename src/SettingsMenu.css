@@ -18,9 +18,3 @@ body:has(.MobileFooterDma) .ct-free-settings-panel { z-index: 101; }
 .ct-free-settings-header > button { flex-shrink: 0; min-width: 28px; min-height: 28px; margin-left: auto; padding: 0; border: 1px solid transparent; background: transparent; color: inherit; font: inherit; font-size: 22px; line-height: 1; cursor: pointer; }
 .ct-free-settings-header > button:hover { border-color: var(--settings-border); }
 .ct-free-settings-header > button:focus-visible { outline: 2px solid currentColor; }
-.ct-sidebar-preference { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px 20px; padding: 8px 16px; border-bottom: 1px solid var(--settings-border); background: var(--settings-header); color: var(--settings-text); }
-.ct-sidebar-preference label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.ct-sidebar-preference input { margin: 0; accent-color: #7149a9; }
-.ct-tools .ct-sidebar-preference input:focus-visible { outline: 2px solid currentColor; }
-.ct-sidebar-preference [role="alert"] { flex-basis: 100%; color: #ffb1ba; }
-.ct-free-settings-panel[data-color-scheme="light"] .ct-sidebar-preference [role="alert"] { color: #a3212d; }

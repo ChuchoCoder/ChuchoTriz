@@ -67,6 +67,12 @@ async page => {
     const quantity = panel.getByRole('spinbutton', { name: 'Cantidad del preset 1 de AL', exact: true });
     await quantity.fill('234567');
 
+    await tab('General').click();
+    await panel.getByRole('checkbox', { name: 'Habilitar cantidades rápidas' }).and(panel.locator('input:enabled')).waitFor();
+    await tab('Cantidades rápidas').click();
+    assert(await quantity.inputValue() === '234567' && count(presetEditor) === 1,
+      'Visiting General keeps the draft and reuses the preset editor');
+
     const initialSheets = await page.evaluate(() => document.adoptedStyleSheets.length);
     let release;
     const gate = new Promise(resolve => { release = resolve; });
@@ -147,6 +153,10 @@ async page => {
     await panel.locator('.ro-monitor-table').waitFor();
     assert(count(presetEditor) === 0 && await panel.locator('.options-window').count() === 0,
       'Opening Configuración on Ratios leaves the preset editor unmounted and undownloaded');
+    await tab('General').click();
+    await panel.getByRole('checkbox', { name: 'Habilitar cantidades rápidas' }).and(panel.locator('input:enabled')).waitFor();
+    assert(count(presetEditor) === 0 && await panel.locator('.options-window').count() === 0,
+      'Opening General leaves the preset editor unmounted and undownloaded');
     await page.route(presetEditor, reject);
     try {
       await tab('Cantidades rápidas').click();

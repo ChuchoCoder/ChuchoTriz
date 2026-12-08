@@ -1,7 +1,7 @@
 {
   "name": "chuchotriz",
   "private": true,
-  "version": "0.0.45",
+  "version": "0.0.46",
   "type": "module",
   "scripts": {
     "dev": "npm run check:vendor && vite",
@@ -17,8 +17,8 @@
     "security:test": "npm run check:vendor && node --test scripts/security/*.test.mjs",
     "security:tools": "node scripts/security/run-tools.mjs",
     "security:check": "npm run security:policy && npm run security:test && npm run security:lint",
-    "test:smoke": "npm run package:free && node tools/qa/run.mjs --smoke",
-    "test:regression": "npm run package:free && node tools/qa/run.mjs",
+    "test:smoke": "node tools/qa/run.mjs --build --smoke",
+    "test:regression": "node tools/qa/run.mjs --build",
     "test:pr": "npm run security:check && npm test && npm run package:free && npm audit --audit-level=moderate && node tools/qa/run.mjs"
   },
   "dependencies": {

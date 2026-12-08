@@ -1,5 +1,7 @@
 import { Component, useEffect, useId, useState, type ComponentType, type ReactNode } from "react";
 import type { PresetEditorRequest } from "./InstrumentPresetsOptions";
+import GeneralSettings from "./GeneralSettings";
+import type { useBooleanPreference } from "./GeneralPreferences";
 import ToolbarIcon from "./ToolbarIcon";
 import "./ChuchoTrizTools.css";
 import "./ratios/RatiosDashboard.css";
@@ -49,13 +51,15 @@ function DeferredTool<Props extends object>({ active, keepMounted = false, load,
 }
 
 const presetsTab = { id: "presets", label: "Cantidades rápidas", icon: "presets" } as const;
+const generalTab = { id: "general", label: "General", icon: "settings" } as const;
 
 export const toolTabs = [
   { id: "ratios", label: "Ratios", icon: "quotes" },
   { id: "capitalizables", label: "Curva y tabla", icon: "curve" },
   { id: "simulator", label: "Simulador de opciones", icon: "simulator" },
-  { id: "executions", label: "Operaciones de opciones", icon: "operations" },
+  { id: "executions", label: "Operaciones de opciones", icon: "copy" },
   presetsTab,
+  generalTab,
 ] as const;
 
 export type ChuchoTrizTool = typeof toolTabs[number]["id"];
@@ -65,15 +69,16 @@ export function sameTabClick(event: Pick<MouseEvent, "button" | "ctrlKey" | "met
 }
 
 export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, active = true, headerAction,
-  splitNavigation = false, presetSettings, presetRequest, tabHref }: {
+  splitNavigation = false, sidebarPreference, presetRequest, tabHref }: {
   tab: ChuchoTrizTool; onTabChange: (tab: ChuchoTrizTool) => void;
   embedded?: boolean; active?: boolean; headerAction?: ReactNode; splitNavigation?: boolean;
-  presetSettings?: ReactNode; presetRequest?: PresetEditorRequest;
+  sidebarPreference?: ReturnType<typeof useBooleanPreference>; presetRequest?: PresetEditorRequest;
   tabHref?: (tool: ChuchoTrizTool) => string;
 }) {
   const id = useId();
-  const title = !splitNavigation ? "ChuchoTriz" : tab === "presets" ? "ChuchoTriz · Configuración" : toolTabs.find(tool => tool.id === tab)?.label;
-  const visibleTabs = splitNavigation ? (tab === "presets" ? [presetsTab] : []) : toolTabs;
+  const inSettings = tab === "general" || tab === "presets";
+  const title = !splitNavigation ? "ChuchoTriz" : inSettings ? "ChuchoTriz · Configuración" : toolTabs.find(tool => tool.id === tab)?.label;
+  const visibleTabs = splitNavigation ? (inSettings ? [presetsTab, generalTab] : []) : toolTabs;
   const navigation = visibleTabs.length > 0 && <nav className="ct-tools-tabs"
     aria-label={splitNavigation ? "Pestañas de configuración" : "Herramientas de ChuchoTriz"}>
     {visibleTabs.map(tool => {
@@ -111,9 +116,11 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
       <DeferredTool active={active && tab === "executions"} load={loadOptionsOperations} toolProps={{ embedded }} />
     </div>
     <div id={`${id}-presets`} className="ct-tools-content" hidden={tab !== "presets"}>
-      {presetSettings}
       <DeferredTool active={active && tab === "presets"} keepMounted load={loadInstrumentPresets}
         toolProps={{ embedded, active: active && tab === "presets", presetRequest }} />
+    </div>
+    <div id={`${id}-general`} className="ct-tools-content" hidden={tab !== "general"}>
+      {active && tab === "general" && <GeneralSettings sidebar={sidebarPreference} />}
     </div>
   </div>;
 }

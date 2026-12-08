@@ -80,8 +80,10 @@ dos curvas y el Δ lleva un asterisco cuando compara fuentes distintas.
 El gráfico muestra debajo del ticker la TNA del punto etiquetado.
 Si ninguna fecha tiene una referencia, se muestran los últimos cierres
 sin calcular tasas. El grupo
-`capitalizables` valida apertura, comparación, falta de datos, y ancho de 390 px
-en ambos temas.
+`capitalizables` valida apertura, comparación, falta de datos y ancho de 390 px
+en ambos temas. También comprueba que una respuesta inválida conserve el último
+cierre válido, que **Actualizar cierres** recupere el histórico y que salir de
+Futuros retire una lectura en curso.
 
 ### Curva y detalle de bonos USD
 
@@ -190,15 +192,39 @@ antes de eliminarlo; no cerrar ni terminar procesos del navegador para limpiarlo
 
 Cada ejecución guarda `report.json` y `report.md` en una carpeta nueva bajo
 `test-results/qa-<fecha-UTC>/`, con commit, indicador de cambios locales, versión,
-SHA-256 del ZIP, suites esperadas/completadas y resultados por tema. Ante un fallo
-del recorrido intenta guardar una captura del fixture identificada por tema y grupo.
+SHA-256 del ZIP, suites completadas y pendientes y resultados por tema. Guarda
+un checkpoint JSON después de cada suite confirmada. Una aserción que falla
+queda como `FAIL`. Un corte del MCP sin resultado confirmado deja la suite
+`BLOCKED` y pendiente, junto con las suites que todavía no se iniciaron. Ante
+un fallo del recorrido intenta guardar una captura del fixture por tema y grupo.
+El mismo directorio conserva los bytes del paquete verificado en `package.zip`.
 Los artefactos se ignoran en Git. Adjuntar al PR el resumen revisado o copiarlo a
 `docs/qa/` siguiendo la allowlist. No marcar aprobado un reporte parcial.
+
+Para retomar después de recuperar la conexión, usá el reporte de la ejecución
+interrumpida junto con su `package.zip`. El comando verifica el SHA-256 del ZIP
+guardado y el plan de pruebas. Si quedó abierta la pestaña de la suite
+interrumpida, verifica su identidad y la cierra antes de ejecutar las suites
+pendientes en una carpeta nueva. Los fixtures sirven los archivos extraídos y
+verificados del ZIP guardado.
+
+```powershell
+npm.cmd run test:regression -- --resume="test-results/qa-<fecha-UTC>/report.json"
+```
+
+Si la ejecución era de smoke, usá `npm.cmd run test:smoke` con el mismo argumento.
+Si usaste `--group`, repetí ese argumento. Las aserciones `FAIL` y las suites
+aprobadas conservan su resultado. Para volver a ejecutar aserciones que fallaron,
+iniciá una ejecución nueva del grupo correspondiente. El resultado queda
+confirmado cuando finaliza la suite y se cierra su pestaña de prueba. Si una
+aserción y el cierre de la pestaña fallan, el reporte conserva el `FAIL` y
+registra el error de limpieza. El reporte también puede recibir la confirmación
+por loopback si el MCP pierde su respuesta.
 
 Para depurar un grupo sin repetir todo:
 
 ```powershell
-npm run test:regression -- --group=scope
+npm.cmd run test:regression -- --group=scope
 ```
 
 Ese reporte ejecuta el grupo en ambos temas y se marca **PARTIAL**, aun si el grupo aprueba. Los grupos disponibles
@@ -265,6 +291,9 @@ El grupo `intraday-quotes` cuenta las lecturas de cotización de cuatro gráfico
 | AC-01–AC-08 | `autocomplete` | Default apagado, presets manuales, elección exacta por ticker/plazos, persistencia, ajuste global ausente y clave antigua ignorada, preferencias por instrumento conservadas al guardar presets, eventos externos, errores/reintentos, guardados demorados, remount, teclado y geometría a 1024/1440/1920. |
 | SM-11, SM-11-labels, SM-11-column, SM-11-menu, SM-11-long-labels, SM-11-autocomplete, SM-11-empty | `mini-layout` | Los presets usan las filas disponibles a la izquierda de las acciones, sin scroll en el mini formulario. Los que no entran y los de etiqueta larga se leen completos en el menú. Autocompletar ocupa su propia fila arriba cuando los controles no entran juntos y hay altura disponible. Si cambia la distribución, se mantienen el foco y el estado de guardado de Autocompletar. Verifica la altura nativa y la posición estable de las acciones al cambiar de instrumento y con el ticket vacío. |
 | TP-01–TP-13 | `ticket-position` | Tenencia y proyecciones CI/24 h, contraste de compra y venta, cruz alineada y ojo dentro de Cantidad sin tapar el número ni desplazar las flechas de Monto. Foco por teclado, cantidad conservada, suspensión de consultas y persistencia tras recargar. Consulta pendiente, error, demora, garantía, garantía sin verificar y tenencia cero. Carga disponible con un cálculo del día de más de cinco minutos y su hora en el tooltip. |
+| TP-14 | `ticket-position` | En **General**, contraste de **Mostrar proyección de tenencia** y de la tabla reducida. Apagado de las columnas proyectadas, tenencia y botón Usar disponibles, cantidad conservada, persistencia al recargar y reactivación. |
+| TP-15 | `ticket-position` | Pausa cuando la pestaña queda oculta, lectura del instrumento vigente al volver y cantidad conservada. |
+| TP-16 | `ticket-position` | Retiro de los controles de tenencia al perder la identidad del Mini Order Form y montaje al recuperarla, con la cantidad conservada. |
 | SM-04 | `quotes` | Calls/puts, selección y deselección, último operado como respaldo, prima ausente y bloqueo de precarga sin punta. |
 | SM-04-drag | `quotes` | Arrastre nativo en ambos sentidos, nueva prima y VI, origen cruzado, Escape y rechazo de destinos ocupados, sin punta o de otro tipo o lado. |
 | SM-05 | `columns` | Ocultar/mostrar/reordenar, persistencia, encabezados simétricos y columnas fijas. Extrínseco Bid/Ask: selección e intercambio, calls/puts ATM/ITM/OTM, puntas independientes, ceros/negativos, VI ausente, precio/tamaño inválidos y desconexión/recuperación. |
@@ -288,6 +317,11 @@ El grupo `intraday-quotes` cuenta las lecturas de cotización de cuatro gráfico
 | TH-31 | `theme-controls` | Posición del formulario para agregar pares debajo de la grilla de Ratios y contraste de Agregar referencia C. |
 | TH-32 | `theme-controls` | Contraste de los iconos de navegación de Ratios en reposo y seleccionados, activación por teclado y ajuste con las etiquetas a 420 px. |
 | TH-33 | `theme-widgets` | Texto exacto y capitalización de los dos rótulos del menú Nuevo widget. |
+| TH-34 | `theme-controls` | Ajuste general de Cantidades rápidas en la pestaña **General**, contigua a **Cantidades rápidas**. Contraste, teclado, error de guardado, ticket sin controles ni Autocompletar al apagar, persistencia y recuperación de las preferencias por instrumento. |
+| TH-35 | `theme-controls` | Papelera junto al ticker seleccionado en Cantidades rápidas. Contraste normal y al pasar el puntero, etiqueta accesible, foco de teclado y descarte de la eliminación. |
+| TH-36 | `theme-controls` | Paleta y contraste de cada trazo en el menú y la barra lateral. Incluye el Butterfly, el icono de copiar con líneas, pestañas seleccionadas y las acciones de copiar y actualizar dentro de Operaciones de opciones. |
+| TH-37 | `theme-controls` | Contraste de los iconos al seleccionar Cotizaciones, Posición actual y Análisis, cerrar el selector de estrategias y editar o confirmar un preset. |
+| TH-38 | `theme-widgets` | Contraste de los iconos de agregar, editar, invertir y cerrar en Ratios, del engranaje de columnas en reposo y al pasar el puntero, y del cierre del aviso del gráfico. |
 | Cadena de opciones | `options-grid` | Densidad, geometría y scroll mientras cargan las cotizaciones. |
 | Ratios | `ratio-operations`, `ratios-widget`, `ratio-history`, `ratio-chart`, `ratio-futures`, `intraday` | Recorridos dedicados en ambos temas. El histórico cubre el Monitor y el botón **1D** del widget, la fuente A 3500, los huecos, la selección, los rangos, las bandas y la recuperación sin datos. |
 

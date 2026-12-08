@@ -54,7 +54,7 @@
 .ct-curve button:disabled { opacity: .65; }
 .ct-curve :is(button, input, select, [tabindex]):focus-visible { outline: 2px solid var(--curve-current); outline-offset: 1px; }
 .ct-curve button .ct-tool-icon { width: 13px; height: 13px; flex: none; }
-.ct-curve :is(.ct-bond-primary, .ct-bond-types button[aria-pressed="true"]) .ct-tool-icon { color: var(--curve-current); }
+.ct-curve-sort-indicator { color: var(--ct-icon-violet); }
 .ct-curve-heading, .ct-curve-controls, .ct-curve-actions, .ct-curve-amount {
   display: flex;
   align-items: center;
