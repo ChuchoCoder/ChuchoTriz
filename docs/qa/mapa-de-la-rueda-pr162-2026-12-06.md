@@ -43,3 +43,34 @@ Playwright MCP del perfil Free con datos simulados. Compilación `ca9a068`, ZIP 
 | Controles de tema y accesos | Oscuro | PASS | 85/85, incluido Ratios a 420 px |
 | Ícono del mapa en menú y barra izquierda | Claro | PASS | Contraste de 4,78:1 a 5,47:1 |
 | Ícono del mapa en menú y barra izquierda | Oscuro | PASS | Contraste de 4,98:1 a 6,80:1 |
+
+## Correcciones de frescura y rendimiento
+
+Versión `0.0.46`, código probado `ce65ee3`, comparación con `8f43cbe`. ZIP SHA-256 `0819F0A87D137598ED325C5319CAFB992076B410919C6DDAA499A98B7EE0D17E`.
+
+- La secuencia máxima por serie se conserva al volver de otra categoría o plaza durante la misma rueda y conexión. Sólo avanza con ticks fechados para esa rueda. Un tick válido que llega entre tandas puede entrar en esa misma lectura. El reloj del encabezado marca el final de la lectura.
+- Las monedas conocidas del panel siguen disponibles durante una consulta y después de un error. Actualizar conserva el foco y fuerza el índice una vez por activación. Las cotizaciones visibles siempre corresponden a la selección actual.
+- El lector reutiliza cotizaciones y filas sin cambios. El contorno de selección se dibuja aparte del mosaico.
+
+| Caso | Entorno | Tema | Estado | Evidencia |
+| --- | --- | --- | --- | --- |
+| Mapa, categoría, moneda, foco y recuperación | Playwright MCP, fixture | Claro | PASS | 45 de 45 |
+| Mapa, categoría, moneda, foco y recuperación | Playwright MCP, fixture | Oscuro | PASS | 45 de 45 |
+| Fechas, reloj, secuencias, cambio de rueda y alias | Node | No aplica | PASS | 13 de 13 |
+| Verificación en mercado real | Matriz | No aplica | NOT RUN | El paquete se probó con datos simulados en el perfil Free. |
+
+### Antes y después
+
+Medianas en ms con intervalo mínimo–máximo entre paréntesis. Lector en Node con 18 pares intercalados por escenario después de cuatro de calentamiento. Cada par usa los mismos datos y compara las respuestas. El banco usa una marca de tiempo de último negocio fija, un catálogo ya indexado y cesiones con `setImmediate`. Chrome mide el tiempo desde la primera solicitud de ON hasta el primer dibujo, con el mismo fixture de 2.500 series, 5 navegaciones por build, caché desactivada y CPU 4×.
+
+| Métrica | Antes | Después |
+| --- | ---: | ---: |
+| Lector, 2.500 series sin cambios | 6,51 (5,88–8,22) | 3,19 (2,67–4,43) |
+| Lector, 2.500 series con cambios en 5 % | 7,36 (5,94–10,02) | 3,58 (3,01–5,46) |
+| Lector, 2.500 series con reemplazo del objeto de cotización en 5 % | 6,68 (5,62–13,02) | 5,87 (5,07–8,25) |
+| Lector, 10.000 series sin cambios | 29,65 (23,82–45,01) | 12,92 (11,75–18,80) |
+| Primera lectura a dibujo de 2.500 series en Chrome | 302 (185–322) | 277 (228–315) |
+| Latencia de selección hasta dos cuadros, mediana de 35 cambios por build | 27 | 27 |
+| Reinicios de lienzo por 7 selecciones con el detalle abierto | 7 | 0 |
+
+Los intervalos de la primera pintura se superponen. Cada secuencia de 7 selecciones pasó de 17.500 rellenos de celdas a cero, con el contenido del detalle verificado en cada cambio. La prueba de reposo registró cero lecturas tras cerrar el mapa.
