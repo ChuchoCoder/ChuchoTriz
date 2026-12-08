@@ -877,7 +877,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
               aria-controls={selectedHistory ? historyPanelId : undefined}
               aria-label={`Histórico diario de ${label}`} onClick={() => setHistorySelection(selectedHistory ? undefined : { pairId: p.id })}>Histórico</button>
             <button type="button" className="ro-monitor-operation" disabled={!available || monitorOnly} title={monitorOnly ? "A y B deben admitir el registro de una posición." : undefined} onClick={() => begin(p)}>{monitorOnly ? "Sólo monitor" : "Abrir operación"}</button>
-            <button type="button" disabled={!available || !!p.c} aria-label={`Invertir ${label}`} title={p.c ? "Comparación (A/B)/C; agregá otra fórmula para cambiar el sentido" : "Invertir A/B"} onClick={() => void commit(base => invertWatchPair(base, p.id))}>⇄</button>
+            <button type="button" disabled={!available || !!p.c} aria-label={`Invertir ${label}`} title={p.c ? "Comparación (A/B)/C; agregá otra fórmula para cambiar el sentido" : "Invertir A/B"} onClick={() => void commit(base => invertWatchPair(base, p.id))}><ToolbarIcon name="exchange" size={14} /></button>
             <button type="button" disabled={!available} aria-label={`Quitar par ${label}`} onClick={() => void commit(base => ({ ...base, watch: base.watch.filter(x => x.id !== p.id) }))}><ToolbarIcon name="close" /></button>
           </div></td></tr>;
       })}</tbody></table></div>

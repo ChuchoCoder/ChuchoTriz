@@ -291,7 +291,7 @@ export default function BondCurve() {
                 <button type="button" className="ct-bond-sort" onClick={() => setSort(previous => ({
                   column, direction: previous?.column === column && previous.direction === "asc" ? "desc" : "asc",
                 }))}>
-                  {column === "tir" ? tirLabel : label}<span aria-hidden="true">{direction === "asc" ? "↑" : direction === "desc" ? "↓" : "↕"}</span>
+                  {column === "tir" ? tirLabel : label}<span className="ct-tool-icon ct-curve-sort-indicator" aria-hidden="true">{direction === "asc" ? "↑" : direction === "desc" ? "↓" : "↕"}</span>
                 </button>
               </th>;
             })}</tr></thead>

@@ -254,8 +254,8 @@ function ResultsChart({ strategy, currency, scenarioDate, selectedPrice, onPrice
     {hasTheory && <span title={`Teórico · ${scenarioDate}`}><i className="ct-sim-theory-key" /> {compact ? "Teórico" : `Teórico · ${scenarioDate}`}</span>}
     {!compact && deviations && deviations.move > 0 && <><span><i className="ct-sim-sigma-one-key" /> ±1σ</span><span><i className="ct-sim-sigma-two-key" /> ±2σ</span></>}</div>
     <div className="ct-sim-chart-zoom" role="group" aria-label="Zoom del eje de precios">
-      <button type="button" aria-label="Ampliar rango de precios" title={fullRange ? "Límite del rango alcanzado" : "Ampliar rango de precios"} disabled={fullRange} onClick={() => onZoom(zoom + 1)}>−</button>
-      <button type="button" aria-label="Acercar rango de precios" title="Acercar rango de precios" disabled={zoom <= MIN_CHART_ZOOM} onClick={() => onZoom(zoom - 1)}>+</button>
+      <button type="button" aria-label="Ampliar rango de precios" title={fullRange ? "Límite del rango alcanzado" : "Ampliar rango de precios"} disabled={fullRange} onClick={() => onZoom(zoom + 1)}><ToolbarIcon name="minus" size={14} /></button>
+      <button type="button" aria-label="Acercar rango de precios" title="Acercar rango de precios" disabled={zoom <= MIN_CHART_ZOOM} onClick={() => onZoom(zoom - 1)}><ToolbarIcon name="plus" size={14} /></button>
       <button type="button" title="Volver al rango inicial de precios" disabled={zoom === 0} onClick={() => onZoom(0)}>Ajustar</button>
     </div>
   </div>;
@@ -638,7 +638,10 @@ export default function OptionsSimulator({ active = true, marketReference = fals
           const action = `${direction < 0 ? "Bajar" : "Subir"} ${kind === "strike" ? "strikes" : "cantidades"} de toda la estrategia`;
           return <button key={direction} type="button" aria-label={action} disabled={!result.ok} onClick={event => adjust(kind, direction, kind === "quantity" ? quantityClickSteps(event.detail) : 1)}
             title={result.ok ? kind === "strike" ? input.legs.some(leg => leg.securityId) ? "Base contigua por pata; copia prima y VI del destino" : "Paso manual de un punto; conserva prima y VI"
-              : "Clic: 1 unidad de proporción · Doble clic: 10 · Conserva las relaciones entre patas" : result.reason}>{kind === "quantity" ? direction < 0 ? "−" : "+" : direction < 0 ? "↑" : "↓"}</button>;
+              : "Clic: 1 unidad de proporción · Doble clic: 10 · Conserva las relaciones entre patas" : result.reason}>
+            {kind === "quantity" ? <ToolbarIcon size={14} name={direction < 0 ? "minus" : "plus"} />
+              : <span className="ct-tool-icon ct-sim-strike-arrow" aria-hidden="true">{direction < 0 ? "↑" : "↓"}</span>}
+          </button>;
         })}</div></div>)}
         <div className="ct-sim-adjustment-group" role="group" aria-label="Ancho"><span>Ancho</span><div>{([-1, 1] as const).map(direction => {
           const result = strategyAdjustment(input, "width", direction);
@@ -665,13 +668,13 @@ export default function OptionsSimulator({ active = true, marketReference = fals
             </button>}</td>
           <td><div className="ct-sim-quantity-stepper">
             <button type="button" className="ct-sim-quantity-step" aria-label={`Reducir contratos pata ${index + 1}`} disabled={!adjustStrategyQuantity([leg], -1).ok}
-              title="Clic: quitar 1 · Doble clic: quitar 10 · Conserva compra/venta" onClick={event => { event.currentTarget.focus(); stepQuantity(leg.id, -1, quantityClickSteps(event.detail)); }}>−</button>
+              title="Clic: quitar 1 · Doble clic: quitar 10 · Conserva compra/venta" onClick={event => { event.currentTarget.focus(); stepQuantity(leg.id, -1, quantityClickSteps(event.detail)); }}><ToolbarIcon name="minus" size={12} /></button>
             <EditableLegValue label={`Contratos pata ${index + 1}`} value={leg.contracts === "" ? "" : `${leg.side === "sell" ? "-" : ""}${leg.contracts}`}
             formatValue={value => `${value < 0 ? "−" : "+"}${formatOptionNumber(Math.abs(value))}`}
             valueDescription={`${leg.side === "buy" ? "Compra" : "Venta"} · ${leg.contracts} contratos`}
             className={leg.side === "buy" ? "ct-sim-buy" : "ct-sim-sell"} inputMode="text" onChange={value => updateQuantity(leg.id, value)} />
             <button type="button" className="ct-sim-quantity-step" aria-label={`Aumentar contratos pata ${index + 1}`} disabled={!adjustStrategyQuantity([leg], 1).ok}
-              title="Clic: agregar 1 · Doble clic: agregar 10 · Conserva compra/venta" onClick={event => { event.currentTarget.focus(); stepQuantity(leg.id, 1, quantityClickSteps(event.detail)); }}>+</button>
+              title="Clic: agregar 1 · Doble clic: agregar 10 · Conserva compra/venta" onClick={event => { event.currentTarget.focus(); stepQuantity(leg.id, 1, quantityClickSteps(event.detail)); }}><ToolbarIcon name="plus" size={12} /></button>
           </div></td>
           <td className="ct-sim-leg-expiry-date" title={`Vencimiento ${input.expiry}`}>{formatOptionExpiry(input.expiry, "short")}</td>
           <td className="ct-sim-leg-expiry" title={`Días calendario desde hoy · Vencimiento ${input.expiry}`}>{formatExpiryDays(daysToExpiry(input.expiry))}</td>

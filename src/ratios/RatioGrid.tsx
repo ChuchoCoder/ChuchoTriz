@@ -92,7 +92,7 @@ export function GridSortHeader({ label, column, sort, onSort, disabled, descript
   const active = sort?.column === column;
   return <th scope="col" aria-sort={active ? sort.direction === "asc" ? "ascending" : "descending" : "none"}>
     <button type="button" className="ro-sort-button" disabled={disabled} onClick={() => onSort(column)} aria-label={`Ordenar por ${label}`} title={description || "Ascendente → descendente → orden manual"}>
-      <span className="ro-sort-label">{label}</span><span aria-hidden="true" className={`ro-sort-arrow ${active ? "ro-sort-active" : "ro-sort-idle"}`}>{active ? sort.direction === "asc" ? "↑" : "↓" : "↕"}</span>
+      <span className="ro-sort-label">{label}</span><span aria-hidden="true" className={`ct-tool-icon ro-sort-arrow${active ? "" : " ro-sort-idle"}`}>{active ? sort.direction === "asc" ? "↑" : "↓" : "↕"}</span>
     </button>
   </th>;
 }
@@ -107,5 +107,5 @@ export function GridRowHandle({ label, disabled, busy, onStart, onEnd, onMove }:
   label: string; disabled: boolean; busy: boolean; onStart(event: DragEvent<HTMLButtonElement>): void; onEnd(): void; onMove(direction: -1 | 1): void;
 }) {
   return <button type="button" className="ro-row-handle NoDraggable" aria-label={`Mover ${label}`} title="Arrastrá para mover; con foco, usá ↑ o ↓" draggable={!disabled && !busy} disabled={disabled} aria-disabled={disabled || busy}
-    onDragStart={onStart} onDragEnd={onEnd} onKeyDown={event => { if (event.key === "ArrowUp" || event.key === "ArrowDown") { event.preventDefault(); if (!disabled && !busy) onMove(event.key === "ArrowUp" ? -1 : 1); } }}><span aria-hidden="true">⠿</span></button>;
+    onDragStart={onStart} onDragEnd={onEnd} onKeyDown={event => { if (event.key === "ArrowUp" || event.key === "ArrowDown") { event.preventDefault(); if (!disabled && !busy) onMove(event.key === "ArrowUp" ? -1 : 1); } }}><span className="ct-tool-icon" aria-hidden="true">⠿</span></button>;
 }

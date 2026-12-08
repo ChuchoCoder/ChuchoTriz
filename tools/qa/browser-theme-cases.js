@@ -71,8 +71,8 @@ async (page, group) => {
       ['Operaciones de opciones', ['muted', 'blue', 'blue']],
       ['Cantidades rápidas', ['gold']], ['General', ['violet']],
     ];
-    const checkPalette = async (name, icon, tones) => {
-      const colorsShown = await iconContrast('TH-36', name, icon);
+    const checkPalette = async (name, icon, tones, id = 'TH-36') => {
+      const colorsShown = await iconContrast(id, name, icon);
       if (JSON.stringify(colorsShown.map(result => result.text)) !== JSON.stringify(tones.map(tone => colors[tone]))) {
         throw Error(`Paleta inesperada para ${name} en ${theme}`);
       }
@@ -90,7 +90,22 @@ async (page, group) => {
     await panel.getByRole('button', { name: 'Simulador de opciones' }).click();
     await iconContrast('TH-36', 'Butterfly seleccionado', panel.getByRole('button', { name: 'Simulador de opciones' }).locator('svg.ct-tool-icon'));
     await contrast('TH-05', 'Un encabezado de la cadena de opciones', panel.locator('.ct-sim th').first());
+    const quotes = panel.getByRole('button', { name: 'Cotizaciones', exact: true });
+    const position = panel.getByRole('button', { name: 'Posición actual', exact: true });
+    await iconContrast('TH-37', 'Cotizaciones seleccionada', quotes.locator('svg'));
+    await position.click();
+    await iconContrast('TH-37', 'Posición actual seleccionada', panel.getByRole('button', { name: 'Posición actual', pressed: true }).locator('svg'));
+    await quotes.click();
+    await panel.getByRole('button', { name: 'Elegir estrategia', exact: true }).click();
+    const closeStrategy = panel.getByRole('button', { name: 'Cerrar selector de estrategias' });
+    await checkPalette('Cerrar selector de estrategias', closeStrategy.locator('svg'), ['red'], 'TH-37');
+    await closeStrategy.click();
+    const analysisTab = panel.getByRole('tab', { name: 'Análisis', exact: true });
+    await analysisTab.click();
+    await iconContrast('TH-37', 'Análisis seleccionado', analysisTab.locator('svg'));
+    await panel.getByRole('tab', { name: 'Armado', exact: true }).click();
     await panel.getByRole('button', { name: 'Cantidades rápidas' }).click();
+    await iconContrast('TH-36', 'Cantidades rápidas seleccionada', panel.getByRole('button', { name: 'Cantidades rápidas', pressed: true }).locator('svg.ct-tool-icon'));
     await contrast('TH-06', 'Instrumento del editor de presets', panel.locator('#selected-instrument'));
     const footer = panel.locator('.options-footer');
     const restore = footer.getByRole('button', { name: 'Restablecer valores' });
@@ -110,6 +125,13 @@ async (page, group) => {
     await discard.click();
     const tickerHeading = panel.locator('#selected-instrument');
     const ticker = (await tickerHeading.textContent()).trim();
+    await checkPalette('Agregar instrumento', panel.getByRole('button', { name: 'Agregar instrumento', exact: true }).locator('svg'), ['green'], 'TH-37');
+    const editPreset = panel.getByRole('button', { name: `Editar preset 1 de ${ticker}`, exact: true });
+    await checkPalette('Editar preset', editPreset.locator('svg'), ['gold'], 'TH-37');
+    await editPreset.click();
+    const finishPreset = panel.getByRole('button', { name: `Terminar edición del preset 1 de ${ticker}`, exact: true });
+    await checkPalette('Confirmar edición de preset', finishPreset.locator('svg'), ['green'], 'TH-37');
+    await finishPreset.click();
     const removeLabel = `Quitar instrumento ${ticker}`;
     const removeInstrument = panel.getByRole('button', { name: removeLabel, exact: true });
     const removeIcon = removeInstrument.locator('svg[aria-hidden="true"]');
@@ -543,6 +565,17 @@ async (page, group) => {
     await page.getByRole('button', { name: ratiosLabel, exact: true }).click();
     await contrast('TH-10', 'Cabecera del widget Ratios', page.locator('.ct-ratios th').first());
     await contrast('TH-11', 'Valor de un ratio del dashboard', page.locator('.ct-ratios .ct-ratios-value').first());
+    const ratios = page.getByRole('region', { name: 'Ratios de instrumentos' });
+    for (const [label, action] of [
+      ['Agregar ratio al widget', ratios.getByRole('button', { name: 'Agregar ratio', exact: true })],
+      ['Cerrar widget de Ratios', ratios.getByRole('button', { name: 'Cerrar widget de ratios' })],
+      ['Editar ratio del widget', ratios.getByRole('button', { name: /^Editar / }).first()],
+      ['Invertir ratio del widget', ratios.locator('button[aria-label^="Invertir "]:enabled').first()],
+    ]) await iconContrast('TH-38', label, action.locator('svg'));
+    const columnSettings = ratios.getByRole('button', { name: 'Opciones de columnas' });
+    await iconContrast('TH-38', 'Opciones de columnas de Ratios', columnSettings.locator('svg'));
+    await columnSettings.hover();
+    await iconContrast('TH-38', 'Opciones de columnas de Ratios al pasar el puntero', columnSettings.locator('svg'));
     const trigger = page.getByRole('button', { name: 'Gráfico intradiario de AL30' });
     await trigger.evaluate(element => {
       const header = element.closest('.NewWidgetHeader');
@@ -604,6 +637,11 @@ async (page, group) => {
     await book.waitFor({ state: 'visible' });
     await page.keyboard.press('Escape');
     await book.waitFor({ state: 'hidden' });
+    await page.goto(new URL('/security/AL30-2?ctRatio=GD30-2', page.url()).href);
+    const chartNotice = page.getByRole('button', { name: 'Cerrar aviso del gráfico' });
+    await iconContrast('TH-38', 'Cerrar aviso del gráfico sobre su fondo oscuro', chartNotice.locator('svg'));
+    await chartNotice.click();
+    await chartNotice.waitFor({ state: 'hidden' });
   } else {
     throw Error(`Unknown theme group: ${group}`);
   }
