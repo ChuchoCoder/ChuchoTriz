@@ -38,10 +38,23 @@ function installMarketFixture(regression) {
   const listeners = new Set();
   const storageKey = regression ? 'ct-demo-regression' : 'ct-demo-ggal';
   const readStorage = () => JSON.parse(localStorage.getItem(storageKey) || '{}');
+  window.addEventListener('storage', event => {
+    if (event.storageArea !== localStorage || event.key !== storageKey) return;
+    const before = JSON.parse(event.oldValue || '{}'), after = JSON.parse(event.newValue || '{}');
+    const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+    const changes = Object.fromEntries([...keys].filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+      .map(key => [key, { oldValue: before[key], newValue: after[key] }]));
+    if (Object.keys(changes).length) listeners.forEach(listener => listener(changes, 'local'));
+  });
   window.chrome = { runtime: { getURL: path => '/' + path }, storage: {
     local: {
       get: async key => { const data = readStorage(); return typeof key === 'string' ? { [key]: data[key] } : data; },
-      set: async value => { localStorage.setItem(storageKey, JSON.stringify({ ...readStorage(), ...value })); listeners.forEach(listener => listener(Object.fromEntries(Object.entries(value).map(([key, newValue]) => [key, { newValue }])), 'local')); },
+      set: async value => {
+        const before = readStorage();
+        localStorage.setItem(storageKey, JSON.stringify({ ...before, ...value }));
+        listeners.forEach(listener => listener(Object.fromEntries(Object.entries(value)
+          .map(([key, newValue]) => [key, { oldValue: before[key], newValue }])), 'local'));
+      },
       remove: async keys => {
         const data = readStorage();
         const changes = Object.fromEntries([keys].flat().filter(key => Object.hasOwn(data, key)).map(key => [key, { oldValue: data[key] }]));

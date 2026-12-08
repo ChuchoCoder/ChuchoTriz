@@ -218,6 +218,10 @@ async function changeInstrument(form: HTMLElement, value: string) {
   });
 }
 
+async function settleToolImports() {
+  await act(async () => { await vi.dynamicImportSettled(); });
+}
+
 it("opens quick quantities for the current ticker and returns focus to the shortcut", async () => {
   const current = createForm("500000");
   document.body.append(current.form);
@@ -228,6 +232,7 @@ it("opens quick quantities for the current ticker and returns focus to the short
   await changeInstrument(current.form, "GD30 (24hs)");
   expect(shortcut()?.ariaLabel).toBe("Configurar cantidades rápidas de GD30");
   await act(async () => { shortcut()!.click(); });
+  await settleToolImports();
   expect(panel().hidden).toBe(false);
   expect(panel().querySelector('.ct-tools-tabs [aria-pressed="true"]')?.textContent).toBe("Cantidades rápidas");
   expect(selected()).toBe("GD30");
@@ -274,6 +279,7 @@ it.each(["AL", "AL30D"])("opens the configuration %s actually used by an AL30 ti
   presetButton(current.form, "500k/R6");
   const shortcut = current.form.querySelector<HTMLButtonElement>('[aria-label="Configurar cantidades rápidas de AL30"]')!;
   await act(async () => { shortcut.click(); });
+  await settleToolImports();
   const panel = document.querySelector<HTMLElement>("#ct-free-settings-panel")!;
   expect(panel.querySelector("#selected-instrument")?.textContent).toBe(sourceTicker);
   expect(panel.querySelector(".preset-chip")?.textContent).toBe("500k/R6");
@@ -290,6 +296,7 @@ it("follows the ticket's matching order when storage reorders the saved configur
   await boot();
   const shortcut = current.form.querySelector<HTMLButtonElement>(".preset-settings-button")!;
   await act(async () => { shortcut.click(); });
+  await settleToolImports();
   const panel = document.querySelector<HTMLElement>("#ct-free-settings-panel")!;
   const button = (text: string) => [...panel.querySelectorAll("button")].find(button => button.textContent === text)!;
   await act(async () => { button("RAW").click(); });
@@ -313,6 +320,7 @@ it("shows the default quantities used by a ticket without a matching configurati
   expect(ticketPresets).toContain("10k/2.5k");
   const shortcut = current.form.querySelector<HTMLButtonElement>('[aria-label="Configurar cantidades rápidas de AL30"]')!;
   await act(async () => { shortcut.click(); });
+  await settleToolImports();
   const panel = document.querySelector<HTMLElement>("#ct-free-settings-panel")!;
   expect(panel.querySelector("#selected-instrument")?.textContent).toBe("Cantidades predeterminadas para AL30");
   expect([...panel.querySelectorAll(".preset-chip")].map(chip => chip.textContent)).toEqual(ticketPresets);
@@ -334,6 +342,7 @@ it("refreshes the current ticket's buttons after saving from the shortcut withou
   expect(current.amount.value).toBe("400");
   const shortcut = current.form.querySelector<HTMLButtonElement>(".preset-settings-button")!;
   await act(async () => { shortcut.click(); });
+  await settleToolImports();
   const panel = document.querySelector<HTMLElement>("#ct-free-settings-panel")!;
   const button = (text: string) => [...panel.querySelectorAll("button")].find(button => button.textContent === text)!;
   await act(async () => { button("RAW").click(); });
@@ -606,6 +615,7 @@ it("mounts Configuración in the left menu even before the order form exists", a
   expect(panel).not.toBeNull();
   expect(panel!.hidden).toBe(false);
   expect(panel!.querySelector(".ct-tools-tabs .ct-tool-icon-button[aria-pressed=true]")?.textContent).toBe("Ratios");
+  expect(panel!.querySelector(".options-window")).toBeNull();
   expect(panel!.dataset.colorScheme).toBe("light");
   hostBackground = "rgb(33, 41, 54)";
   await act(async () => {
@@ -637,6 +647,7 @@ it("mounts Configuración in the left menu even before the order form exists", a
     Array.from(panel!.querySelectorAll<HTMLElement>(".ct-tools-tabs .ct-tool-icon-button"))
       .find(button => button.textContent === "Cantidades rápidas")!.click();
   });
+  await settleToolImports();
   expect(panel!.querySelector('[aria-label="Buscar instrumento por ticker"]')).not.toBeNull();
   await act(async () => { panel!.querySelector<HTMLButtonElement>('[aria-label="Volver a Matriz"]')!.click(); });
   expect(panel!.hidden).toBe(true);

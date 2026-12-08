@@ -230,8 +230,8 @@ Los artefactos se ignoran en Git. Adjuntar al PR el resumen revisado o copiarlo 
 
 Para retomar después de recuperar la conexión, usá el reporte de la ejecución
 interrumpida junto con su `package.zip`. El comando verifica el SHA-256 del ZIP
-guardado y el plan de pruebas. Si quedó abierta la pestaña de la suite
-interrumpida, verifica su identidad y la cierra antes de ejecutar las suites
+guardado y el plan de pruebas. Si quedaron abiertas pestañas de la suite
+interrumpida, verifica sus identidades y las cierra antes de ejecutar las suites
 pendientes en una carpeta nueva. Los fixtures sirven los archivos extraídos y
 verificados del ZIP guardado.
 
@@ -301,7 +301,9 @@ Para reproducir el costo en reposo de Ratios y del ticket, levantá `tools/previ
 
 Para medir la carga inicial de las herramientas, usá el mismo envoltorio con `tools/qa/measure-tools-startup.playwright.js`. El script alterna ambos builds en una sola pestaña con caché desactivada y registra por separado el primer preset habilitado y el acceso a Configuración. Mide los recursos de arranque y hace tres primeras aperturas de cada herramienta por build. Cada apertura parte de una navegación nueva y se mide en la página, desde el clic hasta que aparecen los datos o el primer control habilitado. El fixture sirve el paquete por HTTP en loopback y usa datos simulados.
 
-El grupo `tool-loading` comprueba en los dos temas que el ticket y su acceso a Cantidades rápidas quedan disponibles antes de pedir las herramientas. También cubre la primera visita, la reapertura del simulador, el contraste y el foco durante la carga y el uso del ticket después de un fallo de descarga.
+Para medir solo el ticket y la primera apertura del editor desde el ticket, pasá además `only: "presets"`. Esa variante toma seis muestras de arranque y seis de primera apertura por build, con CPU limitada a 4×.
+
+El grupo `tool-loading` comprueba en los dos temas que el ticket y su acceso a Cantidades rápidas quedan disponibles antes de pedir las herramientas. Cubre la primera visita al editor y al simulador, el borrador de cantidades al cambiar de pestaña, el contraste y el foco durante la carga y el uso del ticket después de un fallo de descarga.
 
 El grupo `widget-startup` mide cuándo aparecen los widgets guardados de Ratios y Dólar intradiario si el tablero tarda en iniciar o si su configuración llega después de su ID. También comprueba que el reintento rápido venza, que un espacio guardado recortado no mantenga la lectura activa y que las lecturas se detengan al ocultar los widgets o pasar a un tablero sin ellos.
 
@@ -349,6 +351,7 @@ El grupo `intraday-quotes` cuenta las lecturas de cotización de cuatro gráfico
 | TH-38 | `theme-widgets` | Contraste de los iconos de agregar, editar, invertir y cerrar en Ratios, del engranaje de columnas en reposo y al pasar el puntero, y del cierre del aviso del gráfico. |
 | Cadena de opciones | `options-grid` | Densidad, geometría y scroll mientras cargan las cotizaciones. |
 | Ratios | `ratio-operations`, `ratios-widget`, `ratio-history`, `ratio-chart`, `ratio-futures`, `intraday` | Recorridos dedicados en ambos temas. El histórico cubre el Monitor y el botón **1D** del widget, la fuente A 3500, los huecos, la selección, los rangos, las bandas y la recuperación sin datos. |
+| Registro de Ratios | `ratio-register` | En dos pestañas, un cierre confirmado prevalece sobre una lectura inicial demorada y un aviso encolado anterior. Al cambiar de cuenta con una lectura pendiente y volver, cada vista conserva su registro vigente. |
 
 Quedan como comprobaciones humanas de integración, no como pasos repetidos sobre
 la fixture:

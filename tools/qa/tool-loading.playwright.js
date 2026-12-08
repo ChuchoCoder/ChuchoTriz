@@ -5,6 +5,7 @@ async page => {
   const assert = (ok, detail) => { if (!ok) throw Error(detail); checks.push(detail); };
   const chunk = name => new RegExp('/assets/' + name + '-[\\w-]+\\.js$');
   const simulator = chunk('OptionsSimulator'), operations = chunk('OptionsOperations'), ratios = chunk('RatioOperations');
+  const presetEditor = chunk('InstrumentPresetsOptions');
   const count = pattern => seen.filter(url => pattern.test(url)).length;
   const onRequest = request => { seen.push(new URL(request.url()).pathname); };
   page.on('request', onRequest);
@@ -39,8 +40,38 @@ async page => {
     await page.reload({ waitUntil: 'load' });
     await ticket.locator('.ButtonPreset').first().waitFor();
     assert(!hasTools(), 'The ticket becomes ready without requesting a tool module');
-    await openPresets();
+    assert(count(presetEditor) === 0 && await panel.locator('.options-window').count() === 0,
+      'The ticket becomes ready without downloading or mounting the preset editor');
+    let releaseEditor;
+    const editorGate = new Promise(resolve => { releaseEditor = resolve; });
+    const holdEditor = async route => { await editorGate; await route.continue(); };
+    await page.route(presetEditor, holdEditor);
+    try {
+      const started = page.waitForRequest(request => presetEditor.test(request.url()));
+      await ticket.getByRole('button', { name: 'Configurar cantidades rápidas de AL30' }).click();
+      await started;
+      const status = panel.getByRole('status').filter({ hasText: 'Cargando herramienta' });
+      assert(await statusContrast(status) >= 4.5, 'The first preset-editor loading state meets the 4.5:1 contrast minimum');
+      assert(await panel.locator('.options-window').count() === 0, 'The editor stays unmounted while its module is in flight');
+    } finally {
+      releaseEditor();
+      await page.unroute(presetEditor, holdEditor);
+    }
+    await panel.locator('input[role="searchbox"]:enabled').waitFor();
     assert(!hasTools(), 'The ticket shortcut opens presets without loading Ratios, the simulator, or options executions');
+    assert(count(presetEditor) === 1, 'The first visit requests one preset editor module');
+    const savedPresets = () => page.evaluate(async () => (await chrome.storage.local.get('InstrumentPresets')).InstrumentPresets);
+    const original = JSON.stringify(await savedPresets());
+    await panel.getByText('AL30 usa la configuración de AL.', { exact: true }).waitFor();
+    await panel.getByRole('button', { name: 'Editar cantidad del preset 1 de AL', exact: true }).click();
+    const quantity = panel.getByRole('spinbutton', { name: 'Cantidad del preset 1 de AL', exact: true });
+    await quantity.fill('234567');
+
+    await tab('General').click();
+    await panel.getByRole('checkbox', { name: 'Habilitar cantidades rápidas' }).and(panel.locator('input:enabled')).waitFor();
+    await tab('Cantidades rápidas').click();
+    assert(await quantity.inputValue() === '234567' && count(presetEditor) === 1,
+      'Visiting General keeps the draft and reuses the preset editor');
 
     const initialSheets = await page.evaluate(() => document.adoptedStyleSheets.length);
     let release;
@@ -70,6 +101,20 @@ async page => {
     await tab('Simulador de opciones').click();
     await panel.locator('.ct-sim').waitFor();
     assert(await page.evaluate(start => document.adoptedStyleSheets.length === start + 1, initialSheets), 'The simulator styles arrive with its module');
+    await tab('Cantidades rápidas').click();
+    assert(await quantity.inputValue() === '234567' && count(presetEditor) === 1,
+      'Switching tools preserves the unsaved quantity and reuses the editor');
+    assert(JSON.stringify(await savedPresets()) === original, 'The draft remains unsaved after switching tools');
+    await panel.getByRole('button', { name: 'RAW', exact: true }).click();
+    const rawFitsPanel = await panel.getByRole('textbox', { name: 'Presets RAW' }).evaluate(textarea => {
+      const style = getComputedStyle(textarea);
+      const editor = textarea.closest('.raw-presets-editor');
+      return editor && getComputedStyle(editor).maxWidth === 'none' && style.minHeight === '100px' && style.resize === 'none';
+    });
+    assert(rawFitsPanel, 'The deferred styles preserve the embedded RAW width and height');
+    await panel.getByRole('button', { name: 'Visual', exact: true }).click();
+    await tab('Simulador de opciones').click();
+    await panel.locator('.ct-sim').waitFor();
     await page.evaluate(() => { window.originalSimulatorPane = document.querySelector('.ct-sim'); });
     await tab('Operaciones de opciones').click();
     await panel.getByRole('button', { name: 'Copiar Calls y Puts' }).waitFor();
@@ -103,6 +148,29 @@ async page => {
       await ticket.locator('.ButtonPreset').first().click();
       assert(Number(await page.locator('#cantidad').inputValue()) > 0, 'A failed download leaves the preset editor and ticket usable');
     } finally { await page.unroute(operations, reject); }
+
+    seen.length = 0;
+    await page.reload({ waitUntil: 'load' });
+    await page.getByRole('link', { name: 'Configuración (ChuchoTriz)' }).click();
+    await panel.locator('.ro-monitor-table').waitFor();
+    assert(count(presetEditor) === 0 && await panel.locator('.options-window').count() === 0,
+      'Opening Configuración on Ratios leaves the preset editor unmounted and undownloaded');
+    await tab('General').click();
+    await panel.getByRole('checkbox', { name: 'Habilitar cantidades rápidas' }).and(panel.locator('input:enabled')).waitFor();
+    assert(count(presetEditor) === 0 && await panel.locator('.options-window').count() === 0,
+      'Opening General leaves the preset editor unmounted and undownloaded');
+    await page.route(presetEditor, reject);
+    try {
+      await tab('Cantidades rápidas').click();
+      const alert = panel.getByRole('alert').filter({ hasText: 'No se pudo cargar esta herramienta' });
+      await alert.waitFor();
+      assert(await statusContrast(alert) >= 4.5, 'A failed preset-editor download exposes a readable error');
+      await tab('Ratios').click();
+      await panel.locator('.ro-monitor-table').waitFor();
+      await panel.getByRole('button', { name: 'Volver a Matriz' }).click();
+      await ticket.locator('.ButtonPreset').first().click();
+      assert(Number(await page.locator('#cantidad').inputValue()) > 0, 'A failed preset-editor download leaves the other tools and ticket usable');
+    } finally { await page.unroute(presetEditor, reject); }
   } finally { page.off('request', onRequest); }
   return { checks };
 }

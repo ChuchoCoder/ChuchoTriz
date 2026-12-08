@@ -18,7 +18,7 @@ export default defineConfig({
           // Group modules the Matriz content script already needs during startup.
           groups: [{
             name: "ChuchoTrizTools",
-            test: /\/src\/(?:ChuchoTrizTools\.tsx|heatmap\/panels\.ts|Matriz\.ts|pageStructure\.ts|optionsSimulator\/market\.ts|ratios\/RatiosDashboard\.tsx)$|\/node_modules\/react-dom\/client\.js$/,
+            test: /\/src\/(?:ChuchoTrizTools\.tsx|heatmap\/panels\.ts|InstrumentPresetsRepository\.tsx|InstrumentPresets\.ts|PresetBook\.ts|Matriz\.ts|pageStructure\.ts|optionsSimulator\/market\.ts|ratios\/RatiosDashboard\.tsx)$|\/public\/logo48\.png\?inline$|\/node_modules\/react-dom\/client\.js$/,
           }],
         },
       },
