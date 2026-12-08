@@ -77,4 +77,11 @@ it("updates the loan through the reviewed register without changing the recorded
   const cleared = await updateReviewedSecuritiesLoan({ ...register, book: updated }, { ...reviewed, snapshot: JSON.stringify(updated.operations[0]) }, 1);
   expect(cleared.schema).toBe(1);
   expect(cleared.operations).toEqual([operation]);
+
+  const confirmed = { ...loan, startDate: "2026-01-03" };
+  const restored: RatioOperation = { ...operation, legs: [operation.legs[0], { ...operation.legs[1], securitiesLoan: confirmed }] };
+  const restoredBook = await saveTradingBook(key, cleared, { ...cleared, operations: [restored] }, verifyAccount);
+  const repriced = await updateReviewedSecuritiesLoan({ ...register, book: restoredBook },
+    { ...reviewed, snapshot: JSON.stringify(restored) }, 1, { ...confirmed, annualRate: 4 });
+  expect(repriced.operations[0].legs[1].securitiesLoan).toEqual({ ...confirmed, annualRate: 4 });
 });

@@ -187,6 +187,11 @@ it("validates the loan start and retains its settings across ordinary position c
   o.legs[1].securitiesLoan = loan;
   const corrected = correctOperation(o, operation());
   expect(corrected.legs[1].securitiesLoan).toEqual(loan);
+  const flipped = operation();
+  flipped.direction = -1;
+  const [long, short] = flipped.legs;
+  flipped.legs = [short, long];
+  expect(correctOperation(o, flipped).legs.map(leg => leg.securitiesLoan)).toEqual([loan, undefined]);
   expect(operationPnl(o, { A: { last: 100 }, B: { last: 50 } }, Date.parse(o.openedAt))[0].loanInterest).toBe(0);
   // Saturday and Sunday accrue when the Friday loan stays open through Monday.
   expect(operationPnl(o, {}, Date.parse("2026-01-05T13:00:00.000Z"))[0].loanInterest).toBeCloseTo(200 * 50 * .02 * 3 / 365);

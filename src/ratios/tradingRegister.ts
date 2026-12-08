@@ -56,7 +56,7 @@ export function updateReviewedSecuritiesLoan(session: TradingRegisterSession, re
     if (isClosed(operation) || !source || !canEstimateSecuritiesLoan(source)) {
       throw Error("Sólo podés editar el préstamo de una pata short en una operación abierta.");
     }
-    if (loan && source.instrument.settlement === "2" &&
+    if (loan && loan.startDate !== source.securitiesLoan?.startDate && source.instrument.settlement === "2" &&
       (!possibleSettlementDay(loan.startDate) || loan.startDate < earliestSecuritiesLoanDate(operation.openedAt, "2"))) {
       throw Error("Ingresá una fecha efectiva de liquidación para el préstamo de 24 h.");
     }

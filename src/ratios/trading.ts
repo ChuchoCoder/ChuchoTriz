@@ -265,10 +265,10 @@ export function correctOperation(previous: RatioOperation, next: RatioOperation)
     throw Error("Con cierres registrados se conservan instrumentos, sentido y unidades de cotización.");
   }
   const result: RatioOperation = { ...next, legs: next.legs.map((leg, i) => {
-    const old = previous.legs[i];
-    const corrected = { ...leg, exits: structuredClone(old?.exits ?? []) };
-    if (old?.securitiesLoan && old.instrument.id === leg.instrument.id && canEstimateSecuritiesLoan(leg)) {
-      corrected.securitiesLoan = old.securitiesLoan;
+    const corrected = { ...leg, exits: structuredClone(previous.legs[i]?.exits ?? []) };
+    if (canEstimateSecuritiesLoan(leg)) {
+      const previousLoan = previous.legs.find(old => old.instrument.id === leg.instrument.id)?.securitiesLoan;
+      if (previousLoan) corrected.securitiesLoan = previousLoan;
     }
     return corrected;
   }) as TradingLegs };

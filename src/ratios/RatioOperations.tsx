@@ -250,7 +250,9 @@ export default function RatioOperations({ active }: { active: boolean }) {
   }
   const priceSearch = useCallback(async (query: string) => (await market.search(query)).filter(i => !isMonitorOnly(i)), [market.search]);
   const op = ready ? book.operations.find(o => o.id === selected) : undefined;
-  const loanInput = op?.id === loanDraft?.operation.id ? loanDraft : undefined;
+  const loanLeg = op && loanDraft?.operation.id === op.id && !isClosed(op) ? op.legs[loanDraft.leg] : undefined;
+  const loanInput = loanDraft && loanLeg && canEstimateSecuritiesLoan(loanLeg) &&
+    loanLeg.instrument.id === loanDraft.operation.legs[loanDraft.leg]?.instrument.id ? loanDraft : undefined;
   const edited = ready && edit ? book.operations.find(o => o.id === edit.id) : undefined;
   const partiallyClosed = !!edited?.legs.some(l => l.exits.length);
   const closePriceKey = useMemo(() => {
@@ -332,6 +334,9 @@ export default function RatioOperations({ active }: { active: boolean }) {
 
   useEffect(() => { setClosePriceDraft(undefined); setCloseDraft(undefined); }, [closePriceKey]);
   useEffect(() => { setLoanDraft(undefined); }, [scope, selected, view]);
+  useEffect(() => {
+    if (op && loanDraft?.operation.id === op.id && !loanInput) setLoanDraft(undefined);
+  }, [op, loanDraft, loanInput]);
   useEffect(() => {
     if (loanDraft || busy || !loanFocus.current) return;
     loanFocus.current.focus();
@@ -779,7 +784,6 @@ export default function RatioOperations({ active }: { active: boolean }) {
     </>;
   }
   const selectedPnl = op ? pnlFor(op) : [];
-  const loanLeg = op && loanInput && !isClosed(op) ? op.legs[loanInput.leg] : undefined;
   const bothPairedLegsOpen = op && remaining(op.legs[0]) > 0 && remaining(op.legs[1]) > 0;
   const shownRatio = (raw: number | undefined, percent: boolean) => raw === undefined ? undefined : percent ? (raw - 1) * 100 : raw;
   const monitorRows = projectGrid(watch, "watch", monitorSort, (pair, column) => {
@@ -1067,14 +1071,17 @@ export default function RatioOperations({ active }: { active: boolean }) {
             {([ ["gross", "Resultado bruto"], ["commission", "Comisión · apertura + cierre"], ["ddmm", "DDMM · apertura + cierre"], ["net", "Neto al desarme"], ["realized", "Realizado neto"], ["pending", "Remanente neto"] ] as const).map(([field, label]) => <div key={field}><span>{label}</span><strong>{pnlLines(op, field)}</strong></div>)}
             {selectedPnl.some(p => p.loanInterest !== undefined) && <div><span>Interés estimado del préstamo</span><strong>{pnlLines(op, "loanInterest")}</strong></div>}
           </div>
-          <table><thead><tr><th>Pata</th><th>Entrada</th><th>Abierta / total</th></tr></thead><tbody>{op.legs.map((leg, index) => <tr key={leg.instrument.id}>
-            <td>{sideLabel(leg.side)} {leg.instrument.symbol}<small>DDMM {input(leg.ddmm)}%</small>
-              {leg.securitiesLoan && <small>Préstamo · {numberLabel(leg.securitiesLoan.annualRate)}% TNA</small>}
-              {!isClosed(op) && canEstimateSecuritiesLoan(leg) && <button type="button" className="ro-loan-edit"
-                aria-label={`Préstamo de valores · ${leg.instrument.symbol}`} aria-expanded={!!loanLeg && loanInput?.leg === index}
-                disabled={!available} onClick={event => editSecuritiesLoan(op, leg, index as TradingLegIndex, event.currentTarget)}>{leg.securitiesLoan ? "Editar préstamo" : "Estimar préstamo"}</button>}
-            </td><td>{numberLabel(leg.entry)}</td><td>{numberLabel(remaining(leg))} / {numberLabel(leg.quantity)}</td>
-          </tr>)}</tbody></table>
+          <table><thead><tr><th>Pata</th><th>Entrada</th><th>Abierta / total</th></tr></thead><tbody>{op.legs.map((leg, index) => {
+            const loanAction = leg.securitiesLoan ? "Editar préstamo" : "Estimar préstamo";
+            return <tr key={leg.instrument.id}>
+              <td>{sideLabel(leg.side)} {leg.instrument.symbol}<small>DDMM {input(leg.ddmm)}%</small>
+                {leg.securitiesLoan && <small>Préstamo · {numberLabel(leg.securitiesLoan.annualRate)}% TNA</small>}
+                {!isClosed(op) && canEstimateSecuritiesLoan(leg) && <button type="button" className="ro-loan-edit"
+                  aria-label={`${loanAction} · ${leg.instrument.symbol}`} aria-expanded={loanInput?.leg === index}
+                  disabled={!available} onClick={event => editSecuritiesLoan(op, leg, index as TradingLegIndex, event.currentTarget)}>{loanAction}</button>}
+              </td><td>{numberLabel(leg.entry)}</td><td>{numberLabel(remaining(leg))} / {numberLabel(leg.quantity)}</td>
+            </tr>;
+          })}</tbody></table>
         </div>
         {selectedPnl.some(p => p.issue) && <p className="ro-issue">{selectedPnl.find(p => p.issue)?.issue}</p>}
         {loanInput && loanLeg && <form className="ro-close-form ro-loan-form" aria-label={`Estimar préstamo de ${loanLeg.instrument.symbol}`}
@@ -1082,7 +1089,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
           <h4>Préstamo de valores · {loanLeg.instrument.symbol}</h4>
           <div className="ro-loan-fields">
             <label>Inicio del préstamo · Argentina<input type="date" required disabled={!available} value={loanInput.startDate}
-              min={earliestSecuritiesLoanDate(loanInput.operation.openedAt, loanLeg.instrument.settlement)}
+              min={loanInput.startDate === loanLeg.securitiesLoan?.startDate ? loanInput.startDate :
+                earliestSecuritiesLoanDate(loanInput.operation.openedAt, loanLeg.instrument.settlement)}
               onChange={e => setLoanDraft({ ...loanInput, startDate: e.target.value })} /></label>
             <label>TNA promedio (%)<input type="number" min="0" max={Number.MAX_SAFE_INTEGER} step="any" required disabled={!available} value={loanInput.annualRate}
               onChange={e => setLoanDraft({ ...loanInput, annualRate: e.target.value })} /></label>

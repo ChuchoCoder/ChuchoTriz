@@ -320,9 +320,10 @@ movimiento reducido se usa una marca estática breve.
   y unidad de cotización de la pata. Si el precio queda vacío se usa la entrada.
   Para una pata 24 h, indicá el día en que liquidó. El formulario usa el
   calendario de BYMA incluido para excluir fines de semana y jornadas sin
-  liquidación. Fuera de su cobertura, comprobá los feriados al elegir la fecha.
-  El interés simple se
-  calcula sobre días corridos con divisor 365 y se muestra por separado. El
+  liquidación al elegir una fecha nueva. Podés corregir la TNA o el precio
+  conservando la fecha efectiva guardada. Fuera de la cobertura del calendario,
+  comprobá los feriados al elegir la fecha.
+  El interés simple se calcula sobre días corridos con divisor 365 y se muestra por separado. El
   realizado descuenta el interés hasta la fecha de cada cierre, y el pendiente
   descuenta el interés del saldo hasta la fecha actual. Cambiar la TNA o el
   precio recalcula el período completo. Los cargos del boleto quedan fuera de
