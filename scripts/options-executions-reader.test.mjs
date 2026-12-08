@@ -13,7 +13,7 @@ const event = { id: 1, orderId: 'PRIVATE_ORDER', account, eventSubtype: 'executi
   side: '1', securityId: call.id, lastQty: '2', lastPx: '10.25', cumQty: 50,
   transactTime: '2026-11-06T13:00:00.000Z', username: 'PRIVATE_USER' };
 
-function fixture() {
+function fixture(portfolio) {
   const replies = [], calls = [];
   let listener, uid = 0, id = 0;
   let now = Date.now();
@@ -41,12 +41,13 @@ function fixture() {
         return [equity, put].find(security => security.id === id);
       } },
   };
-  for (const field of ['orderStore', 'balanceStore', 'portfolioStore'])
+  if (portfolio) mainStore.portfolioStore = portfolio;
+  for (const field of ['orderStore', 'balanceStore', ...(portfolio ? [] : ['portfolioStore'])])
     Object.defineProperty(mainStore, field, { get() { throw Error('Unrelated account capability'); } });
   const window = { mainStore, addEventListener: (_, fn) => { listener = fn; }, postMessage: message => replies.push(message) };
   const document = { currentScript: { dataset: { channel: 'test' } }, body: { innerText: 'Versión: 4.24.4' } };
   runInNewContext(source, { window, document, location: { origin }, crypto: { randomUUID: () => `context-${++uid}` },
-    Date: class extends Date { static now() { return now; } } });
+    Date: class extends Date { static now() { return now; } }, setTimeout, clearTimeout, performance });
 
   function message(data) { return listener({ origin, source: window, data: { channel: 'test', ...data } }); }
   async function request(method = 'executions', params) {
@@ -81,6 +82,284 @@ test('reads only the supported report and rejects incomplete pagination and unau
   assert.match((await f.request()).error, /reporte incompleto/);
   f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => { throw { response: { status: 401 } }; };
   assert.match((await f.request()).error, /Volvé a iniciar sesión/);
+});
+
+test('intraday report projects each asset for the Argentina day, deduplicates, and keeps stale marks unavailable', async () => {
+  const f = fixture();
+  const tomorrowUTC = '2026-12-08T02:50:00.000Z';
+  f.advance(Date.parse(tomorrowUTC) - Date.now());
+  const equity = { id: 'equity', symbolStr: 'GGAL', marketId: 'bm', currency: 'ARS', settlementType: '1', cfiCode: 'ESXXXX',
+    refData: { totalAmountFactor: .01, contractMultiplier: 1 },
+    md: { lst: 120, lstdStr: '2026-12-08T02:20:00.000Z', bid: 119, bsz: 100 } };
+  const option = { ...call, refData: { totalAmountFactor: 1, contractMultiplier: 1, roundLot: 100 },
+    md: { lst: 14, lstdStr: '2026-12-07T02:59:59.000Z' } };
+  f.mainStore.webSocketConnectionStatus = true;
+  f.mainStore.securityStore.findSecurityFromId = id => [equity, option].find(row => row.id === id);
+  const today = { ...event, transactTime: '2026-12-08T02:15:00.000Z' };
+  const stock = { ...today, id: 'PRIVATE_STOCK_ID', securityId: 'equity', side: '2', lastQty: 45 };
+  f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => [
+    event, { ...today, account: 'OTHER_ACCOUNT' }, stock, { ...stock }, today,
+    { ...stock, id: 8, securityId: undefined }, { ...today, id: 9, execType: 'G' }, { ...stock, id: 11, account: '' },
+  ];
+  const { result } = await f.request('intradayExecutions');
+  assert.equal(result.day, '2026-12-07');
+  assert.equal(result.groups.length, 2);
+  assert.equal(result.unmatched, 2);
+  const [first, second] = result.groups;
+  assert.equal(first.fills.length, 1);
+  assert.equal(first.fills[0].quantity, -45);
+  assert.equal(first.instrument.factor, .01);
+  assert.equal(first.instrument.last, 120);
+  assert.equal(first.instrument.bid, undefined);
+  assert.equal(second.instrument.last, undefined);
+  assert.equal(second.instrument.factor, 100);
+  assert.match(second.issue, /corregida o anulada/);
+  assert.equal(JSON.stringify(result).includes('PRIVATE'), false);
+  f.advance(11 * 60000);
+  assert.match((await f.request('verifyExecutionContext', { contextId: result.contextId, day: result.day })).error, /fecha de rueda/);
+});
+
+test('intraday projects the native BYMA option underlying class and premium factor without extra lookups', async () => {
+  const f = fixture();
+  const now = '2026-12-07T14:50:00Z';
+  f.advance(Date.parse(now) - Date.now());
+  const equity = { id: 'equity', marketId: 'bm', cfiCode: 'ESXXXX', symbolStr: 'GGAL' };
+  const note = { id: 'note', marketId: 'bm', cfiCode: 'DBXXXX', symbolStr: 'GD30' };
+  const refData = { totalAmountFactor: 1, contractMultiplier: 1, roundLot: 100 };
+  const verifiedCall = { ...call, marketId: 'bm', refData };
+  const verifiedPut = { ...put, marketId: 'bm', underlying: note.id, refData };
+  const other = { ...verifiedCall, id: 'unknown-underlying', underlying: 'different-id' };
+  const ambiguous = { ...verifiedCall, id: 'ambiguous-underlying', underlying: 'duplicate' };
+  const securities = f.mainStore.securityStore;
+  securities.findSecurityFromId = id => [verifiedCall, verifiedPut, other, ambiguous, note, { id: equity.id }].find(item => item.id === id);
+  securities.underlyingsForMatrix = [equity, note, { ...equity, id: 'duplicate' }, { ...note, id: 'duplicate' }];
+  let lookups = 0;
+  securities.getSecurity = async () => { lookups++; };
+  f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => [verifiedCall, verifiedPut, other, ambiguous].map((option, index) => ({
+    ...event, id: index + 1, securityId: option.id, transactTime: '2026-12-07T14:00:00Z',
+  }));
+  const { result } = await f.request('intradayExecutions');
+  assert.deepEqual(Array.from(result.groups, group => [group.instrument.underlyingCfi, group.instrument.factor]),
+    [['ESXXXX', 100], ['DBXXXX', 100], [undefined, 100], [undefined, 100]]);
+  assert.equal(lookups, 0);
+});
+
+test('intraday preserves native BYMA futures units and identifies groups with just a correction', async () => {
+  const f = fixture();
+  f.advance(Date.parse('2026-12-07T14:50:00Z') - Date.now());
+  const future = { id: 'future', marketId: 'bm', symbolStr: 'FUT', currency: 'ARS', cfiCode: 'FXXXSX',
+    refData: { totalAmountFactor: .5, contractMultiplier: 100 } };
+  const corrected = { ...future, id: 'corrected', symbolStr: 'CORR' };
+  f.mainStore.securityStore.findSecurityFromId = id => [future, corrected].find(item => item.id === id);
+  f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => [
+    { ...event, securityId: future.id, transactTime: '2026-12-07T14:00:00Z' },
+    { ...event, id: 2, execType: 'G', securityId: corrected.id, transactTime: '2026-12-07T14:01:00Z' },
+  ];
+  const { result } = await f.request('intradayExecutions');
+  assert.equal(result.groups[0].instrument.factor, 50);
+  assert.equal(result.groups[0].fills.length, 1);
+  assert.equal(result.groups[1].instrument.label, 'CORR');
+  assert.equal(result.groups[1].fills.length, 0);
+  assert.match(result.groups[1].issue, /corregida o anulada/);
+  assert.equal(result.unmatched, 0);
+});
+
+test('intraday reconciles CI and 24 h independently and blocks unassignable lines of the same security', async () => {
+  const now = '2026-12-07T14:50:00.000Z';
+  class NativeReport {}
+  const positions = [
+    { tradingSymbol: 'MERV - XMEV - BMA - CI', totalInitialSize: 50, totalCurrentSize: 52, totalFilledSize: 2, buyFilledSize: 2, sellFilledSize: 0 },
+    { tradingSymbol: 'MERV - XMEV - BMA - 24hs', totalInitialSize: 0, totalCurrentSize: -2, totalFilledSize: -2, buyFilledSize: 0, sellFilledSize: 2 },
+  ];
+  const read = {
+    async getDetailedPositionReport() {
+      return Object.assign(this.detailedPositionReport, {
+        lastCalculation: new Date(now),
+        types: [{ type: 'STOCK', securitiesDetailed: [{
+          instrumentInitialSize: 50, instrumentCurrentSize: 50, instrumentFilledSize: 0, detailedPositions: positions,
+        }] }],
+      });
+    },
+  };
+  const f = fixture(Object.assign(Object.create(read), { detailedPositionReport: new NativeReport() }));
+  f.advance(Date.parse(now) - Date.now());
+  const base = { id: 'bma-ci', symbolStr: 'BMA CI', fixSymbol: 'MERV - XMEV - BMA - CI',
+    marketId: 'bm', settlementType: '1', cfiCode: 'ESXXXX', currency: 'ARS',
+    refData: { totalAmountFactor: 1, contractMultiplier: 1, isin: 'AR0000000001' },
+    md: { lst: 900, lstdStr: '2026-12-07T14:00:00.000Z' } };
+  const regular = { ...base, id: 'bma-24', symbolStr: 'BMA', fixSymbol: 'MERV - XMEV - BMA - 24hs', settlementType: '2',
+    refData: { totalAmountFactor: 1, contractMultiplier: 1 } };
+  const other = { ...base, id: 'other', fixSymbol: 'MERV - XMEV - XYZ - CI', refData: null,
+    md: { lst: 900, lstdStr: '2026-12-07T14:45:00' } };
+  f.mainStore.securityStore.findSecurityFromId = id => [base, regular, other].find(row => row.id === id);
+  f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => [
+    { ...event, id: 1, securityId: base.id, transactTime: '2026-12-07T14:30:00Z' },
+    { ...event, id: 2, securityId: regular.id, transactTime: '2026-12-07T14:40:00Z', side: '2' },
+    { ...event, id: 3, securityId: other.id, transactTime: '2026-12-07T14:40:00Z' },
+  ];
+  const { result } = await f.request('intradayExecutions');
+  assert.deepEqual(Array.from(result.groups.slice(0, 2), group => group.instrument.ticker), ['BMA', 'BMA']);
+  assert.equal(result.groups[0].opening.quantity, 50);
+  assert.equal(result.groups[0].opening.current, 52);
+  assert.equal(result.groups[1].opening.quantity, 0);
+  assert.equal(result.groups[1].opening.current, -2);
+  assert.equal(result.groups[2].issue, undefined);
+  assert.equal(result.groups[2].instrument.factor, undefined);
+  assert(result.groups.every(group => group.instrument.last === undefined && group.families === undefined));
+
+  [positions[0].tradingSymbol, positions[1].tradingSymbol] = [regular.fixSymbol, base.fixSymbol];
+  const { result: mismatch } = await f.request('intradayExecutions');
+  assert.equal(mismatch.groups[0].opening, undefined, 'An aggregate match cannot mask misallocated trades in CI');
+  assert.equal(mismatch.groups[1].opening, undefined, 'An aggregate match cannot mask misallocated trades in 24 h');
+
+  regular.fixSymbol = base.fixSymbol;
+  const { result: duplicate } = await f.request('intradayExecutions');
+  assert.match(duplicate.groups[0].issue, /no se pueden separar/);
+  assert.match(duplicate.groups[1].issue, /no se pueden separar/);
+
+  regular.fixSymbol = 'MERV - XMEV - BMAD - 24hs';
+  regular.currency = 'USD';
+  regular.refData.isin = base.refData.isin;
+  const { result: currencies } = await f.request('intradayExecutions');
+  assert.match(currencies.groups[0].issue, /no se pueden separar/);
+  assert.match(currencies.groups[1].issue, /no se pueden separar/);
+});
+
+test('intraday honors catalog relations when both USD venues are labeled USD', async () => {
+  const f = fixture();
+  const now = '2026-12-07T14:50:00.000Z';
+  f.advance(Date.parse(now) - Date.now());
+  const cable = { id: 'cable', symbolStr: 'AL30C', currency: 'USD', marketId: 'bm', settlementType: '2',
+    fixSymbol: 'MERV - XMEV - AL30C - 24hs', cfiCode: 'DBXXXX' };
+  const dollars = { ...cable, id: 'local', symbolStr: 'GD30D', fixSymbol: 'MERV - XMEV - GD30D - 24hs' };
+  f.mainStore.securityStore.securities = [
+    { marketId: 'bm', cfiCode: 'DBXXXX', currency: 'ARS', fixSymbol: 'MERV - XMEV - AL30 - 24hs', securityCableId: cable.id },
+    { marketId: 'bm', cfiCode: 'DBXXXX', currency: 'ARS', fixSymbol: 'MERV - XMEV - GD30 - 24hs', securityMepId: dollars.id },
+  ];
+  f.mainStore.securityStore.findSecurityFromId = id => [cable, dollars].find(row => row.id === id);
+  f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => [
+    { ...event, id: 1, securityId: cable.id, transactTime: '2026-12-07T14:30:00Z' },
+    { ...event, id: 2, securityId: dollars.id, transactTime: '2026-12-07T14:40:00Z' },
+  ];
+  const { result } = await f.request('intradayExecutions');
+  assert.deepEqual(Array.from(result.groups, group => group.instrument.currency), ['EXT', 'USD']);
+  f.mainStore.securityStore.securities = [];
+  const unmatchedVenue = await f.request('intradayExecutions');
+  assert.equal(unmatchedVenue.result.groups[0].instrument.currency, undefined);
+});
+
+test('intraday reconciles native holdings and both fill directions without exposing private position fields', async () => {
+  const nativeDay = Date.parse('2026-12-07T19:00:00Z');
+  const fillTime = '2026-12-07T18:50:00Z';
+  const clean = { totalInitialSize: 50, totalCurrentSize: 50, totalFilledSize: 0, buyFilledSize: 0, sellFilledSize: 0,
+    tradingSymbol: 'MERV - XMEV - BMA - CI', sellInitialCollateralPrice: 'PRIVATE_PPC' };
+  const traded = { totalInitialSize: 0, totalCurrentSize: -80, totalFilledSize: -80, buyFilledSize: 0, sellFilledSize: -80,
+    tradingSymbol: 'MERV - XMEV - BMA - 24hs' };
+  const nativeLine = { instrumentInitialSize: 50, instrumentCurrentSize: -30, instrumentFilledSize: -80, detailedPositions: [clean, traded] };
+  const report = { lastCalculation: new Date(nativeDay), types: [{ type: 'STOCK', securitiesDetailed: [nativeLine] }] };
+  let positionCalls = 0;
+  class NativeReport {}
+  const visible = new NativeReport();
+  const read = {
+    async getDetailedPositionReport(usedAccount) {
+      assert.equal(usedAccount, account);
+      assert.notEqual(this.detailedPositionReport, visible);
+      positionCalls++;
+      return Object.assign(this.detailedPositionReport, report);
+    },
+  };
+  const portfolio = Object.assign(Object.create(read), { detailedPositionReport: visible });
+  const f = fixture(portfolio);
+  const stock = { id: 'bma', symbolStr: 'BMA', marketId: 'bm', cfiCode: 'ESXXXX', currency: 'ARS', settlementType: '2',
+    fixSymbol: 'MERV - XMEV - BMA - 24hs', refData: { totalAmountFactor: 1, contractMultiplier: 1 } };
+  f.mainStore.securityStore.findSecurityFromId = () => stock;
+  f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => [
+    { ...event, securityId: stock.id, transactTime: fillTime, side: '2', lastQty: 80 },
+  ];
+  // The application page clock can differ from the extension's wall clock.
+  f.advance(Date.parse('2026-01-08T13:00:00Z') - Date.now());
+  const { result } = await f.request('intradayExecutions', { readAt: nativeDay });
+  assert.equal(result.day, '2026-12-07');
+  assert.equal(positionCalls, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(result.groups[0].opening)), {
+    quantity: 0, current: -80, bought: 0, sold: 80, reportedAt: nativeDay,
+  });
+  assert.equal(JSON.stringify(result).includes('PRIVATE'), false);
+  assert.equal(portfolio.detailedPositionReport, visible);
+  assert.equal(visible.types, undefined);
+  assert.equal((await f.request('verifyExecutionContext', { day: result.day, contextId: result.contextId, readAt: nativeDay })).result, true);
+
+  traded.buyFilledSize = 10;
+  traded.sellFilledSize = -90;
+  const mismatch = await f.request('intradayExecutions', { readAt: nativeDay });
+  assert.equal(mismatch.result.groups[0].opening, undefined, 'A net match alone cannot reconcile different gross fills');
+  assert.equal(mismatch.result.groups[0].fills.length, 1);
+
+  traded.buyFilledSize = 0;
+  traded.sellFilledSize = -80;
+  report.lastCalculation = new Date(Date.parse(fillTime) - 1);
+  const stale = await f.request('intradayExecutions', { readAt: nativeDay });
+  assert.equal(stale.result.groups[0].opening, undefined);
+  report.lastCalculation = new Date(nativeDay);
+  clean.tradingSymbol = 'MERV - XMEV - OTHER - CI';
+  assert.equal((await f.request('intradayExecutions', { readAt: nativeDay })).result.groups[0].opening, undefined);
+  clean.tradingSymbol = 'MERV - XMEV - BMA - CI';
+  report.types[0].securitiesDetailed = [];
+  assert.equal((await f.request('intradayExecutions', { readAt: nativeDay })).result.groups[0].opening, undefined);
+
+  // Same economic title with holdings in a separate currency must not silently qualify the ARS opening.
+  const dollar = { ...stock, id: 'bma-d', fixSymbol: 'MERV - XMEV - BMAD - 24hs', currency: 'USD' };
+  stock.securityMepId = dollar.id;
+  f.mainStore.securityStore.securities = [dollar];
+  report.types[0].securitiesDetailed = [nativeLine, { instrumentCurrentSize: 1, instrumentInitialSize: 1, instrumentFilledSize: 0,
+    detailedPositions: [{ ...clean, tradingSymbol: dollar.fixSymbol, totalInitialSize: 1, totalCurrentSize: 1 }],
+  }];
+  assert.equal((await f.request('intradayExecutions', { readAt: nativeDay })).result.groups[0].opening, undefined);
+
+  // An account change during an isolated read cannot publish the old account's holdings or mutate the visible report.
+  report.types[0].securitiesDetailed = [nativeLine];
+  let release, started;
+  const reading = new Promise(resolve => { started = resolve; });
+  read.getDetailedPositionReport = async function () {
+    const done = new Promise(resolve => { release = resolve; });
+    started();
+    await done;
+    return Object.assign(this.detailedPositionReport, report);
+  };
+  const pending = f.request('intradayExecutions', { readAt: nativeDay });
+  await reading;
+  f.mainStore.profileStore.activeAccount = 'OTHER_ACCOUNT';
+  release();
+  assert.match((await pending).error, /Cambió la cuenta/);
+  assert.equal(portfolio.detailedPositionReport, visible);
+  assert.equal(visible.types, undefined);
+});
+
+test('intraday recovers same-order FIFO from cumulative fill quantities and corroborates a matching last price', async () => {
+  const f = fixture();
+  const now = Date.parse('2026-12-07T20:00:00Z');
+  const at = Date.parse('2026-12-07T19:50:00Z');
+  f.advance(now - Date.now());
+  const equity = { id: 'equity', symbolStr: 'GGAL', marketId: 'bm', currency: 'ARS', cfiCode: 'ESXXXX',
+    refData: { totalAmountFactor: 1, contractMultiplier: 1 }, md: { lst: 100, lstdStr: new Date(at - 35).toISOString() } };
+  f.mainStore.securityStore.findSecurityFromId = () => equity;
+  const first = { ...event, id: 21, securityId: equity.id, lastQty: 2, cumQty: 2, lastPx: 100, transactTime: new Date(at).toISOString() };
+  const next = { ...first, id: 22, lastQty: 3, cumQty: 5, lastPx: 105 };
+  f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => [next, first];
+  const { result } = await f.request('intradayExecutions', { readAt: now });
+  const group = result.groups[0];
+  assert.deepEqual(Array.from(group.fills, fill => fill.fifoSequence), [1, 0]);
+  assert.equal(group.instrument.last, undefined, 'Different fill prices cannot corroborate an earlier mark');
+  assert.equal(JSON.stringify(result).includes('PRIVATE'), false);
+  f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => [{ ...next, orderId: 'OTHER_ORDER' }, first];
+  assert((await f.request('intradayExecutions', { readAt: now })).result.groups[0].fills.every(fill => fill.fifoSequence === undefined));
+  f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => [first];
+  const confirmed = (await f.request('intradayExecutions', { readAt: now })).result.groups[0].instrument;
+  assert.equal(confirmed.last, 100);
+  assert.equal(confirmed.lastAt, at);
+  assert.equal(confirmed.lastSource, 'execution');
+  equity.md.lstdStr = new Date(at - 2 * 3600000).toISOString();
+  assert.equal((await f.request('intradayExecutions', { readAt: now })).result.groups[0].instrument.last, undefined);
 });
 
 test('accepts any release or absent version label for executions but rejects missing report functions', async () => {

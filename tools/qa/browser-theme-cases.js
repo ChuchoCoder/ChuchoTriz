@@ -65,10 +65,13 @@ async (page, group) => {
     await panel.waitFor({ state: 'visible' });
     await contrast('TH-03', 'Encabezado de Configuración', panel.locator('h1'));
     await contrast('TH-04', 'Pestaña Ratios seleccionada al abrir', panel.getByRole('button', { name: 'Ratios', exact: true, pressed: true }));
-    const menuIcons = [
+    const shortcutIcons = [
       ['Ratios', ['green', 'red']], ['Curva y tabla', ['axis', 'cyan']],
       ['Simulador de opciones', ['axis', 'red', 'green', 'red']],
       ['Operaciones de opciones', ['muted', 'blue', 'blue']],
+      ['P/L de hoy', ['axis', 'green', 'red']],
+    ];
+    const menuIcons = [...shortcutIcons,
       ['Cantidades rápidas', ['gold']], ['General', ['violet']],
     ];
     const checkPalette = async (name, icon, tones, id = 'TH-36') => {
@@ -87,6 +90,8 @@ async (page, group) => {
     await panel.getByRole('button', { name: 'Ratios', exact: true }).click();
     await checkPalette('General en reposo', panel.getByRole('button', { name: 'General', exact: true }).locator('svg.ct-tool-icon'), ['violet']);
     await iconContrast('TH-36', 'Ratios seleccionado', panel.getByRole('button', { name: 'Ratios', exact: true }).locator('svg.ct-tool-icon'));
+    await panel.getByRole('button', { name: 'P/L de hoy', exact: true }).click();
+    await iconContrast('TH-36', 'P/L de hoy seleccionado', panel.getByRole('button', { name: 'P/L de hoy', exact: true, pressed: true }).locator('svg.ct-tool-icon'));
     await panel.getByRole('button', { name: 'Simulador de opciones' }).click();
     await iconContrast('TH-36', 'Butterfly seleccionado', panel.getByRole('button', { name: 'Simulador de opciones' }).locator('svg.ct-tool-icon'));
     await contrast('TH-05', 'Un encabezado de la cadena de opciones', panel.locator('.ct-sim th').first());
@@ -237,16 +242,17 @@ async (page, group) => {
     const presetsTab = panel.getByRole('button', { name: 'Cantidades rápidas', exact: true, pressed: true });
     await contrast('TH-30', 'Pestaña Cantidades rápidas seleccionada en Configuración', presetsTab);
     const controls = await presetsTab.getAttribute('aria-controls');
-    if (await tabs.count() !== 2 || await shortcuts.count() !== 4
+    if (await tabs.count() !== 2 || await shortcuts.count() !== shortcutIcons.length
         || !await panel.locator(`[id="${controls}"]`).isVisible()) {
-      throw Error('Configuración debe conservar Cantidades rápidas y General y mostrar cuatro accesos independientes');
+      throw Error('Configuración debe conservar Cantidades rápidas y General y mostrar los cinco accesos independientes');
     }
-    for (const [name, tones] of menuIcons.slice(0, 4)) {
+    for (const [name, tones] of shortcutIcons) {
       await checkPalette(`${name} en la barra izquierda`, rail.getByRole('link', { name, exact: true }).locator('svg'), tones);
     }
     const targets = [
       ['Ratios', '.ro-heading small'],
       ['Simulador de opciones', '.ct-sim th'],
+      ['P/L de hoy', '.ct-pnl'],
       ['Operaciones de opciones', '.ct-operations-group h3'],
     ];
     for (const [name, selector] of targets) {
@@ -256,6 +262,9 @@ async (page, group) => {
       await panel.locator(selector).first().waitFor();
       if (await button.getAttribute('aria-expanded') !== 'true' || await menu.getAttribute('aria-expanded') !== 'false' || await tabs.count() !== 0) {
         throw Error(`La barra debe marcar únicamente el acceso activo de ${name}`);
+      }
+      if (name === 'P/L de hoy') {
+        await iconContrast('TH-28', 'Icono activo de P/L de hoy', button.locator('svg'));
       }
     }
     const executions = rail.getByRole('link', { name: 'Operaciones de opciones', exact: true });

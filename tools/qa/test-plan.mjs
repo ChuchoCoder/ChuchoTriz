@@ -11,6 +11,7 @@ const extra = [
 const dedicated = [
   { group: 'capitalizables', file: 'validate-capitalizables.playwright.js', fixture: 'preview' },
   { group: 'options-grid', file: 'validate-options-grid.playwright.js', fixture: 'preview' },
+  { group: 'intraday-pnl', file: 'validate-intraday-pnl.playwright.js', fixture: 'preview' },
   { group: 'ratio-operations', file: 'validate-ratio-operations.playwright.js', fixture: 'preview' },
   { group: 'ratios-widget', file: 'validate-ratios-widget.playwright.js', fixture: 'ratios', mcpTimeoutMs: 300000 },
   { group: 'ratio-history', file: 'validate-ratio-history.playwright.js', fixture: 'ratios' },

@@ -9,7 +9,7 @@
 
   const channels = new Map([[channel, null]]);
   const contextChanged = "Cambió la cuenta o la sesión de Matriz. Volvé a cargar las operaciones.";
-  let previousContext, contextId;
+  let previousContext, contextId, pendingPositionReads = 0;
   class ExecutionReadError extends Error {}
   const check = (condition, message) => { if (!condition) throw new ExecutionReadError(message); };
 
@@ -30,6 +30,385 @@
 
   const numeric = value => typeof value === "number" || (typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value))
     ? Number(value) : NaN;
+  const marketDate = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit",
+  });
+  const positive = value => typeof value === "number" && Number.isFinite(value) && value > 0;
+  const text = value => typeof value === "string" && value.length > 0 && value.length <= 160 && !/[\u0000-\u001f\u007f]/.test(value);
+  const zonedTime = value => typeof value === "string" && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? Date.parse(value) : NaN;
+  const spotLine = fix => typeof fix === "string" ? /^(MERV - [A-Z0-9]+ - [A-Z0-9.]+) - (?:CI|24hs|48hs)$/.exec(fix)?.[1] : undefined;
+  const positionKinds = new Set(["STOCK", "CEDEAR", "BOND", "LETTER_NOTE", "STOCK_OPTION_CALL", "STOCK_OPTION_PUT"]);
+  const quantity = value => Number.isFinite(value) && Math.abs(value) <= 1e12;
+  const sameQuantity = (a, b) => quantity(a) && quantity(b) &&
+    Math.abs(a - b) <= Math.max(1e-9, 8 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b)));
+
+  function intradayClock(value) {
+    if (!positive(value) || value > 8640000000000000 || typeof performance === "undefined") return Date.now;
+    // Matriz runs in the page's JavaScript world. The extension supplies the wall clock for this read.
+    const start = performance.now();
+    return () => value + Math.max(0, performance.now() - start);
+  }
+
+  function spotFamilies(security) {
+    if (security?.marketId !== "bm" || !/^(ES|EM|DB|DY)/.test(security.cfiCode)) return [];
+    const families = [];
+    const isin = security.refData?.isin;
+    if (typeof isin === "string" && /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(isin)) families.push(isin);
+    const fix = spotLine(security.fixSymbol);
+    if (fix) families.push(fix);
+    return families;
+  }
+
+  function positionIdentity(security) {
+    if (security?.marketId !== "bm" || !text(security.fixSymbol)) return;
+    const symbol = security.fixSymbol, root = spotLine(symbol);
+    if (root && /^ES/.test(security.cfiCode)) return { kinds: ["STOCK"], root, symbol };
+    if (root && /^EM/.test(security.cfiCode)) return { kinds: ["CEDEAR"], root, symbol };
+    if (root && /^(DB|DY)/.test(security.cfiCode)) return { kinds: ["BOND", "LETTER_NOTE"], root, symbol };
+    if (/^OC/.test(security.cfiCode)) return { kinds: ["STOCK_OPTION_CALL"], symbol };
+    if (/^OP/.test(security.cfiCode)) return { kinds: ["STOCK_OPTION_PUT"], symbol };
+  }
+
+  function indexPositions(report) {
+    const index = new Map(), visited = new Set(), opaqueKinds = new Set();
+    let size = 0;
+    for (const type of report.types) {
+      const kind = type?.type;
+      if (!positionKinds.has(kind)) continue;
+      if (visited.has(kind) || !Array.isArray(type.securitiesDetailed) || type.securitiesDetailed.length > 10000) return;
+      visited.add(kind);
+      for (const item of type.securitiesDetailed) {
+        const rows = item?.detailedPositions;
+        if (!Array.isArray(rows) || (size += 1 + rows.length) > 10000) return;
+        for (const row of rows) {
+          const symbol = row?.tradingSymbol;
+          const line = text(symbol) ? kind.startsWith("STOCK_OPTION") ? symbol : spotLine(symbol) : undefined;
+          if (!line) {
+            if ([row?.totalInitialSize, row?.totalCurrentSize, row?.buyFilledSize, row?.sellFilledSize].some(value => value !== 0)) opaqueKinds.add(kind);
+            continue;
+          }
+          const key = JSON.stringify([kind, line]);
+          const items = index.get(key) ?? new Set();
+          items.add(item);
+          index.set(key, items);
+        }
+      }
+    }
+    return { index, opaqueKinds };
+  }
+
+  function linkedSpotLines(catalog) {
+    const byId = new Map(), byIsin = new Map(), links = new Map(), rows = [];
+    const link = (a, b) => {
+      if (!a || !b || a === b) return;
+      for (const [from, to] of [[a, b], [b, a]]) {
+        const neighbors = links.get(from) ?? new Set();
+        neighbors.add(to);
+        links.set(from, neighbors);
+      }
+    };
+    for (const security of catalog ?? []) {
+      if (security?.marketId !== "bm" || !text(security.id) || !/^(ES|EM|DB|DY)/.test(security.cfiCode)) continue;
+      const root = spotLine(security.fixSymbol);
+      if (!root) continue;
+      byId.set(security.id, root);
+      const isin = security.refData?.isin;
+      if (typeof isin === "string" && /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(isin)) {
+        link(root, byIsin.get(isin));
+        byIsin.set(isin, root);
+      }
+      rows.push({ root, mep: security.securityMepId, cable: security.securityCableId });
+    }
+    for (const { root, mep, cable } of rows) {
+      link(root, byId.get(mep));
+      link(root, byId.get(cable));
+    }
+    return links;
+  }
+
+  function hasLinkedPosition(index, links, kinds, root) {
+    const visited = new Set([root]);
+    const pending = [root];
+    for (let i = 0; i < pending.length; i++) {
+      for (const other of links.get(pending[i]) ?? []) {
+        if (visited.has(other)) continue;
+        visited.add(other);
+        pending.push(other);
+        for (const kind of kinds) {
+          const candidates = index.get(JSON.stringify([kind, other])) ?? [];
+          for (const item of candidates) {
+            if (item.detailedPositions.some(row => spotLine(row.tradingSymbol) === other &&
+              [row.totalInitialSize, row.totalCurrentSize, row.buyFilledSize, row.sellFilledSize].some(value => value !== 0))) return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  function reconstructOpening(index, identity, fills, reportedAt, lastFillAt) {
+    if (reportedAt < lastFillAt) return;
+    const { kinds, root, symbol } = identity;
+    const candidates = kinds.flatMap(kind => [...index.get(JSON.stringify([kind, root ?? symbol])) ?? []]);
+    if (candidates.length !== 1) return;
+    const item = candidates[0];
+    let current = 0, prior = 0, net = 0;
+    let lineCurrent = 0, linePrior = 0, lineBuys = 0, lineSells = 0, lineFound = false;
+    for (const row of item.detailedPositions) {
+      if (root ? spotLine(row.tradingSymbol) !== root : row.tradingSymbol !== symbol) return;
+      const { totalCurrentSize: c, totalInitialSize: i, totalFilledSize: f, buyFilledSize: b, sellFilledSize: s } = row;
+      if (![c, i, f, b, s].every(quantity) || b < 0 || !sameQuantity(b - Math.abs(s), f) || !sameQuantity(i + f, c)) return;
+      current += c; prior += i; net += f;
+      if (row.tradingSymbol === symbol) {
+        lineFound = true;
+        lineCurrent += c; linePrior += i; lineBuys += b; lineSells += Math.abs(s);
+      }
+    }
+    let executedBuys = 0, executedSells = 0;
+    for (const fill of fills) {
+      if (fill.quantity > 0) executedBuys += fill.quantity;
+      else executedSells -= fill.quantity;
+    }
+    if (!lineFound || !sameQuantity(current, item.instrumentCurrentSize) || !sameQuantity(prior, item.instrumentInitialSize) ||
+      !sameQuantity(net, item.instrumentFilledSize) || !sameQuantity(prior + net, current) ||
+      !sameQuantity(lineBuys, executedBuys) || !sameQuantity(lineSells, executedSells) ||
+      !sameQuantity(lineCurrent - executedBuys + executedSells, linePrior)) return;
+    const normalized = Number(linePrior.toFixed(8));
+    if (!sameQuantity(normalized, linePrior)) return;
+    return { quantity: normalized, current: lineCurrent, bought: lineBuys, sold: lineSells, reportedAt };
+  }
+
+  async function projectOpenings(groups, catalog, day, now, account, assertCurrent, remainingTime) {
+    const eligible = groups.filter(group => group.position && !group.issue && group.fills.length && positive(group.instrument.factor));
+    if (!eligible.length) return new Map();
+    const unavailable = "No se pudo verificar la tenencia de Matriz para reconstruir los saldos.";
+    let timer;
+    try {
+      const { portfolioStore: portfolio, profileStore: profile } = window.mainStore;
+      const read = portfolio && Object.getPrototypeOf(portfolio)?.getDetailedPositionReport;
+      const Report = portfolio?.detailedPositionReport?.constructor;
+      if (pendingPositionReads >= 2 || typeof read !== "function" || read !== portfolio.getDetailedPositionReport ||
+        typeof Report !== "function" || Report === Object) return unavailable;
+      const budget = Math.min(4500, remainingTime() - 500);
+      if (budget <= 0) return unavailable;
+      const collateral = profile.context?.riskDetailedCollateralEnabled;
+      // The native read mutates its receiver. Keep each timed or retired read away from the visible portfolio.
+      const receiver = { detailedPositionReport: new Report(), setSecurityToDetailPosition() {} };
+      pendingPositionReads++;
+      const nativeRead = Promise.resolve().then(() => {
+        assertCurrent();
+        return read.call(receiver, account, collateral);
+      }).finally(() => { pendingPositionReads--; });
+      const report = await Promise.race([
+        nativeRead,
+        new Promise(resolve => { timer = setTimeout(() => resolve(), budget); }),
+      ]);
+      assertCurrent();
+      if (!report || portfolio !== window.mainStore.portfolioStore || profile.context?.riskDetailedCollateralEnabled !== collateral ||
+        report !== receiver.detailedPositionReport || !Array.isArray(report.types) || report.types.length > 50) return unavailable;
+      const reportedAt = Date.prototype.getTime.call(report.lastCalculation);
+      if (!positive(reportedAt) || marketDate.format(reportedAt) !== day || reportedAt > now() + 2000) return unavailable;
+      const positions = indexPositions(report);
+      if (!positions) return unavailable;
+      const { index, opaqueKinds } = positions;
+      const links = eligible.some(group => group.position.root) ? linkedSpotLines([
+        ...catalog, ...eligible.map(group => group.nativeSecurity),
+      ]) : new Map();
+      return new Map(eligible.flatMap(({ fills, position, instrument, lastFillAt }) => {
+        if (position.kinds.some(kind => opaqueKinds.has(kind))) return [];
+        if (position.root && hasLinkedPosition(index, links, position.kinds, position.root)) return [];
+        const opening = reconstructOpening(index, position, fills, reportedAt, lastFillAt);
+        return opening ? [[instrument.id, opening]] : [];
+      }));
+    } catch {
+      return unavailable;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function intradayInstrument(id, security, relatedCurrency, underlying) {
+    if (security?.id !== id || security.isProduct || security.isPortfolio || !text(security.symbolStr)) return { id, label: "Instrumento sin identificar" };
+    const { cfiCode = "" } = security;
+    const ref = security.refData ?? {};
+    const spot = /^(ES|EM|DB|DY)/.test(cfiCode);
+    const option = /^O[CP]/.test(cfiCode);
+    const future = ["bm", "rx"].includes(security.marketId) && /^F[A-Z]{5}$/.test(cfiCode);
+    const underlyingCfi = underlying?.id === security.underlying && underlying?.marketId === "bm" &&
+      !underlying.isProduct && !underlying.isPortfolio ? underlying.cfiCode : undefined;
+    const publicUnderlying = underlyingCfi === "DBXXXX" || underlyingCfi === "DYXTXR";
+    const multiplication = spot || option ? [ref.totalAmountFactor, ref.contractMultiplier, option ? ref.roundLot : 1] :
+      future ? [[ref.totalAmountFactor, ref.priceConvertionFactor, ref.PriceConvertionFactor, ref.factor].find(positive),
+        [ref.contractMultiplier, ref.ContractMultiplier].find(positive)] : [];
+    const amount = multiplication.length && multiplication.every(positive) ? multiplication.reduce((a, b) => a * b, 1) : undefined;
+    let currency = security.currency;
+    if (currency === "USD" && spot && security.marketId === "bm") {
+      // Matriz can use USD for the cable venue. Use native relations when present.
+      if (relatedCurrency !== undefined) currency = relatedCurrency;
+      else if (/C(?:\s*\(?CI\)?|\s+24\s*h\w*)?$/i.test(security.symbolStr.trim())) currency = undefined;
+    }
+    return {
+      id, label: security.symbolStr,
+      ticker: spot && security.marketId === "bm" ? spotLine(security.fixSymbol)?.split(" - ").at(-1) : undefined,
+      market: text(security.marketId) ? security.marketId : undefined,
+      cfi: /^[A-Z]{6}$/.test(cfiCode) ? cfiCode : undefined,
+      underlyingCfi: (security.marketId === "rx" && future && publicUnderlying || security.marketId === "bm" && option &&
+        (publicUnderlying || /^(ES|EM)[A-Z]{4}$/.test(underlyingCfi ?? ""))) ? underlyingCfi : undefined,
+      settlement: text(security.settlementType) ? security.settlementType : undefined,
+      currency: ["ARS", "USD", "EXT"].includes(currency) ? currency : undefined,
+      factor: positive(amount) ? amount : undefined,
+    };
+  }
+
+  function fifoFills(fills) {
+    const byTime = new Map();
+    for (const fill of fills) {
+      const ties = byTime.get(fill.timestamp) ?? [];
+      ties.push(fill);
+      byTime.set(fill.timestamp, ties);
+    }
+    const sequence = new Map();
+    for (const ties of byTime.values()) {
+      const first = ties[0];
+      if (ties.length < 2 || !first.order || !ties.every(fill => fill.order === first.order &&
+        fill.clientOrder === first.clientOrder && Math.sign(fill.quantity) === Math.sign(first.quantity) &&
+        positive(fill.cumulative) && fill.cumulative >= Math.abs(fill.quantity))) continue;
+      ties.sort((a, b) => a.cumulative - b.cumulative);
+      if (ties.some((fill, i) => i && (fill.cumulative <= ties[i - 1].cumulative ||
+        !sameQuantity(ties[i - 1].cumulative + Math.abs(fill.quantity), fill.cumulative)))) continue;
+      ties.forEach((fill, i) => sequence.set(fill.id, i));
+    }
+    return fills.map(({ id, timestamp, quantity, price }) => ({ id, timestamp, quantity, price, fifoSequence: sequence.get(id) }));
+  }
+
+  function intradayMark(security, day, now, lastFillAt, fills) {
+    const md = security?.md;
+    const at = [md?.lstdStr, md?.lstd].map(value => value instanceof Date ? value.getTime() : zonedTime(value)).find(Number.isFinite);
+    if (!positive(md?.lst) || at === undefined || at > now || marketDate.format(at) !== day) return {};
+    if (at >= lastFillAt) return { last: md.lst, lastAt: at };
+    // A fill can corroborate the quoted price at a later time without substituting a different price.
+    const latest = fills.filter(fill => fill.timestamp === lastFillAt);
+    if (lastFillAt <= now && lastFillAt - at <= 1000 && latest.length && latest.every(fill => fill.price === md.lst)) {
+      return { last: md.lst, lastAt: lastFillAt, lastSource: "execution" };
+    }
+    return {};
+  }
+
+  async function projectIntraday(report, { account, securities }, day, now, assertCurrent, remainingTime) {
+    const events = Array.isArray(report) ? report : report?.orderEvents;
+    check(Array.isArray(events) && events.length <= 50000 && !report?.nextTime,
+      "Matriz devolvió un reporte incompleto o fuera del límite de lectura.");
+    const executions = new Map(), seen = new Map();
+    let unmatched = 0;
+    for (const event of events) {
+      if (event?.eventSubtype !== "execution_report" || !["F", "G", "H"].includes(event.execType)) continue;
+      if (text(event.account) && event.account !== account) continue;
+      const timestamp = zonedTime(event.transactTime);
+      if (Number.isFinite(timestamp) && marketDate.format(timestamp) !== day) continue;
+      const id = event.securityId;
+      if (event.account !== account || !text(id)) { unmatched++; continue; }
+      let group = executions.get(id);
+      if (!group) { group = { fills: [], lastFillAt: 0 }; executions.set(id, group); }
+      if (event.execType !== "F") { group.issue = "Hay una ejecución corregida o anulada. Revisá el reporte en Matriz."; continue; }
+      const fillId = Number.isSafeInteger(event.id) || text(event.id) ? String(event.id) : undefined;
+      const side = String(event.side), quantity = numeric(event.lastQty), price = numeric(event.lastPx);
+      if (!fillId || !["1", "2"].includes(side) || !positive(quantity) || !positive(price) || !Number.isFinite(timestamp) ||
+        !["1", "2"].includes(String(event.ordStatus))) {
+        group.issue = "Matriz devolvió una ejecución sin fecha, estado, cantidad o precio válido.";
+        continue;
+      }
+      const signedQuantity = side === "1" ? quantity : -quantity;
+      const order = text(event.orderId) || Number.isSafeInteger(event.orderId) ? String(event.orderId) : undefined;
+      const clientOrder = text(event.clOrdId) ? event.clOrdId : undefined;
+      const cum = numeric(event.cumQty);
+      const cumulative = Number.isFinite(cum) ? cum : undefined;
+      if (seen.has(fillId)) {
+        const prior = seen.get(fillId);
+        if (prior.id !== id || prior.timestamp !== timestamp || prior.quantity !== signedQuantity || prior.price !== price ||
+          prior.order !== order || prior.clientOrder !== clientOrder || prior.cumulative !== cumulative) {
+          group.issue = prior.group.issue = "Matriz devolvió ejecuciones duplicadas que no coinciden.";
+        }
+        continue;
+      }
+      const fill = { id: seen.size, timestamp, quantity: signedQuantity, price, order, clientOrder, cumulative };
+      seen.set(fillId, { ...fill, id, group });
+      group.fills.push(fill);
+      group.lastFillAt = Math.max(group.lastFillAt, timestamp);
+    }
+    check(executions.size <= 200, "El reporte supera los 200 instrumentos admitidos en esta vista.");
+    const related = new Map();
+    const advertised = securities.securities;
+    const catalog = Array.isArray(advertised) && advertised.length <= 30000 && executions.size ? advertised : [];
+    if (catalog.length) {
+      for (const source of catalog) {
+        if (source?.currency !== "ARS" || source.marketId !== "bm") continue;
+        for (const [id, currency] of [[source.securityMepId, "USD"], [source.securityCableId, "EXT"]]) {
+          if (!executions.has(id)) continue;
+          const old = related.get(id);
+          related.set(id, { currency: old && old.currency !== currency ? null : currency,
+            families: [...new Set([...(old?.families ?? []), ...spotFamilies(source)])] });
+        }
+      }
+    }
+    const groups = [], entries = [...executions];
+    let optionUnderlyings;
+    function readUnderlying(security) {
+      const option = security?.marketId === "bm" && /^O[CP]/.test(security.cfiCode);
+      if ((!option && security?.marketId !== "rx") || !text(security.underlying)) return;
+      const cached = securities.findSecurityFromId?.(security.underlying);
+      if (!option || cached?.id === security.underlying &&
+        (cached.isProduct || cached.isPortfolio || cached.marketId && (cached.marketId !== "bm" || cached.cfiCode))) return cached;
+      if (!optionUnderlyings) {
+        const listed = securities.underlyingsForMatrix;
+        optionUnderlyings = new Map();
+        if (Array.isArray(listed) && listed.length <= 2000) for (const item of listed) {
+          if (text(item?.id)) optionUnderlyings.set(item.id, optionUnderlyings.has(item.id) ? undefined : item);
+        }
+      }
+      return optionUnderlyings.get(security.underlying);
+    }
+    for (let offset = 0; offset < entries.length; offset += 8) {
+      assertCurrent();
+      const batch = await Promise.all(entries.slice(offset, offset + 8).map(async ([id, { lastFillAt, ...group }]) => {
+        const cached = securities.findSecurityFromId?.(id);
+        const security = cached?.id === id ? cached : await securities.getSecurity(id).catch(() => undefined);
+        assertCurrent();
+        const relation = related.get(id);
+        const families = security?.id === id ? [...new Set([...(relation?.families ?? []), ...spotFamilies(security)])] : [];
+        const nativeSecurity = security?.id === id ? security : undefined;
+        const underlying = readUnderlying(nativeSecurity);
+        return { ...group, families, nativeSecurity, position: positionIdentity(nativeSecurity), lastFillAt,
+          instrument: intradayInstrument(id, security, relation?.currency, underlying) };
+      }));
+      groups.push(...batch);
+    }
+    const familyDomains = new Map(), symbolCounts = new Map();
+    for (const { families, position, instrument } of groups) {
+      if (position) symbolCounts.set(position.symbol, (symbolCounts.get(position.symbol) ?? 0) + 1);
+      const domain = position?.root && instrument.currency ? JSON.stringify([position.root, instrument.currency]) : instrument.id;
+      for (const family of families) {
+        const domains = familyDomains.get(family) ?? new Set();
+        domains.add(domain);
+        familyDomains.set(family, domains);
+      }
+    }
+    const classified = groups.map(({ families, ...group }) => {
+      if (symbolCounts.get(group.position?.symbol) > 1 || families.some(family => familyDomains.get(family).size > 1)) {
+        return { ...group, issue: group.issue ?? "La misma especie operó en líneas que no se pueden separar por moneda o símbolo en Matriz." };
+      }
+      return group;
+    });
+    const openings = unmatched ? new Map() : await projectOpenings(classified, catalog, day, now, account, assertCurrent, remainingTime);
+    assertCurrent();
+    const capturedAt = Math.floor(now());
+    check(marketDate.format(capturedAt) === day, "Cambió la fecha de rueda. Volvé a cargar las operaciones.");
+    const projected = classified.map(({ position, nativeSecurity, lastFillAt, ...group }) => ({
+      ...group, fills: fifoFills(group.fills),
+      instrument: { ...group.instrument, ...intradayMark(nativeSecurity, day, capturedAt, lastFillAt, group.fills) },
+      opening: typeof openings === "string" ? undefined : openings.get(group.instrument.id),
+    }));
+    return { day, capturedAt, groups: projected, unmatched, openingIssue: typeof openings === "string" ? openings : undefined };
+  }
 
   async function projectExecutions(report, { account, securities }, assertCurrent) {
     const events = Array.isArray(report) ? report : report?.orderEvents;
@@ -112,10 +491,12 @@
     try {
       if (msg.method === "verifyExecutionContext") {
         check(msg.params?.contextId === context().contextId, contextChanged);
+        if (msg.params.day !== undefined) check(msg.params.day === marketDate.format(intradayClock(msg.params.readAt)()), "Cambió la fecha de rueda. Volvé a cargar.");
         reply({ result: true });
         return;
       }
-      check(msg.method === "executions", "Método no permitido por el lector de operaciones.");
+      const intraday = msg.method === "intradayExecutions";
+      check(intraday || msg.method === "executions", "Método no permitido por el lector de operaciones.");
       check(!channels.get(msg.channel), "Hay una lectura de operaciones pendiente.");
       const current = context();
       operation = { id: msg.id, deadline: Date.now() + 14000 };
@@ -125,9 +506,13 @@
         check(Date.now() <= operation.deadline, "La lectura de operaciones superó el tiempo de espera.");
         check(context().contextId === current.contextId, contextChanged);
       };
+      const now = intraday ? intradayClock(msg.params?.readAt) : Date.now;
+      const start = now();
+      const day = intraday ? marketDate.format(start) : "";
       const report = await current.events.getOrderEventsForAccountReport(current.account);
       assertCurrent();
-      const result = await projectExecutions(report, current, assertCurrent);
+      const result = intraday ? await projectIntraday(report, current, day, now, assertCurrent, () => 14000 - (now() - start))
+        : await projectExecutions(report, current, assertCurrent);
       assertCurrent();
       reply({ result: { contextId: current.contextId, ...result } });
     } catch (error) {

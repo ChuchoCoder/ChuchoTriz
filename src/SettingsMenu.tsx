@@ -17,6 +17,7 @@ const toolPaths = {
   capitalizables: "curva",
   simulator: "simulador",
   executions: "operaciones",
+  pnl: "pnl",
   presets: "configuracion",
   general: "general",
 } as const satisfies Record<ChuchoTrizTool | "menu", string>;

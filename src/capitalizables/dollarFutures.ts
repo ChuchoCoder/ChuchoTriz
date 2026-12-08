@@ -1,6 +1,7 @@
 import { dayMilliseconds, validDate } from "./calendar";
 import { positive } from "./model";
 import officialDollar from "./officialDollar.json";
+import { readDollarRate } from "../ratios/officialDollar";
 
 type Close = { day: number; value: number };
 
@@ -81,8 +82,7 @@ export function parseDollarReferences(text: string) {
     const local = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(enteredDate);
     const date = local ? `${local[3]}-${local[2].padStart(2, "0")}-${local[1].padStart(2, "0")}` : enteredDate;
     if (/^\d{1,3}\.\d{3}$/.test(raw)) throw Error(`Revisá el valor de la fila ${index + 1}. Para los enteros, omití el separador de miles.`);
-    const normalized = /^\d{1,3}(?:\.\d{3})+,\d+$/.test(raw) ? raw.replaceAll(".", "") : raw;
-    const value = /^\d+(?:[.,]\d+)?$/.test(normalized) ? Number(normalized.replace(",", ".")) : undefined;
+    const value = readDollarRate(raw);
     if (extra.length || !validDate(date) || !positive(value) || values.has(date)) {
       throw Error(`Revisá la fila ${index + 1}. Usá una fecha válida y un valor de referencia positivo por fila.`);
     }
