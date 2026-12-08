@@ -165,6 +165,19 @@ it("pauses polling when the panel is closed, the tab is hidden or the form is ab
   expect(reportRequest).toHaveBeenCalledTimes(reads + 2);
 });
 
+it("discovers a mounted ticket when Matriz assigns the form id later", async () => {
+  const form = document.getElementById("MiniOrderForm")!;
+  form.id = "PendingForm";
+  new Function(script)();
+  await wait();
+  expect(panel()).toBeNull();
+
+  form.id = "MiniOrderForm";
+  await wait();
+  expect(panel()?.parentElement).toBe(form);
+  expect(row(0)[1]).toBe("85");
+});
+
 it("does not sell a future long in CI and only writes the native quantity field", async () => {
   portfolio.detailedPositionReport = withRows(holding(al30, 0, 80), holding(al30d, 1, 25));
   const submit = vi.fn();

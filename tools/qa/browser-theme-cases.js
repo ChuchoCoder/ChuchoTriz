@@ -484,6 +484,7 @@ async (page, group) => {
         return {
           newReads: window.ctUseTicketPositionFixture('24hs') - reads,
           term: document.querySelector('.ct-ticket-position-label span').textContent,
+          projectionVisible: !document.querySelector('.ct-ticket-position-projection').hidden,
         };
       } finally {
         if (previous) Object.defineProperty(document, 'hidden', previous);
@@ -491,7 +492,9 @@ async (page, group) => {
         document.dispatchEvent(new Event('visibilitychange'));
       }
     });
-    if (hiddenTicket.newReads !== 0 || hiddenTicket.term !== 'Orden en CI') throw Error('El ticket oculto siguió actualizándose');
+    if (hiddenTicket.newReads !== 0 || hiddenTicket.term !== 'Orden en CI' || !hiddenTicket.projectionVisible) {
+      throw Error('El ticket oculto siguió actualizándose');
+    }
     await panel.getByText('Orden a 24 h', { exact: true }).waitFor();
     await expectRows(['CI', '12.500', '12.500', '12.500'], ['24 h', '10.000', '12.500', '7.500']);
     if (await qty.inputValue() !== '2500') throw Error('Volver a la pestaña alteró la cantidad');

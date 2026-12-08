@@ -274,6 +274,7 @@
     status = panel.querySelector("[role=status]");
     table = panel.querySelector(".ct-ticket-position-projection");
     tableTitle = panel.querySelector(".ct-ticket-position-label strong");
+    text(tableTitle, projecting ? "Proyección" : "Tenencia");
     orderTerm = panel.querySelector(".ct-ticket-position-label span");
     rows = [...table.querySelectorAll("tbody tr")];
     close = panel.querySelector(".ct-ticket-position-close");
@@ -379,7 +380,8 @@
     return request.promise;
   }
 
-  const currentForm = () => document.getElementById("MiniOrderForm");
+  const formId = "MiniOrderForm";
+  const currentForm = () => document.getElementById(formId);
   const formObserver = new MutationObserver(records => {
     if (!document.hidden && records.some(record => !panel?.contains(record.target))) schedule();
   });
@@ -404,7 +406,6 @@
     else stopPolling();
     if (!form) return;
     if (panel?.parentElement !== form) mount();
-    text(tableTitle, projecting ? "Proyección" : "Tenencia");
     const quantity = form.querySelector(quantitySelector);
     const focused = document.activeElement;
     const opening = visible && focused === show;
@@ -429,9 +430,14 @@
     queueMicrotask(() => { queued = false; reconcile(); });
   }
 
-  new MutationObserver(() => { if (!document.hidden && form !== currentForm()) schedule(); }).observe(document.body, { subtree: true, childList: true });
+  new MutationObserver(records => {
+    if (document.hidden) return;
+    if (records.some(({ type, target }) => type === "childList" || target === form || target.id === formId) &&
+        form !== currentForm()) schedule();
+  }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["id"] });
   new MutationObserver(() => {
     projecting = root.getAttribute(projectionAttribute) !== "false";
+    if (tableTitle) text(tableTitle, projecting ? "Proyección" : "Tenencia");
     schedule();
   }).observe(root, { attributes: true, attributeFilter: [preferenceAttribute, projectionAttribute] });
   for (const event of ["input", "change", "focusin", "focusout"]) {
