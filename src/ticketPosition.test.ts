@@ -213,6 +213,42 @@ it("drops replies for another account and hides during instrument search", async
   expect(qty().value).toBe("");
 });
 
+it("loads CI and 24 h and refreshes with Usar when the wall clock stops advancing", async () => {
+  vi.setSystemTime(new Date("2026-12-08T13:00:00-03:00"));
+  portfolio.detailedPositionReport = withRows(holding(al30, 0, 80), holding(al30, 1, -20));
+  const wallClock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+  const visibility = vi.spyOn(document, "hidden", "get");
+  try {
+    select(al30Ci);
+    new Function(script)();
+    await wait();
+    expect(row(0)[1]).toBe("80");
+    expect(row(1)[1]).toBe("60");
+    select(al30);
+    await wait();
+    expect(panel().querySelector(".ct-ticket-position-label span")?.textContent).toBe("Orden a 24 h");
+    expect(button().textContent).toBe("Usar 60");
+
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(reportRequest).toHaveBeenCalledTimes(3);
+    button().click();
+    await wait();
+    expect(reportRequest).toHaveBeenCalledTimes(4);
+    expect(qty().value).toBe("60");
+
+    visibility.mockReturnValue(true);
+    await vi.advanceTimersByTimeAsync(38_000);
+    expect(button().hidden).toBe(false);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(panel().querySelector(".ct-ticket-position-projection")).toHaveProperty("hidden", true);
+    expect(button().hidden).toBe(true);
+    expect(reportRequest).toHaveBeenCalledTimes(4);
+  } finally {
+    visibility.mockRestore();
+    wallClock.mockRestore();
+  }
+});
+
 it("distinguishes an empty or short position from an unavailable report", async () => {
   portfolio.detailedPositionReport = withRows();
   new Function(script)();
