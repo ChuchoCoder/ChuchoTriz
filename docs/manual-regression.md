@@ -324,7 +324,7 @@ El grupo `intraday-quotes` cuenta las lecturas de cotización de cuatro gráfico
 | TH-38 | `theme-widgets` | Contraste de los iconos de agregar, editar, invertir y cerrar en Ratios, del engranaje de columnas en reposo y al pasar el puntero, y del cierre del aviso del gráfico. |
 | Cadena de opciones | `options-grid` | Densidad, geometría y scroll mientras cargan las cotizaciones. |
 | Ratios | `ratio-operations`, `ratios-widget`, `ratio-history`, `ratio-chart`, `ratio-futures`, `intraday` | Recorridos dedicados en ambos temas. El histórico cubre el Monitor y el botón **1D** del widget, la fuente A 3500, los huecos, la selección, los rangos, las bandas y la recuperación sin datos. |
-| Registro de Ratios | `ratio-register` | En dos pestañas, un cierre confirmado prevalece sobre una lectura inicial demorada. Al cambiar de cuenta con una lectura pendiente y volver, cada vista conserva su registro vigente. |
+| Registro de Ratios | `ratio-register` | En dos pestañas, un cierre confirmado prevalece sobre una lectura inicial demorada y un aviso encolado anterior. Al cambiar de cuenta con una lectura pendiente y volver, cada vista conserva su registro vigente. |
 
 Quedan como comprobaciones humanas de integración, no como pasos repetidos sobre
 la fixture:

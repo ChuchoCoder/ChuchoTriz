@@ -34,6 +34,7 @@ async page => {
       chrome.storage.local.get = async requested => {
         const value = await get(requested);
         if (requested === key && !gate.release) {
+          gate.captured = value;
           await new Promise(resolve => { gate.release = resolve; });
         }
         return value;
@@ -121,6 +122,18 @@ async page => {
     if ((await row(page, 'demo-a').locator('.ro-state').innerText()) !== 'Cerrada') {
       throw Error('La lectura inicial anterior reabrió visualmente la operación.');
     }
+    await page.evaluate(async key => {
+      const older = window.ctRegisterReadGate.captured[key];
+      window.dispatchEvent(new StorageEvent('storage', {
+        key: 'ct-demo-regression', storageArea: localStorage,
+        oldValue: JSON.stringify({ [key]: { ...older, revision: 'fixture-prior' } }),
+        newValue: JSON.stringify({ [key]: older }),
+      }));
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, keyA);
+    if ((await row(page, 'demo-a').locator('.ro-state').innerText()) !== 'Cerrada') {
+      throw Error('Un aviso anterior reabrió visualmente la operación.');
+    }
 
     await page.reload({ waitUntil: 'domcontentloaded' });
     await setupCatalog(page);
@@ -142,8 +155,9 @@ async page => {
     if (await row(page, 'demo-b').count()) throw Error('El registro volvió con datos de la otra cuenta.');
 
     if (errors.length || external.length) throw Error('La segunda pestaña registró errores o solicitudes externas bloqueadas.');
-    return { passed: 2, checks: [
+    return { passed: 3, checks: [
       'Dos pestañas: el cierre guardado desde la segunda conserva su estado cuando se entrega la lectura inicial anterior.',
+      'Un aviso demorado con una revisión anterior conserva el cierre ya observado.',
       'Cambio de cuenta durante una lectura: se mantiene el registro de destino y al volver se recupera el cierre vigente.',
     ] };
   } finally {

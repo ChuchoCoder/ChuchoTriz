@@ -168,7 +168,7 @@ const dailyLabel = (n: number) => n.toLocaleString("es-AR", { minimumFractionDig
 
 export default function RatioOperations({ active }: { active: boolean }) {
   const [session, setSession] = useState<TradingRegisterSnapshot & { scope: string }>();
-  const observation = useRef<symbol | undefined>(undefined);
+  const observation = useRef<ReturnType<typeof observeTradingRegister> | undefined>(undefined);
   const [view, setView] = useState<View>("monitor"), [draft, setDraft] = useState<Draft>(emptyDraft);
   const [watchA, setWatchA] = useState<TradingInstrument>(), [watchB, setWatchB] = useState<TradingInstrument>(), [watchC, setWatchC] = useState<TradingInstrument>();
   const [compare, setCompare] = useState(false);
@@ -300,11 +300,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
     defaultsGeneration.current++; defaultsAttempt.current = undefined; setLoadingDefaults(false);
     setView("monitor"); setHistorySelection(undefined); setIssue(""); setNotice(""); setPickerSession(n => n + 1);
     if (!active || !scope) return;
-    observation.current = Symbol();
-    const stop = observeTradingRegister(scope, snapshot => setSession({ scope, ...snapshot }));
+    const observer = observeTradingRegister(scope, snapshot => setSession({ scope, ...snapshot }));
+    observation.current = observer;
     return () => {
       observation.current = undefined;
-      stop();
+      observer.stop();
     };
   }, [scope, active]);
 
@@ -335,10 +335,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
     const isCurrent = () => observation.current === owner && current.current.active && marketRef.current.context?.storageScope === source.scope;
     pending.current = true; setBusy(true); setIssue("");
     try {
-      // The storage subscription publishes revisions in order, including our own writes.
-      await write({ scope: source.scope, book: source.book, referenceFactors: factors,
+      const saved = await write({ scope: source.scope, book: source.book, referenceFactors: factors,
         verifyAccount: () => marketRef.current.verify(context) });
-      return isCurrent();
+      if (!isCurrent()) return false;
+      owner.confirmWrite(source.book, saved);
+      return true;
     } catch (error) {
       if (isCurrent()) setIssue(error instanceof Error ? error.message : "No se pudo guardar el registro.");
       return false;

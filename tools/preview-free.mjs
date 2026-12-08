@@ -48,7 +48,12 @@ function installMarketFixture(regression) {
   window.chrome = { runtime: { getURL: path => '/' + path }, storage: {
     local: {
       get: async key => { const data = readStorage(); return typeof key === 'string' ? { [key]: data[key] } : data; },
-      set: async value => { localStorage.setItem(storageKey, JSON.stringify({ ...readStorage(), ...value })); listeners.forEach(listener => listener(Object.fromEntries(Object.entries(value).map(([key, newValue]) => [key, { newValue }])), 'local')); },
+      set: async value => {
+        const before = readStorage();
+        localStorage.setItem(storageKey, JSON.stringify({ ...before, ...value }));
+        listeners.forEach(listener => listener(Object.fromEntries(Object.entries(value)
+          .map(([key, newValue]) => [key, { oldValue: before[key], newValue }])), 'local'));
+      },
       remove: async keys => {
         const data = readStorage();
         const changes = Object.fromEntries([keys].flat().filter(key => Object.hasOwn(data, key)).map(key => [key, { oldValue: data[key] }]));
