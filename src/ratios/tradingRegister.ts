@@ -1,6 +1,42 @@
-import { closeOperationByQuantity, closeOperationIndependently, resolveOperationFactor, resolveReferenceFactor,
+import { closeOperationByQuantity, closeOperationIndependently, emptyBook, resolveOperationFactor, resolveReferenceFactor, validateBook,
   type RatioOperation, type TradingBook, type TradingLegIndex } from "./trading";
-import { saveTradingBook, tradingStorageKey } from "./tradingStorage";
+import { readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
+
+export interface TradingRegisterSnapshot {
+  book: TradingBook;
+  error?: string;
+}
+
+export function observeTradingRegister(scope: string, publish: (snapshot: TradingRegisterSnapshot) => void): () => void {
+  const key = tradingStorageKey(scope);
+  let active = true, receivedChange = false;
+  let book = emptyBook();
+  const changed = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+    const change = changes[key];
+    if (!active || area !== "local" || !change) return;
+    receivedChange = true;
+    try {
+      book = change.newValue === undefined ? emptyBook() : validateBook(change.newValue);
+    } catch {
+      publish({ book, error: "El registro cambió a un formato inválido; no se reemplazó el guardado." });
+      return;
+    }
+    publish({ book });
+  };
+
+  chrome.storage.onChanged.addListener(changed);
+  void readTradingBook(key).then(next => {
+    if (!active || receivedChange) return;
+    book = next;
+    publish({ book });
+  }, (error: Error) => {
+    if (active && !receivedChange) publish({ book, error: error.message });
+  });
+  return () => {
+    active = false;
+    chrome.storage.onChanged.removeListener(changed);
+  };
+}
 
 export interface TradingRegisterSession {
   scope: string;
