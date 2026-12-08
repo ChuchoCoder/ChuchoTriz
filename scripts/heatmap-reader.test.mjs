@@ -5,13 +5,14 @@ import { runInNewContext } from 'node:vm';
 const source = readFileSync(new URL('../public/heatmap-reader.js', import.meta.url), 'utf8');
 const origin = 'https://fixture.xoms.com.ar';
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(Date.now());
-function setup(securities, path = '/byma/bonos') {
+function setup(securities, path = '/byma/bonos', clock = {}) {
   let listener, reply;
   const window = { mainStore: { webSocketConnectionStatus: true, securityStore: { securities }, dmaWebSocket: { socket: {} } },
     addEventListener: (_, fn) => { listener = fn; }, postMessage: m => { reply = m; } };
-  runInNewContext(source, { window, document: { currentScript: { dataset: { channel: 'map' } } }, location: { origin, pathname: path }, setTimeout });
-  return { store: window.mainStore, async read(venue = 'ARS', extra = {}) {
-    await listener({ source: window, origin, data: { channel: 'map', kind: 'request', method: 'heatmap', id: 'read', params: { path, venue, ...extra } } });
+  const location = { origin, pathname: path };
+  runInNewContext(source, { window, document: { currentScript: { dataset: { channel: 'map' } } }, location, setTimeout, ...clock });
+  return { store: window.mainStore, location, async read(venue = 'ARS', extra = {}) {
+    await listener({ source: window, origin, data: { channel: 'map', kind: 'request', method: 'heatmap', id: 'read', params: { path: location.pathname, venue, ...extra } } });
     assert.equal(reply.error, undefined); return reply.result;
   } };
 }
@@ -46,6 +47,48 @@ test('keeps the sequence watermark when switching between ARS and MEP', async ()
   const { rows } = await f.read('ARS', { hasRows: true });
   assert.equal(rows[0].name, 'AL30');
   assert.equal(rows[0].legs[0].amount, undefined);
+});
+test('keeps the watermark across categories and a catalogue replacement on the same connection', async () => {
+  const ars = bond();
+  const f = setup([ars]);
+  assert.equal((await f.read()).rows[0].legs[0].amount, 4000);
+  f.location.pathname = '/byma/lider';
+  assert.equal((await f.read()).rows.length, 0);
+  f.store.securityStore.securities = [{ ...ars, md: { ...ars.md, seq: 9, voe: 9000 } }];
+  f.location.pathname = '/byma/bonos';
+  assert.equal((await f.read()).rows[0].legs[0].amount, undefined);
+});
+test('accepts a current trade that arrives during a yield and retries a future timestamp when it becomes valid', async () => {
+  let now = Date.parse('2026-12-08T15:00:00Z');
+  class Clock extends Date { static now() { return now; } }
+  const series = Array.from({ length: 251 }, (_, i) => ({ ...bond(), id: 'bm_MERV_T' + i + '_24hs', symbolStr: 'T' + i,
+    md: { seq: 10, voe: 40, lstdStr: new Date(now).toISOString() } }));
+  const last = series.at(-1);
+  const f = setup(series, '/byma/bonos', {
+    Date: Clock,
+    setTimeout: resolve => {
+      if (last.md.seq === 10) {
+        now += 10;
+        last.md = { seq: 11, voe: 99, lstdStr: new Date(now).toISOString() };
+      }
+      return setImmediate(resolve);
+    },
+  });
+  assert.equal((await f.read()).rows.at(-1).legs[0].amount, 99);
+  last.md = { seq: 12, voe: 100, lstdStr: new Date(now + 10).toISOString() };
+  assert.equal((await f.read()).rows.at(-1).legs[0].amount, undefined);
+  now += 10;
+  assert.equal((await f.read('ARS', { hasRows: true })).rows.at(-1).legs[0].amount, 100);
+});
+test('rechecks same-sequence mutations and native alias identity on an unchanged catalogue', async () => {
+  const [ci, normal] = [bond('CI'), bond()];
+  const f = setup([ci, normal]);
+  assert.equal((await f.read()).rows[0].legs[0].amount, 4000);
+  ci.md.voe = 5250;
+  assert.equal((await f.read('ARS', { hasRows: true })).rows[0].legs[0].amount, 5250);
+  assert.equal((await f.read('ARS', { hasRows: true })).rows, undefined);
+  ci.md = normal.md;
+  assert.equal((await f.read('ARS', { hasRows: true })).rows[0].ambiguous, true);
 });
 test('excludes a shared MD object across settlement records and unresolved USD places', async () => {
   const ci = bond('CI'), normal = bond(); ci.md = normal.md;
@@ -94,7 +137,7 @@ test('classifies the six GFORCE listings as ETF without reclassifying index memb
   const funds = ['MERV', 'MERVD', 'MERVC'].flatMap(ticker => ['24hs', 'CI'].map(term => fund(ticker, term)));
   const stock = { ...bond(), cfiCode: 'ESXXXX', id: 'bm_MERV_MERVX_24hs', symbolStr: 'MERVX', indexes: ['I.MERVAL'] };
   const general = { ...stock, id: 'bm_MERV_OTRA_24hs', symbolStr: 'OTRA', indexes: [] };
-  const index = { ...stock, id: 'bm_MERV_MMSCI', symbolStr: 'MMSCI', cfiCode: 'MRIXXX', isIndex: true };
+  const index = { ...stock, id: 'bm_MERV_MMSCI', symbolStr: 'MMSCI', isIndex: true };
   const repo = { ...bond(), id: 'bm_MERV_PESOS_7D', symbolStr: 'PESOS - 7D', cfiCode: 'RPXXXX', settlementType: null };
   const future = { ...bond(), id: 'rx_DDF_MERV_DIC26', symbolStr: 'MERV/DIC26', marketId: 'rx', marketSegmentId: 'rx_DDF', cfiCode: 'FXXXSX', settlementType: null };
   const rows = async (path, venue) => Array.from((await setup([...funds, stock, general, index, repo, future], path).read(venue)).rows);

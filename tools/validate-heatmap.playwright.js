@@ -11,7 +11,13 @@ async page => {
     await page.addScriptTag({ url: new URL('/heatmap-fixture.js', page.url()).href });
     await page.evaluate(() => {
       window.heatmapRequests = 0;
-      window.addEventListener('message', e => { if (e.data?.kind === 'request' && e.data.method === 'heatmap') window.heatmapRequests++; });
+      window.heatmapRefreshes = [];
+      window.addEventListener('message', e => {
+        if (e.data?.kind === 'request' && e.data.method === 'heatmap') {
+          window.heatmapRequests++;
+          if (e.data.params.refresh) window.heatmapRefreshes.push(e.data.params.path);
+        }
+      });
     });
     const panel = page.locator('#ct-free-settings-panel');
     await page.getByRole('link', { name: 'Configuración (ChuchoTriz)' }).click();
@@ -27,7 +33,7 @@ async page => {
     const canvas = map.locator('canvas');
     const show = map.getByRole('button', { name: 'Mostrar detalle' });
     const fold = map.getByRole('button', { name: 'Plegar detalle' });
-    const fullWidth = () => canvas.evaluate(el => Math.abs(el.getBoundingClientRect().width - el.parentElement.clientWidth) < 2);
+    const fullWidth = () => canvas.evaluate(el => Math.abs(el.getBoundingClientRect().width - el.closest('.ct-heat-grid').clientWidth) < 2);
     check(await show.getAttribute('aria-expanded') === 'false' && await detail.isHidden() && await fullWidth(),
       'El mosaico abre con el detalle plegado y ocupa todo el ancho');
     const box = await canvas.boundingBox();
@@ -141,10 +147,37 @@ async page => {
     });
     check(green === 'rgb(38, 59, 49)' && zeroTile === green, 'El bono con variación cero usa el verde suave de la escala');
     await venue.locator('option[value="MEP"]').waitFor({ state: 'attached' });
+    await page.evaluate(() => {
+      window.heatmapRefreshes.length = 0;
+      const al30 = window.mainStore.securityStore.securities.find(s => s.symbolStr === 'AL30');
+      al30.md.seq = 2;
+    });
+    await refresh.focus();
+    await refresh.press('Enter');
+    await detail.getByRole('heading', { name: 'AL30', exact: true }).waitFor();
+    check(await refresh.evaluate(el => el === document.activeElement), 'Actualizar conserva el foco de teclado');
+    await page.evaluate(() => { window.mainStore.webSocketConnectionStatus = false; });
+    await venue.focus();
+    await venue.selectOption('MEP');
+    await map.getByRole('alert').filter({ hasText: 'desconectada' }).waitFor();
+    check(await venue.inputValue() === 'MEP' && await venue.evaluate(el => document.activeElement === el && !el.disabled && el.options.length >= 3),
+      'La plaza conserva las opciones y el foco cuando su lectura falla');
+    await page.evaluate(() => { window.mainStore.webSocketConnectionStatus = true; });
+    await venue.selectOption('EXT'); await detail.getByRole('heading', { name: 'AL30C' }).waitFor();
+    check((await detail.textContent()).includes('USD 450'), 'Plaza cable separada y filtro recuperable después del error');
     await venue.selectOption('MEP'); await detail.getByRole('heading', { name: 'AL30D' }).waitFor();
     check((await detail.textContent()).includes('USD 2.450'), 'Plaza MEP separada');
-    await venue.selectOption('EXT'); await detail.getByRole('heading', { name: 'AL30C' }).waitFor();
-    check((await detail.textContent()).includes('USD 450'), 'Plaza cable separada');
+    await venue.selectOption('ARS'); await detail.getByRole('heading', { name: 'AL30', exact: true }).waitFor();
+    await type.selectOption('/byma/lider'); await detail.getByRole('heading', { name: 'GGAL' }).waitFor();
+    await page.evaluate(() => {
+      const al30 = window.mainStore.securityStore.securities.find(s => s.symbolStr === 'AL30');
+      al30.md.seq = 1; al30.md.voe = 999999;
+    });
+    await type.selectOption('/byma/bonos');
+    await detail.getByRole('heading', { name: 'GD30' }).waitFor();
+    await species.selectOption('DBXXXX/AL30');
+    check((await detail.textContent()).includes('Monto sin dato · Sin dato'), 'Volver a Bonos conserva la secuencia máxima de AL30');
+    check((await page.evaluate(() => window.heatmapRefreshes)).join() === '/byma/bonos', 'Actualizar fuerza el índice una vez al cambiar plaza o categoría');
     await type.selectOption('/byma/ons'); await type.selectOption('/byma/lider');
     await detail.getByRole('heading', { name: 'GGAL' }).waitFor();
     check(!(await detail.textContent()).includes('ON0'), 'Descarta panel anterior');

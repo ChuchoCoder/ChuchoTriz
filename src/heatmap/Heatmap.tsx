@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { MarketReader } from "../optionsSimulator/market";
 import { installToolStyles } from "../toolStyles";
 import { marketPanel, panels } from "./panels";
-import { heatScale, heat, missingHeat, summarize, tiles, type Entry, type Snapshot, type Tile } from "./model";
+import { heatScale, heat, missingHeat, summarize, tiles, type Entry, type Snapshot } from "./model";
 import styles from "./Heatmap.css?inline";
 
 installToolStyles(styles);
@@ -18,33 +18,39 @@ function useSnapshot(path: string | undefined, venue: string, refresh: number) {
   const [visible, setVisible] = useState(!document.hidden);
   const request = useMemo(() => ({ path, venue, refresh }), [path, venue, refresh]);
   const [result, setResult] = useState<{ request: typeof request; value?: Snapshot; error?: string; collecting?: boolean; partial?: boolean }>();
+  const [plazas, setPlazas] = useState<{ path: string; venues: string[]; venue?: string }>();
   const client = useRef<MarketReader | null>(null);
+  const lastRefresh = useRef(0);
   useEffect(() => {
     const change = () => { if (document.hidden) setResult(undefined); setVisible(!document.hidden); };
     document.addEventListener("visibilitychange", change);
     return () => document.removeEventListener("visibilitychange", change);
   }, []);
+  useEffect(() => () => {
+    client.current?.dispose();
+    client.current = null;
+  }, []);
   useEffect(() => {
-    if (!visible || !path) return;
-    const reader = new MarketReader("heatmap-reader.js");
-    client.current = reader;
-    return () => { client.current = null; reader.dispose(); };
-  }, [visible, path]);
-  useEffect(() => {
-    const reader = client.current;
-    const { path, venue, refresh } = request;
-    if (!visible || !path || !reader) return;
+    const { path: activePath, venue, refresh } = request;
+    if (!visible || !activePath) return;
+    const path = activePath;
+    const reader = client.current ??= new MarketReader("heatmap-reader.js");
+    const manualRefresh = lastRefresh.current !== refresh;
+    lastRefresh.current = refresh;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>, attempts = 0;
     let lastRows: Snapshot["rows"] | undefined;
     async function read() {
       let delay = 10000;
       try {
-        const response = await reader!.call<Omit<Snapshot, "rows"> & { rows?: Snapshot["rows"] }>("heatmap", { path, venue, hasRows: !!lastRows, refresh: refresh > 0 && attempts === 0 },
+        const response = await reader.call<Omit<Snapshot, "rows"> & { rows?: Snapshot["rows"] }>("heatmap", { path, venue, hasRows: !!lastRows, refresh: manualRefresh && attempts === 0 },
           { signal: controller.signal, canDispatch: () => !document.hidden });
         if (controller.signal.aborted) return;
         lastRows = response.rows ?? lastRows ?? [];
         const value = { ...response, rows: lastRows };
+        setPlazas(old => old && old.path === path && old.venue === value.venue &&
+          old.venues.length === value.venues.length && old.venues.every((v, i) => v === value.venues[i])
+          ? old : { path, venues: value.venues, venue: value.venue });
         const comparable = value.venue !== "UNKNOWN";
         const hasAmounts = value.rows.some(row => row.legs.some(leg => leg.amount !== undefined));
         const waiting = comparable && !hasAmounts && attempts < 2;
@@ -66,7 +72,10 @@ function useSnapshot(path: string | undefined, venue: string, refresh: number) {
     void read();
     return () => { controller.abort(); clearTimeout(timer); };
   }, [visible, request]);
-  return visible && result?.request === request ? result : undefined;
+  return {
+    result: visible && result?.request === request ? result : undefined,
+    plazas: plazas?.path === path ? plazas : undefined,
+  };
 }
 
 function MapCanvas({ entries, selected, onPick }: { entries: Entry[]; selected?: string; onPick: (key: string) => void }) {
@@ -82,14 +91,17 @@ function MapCanvas({ entries, selected, onPick }: { entries: Entry[]; selected?:
     observer.observe(canvas); return () => observer.disconnect();
   }, []);
   const cells = useMemo(() => tiles(entries, size.w, size.h), [entries, size]);
+  const chosen = cells.find(cell => cell.entry.key === selected);
   useEffect(() => {
     const canvas = ref.current, ctx = canvas?.getContext("2d");
     if (!canvas || !ctx || !size.w || !size.h) return;
     const scale = Math.min(devicePixelRatio || 1, 2);
-    canvas.width = Math.round(size.w * scale); canvas.height = Math.round(size.h * scale);
-    ctx.scale(scale, scale);
+    const width = Math.round(size.w * scale), height = Math.round(size.h * scale);
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.clearRect(0, 0, size.w, size.h);
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    let chosen: Tile | undefined;
     for (const cell of cells) {
       const { x, y, w, h, entry } = cell;
       const band = heat(entry.change);
@@ -107,24 +119,23 @@ function MapCanvas({ entries, selected, onPick }: { entries: Entry[]; selected?:
         ctx.fillText(entry.name, x + w / 2, y + h / 2 - (showChange ? 8 : 0), w - 6);
         if (showChange) { ctx.font = Math.min(18, font) + "px system-ui"; ctx.fillText(pct(entry.change), x + w / 2, y + h / 2 + font / 2 + 5, w - 6); }
       }
-      if (entry.key === selected) chosen = cell;
     }
-    if (chosen && chosen.w > 3 && chosen.h > 3) {
-      ctx.strokeStyle = "white"; ctx.lineWidth = 2;
-      ctx.strokeRect(chosen.x + 1.5, chosen.y + 1.5, chosen.w - 3, chosen.h - 3);
-    }
-  }, [cells, selected, size]);
+  }, [cells, size]);
   function hit(event: React.MouseEvent<HTMLCanvasElement>) {
     const box = event.currentTarget.getBoundingClientRect(), x = event.clientX - box.left, y = event.clientY - box.top;
     return cells.find(c => x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h)?.entry;
   }
-  return <canvas ref={ref} role="img" aria-label="Mapa de montos por especie. Usá el selector de especie para recorrerlo por teclado."
+  return <div className="ct-heat-canvas">
+    <canvas ref={ref} role="img" aria-label="Mapa de montos por especie. Usá el selector de especie para recorrerlo por teclado."
     onClick={e => { const entry = hit(e); if (entry) onPick(entry.key); }}
     onMouseMove={e => {
       const entry = hit(e);
       const title = entry ? entry.name + " · " + pct(entry.change) + (entry.limitedFeed ? " · Último dato recibido" : "") : "";
       if (title !== e.currentTarget.title) e.currentTarget.title = title;
-    }} />;
+    }} />
+    {chosen && chosen.w > 3 && chosen.h > 3 && <div className="ct-heat-selected" aria-hidden="true"
+      style={{ left: chosen.x + .5, top: chosen.y + .5, width: chosen.w - 1, height: chosen.h - 1 }} />}
+  </div>;
 }
 
 export default function Heatmap({ path, onPanel }: { path?: string; onPanel?: (path: string) => boolean | undefined }) {
@@ -135,7 +146,7 @@ export default function Heatmap({ path, onPanel }: { path?: string; onPanel?: (p
   const [selected, setSelected] = useState(""), [search, setSearch] = useState("");
   const [unavailable, setUnavailable] = useState("");
   const panel = marketPanel(unavailable || path || "");
-  const result = useSnapshot(panel && !unavailable ? panel[1] : undefined, venue, refresh);
+  const { result, plazas } = useSnapshot(onPanel && panel && !unavailable ? panel[1] : undefined, venue, refresh);
   const value = result?.value;
   const rows = value?.rows;
   const entries = useMemo(() => rows ? rows.map(summarize).sort((a, b) =>
@@ -149,6 +160,9 @@ export default function Heatmap({ path, onPanel }: { path?: string; onPanel?: (p
   const unit = value?.venue === "MEP" || value?.venue === "EXT" ? "USD" : value?.venue;
   const money = (n?: number) => n === undefined ? "Sin dato" : unit + " " + numbers.format(n);
   const loading = panel && !unavailable && !result;
+  const refreshDisabled = !panel || !!loading || !!unavailable;
+  const venues = plazas?.venues ?? [];
+  const selectedVenue = venue && venues.includes(venue) ? venue : plazas?.venue ?? "";
   function pick(key: string) { setSelected(key); setSearch(""); }
   function inspect(key: string) {
     pick(key);
@@ -165,9 +179,9 @@ export default function Heatmap({ path, onPanel }: { path?: string; onPanel?: (p
       setSelected(""); setSearch(""); setUnavailable(onPanel(e.target.value) === false ? e.target.value : "");
     }}>{!panel && <option value="">Elegí un panel</option>}{["BYMA", "A3", "FCI"].map(m => <optgroup key={m} label={m}>{panels.filter(p => p[0] === m).map(p =>
       <option value={p[1]} key={p[1]}>{p[2]}</option>)}</optgroup>)}</select></label>
-      <label>Moneda / plaza<select aria-label="Moneda / plaza" disabled={!value?.venues.length} value={value?.venue ?? ""} onChange={e => {
+      <label>Moneda / plaza<select aria-label="Moneda / plaza" disabled={!venues.length} value={selectedVenue} onChange={e => {
         setSelected(""); setSearch(""); setVenue(e.target.value);
-      }}>{!value?.venues.length && <option value="">—</option>}{value?.venues.map(v => <option key={v} value={v}>{venueLabel(v)}</option>)}</select></label>
+      }}>{!venues.length && <option value="">—</option>}{venues.map(v => <option key={v} value={v}>{venueLabel(v)}</option>)}</select></label>
       {value && <>
         <strong className="ct-heat-total" title={totalTitle}>{weighted.length ? unit + " " + short.format(total) : entries.some(e => e.amount === 0) ? money(0) : "Sin monto confirmado"}</strong>
         <span className="ct-heat-count">{weighted.length} de {entries.length} especies con área</span>
@@ -176,7 +190,7 @@ export default function Heatmap({ path, onPanel }: { path?: string; onPanel?: (p
           {result.collecting ? <><progress aria-hidden="true" /> Cargando cotizaciones…</> : "Datos parciales"}
         </span>}
       </>}
-      <button type="button" onClick={() => setRefresh(n => n + 1)} disabled={!panel || !!loading || !!unavailable}>Actualizar</button>
+      <button type="button" aria-disabled={refreshDisabled} onClick={() => { if (!refreshDisabled) setRefresh(n => n + 1); }}>Actualizar</button>
     </div>
     {unavailable ? <p role="status">Matriz no ofrece acceso a este panel en la sesión actual.</p> : loading ? <div role="status" className="ct-heat-loading"><progress aria-label="Calculando mapa" /> Cargando cotizaciones y calculando el mapa…</div> :
       result?.error ? <p role="alert">{result.error}</p> : !panel ? <p>Elegí el panel de Matriz que querés consultar.</p> : value && <>
