@@ -471,6 +471,44 @@ async (page, group) => {
     await panel.locator('table').waitFor();
     cases.push({ id: 'TP-06', status: 'PASS', detail: 'CI y 24 h, cruz y ojo con teclado, borrador conservado, preferencia oculta/visible tras recarga, pausa y recarga de posición' });
 
+    await qty.fill('2500');
+    await expectRows(['CI', '12.500', '15.000', '10.000'], ['24 h', '10.000', '12.500', '7.500']);
+    const hiddenTicket = await page.evaluate(async () => {
+      // Drive the visibility signal deterministically without changing other tabs.
+      const previous = Object.getOwnPropertyDescriptor(document, 'hidden');
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      try {
+        const reads = window.ctUseTicketPositionFixture('24hs');
+        await new Promise(resolve => setTimeout(resolve, 1100));
+        return {
+          newReads: window.ctUseTicketPositionFixture('24hs') - reads,
+          term: document.querySelector('.ct-ticket-position-label span').textContent,
+          projectionVisible: !document.querySelector('.ct-ticket-position-projection').hidden,
+        };
+      } finally {
+        if (previous) Object.defineProperty(document, 'hidden', previous);
+        else delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+    });
+    if (hiddenTicket.newReads !== 0 || hiddenTicket.term !== 'Orden en CI' || !hiddenTicket.projectionVisible) {
+      throw Error('El ticket oculto siguió actualizándose');
+    }
+    await panel.getByText('Orden a 24 h', { exact: true }).waitFor();
+    await expectRows(['CI', '12.500', '12.500', '12.500'], ['24 h', '10.000', '12.500', '7.500']);
+    if (await qty.inputValue() !== '2500') throw Error('Volver a la pestaña alteró la cantidad');
+    cases.push({ id: 'TP-15', status: 'PASS', detail: 'Pausa con la pestaña oculta, relectura del instrumento vigente al volver y cantidad conservada' });
+
+    const retiredForm = 'ct-fixture-retired-ticket';
+    await page.evaluate(id => { document.getElementById('MiniOrderForm').id = id; }, retiredForm);
+    await page.waitForFunction(id => !document.getElementById(id).querySelector('.ct-ticket-position, .ct-ticket-position-show'), retiredForm);
+    await page.evaluate(id => { document.getElementById(id).id = 'MiniOrderForm'; }, retiredForm);
+    await expectRows(['CI', '12.500', '12.500', '12.500'], ['24 h', '10.000', '12.500', '7.500']);
+    if (await qty.inputValue() !== '2500') throw Error('Redetectar el formulario alteró la cantidad');
+    cases.push({ id: 'TP-16', status: 'PASS', detail: 'Retiro de los controles y montaje en el formulario vigente cuando cambia su identificador' });
+    await select();
+
     const settings = page.locator('#ct-free-settings-panel');
     const projection = settings.getByRole('checkbox', { name: 'Mostrar proyección de tenencia' });
     await qty.fill('2500');
