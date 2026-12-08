@@ -731,7 +731,7 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
   const chainConfig = <>
     <button type="button" className="ct-opt-config-trigger" popoverTarget={nativePopover ? chainConfigId : undefined} disabled={!savedColumns}
       aria-controls={chainConfigId} aria-haspopup={nativePopover ? undefined : "dialog"} onClick={nativePopover ? undefined : () => configDialog.current?.showModal()}
-      aria-label="Configurar cadena de opciones" title="Configurar columnas y filtro de VI"><span aria-hidden="true">⚙</span> Config.</button>
+      aria-label="Configurar cadena de opciones" title="Configurar columnas y filtro de VI"><ToolbarIcon name="settings" /> Config.</button>
     {nativePopover
       ? <div {...configAttributes} popover="auto" role="group">{chainConfigContents}</div>
       : <dialog {...configAttributes} ref={configDialog}>{chainConfigContents}</dialog>}

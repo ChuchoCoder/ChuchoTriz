@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
+import ToolbarIcon from "../ToolbarIcon";
 
 export const monitorColumns = [ ["a", "Último A"], ["b", "Último B"], ["c", "Referencia C"], ["ratio", "Ratio / brecha"], ["daily", "Var. diaria"], ["updated", "Últ. valor"] ] as const;
 export const operationColumns = [ ["quantity", "Cant. abiertas A/B"], ["ratio", "Ratio / brecha"], ["realized", "Realizado"], ["pending", "Pendiente"], ["net", "Neto total"], ["updated", "Últ. valor"] ] as const;
@@ -96,10 +97,10 @@ export function GridSortHeader({ label, column, sort, onSort, disabled, descript
   </th>;
 }
 
-export function GridActionIcon({ action }: { action: "detail" | "edit" | "delete" }) {
-  return <svg aria-hidden="true" focusable="false" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-    {action === "detail" ? <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></> : action === "edit" ? <><path d="m16 4 4 4M4 20l4-1L20 7a2.12 2.12 0 0 0-3-3L5 16l-1 4Z" /></> : <><path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6" /></>}
-  </svg>;
+const gridActionIcons = { detail: "detail", edit: "edit", delete: "clear" } as const;
+
+export function GridActionIcon({ action }: { action: keyof typeof gridActionIcons }) {
+  return <ToolbarIcon name={gridActionIcons[action]} size={15} />;
 }
 
 export function GridRowHandle({ label, disabled, busy, onStart, onEnd, onMove }: {

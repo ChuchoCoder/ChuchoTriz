@@ -823,7 +823,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
         <div role="status"><strong><ToolbarIcon name="alert" />{pairLabel(noticePair)}</strong><small>{monitorAlertDetail(alertNotice, noticePair)}</small>
           {monitorAlerts.noticeCount > 1 && <small>{monitorAlerts.noticeCount} avisos pendientes</small>}</div>
         <button type="button" aria-haspopup="dialog" onClick={event => openAlertChart(alertNotice, event.currentTarget)}>Ver intradiario</button>
-        <button type="button" aria-label="Cerrar aviso de salto intradiario" onClick={() => monitorAlerts.dismiss(alertNotice.pairId)}>×</button>
+        <button type="button" aria-label="Cerrar aviso de salto intradiario" onClick={() => monitorAlerts.dismiss(alertNotice.pairId)}><ToolbarIcon name="close" /></button>
       </aside>}
       {chartFromAlert && alertChart && <IntradayDialog pair={{ ...monitorChartPair(chartFromAlert), format: defaultRatioFormat(chartFromAlert.a, chartFromAlert.b) }}
         alertDetail={monitorAlertDetail(alertChart.alert, chartFromAlert)}
@@ -878,7 +878,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
               aria-label={`Histórico diario de ${label}`} onClick={() => setHistorySelection(selectedHistory ? undefined : { pairId: p.id })}>Histórico</button>
             <button type="button" className="ro-monitor-operation" disabled={!available || monitorOnly} title={monitorOnly ? "A y B deben admitir el registro de una posición." : undefined} onClick={() => begin(p)}>{monitorOnly ? "Sólo monitor" : "Abrir operación"}</button>
             <button type="button" disabled={!available || !!p.c} aria-label={`Invertir ${label}`} title={p.c ? "Comparación (A/B)/C; agregá otra fórmula para cambiar el sentido" : "Invertir A/B"} onClick={() => void commit(base => invertWatchPair(base, p.id))}>⇄</button>
-            <button type="button" disabled={!available} aria-label={`Quitar par ${label}`} onClick={() => void commit(base => ({ ...base, watch: base.watch.filter(x => x.id !== p.id) }))}>×</button>
+            <button type="button" disabled={!available} aria-label={`Quitar par ${label}`} onClick={() => void commit(base => ({ ...base, watch: base.watch.filter(x => x.id !== p.id) }))}><ToolbarIcon name="close" /></button>
           </div></td></tr>;
       })}</tbody></table></div>
       {ready && !book.watch.length && <p className="ro-empty">Agregá un par al Monitor. Cuando decidas entrar, pulsá Abrir operación.</p>}

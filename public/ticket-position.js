@@ -269,7 +269,7 @@
       <span class="ct-ticket-position-status" role="status"></span>
       <button type="button" class="ct-ticket-position-fill" hidden></button>
       <button type="button" class="ct-ticket-position-close" aria-label="Ocultar tenencia" title="Ocultar tenencia">
-        <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m4 4 8 8m0-8-8 8"/></svg>
+        <svg class="ct-tool-icon" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="var(--ct-icon-red, currentColor)" stroke-width="1.5" stroke-linecap="round"><path d="m4 4 8 8m0-8-8 8"/></svg>
       </button>`;
     status = panel.querySelector("[role=status]");
     table = panel.querySelector(".ct-ticket-position-projection");
@@ -323,7 +323,7 @@
       show.setAttribute("aria-label", "Mostrar tenencia");
       show.setAttribute("aria-controls", panel.id);
       show.title = "Mostrar tenencia";
-      show.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>';
+      show.innerHTML = '<svg class="ct-tool-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="var(--ct-icon-blue, currentColor)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>';
       number.after(show);
     }
     show.hidden = visible;

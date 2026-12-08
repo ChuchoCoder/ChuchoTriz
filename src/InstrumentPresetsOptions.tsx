@@ -403,7 +403,7 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
                       }
                     }} />
                   <button type="button" aria-label="Limpiar búsqueda" disabled={!tickerQuery}
-                    onClick={() => { setTickerQuery(""); searchInput.current?.focus(); }}>×</button>
+                    onClick={() => { setTickerQuery(""); searchInput.current?.focus(); }}><ToolbarIcon name="close" /></button>
                 </div>
               </div>
               <nav className="instrument-list" aria-label="Instrumentos configurados" tabIndex={embedded ? 0 : undefined}>
@@ -493,7 +493,7 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
                         aria-label={`Bajar preset ${index + 1} de ${selected}`} title="Bajar preset"
                         onClick={() => movePreset(index, 1)}>↓</button>
                       <button type="button" className="remove-preset" aria-label={`Quitar preset ${index + 1} de ${selected}`}
-                      onClick={() => removePreset(index)}>×</button>
+                      onClick={() => removePreset(index)}><ToolbarIcon name="close" /></button>
                     </div>
                     {active && active.mode === "random" && <p className="preset-range" aria-live="polite">
                       {summary.detail ? `${summary.detail} unidades · +0% a +3% · Nuevo sorteo al aplicar.` : "Usá un divisor entero desde 2."}

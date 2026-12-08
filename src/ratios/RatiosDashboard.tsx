@@ -280,7 +280,7 @@ function RatiosWidget({ widget, snapshot, command, search, busy }: {
   return <section className="ct-ratios ct-ratios-widget" ref={root} aria-label="Ratios de instrumentos">
     <header className="ct-ratios-title"><strong>Ratios</strong><span className="ct-ratios-header-actions NoDraggable">
       <button type="button" aria-label="Agregar ratio" title="Agregar ratio" disabled={busy || cfg.pairs.length >= 50} onClick={() => begin()}>＋</button>
-      <button type="button" aria-label="Cerrar widget de ratios" title="Quitar este widget del dashboard" disabled={busy} onClick={() => void run("ratiosRemove", {})}>×</button>
+      <button type="button" aria-label="Cerrar widget de ratios" title="Quitar este widget del dashboard" disabled={busy} onClick={() => void run("ratiosRemove", {})}><ToolbarIcon name="close" /></button>
     </span></header>
     <div className="ct-ratios-content NoDraggable">
       {editing && <form className="ct-ratios-editor" onSubmit={event => {
@@ -335,7 +335,7 @@ function RatiosWidget({ widget, snapshot, command, search, busy }: {
               <DailyHistoryButton key={snapshot.context} pair={pair} snapshot={snapshot} />
               <button type="button" aria-label={`Editar ${label}`} title="Editar par" disabled={busy} onClick={() => begin(pair)}>✎</button>
               <button type="button" aria-label={`Invertir ${label}`} title={pair.c ? "Comparación (A/B)/C; editá la fórmula para cambiar el sentido" : "Invertir A/B"} disabled={busy || !!pair.c} onClick={() => void savePairs(cfg.pairs.map(p => p.id === pair.id ? { ...p, a: p.b, b: p.a } : p))}>⇄</button>
-              <button type="button" aria-label={`Eliminar ${label}`} title="Eliminar ratio" disabled={busy} onClick={() => void savePairs(cfg.pairs.filter(p => p.id !== pair.id))}>×</button>
+              <button type="button" aria-label={`Eliminar ${label}`} title="Eliminar ratio" disabled={busy} onClick={() => void savePairs(cfg.pairs.filter(p => p.id !== pair.id))}><ToolbarIcon name="close" /></button>
             </td>
           </tr>;
         })}</tbody>
@@ -376,7 +376,7 @@ function DollarWidget({ widget, command, search, busy, visible }: { widget: Doll
   return <section className="ct-ratios ct-intraday-widget" ref={root} aria-label={label ? `Dólar intradiario · ${label}` : "Dólar intradiario"}>
     <header className="ct-ratios-title"><strong title={label}>{label ?? "Dólar intradiario"}</strong><div className="ct-ratios-header-actions NoDraggable">
       <button type="button" aria-label="Cerrar widget de dólar intradiario" disabled={busy} onMouseDown={event => event.stopPropagation()}
-        onClick={() => void run("ratiosRemove")}>×</button>
+        onClick={() => void run("ratiosRemove")}><ToolbarIcon name="close" /></button>
     </div></header>
     <div className="ct-intraday-controls NoDraggable" onMouseDown={event => event.stopPropagation()}>
       <button type="button" className="ct-intraday-config" aria-expanded={!!legs} aria-label="Configurar instrumentos A y B" disabled={busy}
@@ -693,7 +693,7 @@ export default function RatiosDashboard() {
     }).catch(error => setMenuIssue(error.message));
   }
   return <>
-    {notice && <div className="ct-ratios-notice" role="alert"><span>{notice}</span><button type="button" aria-label="Cerrar aviso de Ratios" onClick={() => setNotice("")}>×</button></div>}
+    {notice && <div className="ct-ratios-notice" role="alert"><span>{notice}</span><button type="button" aria-label="Cerrar aviso de Ratios" onClick={() => setNotice("")}><ToolbarIcon name="close" /></button></div>}
     {locations.menus.map((slot, index) => createPortal(<>
       <button type="button" className="ant-btn ant-btn-default WidgetComponentCardContent ct-ratios-add" disabled={busy || !snapshot.canAdd}
         title={snapshot.issue || "Tabla de ratios de instrumentos"} onClick={() => addWidget("ratiosAdd", slot)}>{busy ? "Guardando…" : "Panel de ratios - ChuchoTriz"}</button>

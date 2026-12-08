@@ -682,7 +682,7 @@ export default function OptionsSimulator({ active = true, marketReference = fals
           <td><EditableLegValue label={`Precio pata ${index + 1}`} value={leg.premium} onChange={value => updateLeg(leg.id, "premium", value)} /></td>
           <td><div className="ct-sim-leg-actions">
             {legTicketButton(leg, index)}
-            <button type="button" className="ct-sim-remove-leg" aria-label={`Quitar pata ${index + 1}`} onClick={() => { setInput(current => ({ ...current, legs: current.legs.filter(item => item.id !== leg.id) })); setStatus(""); }}>×</button>
+            <button type="button" className="ct-sim-remove-leg" aria-label={`Quitar pata ${index + 1}`} onClick={() => { setInput(current => ({ ...current, legs: current.legs.filter(item => item.id !== leg.id) })); setStatus(""); }}><ToolbarIcon name="close" /></button>
           </div></td>
         </tr>)}</tbody></table></div>
       {ticketNotice && <p role="status" className="ct-sim-chain-notice">{ticketNotice}</p>}
