@@ -1,14 +1,16 @@
 // Offline browser integration fixture. Never packaged with the extension.
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkFree, filesIn } from '../scripts/check-free.mjs';
 import { fixtureTheme } from './qa/themes.mjs';
-checkFree({ built: true });
+const dist = process.env.CHUCHOTRIZ_QA_DIST ?? fileURLToPath(new URL('../dist/', import.meta.url));
+checkFree({ built: true, distDirectory: dist });
 const theme = fixtureTheme();
-const dist = new URL('../dist/', import.meta.url), files = filesIn(fileURLToPath(dist));
+const files = filesIn(dist);
 const main = files.find(p => /^assets\/src-main\.tsx-[\w-]+\.js$/.test(p));
-const styles = JSON.parse(readFileSync(new URL('manifest.json', dist), 'utf8')).content_scripts[0].css.map(p => `<link rel="stylesheet" href="/${p}">`).join('');
+const styles = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8')).content_scripts[0].css.map(p => `<link rel="stylesheet" href="/${p}">`).join('');
 function install() {
   const listeners = new Set(), readStorage = () => JSON.parse(localStorage.getItem('ct-ratios-fixture-settings') || '{}');
   window.chrome = { runtime: { getURL: path => '/' + path }, storage: { local: {
@@ -186,6 +188,6 @@ const server = createServer((request, response) => {
   }
   if (!files.includes(path)) { response.writeHead(404); response.end(); return; }
   response.setHeader('Content-Type', path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : 'application/octet-stream');
-  response.end(readFileSync(new URL(path, dist)));
+  response.end(readFileSync(join(dist, path)));
 });
 server.listen(0, '127.0.0.1', () => console.log('Ratios fixture: http://127.0.0.1:' + server.address().port + '/fixture'));

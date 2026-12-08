@@ -192,15 +192,39 @@ antes de eliminarlo; no cerrar ni terminar procesos del navegador para limpiarlo
 
 Cada ejecución guarda `report.json` y `report.md` en una carpeta nueva bajo
 `test-results/qa-<fecha-UTC>/`, con commit, indicador de cambios locales, versión,
-SHA-256 del ZIP, suites esperadas/completadas y resultados por tema. Ante un fallo
-del recorrido intenta guardar una captura del fixture identificada por tema y grupo.
+SHA-256 del ZIP, suites completadas y pendientes y resultados por tema. Guarda
+un checkpoint JSON después de cada suite confirmada. Una aserción que falla
+queda como `FAIL`. Un corte del MCP sin resultado confirmado deja la suite
+`BLOCKED` y pendiente, junto con las suites que todavía no se iniciaron. Ante
+un fallo del recorrido intenta guardar una captura del fixture por tema y grupo.
+El mismo directorio conserva los bytes del paquete verificado en `package.zip`.
 Los artefactos se ignoran en Git. Adjuntar al PR el resumen revisado o copiarlo a
 `docs/qa/` siguiendo la allowlist. No marcar aprobado un reporte parcial.
+
+Para retomar después de recuperar la conexión, usá el reporte de la ejecución
+interrumpida junto con su `package.zip`. El comando verifica el SHA-256 del ZIP
+guardado y el plan de pruebas. Si quedó abierta la pestaña de la suite
+interrumpida, verifica su identidad y la cierra antes de ejecutar las suites
+pendientes en una carpeta nueva. Los fixtures sirven los archivos extraídos y
+verificados del ZIP guardado.
+
+```powershell
+npm.cmd run test:regression -- --resume="test-results/qa-<fecha-UTC>/report.json"
+```
+
+Si la ejecución era de smoke, usá `npm.cmd run test:smoke` con el mismo argumento.
+Si usaste `--group`, repetí ese argumento. Las aserciones `FAIL` y las suites
+aprobadas conservan su resultado. Para volver a ejecutar aserciones que fallaron,
+iniciá una ejecución nueva del grupo correspondiente. El resultado queda
+confirmado cuando finaliza la suite y se cierra su pestaña de prueba. Si una
+aserción y el cierre de la pestaña fallan, el reporte conserva el `FAIL` y
+registra el error de limpieza. El reporte también puede recibir la confirmación
+por loopback si el MCP pierde su respuesta.
 
 Para depurar un grupo sin repetir todo:
 
 ```powershell
-npm run test:regression -- --group=scope
+npm.cmd run test:regression -- --group=scope
 ```
 
 Ese reporte ejecuta el grupo en ambos temas y se marca **PARTIAL**, aun si el grupo aprueba. Los grupos disponibles
@@ -305,6 +329,9 @@ Validación del 7 de diciembre de 2026 sobre el bundle candidato y el perfil com
 | TH-33 | `theme-widgets` | Texto exacto y capitalización de los dos rótulos del menú Nuevo widget. |
 | TH-34 | `theme-controls` | Ajuste general de Cantidades rápidas en la pestaña **General**, contigua a **Cantidades rápidas**. Contraste, teclado, error de guardado, ticket sin controles ni Autocompletar al apagar, persistencia y recuperación de las preferencias por instrumento. |
 | TH-35 | `theme-controls` | Papelera junto al ticker seleccionado en Cantidades rápidas. Contraste normal y al pasar el puntero, etiqueta accesible, foco de teclado y descarte de la eliminación. |
+| TH-36 | `theme-controls` | Paleta y contraste de cada trazo en el menú y la barra lateral. Incluye el Butterfly, el icono de copiar con líneas, pestañas seleccionadas y las acciones de copiar y actualizar dentro de Operaciones de opciones. |
+| TH-37 | `theme-controls` | Contraste de los iconos al seleccionar Cotizaciones, Posición actual y Análisis, cerrar el selector de estrategias y editar o confirmar un preset. |
+| TH-38 | `theme-widgets` | Contraste de los iconos de agregar, editar, invertir y cerrar en Ratios, del engranaje de columnas en reposo y al pasar el puntero, y del cierre del aviso del gráfico. |
 | Cadena de opciones | `options-grid` | Densidad, geometría y scroll mientras cargan las cotizaciones. |
 | Ratios | `ratio-operations`, `ratios-widget`, `ratio-history`, `ratio-chart`, `ratio-futures`, `intraday` | Recorridos dedicados en ambos temas. El histórico cubre el Monitor y el botón **1D** del widget, la fuente A 3500, los huecos, la selección, los rangos, las bandas y la recuperación sin datos. |
 | Préstamo de valores en Ratios | `ratio-loan` | En ambos temas, abrir con teclado, validar el inicio de una pata short 24 h, guardar y recargar, modificar la TNA y el precio base, y registrar cierres parcial y total con fecha anterior. |

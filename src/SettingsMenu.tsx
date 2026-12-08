@@ -372,7 +372,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
         active={open && (selectedTool !== "menu" || navigationReady)}
         tabHref={tool => toolUrl(hostUrl, tool)}
         splitNavigation={splitNavigation} presetRequest={presetRequest} sidebarPreference={sidebar} headerAction={
-        <button ref={closeButton} type="button" aria-label="Volver a Matriz" onClick={close}>×</button>
+        <button ref={closeButton} type="button" aria-label="Volver a Matriz" onClick={close}><ToolbarIcon name="close" /></button>
       } />
     </section>}
   </>;
