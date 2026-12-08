@@ -57,7 +57,7 @@ export const toolTabs = [
   { id: "ratios", label: "Ratios", icon: "quotes" },
   { id: "capitalizables", label: "Curva y tabla", icon: "curve" },
   { id: "simulator", label: "Simulador de opciones", icon: "simulator" },
-  { id: "executions", label: "Operaciones de opciones", icon: "operations" },
+  { id: "executions", label: "Operaciones de opciones", icon: "copy" },
   { id: "heatmap", label: "Mapa de la rueda", icon: "heatmap" },
   presetsTab,
   generalTab,

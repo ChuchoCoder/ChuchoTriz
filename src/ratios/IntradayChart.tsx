@@ -539,7 +539,7 @@ export function IntradayDialog({ pair, close, initialView = "comparison", alertD
   }, []);
   return createPortal(<dialog ref={dialog} className="ct-intraday-dialog" aria-labelledby={heading} aria-describedby={alertDetail ? description : undefined} onClick={event => event.stopPropagation()}
     onCancel={event => { event.preventDefault(); close(); }}>
-    <header><h2 id={heading}>{pairLabel(pair)}</h2><button type="button" aria-label="Cerrar gráfico intradiario" onClick={close}>×</button></header>
+    <header><h2 id={heading}>{pairLabel(pair)}</h2><button type="button" aria-label="Cerrar gráfico intradiario" onClick={close}><ToolbarIcon name="close" /></button></header>
     {alertDetail && <p id={description} className="ct-intraday-alert-detail">{alertDetail}<br />El gráfico agrupa precios operados en intervalos de 5 min.</p>}
     {pair.c && <div className="ct-intraday-views" role="group" aria-label="Vista intradiaria">
       <button type="button" aria-pressed={view === "comparison"} onClick={() => setView("comparison")}>Comparación</button>

@@ -715,9 +715,9 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
               </label>
               {shown && <>
                 <button type="button" disabled={index === 0} aria-label={`Mover ${columnLabel(column)} hacia el borde`}
-                  title="Mover hacia el borde" onClick={() => moveColumn(column, -1)}>↑</button>
+                  title="Mover hacia el borde" onClick={() => moveColumn(column, -1)}><ToolbarIcon name="chevronUp" size={12} /></button>
                 <button type="button" disabled={index === visibleColumns.length - 1} aria-label={`Mover ${columnLabel(column)} hacia el centro`}
-                  title="Mover hacia el centro" onClick={() => moveColumn(column, 1)}>↓</button>
+                  title="Mover hacia el centro" onClick={() => moveColumn(column, 1)}><ToolbarIcon name="chevronDown" size={12} /></button>
               </>}
             </li>;
           })}
@@ -731,7 +731,7 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
   const chainConfig = <>
     <button type="button" className="ct-opt-config-trigger" popoverTarget={nativePopover ? chainConfigId : undefined} disabled={!savedColumns}
       aria-controls={chainConfigId} aria-haspopup={nativePopover ? undefined : "dialog"} onClick={nativePopover ? undefined : () => configDialog.current?.showModal()}
-      aria-label="Configurar cadena de opciones" title="Configurar columnas y filtro de VI"><span aria-hidden="true">⚙</span> Config.</button>
+      aria-label="Configurar cadena de opciones" title="Configurar columnas y filtro de VI"><ToolbarIcon name="settings" /> Config.</button>
     {nativePopover
       ? <div {...configAttributes} popover="auto" role="group">{chainConfigContents}</div>
       : <dialog {...configAttributes} ref={configDialog}>{chainConfigContents}</dialog>}
@@ -769,7 +769,7 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
     </div>
     <span className="ct-sim-chain-counts">
       <span>{strikes.length} ejercicios</span>
-      {!!catalog?.excluded && <span title="Contratos del catálogo con metadatos incompletos, excluidos de la cadena">⚠ {catalog.excluded} incompletos</span>}
+      {!!catalog?.excluded && <span title="Contratos del catálogo con metadatos incompletos, excluidos de la cadena"><ToolbarIcon name="alert" size={13} /> {catalog.excluded} incompletos</span>}
     </span>
     {spotOutsideGrid && <span className="ct-sim-spot-outside">{money(spot)} {spotChange}</span>}
     <span className="ct-opt-sigma-key" role="group" aria-label="Desvíos estándar" title={deviationTitle}>

@@ -411,7 +411,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
         marketPath={new URL(hostUrl).pathname} onMarketPanel={navigateMarketPanel}
         tabHref={tool => toolUrl(hostUrl, tool)}
         splitNavigation={splitNavigation} presetRequest={presetRequest} sidebarPreference={sidebar} headerAction={
-        <button ref={closeButton} type="button" aria-label="Volver a Matriz" onClick={close}>×</button>
+        <button ref={closeButton} type="button" aria-label="Volver a Matriz" onClick={close}><ToolbarIcon name="close" /></button>
       } />
     </section>}
   </>;

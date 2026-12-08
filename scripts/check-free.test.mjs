@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assertAllowed, assertManifest, assertFreeText } from './check-free.mjs';
+import { assertAllowed, assertManifest, assertFreeText, checkFree } from './check-free.mjs';
 
 const manifest = () => ({ manifest_version: 3, permissions: ['storage'], content_scripts: [{
   matches: ['https://*.xoms.com.ar/*', 'https://remarkets.matriz.com.ar/*'], js: ['src/main.tsx'], run_at: 'document_end',
@@ -8,6 +8,10 @@ const manifest = () => ({ manifest_version: 3, permissions: ['storage'], content
 
 test('rejects an extra source file, including an unused module', () => {
   assert.throws(() => assertAllowed(['src/main.tsx', 'src/extra.ts'], ['src/main.tsx']), /Unreviewed/);
+});
+
+test('checks packaged paths before a QA archive can be extracted', () => {
+  assert.throws(() => checkFree({ built: true, archive: { '../unreviewed.txt': Buffer.from('fixture') } }), /Unexpected packaged file/);
 });
 test('accepts the minimal manifest and rejects extra capabilities', () => {
   assert.doesNotThrow(() => assertManifest(manifest()));

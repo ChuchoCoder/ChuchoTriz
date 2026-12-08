@@ -70,6 +70,6 @@ export default function RatioChart() {
     <span>{issue || (result ? `${result.a}/${result.b} · velas de 5 min · ${result.comparison} ${request.c ? "en un panel propio" : "en el eje izquierdo"} · números` : "Abriendo el histórico del ratio…")}
       {request.c && result && <small>Velas de A arriba, Referencia C en el medio y ratio de cierres A/B abajo.</small>}</span>
     {issue && <button type="button" onClick={() => setAttempt(n => n + 1)}>Reintentar</button>}
-    <button type="button" aria-label="Cerrar aviso del gráfico" onClick={() => setClosed(true)}>×</button>
+    <button type="button" aria-label="Cerrar aviso del gráfico" onClick={() => setClosed(true)}><ToolbarIcon name="close" /></button>
   </aside>;
 }

@@ -19,7 +19,7 @@
       previousContext = next; revision++; subscribed.clear(); caucionSubscribed.clear(); latestCaucionTrade.clear();
     }
     if (!ms.webSocketConnectionStatus) throw Error("Market data desconectado. Esperando reconexión de Matriz.");
-    return { ms, revision, version: marketVersion() };
+    return { ms, revision };
   }
   function sources(ms) {
     const ss = ms.securityStore;
@@ -151,7 +151,8 @@
     try {
       if (msg.method === "catalog") {
         const current = context();
-        reply({ result: { ...catalogOf(sources(current.ms)), contextRevision: current.revision, version: current.version } });
+        const version = marketVersion();
+        reply({ result: { ...catalogOf(sources(current.ms)), contextRevision: current.revision, version } });
       } else if (msg.method === "caucion") {
         const ms = window.mainStore;
         const supported = typeof ms?.securityStore?.findSecurityFromId === "function" && typeof ms?.dmaWebSocket?.addSubscription === "function";
