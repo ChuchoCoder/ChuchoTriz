@@ -163,6 +163,7 @@ button.ct-intraday-chart-button:hover { background: #8190a52b; }
 
 .ct-intraday-dialog h2 { margin: 0; color: inherit; font: 700 15px/1.4 var(--app-font-family, Arial, sans-serif); }
 .ct-intraday-dialog header button { border: 0; background: transparent; color: inherit; font: 22px/1 Arial, sans-serif; cursor: pointer; }
+.ct-intraday-dialog header .ct-tool-icon { color-scheme: dark; }
 .ct-intraday-alert-detail { margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--intraday-grid); }
 .ct-intraday-views { padding: 9px 12px 3px; }
 .ct-intraday-views button { cursor: pointer; }
