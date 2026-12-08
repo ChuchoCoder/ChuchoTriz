@@ -1,5 +1,5 @@
 // Two owned tabs on the same local regression fixture.
-async page => {
+async (page, _group, peer) => {
   const url = new URL(page.url());
   if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.pathname !== '/fixture' ||
       url.searchParams.get('scenario') !== 'regression') throw Error('Use the local Ratios regression fixture.');
@@ -77,7 +77,7 @@ async page => {
     return keyA;
   }, [accountA, accountB]);
 
-  const peer = await page.context().newPage();
+  if (!peer) throw Error('The Ratios register validator requires two prepared QA tabs.');
   const errors = [], external = [];
   let session;
   try {
@@ -162,6 +162,5 @@ async page => {
     ] };
   } finally {
     await session?.detach().catch(() => {});
-    await peer.close();
   }
 }

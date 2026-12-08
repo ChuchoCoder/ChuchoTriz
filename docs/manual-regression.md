@@ -203,8 +203,8 @@ Los artefactos se ignoran en Git. Adjuntar al PR el resumen revisado o copiarlo 
 
 Para retomar después de recuperar la conexión, usá el reporte de la ejecución
 interrumpida junto con su `package.zip`. El comando verifica el SHA-256 del ZIP
-guardado y el plan de pruebas. Si quedó abierta la pestaña de la suite
-interrumpida, verifica su identidad y la cierra antes de ejecutar las suites
+guardado y el plan de pruebas. Si quedaron abiertas pestañas de la suite
+interrumpida, verifica sus identidades y las cierra antes de ejecutar las suites
 pendientes en una carpeta nueva. Los fixtures sirven los archivos extraídos y
 verificados del ZIP guardado.
 

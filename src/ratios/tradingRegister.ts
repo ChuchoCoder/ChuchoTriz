@@ -22,7 +22,7 @@ export function observeTradingRegister(scope: string, publish: (snapshot: Tradin
     const apply = (next: TradingRegisterSnapshot) => {
       if (!active || request !== generation) return;
       reading = false;
-      if (next.error || snapshot?.error || snapshot?.book.revision !== next.book.revision) accept(next);
+      if (next.error || snapshot?.error || !next.book.revision || snapshot?.book.revision !== next.book.revision) accept(next);
     };
     void readTradingBook(key).then(book => apply({ book }), error => {
       apply({ book: snapshot?.book ?? emptyBook(), error: error instanceof Error ? error.message : "No se pudo leer el registro." });
@@ -32,7 +32,7 @@ export function observeTradingRegister(scope: string, publish: (snapshot: Tradin
   const changed = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
     const change = changes[key];
     if (!active || area !== "local" || !change) return;
-    if (!snapshot || snapshot.error) {
+    if (reading || !snapshot?.book.revision || snapshot.error) {
       refresh();
       return;
     }
@@ -43,15 +43,15 @@ export function observeTradingRegister(scope: string, publish: (snapshot: Tradin
     } catch {
       next = { book: snapshot.book, error: "El registro cambió a un formato inválido; no se reemplazó el guardado." };
     }
-    if (!next.error && change.newValue !== undefined && next.book.revision === snapshot.book.revision) return;
+    if (!next.error && next.book.revision === snapshot.book.revision) return;
     // Revisions have no ordering. An unlinked notification must be reconciled against storage.
     const previous = change.oldValue;
-    if (!previous || typeof previous !== "object" || !("revision" in previous) || previous.revision !== snapshot.book.revision) {
+    const linked = previous && typeof previous === "object" && "revision" in previous && previous.revision === snapshot.book.revision;
+    const legacy = change.newValue !== undefined && !next.error && !next.book.revision;
+    if (!linked || legacy) {
       refresh();
       return;
     }
-    generation++;
-    reading = false;
     accept(next);
   };
 

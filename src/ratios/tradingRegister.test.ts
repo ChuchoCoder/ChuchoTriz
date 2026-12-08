@@ -94,6 +94,32 @@ it("does not publish a queued notification older than the displayed revision", a
   expect(get).toHaveBeenCalledTimes(2);
 });
 
+it("reconciles a linked notification that arrives while a more recent revision is being read", async () => {
+  const publish = vi.fn();
+  stored.set(keyA, book("first"));
+  observers.push(observeTradingRegister(accountA, publish));
+  await flushReads();
+  const pending = delayRead();
+  stored.set(keyA, book("third"));
+  emit(keyA, book("second"), book("third"));
+  emit(keyA, book("first"), book("second"));
+  await pending.resolve(keyA, book("third"));
+  expect(publish.mock.calls).toEqual([[{ book: book("first") }], [{ book: book("third") }]]);
+});
+
+it("distinguishes a stored legacy book with an empty revision from a missing book", async () => {
+  const publish = vi.fn(), legacy = { ...emptyBook(), watchDefaults: 1 };
+  observers.push(observeTradingRegister(accountA, publish));
+  await flushReads();
+  emit(keyA, legacy, book("deleted"));
+  await flushReads();
+  expect(publish.mock.calls.every(([value]) => value.book.revision === "")).toBe(true);
+  stored.set(keyA, legacy);
+  emit(keyA, undefined, legacy);
+  await flushReads();
+  expect(publish).toHaveBeenLastCalledWith({ book: legacy });
+});
+
 it("acknowledges a saved revision before its notification and never displaces a subsequent change", async () => {
   const publish = vi.fn();
   stored.set(keyA, book("first"));

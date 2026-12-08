@@ -29,10 +29,12 @@ export function newReport(metadata, suites, resume) {
     throw Error('Incomplete case results in the QA checkpoint.');
   }
   const activeTab = prior.activeTab;
+  const validTab = tab => /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(tab?.token) &&
+    (tab.targetId === undefined || /^[a-f\d]{32}$/i.test(tab.targetId));
   if (activeTab !== undefined && (
-    !/^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(activeTab?.token) ||
+    !validTab(activeTab) ||
     !/^http:\/\/127\.0\.0\.1:\d+$/.test(activeTab.origin) ||
-    (activeTab.targetId !== undefined && !/^[a-f\d]{32}$/i.test(activeTab.targetId))
+    (activeTab.peer !== undefined && (!validTab(activeTab.peer) || activeTab.peer.token === activeTab.token))
   )) throw Error('Invalid QA tab identity in the checkpoint.');
   return { ...report, resumedFrom: resume, carriedSuites: [...completed], completedSuites: [...completed], cases, activeTab };
 }
@@ -92,7 +94,7 @@ export function saveReport(output, report) {
     `Commit: ${report.commit}${report.dirty ? ' (working tree modified)' : ''}\n\n` +
     `${report.passed} PASS / ${report.failed} FAIL / ${report.blocked} BLOCKED. Synthetic data only.\n\n` +
     `Expected: ${report.plannedSuites.join(', ')}.\nCompleted: ${report.completedSuites.join(', ')}.\nPending: ${report.pendingSuites.join(', ')}.\n` +
-    (report.activeTab ? 'The interrupted QA tab will be checked on resume.\n' : '') +
+    (report.activeTab ? 'The interrupted QA tabs will be checked on resume.\n' : '') +
     (report.resumedFrom ? `Resumed from: ${report.resumedFrom}.\n` : '') +
     '\n| Theme | Group | Case | Result | Detail |\n| --- | --- | --- | --- | --- |\n' +
     report.cases.map(entry => `| ${escape(entry.theme)} | ${escape(entry.group)} | ${escape(entry.id)} | ${entry.status} | ${escape(entry.detail)} |`).join('\n') +

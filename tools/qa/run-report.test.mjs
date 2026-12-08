@@ -74,7 +74,8 @@ test('assertion failures stay confirmed while invalid outcomes stay pending', as
 test('a failed assertion survives a tab cleanup failure and leaves the next suite pending', async t => {
   const output = mkdtempSync(join(tmpdir(), 'chuchotriz-qa-test-'));
   t.after(() => rmSync(output, { recursive: true, force: true }));
-  const activeTab = { token: randomUUID(), origin: 'http://127.0.0.1:41001' };
+  const activeTab = { token: randomUUID(), origin: 'http://127.0.0.1:41001',
+    peer: { token: randomUUID(), targetId: 'a'.repeat(32) } };
   const report = { ...newReport(metadata, suites), activeTab };
   const seen = [];
   await runSuites(report, suites, async suite => {
@@ -89,6 +90,10 @@ test('a failed assertion survives a tab cleanup failure and leaves the next suit
   const resumed = newReport(metadata, suites, join(output, 'report.json'));
   assert.equal(resumed.cases[0].status, 'FAIL');
   assert.deepEqual(resumed.activeTab, activeTab);
+
+  const path = join(output, 'report.json');
+  writeFileSync(path, JSON.stringify({ ...report, activeTab: { ...activeTab, peer: { token: activeTab.token } } }));
+  assert.throws(() => newReport(metadata, suites, path), /Invalid QA tab identity/);
 });
 
 test('a checkpoint cannot carry a truncated passing baseline', async t => {
