@@ -3,7 +3,7 @@ import { MarketReader } from "./optionsSimulator/market";
 import { marketRight, usesA3500, type MarketCharges } from "./intradayMarketFees";
 import { officialDollarApi, readDollarRate, readOfficialDollarDay } from "./ratios/officialDollar";
 import { classifyIntradayTrades, effectiveOpeningQuantity, pnlPercent, readIntradayReport, readOpeningQuantity, summarizeIntraday,
-  valueIntradayTrades, type IntradayGroup, type IntradayInstrument, type IntradayReport, type IntradayTrade, type Mark,
+  valueIntradayTrades, type IntradayGroup, type IntradayInstrument, type IntradayReport, type IntradayTrade,
   type OpeningBalanceAdjustment } from "./intradayTradePnl";
 import styles from "./IntradayPnl.css?inline";
 import argentinaFlag from "./assets/flag-argentina.png?inline";
@@ -28,22 +28,6 @@ const nameOf = (instrument: IntradayInstrument) => [gridName(instrument), instru
 const sideOf = (quantity: number) => quantity > 0 ? "Compra" : "Venta";
 const contextIssue = "Cambió la cuenta, la rueda o la conexión. Volvé a cargar las ejecuciones.";
 const pageSize = 100;
-
-function demoReport(): IntradayReport {
-  const opened = Date.parse("2026-12-07T11:00:00-03:00");
-  const fill = (id: number, quantity: number, price: number) => ({ id, timestamp: opened + id * 60000, quantity, price });
-  return { day: "2026-12-07", capturedAt: opened + 3600000, contextId: "demo", unmatched: 0, groups: [
-    { instrument: { id: "ggal", label: "GGAL", market: "bm", cfi: "ESXXXX", currency: "ARS", factor: 1, last: 6180, lastAt: opened + 3300000, bid: 6170, ask: 6190 },
-      fills: [fill(1, 100, 6000), fill(6, -40, 6120)] },
-    { instrument: { id: "bma", label: "BMA", market: "bm", cfi: "ESXXXX", currency: "ARS", factor: 1, last: 1014, lastAt: opened + 3360000, bid: 1009, ask: 1018 },
-      opening: { quantity: 50, current: -30, bought: 0, sold: 80, reportedAt: opened + 3600000 },
-      fills: [fill(3, -80, 1000)] },
-    { instrument: { id: "call", label: "GGAL Call 6.000 · Dic", market: "bm", cfi: "OCASPS", underlyingCfi: "ESXXXX", currency: "ARS", factor: 100 },
-      fills: [fill(2, 3, 120), fill(7, -3, 132)] },
-    { instrument: { id: "al30d", label: "AL30D", market: "bm", cfi: "DBXXXX", currency: "USD", factor: 0.01, last: 65.4, lastAt: opened + 3420000, bid: 65.35, ask: 65.45 },
-      fills: [fill(5, -1000, 65)] },
-  ] };
-}
 
 function Metric({ value, unit }: { value?: number; unit: string }) {
   if (value === undefined || !Number.isFinite(value)) return <span className="ct-pnl-warning" title="Valuación no disponible">N/D</span>;
@@ -121,7 +105,7 @@ function OpeningQuantity({ group, adjustment, confirm, issue, priorClosed }: {
   </tr>;
 }
 
-function TradeDetail({ trade, mark, close }: { trade: IntradayTrade; mark: Mark; close: () => void }) {
+function TradeDetail({ trade, close }: { trade: IntradayTrade; close: () => void }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [limit, setLimit] = useState(pageSize);
   useEffect(() => { heading.current?.focus(); }, [trade.entry.id]);
@@ -145,9 +129,8 @@ function TradeDetail({ trade, mark, close }: { trade: IntradayTrade; mark: Mark;
         <tr><td>{time.format(trade.entry.timestamp)}</td><td>Apertura</td><td>{numbers.format(trade.opened)}</td><td>{numbers.format(trade.entry.price)}</td></tr>
         {trade.exits.slice(0, limit).map(exit => <tr key={exit.id}><td>{time.format(exit.timestamp)}</td><td>Cierre</td>
           <td>{numbers.format(exit.closed)}</td><td>{numbers.format(exit.price)}</td></tr>)}
-        {trade.remaining > 0 && <tr><td>{mark === "last" && trade.mark && trade.instrument.lastAt ? time.format(trade.instrument.lastAt) : "—"}</td>
-          <td>{mark === "last" ? trade.instrument.lastSource === "execution" ? "Precio corroborado por ejecución" : "Último operado" :
-            trade.entry.quantity > 0 ? "Bid indicativo" : "Ask indicativo"}</td>
+        {trade.remaining > 0 && <tr><td>{trade.mark && trade.instrument.lastAt ? time.format(trade.instrument.lastAt) : "—"}</td>
+          <td>{trade.instrument.lastSource === "execution" ? "Precio corroborado por ejecución" : "Último operado"}</td>
           <td>{numbers.format(trade.remaining)}</td><td>{trade.mark === undefined ? "N/D" : numbers.format(trade.mark)}</td></tr>}
       </tbody></table>
     </div>
@@ -175,7 +158,6 @@ type TradeControls = {
   toggleDetail: (id?: number) => void;
   detailTrigger: RefObject<HTMLButtonElement | null>;
   validFee: boolean;
-  mark: Mark;
 };
 
 function OperationMetrics({ trades, unavailable, validFee, children }: {
@@ -202,7 +184,7 @@ function OperationMetrics({ trades, unavailable, validFee, children }: {
 }
 
 function OpeningTable({ instrument, trades, selected, toggleTrade, activeTrade, toggleDetail, detailTrigger,
-  validFee, mark }: TradeControls & { instrument: IntradayInstrument; trades: IntradayTrade[] }) {
+  validFee }: TradeControls & { instrument: IntradayInstrument; trades: IntradayTrade[] }) {
   const [limit, setLimit] = useState(pageSize);
   const label = nameOf(instrument);
   const currency = currencyLabel(instrument.currency);
@@ -235,7 +217,7 @@ function OpeningTable({ instrument, trades, selected, toggleTrade, activeTrade, 
             {trade.rightsIssue && <small className="ct-pnl-gross">Bruto</small>}</td>
         </tr>
         {activeTrade === id && <tr><td colSpan={7}>
-          <TradeDetail trade={trade} mark={mark} close={() => { toggleDetail(undefined); detailTrigger.current?.focus(); }} />
+          <TradeDetail trade={trade} close={() => { toggleDetail(undefined); detailTrigger.current?.focus(); }} />
         </td></tr>}
       </Fragment>;
     })}
@@ -363,7 +345,6 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
   const [report, setReport] = useState<IntradayReport>();
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
-  const [mark, setMark] = useState<Mark>("last");
   const [feeText, setFeeText] = useState("");
   const [rateText, setRateText] = useState("");
   const [officialRate, setOfficialRate] = useState<{ day: string; rate: number }>();
@@ -373,13 +354,12 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
   const [operationsOpen, setOperationsOpen] = useState(true);
   const [balancesOpen, setBalancesOpen] = useState(false);
   const operationsId = useId();
-  const isDemo = report?.contextId === "demo";
 
   const clearSelection = () => { setSelected(new Set()); setDetail(undefined); };
 
   const refresh = useCallback(async () => {
     const currentRevision = ++revision.current;
-    setReport(undefined); setIssue(""); setBusy(true); setMark("last"); clearSelection();
+    setReport(undefined); setIssue(""); setBusy(true); clearSelection();
     try {
       const client = reader.current ??= new MarketReader("options-executions-reader.js");
       const next = readIntradayReport(await client.call<IntradayReport>("intradayExecutions"));
@@ -411,7 +391,7 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
 
   useEffect(() => {
     const client = reader.current;
-    if (!report || !client || isDemo) return;
+    if (!report || !client) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     let checking = false;
@@ -435,9 +415,9 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", verify);
     };
-  }, [report, isDemo]);
+  }, [report]);
 
-  const a3500Day = report && !isDemo && !report.unmatched && report.groups.some(({ instrument, fills }) =>
+  const a3500Day = report && !report.unmatched && report.groups.some(({ instrument, fills }) =>
     fills.length > 0 && usesA3500(instrument)) ? report.day : undefined;
   useEffect(() => {
     if (!a3500Day) return;
@@ -455,8 +435,8 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
     { trades: [], priorClosed: 0 } : classifyIntradayTrades(group, effectiveOpeningQuantity(group.opening?.quantity, balances.get(group.instrument.id))),
   })), [report, balances]);
   const results = useMemo(() => classified.map(({ group, classification }) => ({
-    group, ...valueIntradayTrades(classification, mark, validFee ? fee / 100 : 0, a3500),
-  })), [classified, mark, fee, validFee, a3500]);
+    group, ...valueIntradayTrades(classification, validFee ? fee / 100 : 0, a3500),
+  })), [classified, fee, validFee, a3500]);
   const operations = useMemo(() => {
     const byTicker = new Map<string, OperationLine[]>();
     for (const line of results) {
@@ -486,13 +466,6 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
       return next;
     });
   };
-
-  function demo() {
-    scope.current = null;
-    setIssue(""); setMark("last"); setFeeText(""); setRateText(""); clearSelection();
-    setBalances(new Map(["ggal", "call", "al30d"].map(id => [id, { kind: "own", quantity: 0 }])));
-    setReport(demoReport());
-  }
 
   function confirmBalance(id: string, adjustment?: OpeningBalanceAdjustment) {
     setBalances(previous => {
@@ -532,14 +505,13 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
         {!currencies.length && <small>Sin resultados por moneda.</small>}
       </section>}
       {report && <p className="ct-pnl-context">
-        {isDemo ? "Datos ficticios" : "Cuenta activa de Matriz"} · {dayLabel(report.day)} · Lectura {time.format(report.capturedAt)} (Argentina)
+        Cuenta activa de Matriz · {dayLabel(report.day)} · Lectura {time.format(report.capturedAt)} (Argentina)
       </p>}
-      <div className="ct-pnl-actions">
-        {embedded && <button type="button" className="ct-pnl-refresh" disabled={busy} onClick={() => void refresh()}>
+      {embedded && <div className="ct-pnl-actions">
+        <button type="button" className="ct-pnl-refresh" disabled={busy} onClick={() => void refresh()}>
           <span className="ct-pnl-refresh-icon" aria-hidden="true" />Actualizar
-        </button>}
-        <button type="button" disabled={busy} onClick={demo}>Probar con datos ficticios</button>
-      </div>
+        </button>
+      </div>}
     </header>
     {busy && <p role="status">Leyendo el reporte de la cuenta activa…</p>}
     {issue && <p role="alert" className="ct-pnl-warning">{issue}</p>}
@@ -561,9 +533,6 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
               <small>{selectedCount} seleccionados</small>
               <button type="button" onClick={() => setSelected(new Set())}>Quitar selección</button>
             </>}
-            {isDemo && <label>Valuación <select value={mark} onChange={event => setMark(event.target.value as Mark)}>
-              <option value="last">Último de la rueda</option><option value="book">Puntas indicativas</option>
-            </select></label>}
             <small>DDMM estimados · PPT</small>
             {a3500Day && (publishedRate !== undefined ? <small>A 3500 BCRA {numbers.format(publishedRate)}</small> :
               <label>A 3500 (ARS/USD) <input inputMode="decimal" value={rateText} placeholder="Sin dato" maxLength={16}
@@ -575,7 +544,6 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
         <div id={operationsId} hidden={!operationsOpen}>
           <div className="ct-pnl-section-body ct-pnl-operations-body">
             {(incomplete.length > 0 || report.unmatched > 0) && trades.length > 0 && <small>Subtotal de aperturas confirmadas</small>}
-            {mark === "book" && <p className="ct-pnl-note">Bid para long y Ask para short. Comparación con puntas ficticias.</p>}
             {!validFee && <p role="alert" className="ct-pnl-warning">Ingresá una comisión entre 0 y 100% para mostrar el P/L.</p>}
             {a3500Day && a3500 === undefined && <p className="ct-pnl-note">Para calcular los derechos en pesos, cargá
               el <a href={`${officialDollarApi}?desde=${a3500Day}&hasta=${a3500Day}`} target="_blank" rel="noreferrer">A 3500 del BCRA de la rueda</a>.</p>}
@@ -584,7 +552,7 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
               <table><thead><tr><th>Ticker</th><th>Moneda</th><th>Aperturas / Estado</th><th>Ejecuciones</th><th>Saldo / Inicial</th>
                 <th>Realizado</th><th>Pendiente</th><th>P/L %</th></tr></thead>
                 {operations.map(([ticker, lines]) => <TickerOperations key={ticker} ticker={ticker} lines={lines} blocked={report.unmatched > 0}
-                  controls={{ selected, toggleTrade, activeTrade: detail, toggleDetail: setDetail, detailTrigger, validFee, mark }} />)}
+                  controls={{ selected, toggleTrade, activeTrade: detail, toggleDetail: setDetail, detailTrigger, validFee }} />)}
               </table>
             </div>
           </div>

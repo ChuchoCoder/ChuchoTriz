@@ -21,7 +21,7 @@ Verificar que la fecha de lectura aparezca después de las tarjetas y que
 La base bruta de entrada se usa para el cálculo. Verificar en ambos temas que la moneda
 aparezca en su propia columna en operaciones y saldos, y que el texto del ticker no la incluya.
 En el detalle de la apertura, contrastar **DDMM**, **IVA** y **Comisión ALyC** de BYMA y
-confirmar que editar la comisión no cambia los derechos. En los datos ficticios, la opción
+confirmar que editar la comisión no cambia los derechos. En el fixture de pruebas, la opción
 sobre GGAL aplica 0,20% más IVA sobre las dos primas negociadas y muestra +9,49%.
 Para DLR, el fixture prueba la
 referencia A 3500 automática, el ingreso manual y el P/L bruto si falta la observación.
@@ -59,7 +59,6 @@ una venta a 24 h sin recompra. Validar también el rechazo de una cantidad
 superior al Inicial y recuperar el cálculo con **Usar Matriz**.
 Corregir manualmente sólo una cantidad que conozcas y comprobar que **Usar Matriz**
 restaura el saldo reconstruido. Revisar las filas que no se pudieron reconciliar.
-La vista también ofrece datos ficticios.
 
 Para el **gráfico nativo de ratios**, ejecutar
 `tools/validate-ratio-chart.playwright.js` sobre `/fixture` del servidor

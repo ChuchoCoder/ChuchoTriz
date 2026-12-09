@@ -40,6 +40,7 @@ it.each(["light", "dark"])("shows % P/L in %s mode without using yesterday's cos
     expect(disclosure.getAttribute("aria-expanded")).toBe("true");
     expect(cards.closest("details")).toBeNull();
     expect(panel.textContent).not.toMatch(/Base inicial|Base de entrada/);
+    expect([...panel.querySelectorAll(".ct-pnl-overview button")].map(item => item.textContent)).toEqual(["Actualizar"]);
     const group = operations.querySelector(".ct-pnl-instrument")!;
     const groupToggle = group.querySelector("button")!;
     expect(group.querySelectorAll("tr")).toHaveLength(1);
@@ -88,9 +89,6 @@ it.each(["light", "dark"])("shows % P/L in %s mode without using yesterday's cos
     await act(async () => button("BMA · BYMA · 24 h").click());
     await act(async () => button("Ejecuciones").click());
     expect(panel.querySelector('[aria-label="Ejecuciones de BMA · BYMA · 24 h · ARS"] tbody tr')).toBeTruthy();
-    await act(async () => button("Probar con datos ficticios").click());
-    await act(async () => button("GGAL Call 6.000 · Dic · BYMA").click());
-    expect(panel.textContent).toContain("Cerrado");
     report.unmatched = 0;
     report.groups.push({
       instrument: { id: "bma-ci", market: "bm", cfi: "ESXXXX", settlement: "1", label: "BMA CI", ticker: "BMA", currency: "USD", factor: 1, last: 12, lastAt: timestamp },

@@ -5,11 +5,12 @@ async page => {
   await page.evaluate(() => {
     const store = window.mainStore;
     const now = Date.now();
+    const optionSymbol = "GGAL Call 6.000 · Dic";
     window.pnlOriginalAccount = store.profileStore.activeAccount;
     const securities = [
       { id: "bma", symbolStr: "BMA", currency: "ARS", marketId: "bm", settlementType: "2", cfiCode: "ESXXXX",
         fixSymbol: "MERV - XMEV - BMA - 24hs",
-        refData: { totalAmountFactor: 1, contractMultiplier: 1 }, md: { lst: 1014, lstdStr: new Date(now).toISOString(), ask: 1018, asz: 200 } },
+        refData: { totalAmountFactor: 1, contractMultiplier: 1 }, md: { lst: 1014, lstdStr: new Date(now).toISOString() } },
       { id: "al30d", symbolStr: "AL30D", currency: "USD", marketId: "bm", settlementType: "1", cfiCode: "DBXXXX",
         fixSymbol: "MERV - XMEV - AL30D - CI",
         refData: { totalAmountFactor: .01, contractMultiplier: 1 }, md: {} },
@@ -19,6 +20,9 @@ async page => {
         md: { lst: 1490, lstdStr: new Date(now).toISOString() } },
       { id: "corrected", symbolStr: "CORR", currency: "ARS", marketId: "bm", settlementType: "2", cfiCode: "ESXXXX",
         fixSymbol: "MERV - XMEV - CORR - 24hs", refData: { totalAmountFactor: 1, contractMultiplier: 1 } },
+      { id: "ggal", symbolStr: "GGAL", currency: "ARS", marketId: "bm", cfiCode: "ESXXXX" },
+      { id: "ggal-option", symbolStr: optionSymbol, fixSymbol: optionSymbol, currency: "ARS", marketId: "bm",
+        settlementType: "2", cfiCode: "OCASPS", underlying: "ggal", refData: { totalAmountFactor: 1, contractMultiplier: 1, roundLot: 100 } },
     ];
     const entry = { account: store.profileStore.activeAccount, eventSubtype: "execution_report", execType: "F", ordStatus: "2",
       transactTime: new Date(now).toISOString(), side: "2" };
@@ -36,11 +40,16 @@ async page => {
           ] }, { instrumentCurrentSize: 10, instrumentInitialSize: 20, instrumentFilledSize: -10,
             detailedPositions: [{ tradingSymbol: "MERV - XMEV - CERR - 24hs", totalCurrentSize: 10, totalInitialSize: 20,
               totalFilledSize: -10, buyFilledSize: 0, sellFilledSize: 10 }],
-          }] }],
+          }] }, ...(window.pnlSupplyOption ? [{ type: "STOCK_OPTION_CALL", securitiesDetailed: [{
+            instrumentCurrentSize: 0, instrumentInitialSize: 0, instrumentFilledSize: 0,
+            detailedPositions: [{ tradingSymbol: optionSymbol, totalCurrentSize: 0, totalInitialSize: 0,
+              totalFilledSize: 0, buyFilledSize: 3, sellFilledSize: 3 }],
+          }] }] : [])],
       });
     };
     store.orderEventStore.getOrderEventsForAccountReport = async () => {
       window.pnlReads++;
+      if (window.pnlNoFills) return [];
       const fills = [
         { ...entry, id: 1, securityId: "bma", lastQty: 80, lastPx: 1000, transactTime: new Date(now - 1000).toISOString() },
         { ...entry, id: 4, securityId: "bma", lastQty: 20, lastPx: 1100 },
@@ -49,6 +58,10 @@ async page => {
       ];
       if (window.pnlSupplyUnknown) fills.push({ ...entry, id: 3, lastQty: 20, lastPx: 100 });
       if (window.pnlSupplyDollar) fills.push({ ...entry, id: 8, securityId: "rx_DDF_DLR_DIC26", lastQty: 1, lastPx: 1500 });
+      if (window.pnlSupplyOption) fills.push(
+        { ...entry, id: 6, securityId: "ggal-option", side: "1", lastQty: 3, lastPx: 120, transactTime: new Date(now - 3000).toISOString() },
+        { ...entry, id: 7, securityId: "ggal-option", lastQty: 3, lastPx: 132, transactTime: new Date(now - 2000).toISOString() },
+      );
       const correction = { ...entry, id: 9, securityId: "corrected", execType: "G" };
       if (window.pnlOnlyCorrection) return [correction];
       if (window.pnlIncludeCorrection) fills.push(correction);
@@ -95,6 +108,9 @@ async page => {
 
   const viewport = page.viewportSize();
   const refresh = panel.getByRole("button", { name: "Actualizar", exact: true });
+  const overviewActions = panel.locator(".ct-pnl-overview button");
+  check((await overviewActions.allTextContents()).map(text => text.trim()).join() === "Actualizar",
+    "The panel exposes only the Matriz refresh action in the overview");
   check(await refresh.locator('[aria-hidden="true"]').evaluate(icon => getComputedStyle(icon, "::before").content.includes("↻")),
     "The Update button displays a decorative refresh icon");
   await page.setViewportSize({ width: 1700, height: 800 });
@@ -312,9 +328,12 @@ async page => {
   await page.evaluate(() => { window.mainStore.profileStore.activeAccount = "DEMO-ACCOUNT-2"; });
   await panel.getByRole("alert").filter({ hasText: "Cambió la cuenta" }).waitFor();
   check(await panel.getByRole("row").count() === 0, "Clear results when changing accounts");
-  await panel.getByRole("button", { name: "Probar con datos ficticios" }).click();
-  await panel.getByRole("combobox", { name: /Valuación/ }).selectOption("book");
-  check((await short.innerText()).includes("-1,92%"), "The demo short is valued at the Ask");
+  await page.evaluate(() => {
+    window.pnlSupplyUnknown = false;
+    window.pnlSupplyOption = true;
+    window.mainStore.profileStore.activeAccount = window.pnlOriginalAccount;
+  });
+  await refresh.click();
   const optionGroup = trades.locator(".ct-pnl-instrument").filter({ hasText: "GGAL Call" });
   await optionGroup.locator(".ct-pnl-instrument-total").getByRole("button").press("Space");
   const option = optionGroup.locator(".ct-pnl-trade-opening");
@@ -344,9 +363,8 @@ async page => {
       if (Array.isArray(keys) && keys.some(key => key.startsWith("Ratios:OfficialDollar:"))) window.pnlBcraReads++;
       return get(keys);
     };
-    window.pnlSupplyUnknown = false;
+    window.pnlSupplyOption = false;
     window.pnlSupplyDollar = true;
-    window.mainStore.profileStore.activeAccount = window.pnlOriginalAccount;
   });
   await refresh.click();
   const rate = panel.getByRole("textbox", { name: "A 3500 (ARS/USD)" });
@@ -385,9 +403,15 @@ async page => {
   await corrected.getByText("Por conciliar", { exact: true }).waitFor();
   check(await cards.locator('[data-currency="ARS"]').getByText("N/D", { exact: true }).count() === 3,
     "An affected currency has no P/L when the report only contains a correction");
+  await page.evaluate(() => { window.pnlNoFills = true; });
+  await refresh.click();
+  await panel.getByRole("status").filter({ hasText: "Matriz no devolvió ejecuciones de esta rueda" }).waitFor();
+  check((await overviewActions.allTextContents()).map(text => text.trim()).join() === "Actualizar",
+    "An empty Matriz report only offers another refresh");
   checks.push("BYMA fees and VAT including option premiums, optional ALyC commission, separate currency labels, gross fallback and DLR at A 3500");
   checks.push("Correction-only tickers stay visible and excluded activity is identified on the currency card");
-  checks.push("Account changes clear private data; fictitious data includes fully closed trades and keyboard detail");
+  checks.push("Account changes clear results and the Matriz reader supports fully closed trades and keyboard detail");
+  checks.push("An empty Matriz report offers only the refresh action");
   checks.push("The trade detail heading keeps the P/L text color against Matriz heading styles");
   checks.push("Long and Short show distinct green and red text chips");
   return { checks };

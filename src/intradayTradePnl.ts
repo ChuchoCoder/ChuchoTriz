@@ -21,8 +21,6 @@ export interface IntradayInstrument {
   last?: number;
   lastAt?: number;
   lastSource?: "execution";
-  bid?: number;
-  ask?: number;
 }
 
 export interface IntradayGroup {
@@ -41,7 +39,6 @@ export interface IntradayReport {
   openingIssue?: string;
 }
 
-export type Mark = "last" | "book";
 export type OpeningBalanceAdjustment = { kind: "own" | "shortCapacity"; quantity: number };
 
 interface ClassifiedTrade {
@@ -195,7 +192,7 @@ export function classifyIntradayTrades(group: IntradayGroup, initial: number | u
   return { trades, priorClosed };
 }
 
-export function valueIntradayTrades(classification: TradeClassification, mark: Mark, commissionRate: number, a3500?: number) {
+export function valueIntradayTrades(classification: TradeClassification, commissionRate: number, a3500?: number) {
   const trades: IntradayTrade[] = [];
   const instrument = classification.trades[0]?.instrument;
   if (!instrument) return { ...classification, trades };
@@ -209,8 +206,7 @@ export function valueIntradayTrades(classification: TradeClassification, mark: M
     const exitAmount = trade.exits.reduce((sum, exit) => sum + exit.closed * factor * exit.price, 0);
     const closedEntryAmount = closed * factor * entry;
     const grossRealized = side > 0 ? exitAmount - closedEntryAmount : closedEntryAmount - exitAmount;
-    const quote = mark === "last" ? instrument.last : side === 1 ? instrument.bid : instrument.ask;
-    const price = positive(quote) ? quote : undefined;
+    const price = positive(instrument.last) ? instrument.last : undefined;
     const grossPending = remaining === 0 ? 0 : price === undefined ? undefined : remaining * factor * (price - entry) * side;
     const charges = rule && !rightsIssue ? {
       realized: calculateMarketCharges(rule, 2 * closed, closedEntryAmount + exitAmount, commissionRate, a3500),
