@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkFree, filesIn } from '../scripts/check-free.mjs';
+import { installHeatmapFixture } from './heatmap-fixture.mjs';
 import { fixtureTheme } from './qa/themes.mjs';
 
 const dist = process.env.CHUCHOTRIZ_QA_DIST ?? fileURLToPath(new URL('../dist/', import.meta.url));
@@ -11,7 +12,7 @@ checkFree({ built: true, distDirectory: dist });
 const theme = fixtureTheme();
 const files = filesIn(dist);
 const number = (field, id, label, value) => `<div class="ant-form-item ${field}"><label for="${id}">${label}</label><div class="ant-input-number-input-wrap"><input id="${id}" value="${value}"></div></div>`;
-function renderFixture(regression) {
+function renderFixture(regression, heatmap = false) {
   const main = files.find(path => /^assets\/src-main\.tsx-[\w-]+\.js$/.test(path));
   const styles = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8')).content_scripts[0].css
     .map(path => `<link rel="stylesheet" href="/${path}">`).join('');
@@ -29,7 +30,7 @@ ${number('MiniOrderFormQuantity-amount-input', 'cantidad', 'Cantidad', '')}
 ${number('amount-show__div', 'mostrar', 'Cantidad a mostrar', '')}</form>
 <div class="MiniOrderForm_buttonsBlock"><button class="ButtonLimpiar" onclick="document.querySelector('#cantidad').value='';document.querySelector('#mostrar').value=''">Limpiar</button></div></div>
 <div class="ant-select-dropdown ant-select-dropdown-hidden" hidden><div id="demo-ticket-list"></div></div>
-<script src="/market-fixture.js${regression ? '?scenario=regression' : ''}"></script><script type="module" src="/${main}"></script></body></html>`;
+<script src="/market-fixture.js${regression ? '?scenario=regression' : ''}"></script>${heatmap ? '<script src="/heatmap-fixture.js"></script>' : ''}<script type="module" src="/${main}"></script></body></html>`;
 }
 
 // This harness runs only on loopback; it is never included in the extension ZIP.
@@ -234,6 +235,10 @@ createServer((request, response) => {
   const url = new URL(request.url, 'http://localhost');
   const path = url.pathname.slice(1) || 'index.html';
   const regression = url.searchParams.get('scenario') === 'regression';
+  if (path === 'heatmap-fixture.js') { response.setHeader('Content-Type', 'text/javascript; charset=utf-8'); response.end(`(${installHeatmapFixture.toString()})();`); return; }
+  if (/^(?:byma|a3_fyo)\/[a-z_]+$/.test(path) || path === 'fci') {
+    response.setHeader('Content-Type', 'text/html; charset=utf-8'); response.end(renderFixture(true, true)); return;
+  }
   if (path === 'market-fixture.js') { response.setHeader('Content-Type', 'text/javascript; charset=utf-8'); response.end(`(${installMarketFixture.toString()})(${regression});`); return; }
   if (path === 'fixture') { response.setHeader('Content-Type', 'text/html; charset=utf-8'); response.end(renderFixture(regression)); return; }
   if (!files.includes(path)) { response.writeHead(404); response.end(); return; }

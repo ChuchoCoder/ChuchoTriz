@@ -17,7 +17,7 @@ async page => {
     await ticket.getByRole('button', { name: 'Configurar cantidades rápidas de AL30' }).click();
     await panel.locator('input[role="searchbox"]:enabled').waitFor();
   };
-  const hasTools = () => [simulator, operations, ratios, chunk('Capitalizables')].some(pattern => count(pattern) > 0);
+  const hasTools = () => [simulator, operations, ratios, chunk('Capitalizables'), chunk('Heatmap')].some(pattern => count(pattern) > 0);
 
   const statusContrast = status => status.evaluate(element => {
     const luminance = value => value.match(/[\d.]+/g).slice(0, 3).map(Number)
@@ -136,6 +136,8 @@ async page => {
       const alert = panel.getByRole('alert').filter({ hasText: 'No se pudo cargar esta herramienta' });
       await alert.waitFor();
       assert(await statusContrast(alert) >= 4.5, 'Error text meets the 4.5:1 contrast minimum');
+      await page.keyboard.press('Tab');
+      assert(await tab('Mapa de la rueda').evaluate(button => button.matches(':focus-visible')), 'Keyboard focus reaches the map');
       await page.keyboard.press('Tab');
       assert(await tab('Cantidades rápidas').evaluate(button => button.matches(':focus-visible')), 'Keyboard focus can leave the failed tool');
       await page.keyboard.press('Enter');

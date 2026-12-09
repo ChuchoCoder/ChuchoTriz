@@ -69,6 +69,7 @@ async (page, group) => {
       ['Ratios', ['green', 'red']], ['Curva y tabla', ['axis', 'cyan']],
       ['Simulador de opciones', ['axis', 'red', 'green', 'red']],
       ['Operaciones de opciones', ['muted', 'blue', 'blue']],
+      ['Mapa de la rueda', ['green', 'red']],
       ['Cantidades rápidas', ['gold']], ['General', ['violet']],
     ];
     const checkPalette = async (name, icon, tones, id = 'TH-36') => {
@@ -237,11 +238,11 @@ async (page, group) => {
     const presetsTab = panel.getByRole('button', { name: 'Cantidades rápidas', exact: true, pressed: true });
     await contrast('TH-30', 'Pestaña Cantidades rápidas seleccionada en Configuración', presetsTab);
     const controls = await presetsTab.getAttribute('aria-controls');
-    if (await tabs.count() !== 2 || await shortcuts.count() !== 4
+    if (await tabs.count() !== 2 || await shortcuts.count() !== 5
         || !await panel.locator(`[id="${controls}"]`).isVisible()) {
-      throw Error('Configuración debe conservar Cantidades rápidas y General y mostrar cuatro accesos independientes');
+      throw Error('Configuración debe conservar Cantidades rápidas y General y mostrar cinco accesos independientes');
     }
-    for (const [name, tones] of menuIcons.slice(0, 4)) {
+    for (const [name, tones] of menuIcons.slice(0, 5)) {
       await checkPalette(`${name} en la barra izquierda`, rail.getByRole('link', { name, exact: true }).locator('svg'), tones);
     }
     const targets = [
@@ -291,7 +292,7 @@ async (page, group) => {
     await preference.uncheck();
     await panel.getByRole('button', { name: 'General', pressed: true }).waitFor();
     if (await shortcuts.count() !== 0) throw Error('Desactivar debe devolver las herramientas al menú');
-    cases.push({ id: 'TH-29', status: 'PASS', detail: 'Cuatro accesos, foco, persistencia, pestaña General y regreso al menú agrupado' });
+    cases.push({ id: 'TH-29', status: 'PASS', detail: 'Cinco accesos, foco, persistencia, pestaña General y regreso al menú agrupado' });
 
     const quickQuantities = panel.getByRole('checkbox', { name: 'Habilitar cantidades rápidas' });
     const quickPreference = panel.locator('.ct-general-preference').filter({
