@@ -29,6 +29,10 @@ const nameOf = (instrument: IntradayInstrument) => [gridName(instrument), instru
 const sideOf = (quantity: number) => quantity > 0 ? "Compra" : "Venta";
 const contextIssue = "Cambió la cuenta, la rueda o la conexión. Volvé a cargar las ejecuciones.";
 const pageSize = 100;
+const pnlTabs = [
+  ["operations", "Operaciones de hoy"],
+  ["balances", "Saldos iniciales"],
+] as const;
 
 function Metric({ value, unit }: { value?: number; unit: string }) {
   if (value === undefined || !Number.isFinite(value)) return <span className="ct-pnl-warning" title="Valuación no disponible">N/D</span>;
@@ -352,9 +356,8 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
   const [balances, setBalances] = useState(new Map<string, OpeningBalanceAdjustment>());
   const [selected, setSelected] = useState(new Set<number>());
   const [detail, setDetail] = useState<number>();
-  const [operationsOpen, setOperationsOpen] = useState(true);
-  const [balancesOpen, setBalancesOpen] = useState(false);
-  const operationsId = useId();
+  const [section, setSection] = useState<(typeof pnlTabs)[number][0]>("operations");
+  const sectionsId = useId();
 
   const clearSelection = () => { setSelected(new Set()); setDetail(undefined); };
 
@@ -478,6 +481,8 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
     clearSelection();
   }
 
+  const showBalances = results.length > 0 && report?.unmatched === 0;
+
   return <section className="ct-pnl" aria-label="P/L de aperturas de hoy">
     <style>{styles}</style>
     <header className="ct-pnl-overview">
@@ -517,15 +522,29 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
       {report.unmatched > 0 && <p role="alert" className="ct-pnl-warning">
         Matriz devolvió {report.unmatched} ejecución(es) sin identificar. Volvé a cargar para calcular el P/L de la cuenta.
       </p>}
-      {report.groups.length === 0 && report.unmatched === 0 && <p role="status">Matriz no devolvió ejecuciones de esta rueda.</p>}
-      {operations.length > 0 && <section className="ct-pnl-disclosure" data-pnl-section="operations">
-        <header className="ct-pnl-operations-header">
+      <div className="ct-pnl-workspace">
+        <header className="ct-pnl-workspace-header">
           <div className="ct-pnl-actions">
-            <button type="button" className="ct-pnl-expand" aria-expanded={operationsOpen} aria-controls={operationsId}
-              onClick={() => setOperationsOpen(!operationsOpen)}>Operaciones de hoy</button>
-            <small>{numbers.format(operations.length)} tickers · {numbers.format(trades.length)} aperturas · {numbers.format(executionCount)} ejecuciones</small>
+            <div className="ct-pnl-view-tabs ct-pnl-primary-tabs" role="tablist" aria-label="P/L de hoy" onKeyDown={event => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              event.preventDefault();
+              const next = event.key === "Home" ? "operations" : event.key === "End" ? "balances"
+                : section === "operations" ? "balances" : "operations";
+              setSection(next);
+              document.getElementById(`${sectionsId}-${next}-tab`)?.focus();
+            }}>
+              {pnlTabs.map(([id, label]) => <button key={id} type="button" role="tab" id={`${sectionsId}-${id}-tab`}
+                aria-controls={`${sectionsId}-${id}`} aria-selected={section === id} tabIndex={section === id ? 0 : -1}
+                onClick={() => setSection(id)}>{label}</button>)}
+            </div>
+            {section === "operations" && operations.length > 0 &&
+              <small>{numbers.format(operations.length)} tickers · {numbers.format(trades.length)} aperturas · {numbers.format(executionCount)} ejecuciones</small>}
+            {section === "balances" && showBalances && <small>{[
+              reconstructed > 0 && `${reconstructed} reconstruidos`, shortAdjusted > 0 && `Ajustes short ${shortAdjusted}`,
+              incomplete.length > 0 && `${incomplete.length} por revisar`,
+            ].filter(Boolean).join(" · ")}</small>}
           </div>
-          <div className="ct-pnl-actions">
+          <div className="ct-pnl-actions" hidden={section !== "operations" || operations.length === 0}>
             {selectedCount > 0 && <>
               <small>{selectedCount} seleccionados</small>
               <button type="button" onClick={() => setSelected(new Set())}>Quitar selección</button>
@@ -538,8 +557,10 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
               aria-invalid={!validFee || undefined} onChange={event => setFeeText(event.target.value)} /></label>
           </div>
         </header>
-        <div id={operationsId} hidden={!operationsOpen}>
-          <div className="ct-pnl-section-body ct-pnl-operations-body">
+        <div className="ct-pnl-workspace-panel" data-pnl-section="operations" role="tabpanel"
+          id={`${sectionsId}-operations`} aria-labelledby={`${sectionsId}-operations-tab`}
+          hidden={section !== "operations"} tabIndex={operations.length === 0 ? 0 : undefined}>
+          {operations.length > 0 ? <>
             {(incomplete.length > 0 || report.unmatched > 0) && trades.length > 0 && <small>Subtotal de aperturas confirmadas</small>}
             {!validFee && <p role="alert" className="ct-pnl-warning">Ingresá una comisión entre 0 y 100% para mostrar el P/L.</p>}
             {a3500Day && a3500 === undefined && <p className="ct-pnl-note">Para calcular los derechos en pesos, cargá
@@ -552,31 +573,32 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
                   controls={{ selected, toggleTrade, activeTrade: detail, toggleDetail: setDetail, detailTrigger, validFee }} />)}
               </table>
             </div>
-          </div>
+          </> : <p role="status">{report.unmatched > 0
+            ? "No hay ejecuciones identificadas en el reporte."
+            : "Matriz no devolvió ejecuciones de esta rueda."}</p>}
         </div>
-      </section>}
-      {results.length > 0 && report.unmatched === 0 && <details className="ct-pnl-disclosure" data-pnl-section="balances"
-        open={balancesOpen} onToggle={event => setBalancesOpen(event.currentTarget.open)}>
-        <summary>Saldos iniciales para el P/L <small>{[
-          reconstructed > 0 && `${reconstructed} reconstruidos`, shortAdjusted > 0 && `Ajustes short ${shortAdjusted}`,
-          incomplete.length > 0 && `${incomplete.length} por revisar`,
-        ].filter(Boolean).join(" · ")}</small></summary>
-        <div className="ct-pnl-section-body">
-          <p>Tomamos el Inicial de Posición en Matriz para cada plazo. Verificamos Inicial + Rueda = Total
-            y cotejamos compras y ventas con las ejecuciones del mismo plazo.</p>
-          <p className="ct-pnl-note">Si la ALyC cargó nominales para habilitar ventas, elegí «Nominales habilitados para short».
-            El P/L usa como saldo propio la diferencia.</p>
-          {report.openingIssue && <p className="ct-pnl-warning">{report.openingIssue}</p>}
-          <div className="ct-pnl-table ct-pnl-balances" role="region" tabIndex={0} aria-label="Saldos iniciales por instrumento y plazo">
-            <table><thead><tr><th>Instrumento</th><th>Moneda</th><th>Inicial</th><th>Rueda</th><th>Total</th>
-              <th>Compras</th><th>Ventas</th><th>Hora de posición</th><th>Ajuste</th></tr></thead>
-              <tbody key={`${report.contextId}-${report.day}`}>{results.map(result => <OpeningQuantity key={result.group.instrument.id}
-                group={result.group} adjustment={balances.get(result.group.instrument.id)}
-                confirm={adjustment => confirmBalance(result.group.instrument.id, adjustment)} issue={result.issue} priorClosed={result.priorClosed} />)}</tbody>
-            </table>
-          </div>
+        <div className="ct-pnl-workspace-panel" data-pnl-section="balances" role="tabpanel"
+          id={`${sectionsId}-balances`} aria-labelledby={`${sectionsId}-balances-tab`}
+          hidden={section !== "balances"} tabIndex={!showBalances ? 0 : undefined}>
+          {showBalances ? <>
+            <p>Tomamos el Inicial de Posición en Matriz para cada plazo. Verificamos Inicial + Rueda = Total
+              y cotejamos compras y ventas con las ejecuciones del mismo plazo.</p>
+            <p className="ct-pnl-note">Si la ALyC cargó nominales para habilitar ventas, elegí «Nominales habilitados para short».
+              El P/L usa como saldo propio la diferencia.</p>
+            {report.openingIssue && <p className="ct-pnl-warning">{report.openingIssue}</p>}
+            <div className="ct-pnl-table ct-pnl-balances" role="region" tabIndex={0} aria-label="Saldos iniciales por instrumento y plazo">
+              <table><thead><tr><th>Instrumento</th><th>Moneda</th><th>Inicial</th><th>Rueda</th><th>Total</th>
+                <th>Compras</th><th>Ventas</th><th>Hora de posición</th><th>Ajuste</th></tr></thead>
+                <tbody key={`${report.contextId}-${report.day}`}>{results.map(result => <OpeningQuantity key={result.group.instrument.id}
+                  group={result.group} adjustment={balances.get(result.group.instrument.id)}
+                  confirm={adjustment => confirmBalance(result.group.instrument.id, adjustment)} issue={result.issue} priorClosed={result.priorClosed} />)}</tbody>
+              </table>
+            </div>
+          </> : <p role="status">{report.unmatched > 0
+            ? "Actualizá el reporte para conciliar los saldos iniciales."
+            : "No hay saldos iniciales para las operaciones de esta rueda."}</p>}
         </div>
-      </details>}
+      </div>
       <details className="ct-pnl-method ct-pnl-note">
         <summary>Cómo se calcula el P/L</summary>
         <p>P/L % = (realizado + pendiente) ÷ base bruta de entrada. El FIFO se calcula por línea de negociación.

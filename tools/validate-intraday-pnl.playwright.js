@@ -89,18 +89,21 @@ async page => {
     const colors = await rows.evaluateAll(items => items.map(item => getComputedStyle(item).backgroundColor));
     check(colors.length > 1 && colors.every((color, index) => color === rowColors[index % 2]), description);
   };
-  const disclosure = name => panel.locator('[data-pnl-section="' + name + '"]');
+  const sections = panel.getByRole("tablist", { name: "P/L de hoy", exact: true });
+  const operationsTab = sections.getByRole("tab", { name: "Operaciones de hoy", exact: true });
+  const balancesTab = sections.getByRole("tab", { name: "Saldos iniciales", exact: true });
   const trades = panel.getByRole("region", { name: "Operaciones de hoy", exact: true });
+  const balanceTable = panel.getByRole("region", { name: "Saldos iniciales por instrumento y plazo" });
   const cards = panel.getByRole("region", { name: "Resultado por moneda" });
-  const operationsToggle = panel.getByRole("button", { name: "Operaciones de hoy", exact: true });
+  const feeControl = panel.locator(".ct-pnl-workspace-header").getByRole("textbox", { name: "Comisión ALyC % por lado" });
   const bma = trades.locator(".ct-pnl-instrument").filter({ hasText: "BMA" });
   const short = bma.locator(".ct-pnl-instrument-total");
   const bmaToggle = short.getByRole("button");
   await trades.locator("tbody tr").first().waitFor();
   await checkStripes(trades.locator(".ct-pnl-instrument-total"), "Summary rows alternate their background by ticker");
-  check(await cards.isVisible() && await operationsToggle.getAttribute("aria-expanded") === "true", "Currency cards and operations are visible on entry");
-  check(!await disclosure("balances").evaluate(element => element.open), "Balances start collapsed");
-  check(await panel.locator(".ct-pnl-operations-header").getByRole("textbox", { name: "Comisión ALyC % por lado" }).isVisible(), "Fee control is in the operations header");
+  check(await cards.isVisible() && await operationsTab.getAttribute("aria-selected") === "true",
+    "Currency cards and operations are visible on entry");
+  check(!await balanceTable.isVisible() && await feeControl.isVisible(), "Initial balances are hidden and the operation controls are in the header");
   check(await panel.getByText(/Base de entrada|Base inicial/i).count() === 0, "The presentation omits entry basis");
   check(await page.evaluate(() => window.pnlReads === 1 && window.pnlPositionReads === 1), "Each initial snapshot is read once without clicking");
   check(await panel.evaluate(element => getComputedStyle(element).backgroundColor) ===
@@ -125,13 +128,25 @@ async page => {
   const pnlRefresh = await refreshAppearance(refresh);
   check(pnlRefresh.path && pnlRefresh.stroke === (theme === "light" ? "rgb(0, 115, 138)" : "rgb(97, 212, 230)"),
     "The refresh action shows the decorative cyan icon for the active theme");
-  await page.setViewportSize({ width: 1700, height: 800 });
+  await page.setViewportSize({ width: 1700, height: 900 });
   check(await refreshAtLeft(), "The refresh action is left-aligned in the wide header");
   check(await panel.locator(".ct-pnl-overview").evaluate(header => {
     const parts = [...header.children].map(element => element.getBoundingClientRect());
     const centers = parts.map(box => (box.top + box.bottom) / 2);
     return parts.length === 3 && Math.max(...centers) - Math.min(...centers) < 2;
   }), "Context, currency cards, and buttons share one line at a wide viewport");
+  const fillsAvailableHeight = table => table.evaluate(element => {
+    const workspace = element.closest(".ct-pnl-workspace");
+    const pnl = workspace.closest(".ct-pnl");
+    const workspaceBottom = workspace.getBoundingClientRect().bottom;
+    return element.clientHeight > 448 && workspaceBottom - element.getBoundingClientRect().bottom <= 9 &&
+      pnl.getBoundingClientRect().bottom - workspaceBottom <= 50 &&
+      getComputedStyle(element.querySelector("thead th")).position === "sticky";
+  });
+  check(await fillsAvailableHeight(trades), "The operations table fills the remaining height and keeps a sticky header");
+  await balancesTab.click();
+  check(await fillsAvailableHeight(balanceTable), "The balances table fills the remaining height and keeps a sticky header");
+  await operationsTab.click();
   await cards.locator("img").evaluateAll(flags => Promise.all(flags.map(flag => flag.decode())));
   const cardStyles = await cards.evaluate(section => ["ARS", "USD"].map(currency => {
     const card = section.querySelector('[data-currency="' + currency + '"]');
@@ -189,19 +204,18 @@ async page => {
   const executions = bma.getByRole("tabpanel", { name: "Ejecuciones" });
   check(await executions.locator("tbody > tr").count() === 2, "The ticker execution tab contains only its two raw fills");
   await checkStripes(executions.locator("tbody > tr"), "Raw execution rows alternate their backgrounds");
-  check(await panel.evaluate(element => {
-    const boxes = [...element.querySelectorAll("[data-pnl-section]")].map(section => section.getBoundingClientRect());
-    return boxes.every((box, index) => !index || boxes[index - 1].bottom <= box.top) &&
-      element.scrollWidth <= element.clientWidth + 1;
-  }), "Simultaneous panels stack without overlap or horizontal page scrolling");
-  await operationsToggle.press("Space");
-  check(!await trades.isVisible() && await cards.isVisible(), "Currency cards remain visible when operations are collapsed");
-  await operationsToggle.press("Space");
+  check(await panel.evaluate(element => element.scrollWidth <= element.clientWidth + 1),
+    "Ticker details stay within the panel on a narrow viewport");
+  await operationsTab.press("ArrowRight");
+  check(await balancesTab.getAttribute("aria-selected") === "true" && await balancesTab.evaluate(element => element === document.activeElement) &&
+    await balanceTable.isVisible() && !await trades.isVisible() && !await feeControl.isVisible() && await cards.isVisible(),
+    "Arrow navigation activates the balances, hides operations and their fee control, and keeps the currency cards visible");
+  await balancesTab.press("Home");
   await bma.getByRole("tab", { name: "Ejecuciones" }).press("Home");
   check(await bma.getByRole("tabpanel", { name: "Trades" }).isVisible(), "The keyboard returns to the ticker trades");
   await bmaToggle.press("Space");
   if (viewport) await page.setViewportSize(viewport);
-  checks.push("Currency cards stay visible, operations collapse independently, and ticker tabs fit at compact widths");
+  checks.push("Both main tabs fill the available height with sticky headers, and keyboard navigation preserves ticker detail");
 
   const summaryCells = short.getByRole("cell");
   check(await summaryCells.last().evaluate(cell => getComputedStyle(cell).cursor === "pointer"),
@@ -228,7 +242,7 @@ async page => {
   await pendingTicker.locator(".ct-pnl-expand").click();
 
   const balance = panel.getByRole("textbox", { name: "Saldo inicial de BMA · BYMA · 24 h · ARS" });
-  check(!await balance.isVisible(), "Balance controls start collapsed");
+  check(!await balance.isVisible(), "Balance controls stay hidden on the operations tab");
   check((await short.innerText()).includes("50 / 50"), "The group totals the two openings after closing the prior 50");
   check((await short.innerText()).includes("+2,38%"), "Group P/L uses the sum of profit divided by the total entry basis");
   check(await bma.locator(".ct-pnl-trade-opening").count() === 0, "Opening rows are deferred until expansion");
@@ -254,8 +268,7 @@ async page => {
   check((await short.innerText()).includes("+2,38%"), "Selecting one opening does not change the instrument total");
   await panel.getByRole("button", { name: "Quitar selección" }).click();
   check(await pendingTicker.getByText("N/D", { exact: true }).count() === 3, "An unverified balance cannot turn into a zero");
-  await panel.getByText("Saldos iniciales para el P/L", { exact: false }).click();
-  const balanceTable = panel.getByRole("region", { name: "Saldos iniciales por instrumento y plazo" });
+  await balancesTab.click();
   await checkStripes(balanceTable.locator("table > tbody > tr"), "Opening balance rows use the same stripes as operations");
   const bmaBalance = balanceTable.getByRole("row").filter({
     has: page.getByRole("rowheader", { name: /^BMA · BYMA · 24 h/ }),
@@ -274,9 +287,13 @@ async page => {
   check(await panel.getByText("50 cierran saldo anterior", { exact: false }).first().isVisible(), "Display amount assigned to prior balance");
   await balance.fill("60");
   await balance.press("Enter");
+  await operationsTab.click();
   check((await short.innerText()).includes("40 / 40"), "A manual opening balance overrides Matriz within this session");
+  await balancesTab.click();
   await panel.getByRole("button", { name: "Usar saldo de Matriz para BMA", exact: false }).click();
+  await operationsTab.click();
   check((await short.innerText()).includes("50 / 50"), "Restore the reconstructed opening quantity");
+  await balancesTab.click();
   checks.push("Native holdings reconcile the reversal automatically and can be overridden without historical PPC");
 
   const adjustment = panel.getByRole("combobox", { name: /Tipo de ajuste de BMA/ });
@@ -288,19 +305,26 @@ async page => {
   check(await panel.getByRole("alert").filter({ hasText: "Inicial conciliado" }).isVisible(), "Cannot exclude more units than Matriz reconciled");
   await allowed.fill("30");
   await applyShort.click();
-  check((await short.innerText()).includes("80 / 80"), "Only the real initial balance closes first");
   check(await panel.getByText("Saldo propio inicial 20", { exact: false }).isVisible(), "Show the own holdings used for P/L");
+  await operationsTab.click();
+  check((await short.innerText()).includes("80 / 80"), "Only the real initial balance closes first");
+  await balancesTab.click();
   await allowed.fill("50");
   await applyShort.click();
+  check(await matchesMatriz(), "The Matriz amounts stay visible");
+  await operationsTab.click();
   check((await short.innerText()).includes("100 / 100"), "The adjustment recognizes the whole sale as short");
   check(await openings.filter({ hasText: "Abierto" }).count() === 2, "A 24 h short is pending before any buyback");
-  check(await matchesMatriz(), "The Matriz amounts stay visible");
+  await balancesTab.click();
   await panel.getByRole("button", { name: "Usar saldo de Matriz para BMA", exact: false }).click();
+  await operationsTab.click();
   check((await short.innerText()).includes("50 / 50"), "The short adjustment is reversible");
   checks.push("Short capacity can be excluded partially or in full, without requiring a same-day buyback");
 
+  await balancesTab.click();
   await panel.getByRole("textbox", { name: "Saldo inicial de AL30D · BYMA · CI · USD" }).fill("0");
   await panel.getByRole("button", { name: "Confirmar saldo de AL30D", exact: false }).click();
+  await operationsTab.click();
   const al30d = trades.locator(".ct-pnl-instrument-total").filter({ hasText: "AL30D" });
   check(await al30d.getByRole("button").innerText() === "AL30D · BYMA · CI" &&
     await al30d.getByRole("cell", { name: "USD", exact: true }).count() === 1,
@@ -311,9 +335,11 @@ async page => {
   check(await page.evaluate(() => window.pnlReads === 1 && window.pnlPositionReads === 1), "Local interactions haven't repeated the native reports");
   checks.push("Missing quotes and separate currencies have independent display states");
 
+  await balancesTab.click();
   await adjustment.selectOption("shortCapacity");
   await allowed.fill("30");
   await applyShort.click();
+  await operationsTab.click();
   await page.evaluate(() => {
     const store = window.mainStore.securityStore;
     const quote = store.findSecurityFromId("bma").md;
@@ -323,7 +349,9 @@ async page => {
   await refresh.click();
   await short.waitFor();
   check((await short.innerText()).includes("80 / 80"), "Refresh preserves the adjustment for the same account and day");
+  await balancesTab.click();
   await panel.getByRole("button", { name: "Usar saldo de Matriz para BMA", exact: false }).click();
+  await operationsTab.click();
   await bmaToggle.click();
   await openings.last().getByRole("button").click();
   check(await panel.getByRole("region", { name: "Detalle del trade" }).getByText("Precio corroborado por ejecución").isVisible(),
@@ -334,6 +362,10 @@ async page => {
   await refresh.click();
   await panel.getByRole("alert").filter({ hasText: "ejecución(es) sin identificar" }).waitFor();
   check((await cards.innerText()).includes("N/D"), "Unidentified executions suppress P/L on the visible cards");
+  await balancesTab.click();
+  check(await panel.getByRole("status").filter({ hasText: "Actualizá el reporte para conciliar" }).isVisible() && !await balanceTable.isVisible(),
+    "The balances tab explains why editing is unavailable with unidentified executions");
+  await operationsTab.click();
   check(await trades.locator(".ct-pnl-operation-detail").count() === 0, "Refresh starts with the ticker details collapsed");
   await bmaToggle.click();
   await bma.getByRole("tab", { name: "Ejecuciones" }).click();
@@ -385,9 +417,10 @@ async page => {
   await rate.waitFor();
   const dollar = trades.locator(".ct-pnl-instrument-total").filter({ hasText: "DLR/DIC26" });
   const dollarBalance = panel.getByRole("textbox", { name: /Saldo inicial de DLR\/DIC26/ });
-  if (!await dollarBalance.isVisible()) await disclosure("balances").locator("summary").click();
+  await balancesTab.click();
   await dollarBalance.fill("0");
   await dollarBalance.press("Enter");
+  await operationsTab.click();
   check((await dollar.innerText()).includes("Bruto · DDMM N/D"), "DLR remains gross if the same-day BCRA observation is unavailable");
   check(await cards.getByText("Bruto · DDMM incompletos").count() === 1, "Unavailable fees keep the currency subtotal in gross and label it");
   await rate.fill("1.600");
@@ -421,7 +454,9 @@ async page => {
   await refresh.press("Enter");
   await panel.getByRole("status").filter({ hasText: "Matriz no devolvió ejecuciones de esta rueda" }).waitFor();
   check((await overviewActions.allTextContents()).map(text => text.trim()).join() === refreshLabel && await refreshAtLeft(),
-    "An empty Matriz report only offers another refresh");
+    "An empty Matriz report still offers refresh");
+  await operationsTab.press("End");
+  check(await panel.getByRole("status").filter({ hasText: "No hay saldos iniciales" }).isVisible(), "The balances tab has an empty state");
   await settings.getByRole("button", { name: "Operaciones de opciones", exact: true }).click();
   const options = settings.getByRole("region", { name: "Operaciones de opciones" });
   const optionsRefresh = options.getByRole("button", { name: "Actualizar desde Matriz", exact: true });
@@ -432,7 +467,7 @@ async page => {
   checks.push("BYMA fees and VAT including option premiums, optional ALyC commission, separate currency labels, gross fallback and DLR at A 3500");
   checks.push("Correction-only tickers stay visible and excluded activity is identified on the currency card");
   checks.push("Account changes clear results and the Matriz reader supports fully closed trades and keyboard detail");
-  checks.push("An empty Matriz report offers only the refresh action");
+  checks.push("Empty reports provide a message in each tab and let the user refresh");
   checks.push("The trade detail heading keeps the P/L text color against Matriz heading styles");
   checks.push("Long and Short show distinct green and red text chips");
   return { checks };

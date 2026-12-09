@@ -4,7 +4,9 @@ Para **P/L de hoy**, `node tools/qa/run.mjs --group=intraday-pnl` prueba el
 paquete Free en claro y oscuro con el reporte de cuenta simulado. Comprueba la
 carga automática al entrar, la reconstrucción de saldo con tenencia y ejecuciones, la reversión sin PPC anterior, el ajuste manual,
 monedas separadas, cotización ausente, cambio de cuenta y foco del detalle.
-Las tarjetas por moneda quedan visibles al plegar **Operaciones de hoy**.
+Las tarjetas por moneda quedan visibles al alternar entre **Operaciones de hoy**
+y **Saldos iniciales**. La tabla activa usa la altura disponible y conserva su
+encabezado al desplazarse.
 En claro y oscuro, comprobar que el ícono de **P/L de hoy** muestre una barra
 verde por encima de la línea de cero y una roja por debajo, tanto en el menú
 como en la barra lateral, también al seleccionar el acceso.
@@ -43,11 +45,13 @@ secuencia de fondos de las aperturas debe mantenerse.
 En las aperturas, verificar las etiquetas **Long** en verde y **Short** en rojo.
 Al abrir el detalle de una apertura, verificar en ambos temas que el título del
 instrumento use el color de texto de P/L sobre el fondo del panel.
-En los dos temas, abrir y cerrar cada sección con teclado y verificar que al
-abrir varias en una ventana de 760 × 560 no se tapen ni desborden a lo ancho.
+En los dos temas, alternar las pestañas con las flechas, Inicio y Fin.
+Verificar en una ventana de 760 × 560 que sólo se muestre la pestaña activa,
+que el desplazamiento horizontal quede en su tabla y que al volver a operaciones
+se conserve el detalle del ticker.
 En Matriz, abrir **ChuchoTriz → P/L de hoy** y comprobar que aparecen ejecuciones
 y P/L sin intervención si se reconcilian el detalle, los totales y las compras y ventas.
-En **Saldos iniciales para el P/L**, comparar **Inicial**, **Rueda** y **Total**
+En **Saldos iniciales**, comparar **Inicial**, **Rueda** y **Total**
 con el mismo instrumento y plazo de **Posición** en Matriz. Verificar que
 Inicial + Rueda = Total y que las compras y ventas coincidan por separado.
 En la tabla, verificar los números alineados a la derecha y el desplazamiento

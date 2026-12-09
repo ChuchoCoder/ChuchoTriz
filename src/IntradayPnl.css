@@ -64,7 +64,14 @@
 .ct-pnl button:disabled:where(:not(.ct-matriz-refresh)) { opacity: .65; }
 .ct-pnl button:not(:disabled), .ct-pnl summary, .ct-pnl input[type="checkbox"] { cursor: pointer; }
 .ct-pnl button:focus-visible:where(:not(.ct-matriz-refresh)), .ct-pnl select:focus-visible, .ct-pnl input:focus-visible,
-.ct-pnl summary:focus-visible, .ct-pnl-table:focus-visible { outline: 2px solid var(--pnl-focus); outline-offset: 2px; }
+.ct-pnl summary:focus-visible {
+  outline: 2px solid var(--pnl-focus);
+  outline-offset: 2px;
+}
+.ct-pnl-table:focus-visible, .ct-pnl-workspace-panel:focus-visible {
+  outline: 2px solid var(--pnl-focus);
+  outline-offset: -2px;
+}
 .ct-pnl [aria-invalid="true"] { border-color: var(--pnl-negative); }
 .ct-pnl label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; }
 .ct-pnl input:not([type="checkbox"]) { box-sizing: border-box; width: 7.5em; }
@@ -73,18 +80,21 @@
 .ct-pnl .ct-pnl-block { border: 1px solid var(--pnl-border); border-radius: 6px; padding: 9px; min-width: 0; }
 .ct-pnl .ct-pnl-block .ct-pnl-table { margin-top: 7px; }
 .ct-pnl summary, .ct-pnl-totals h4 { font-weight: 700; }
-.ct-pnl-disclosure { border: 1px solid var(--pnl-border); border-radius: 6px; }
-.ct-pnl-disclosure > summary { padding: 6px 10px; border-radius: 5px; }
-.ct-pnl-disclosure > summary:hover { background: var(--pnl-raised); }
-.ct-pnl .ct-pnl-disclosure > summary:focus-visible { outline-offset: -2px; }
-.ct-pnl-disclosure > summary small { display: inline; margin-inline-start: 8px; font-weight: 500; }
-.ct-pnl-disclosure[open] > summary { border-bottom: 1px solid var(--pnl-border); border-radius: 5px 5px 0 0; }
-.ct-pnl-section-body { display: grid; gap: 6px; min-width: 0; padding: 6px 8px; }
-.ct-pnl-operations-header {
-  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 10px;
-  padding: 5px 8px;
+.ct-pnl > .ct-pnl-workspace {
+  display: flex; flex: 1 0 12rem; flex-direction: column;
+  border: 1px solid var(--pnl-border); border-radius: 6px;
 }
-.ct-pnl-operations-body { border-top: 1px solid var(--pnl-border); }
+.ct-pnl-workspace-header {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 10px;
+  flex: none; padding: 5px 8px; border-bottom: 1px solid var(--pnl-border);
+}
+.ct-pnl-workspace-header > [hidden] { display: none; }
+.ct-pnl-workspace-panel:not([hidden]) {
+  display: flex; flex: 1; flex-direction: column; gap: 6px;
+  min-height: 0; min-width: 0; padding: 6px 8px; overflow: auto;
+}
+.ct-pnl-workspace-panel > * { flex: none; }
+.ct-pnl-workspace-panel > .ct-pnl-table { flex: 1; min-height: 5rem; }
 .ct-pnl-totals { display: flex; gap: 6px; }
 .ct-pnl-totals article {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px;
@@ -105,7 +115,6 @@
 .ct-pnl :is(.ct-pnl-totals, .ct-pnl-line-heading) dt { color: var(--pnl-muted); font-size: .9em; }
 .ct-pnl :is(.ct-pnl-totals, .ct-pnl-line-heading) dd { margin: 0; }
 .ct-pnl-table { overflow: auto; max-width: 100%; }
-.ct-pnl-trades-table { max-height: clamp(11rem, 44vh, 28rem); }
 .ct-pnl-executions > button { margin-top: 6px; }
 .ct-pnl table { width: 100%; font-variant-numeric: tabular-nums; border-collapse: separate; border-spacing: 0; }
 .ct-pnl th, .ct-pnl td { padding: 5px 8px; border-bottom: 1px solid var(--pnl-border); text-align: left; white-space: nowrap; }
@@ -118,7 +127,7 @@
 .ct-pnl-balance-adjustment select { min-width: 0; }
 .ct-pnl-balance-adjustment input { text-align: right; }
 .ct-pnl .ct-pnl-balance-adjustment p { margin-top: 4px; max-width: 40em; white-space: normal; }
-.ct-pnl .ct-pnl-trades-table > table > thead th { position: sticky; top: 0; z-index: 1; }
+.ct-pnl :is(.ct-pnl-trades-table, .ct-pnl-balances) > table > thead th { position: sticky; top: 0; z-index: 1; }
 .ct-pnl .ct-pnl-trades-table > table > thead th:nth-last-child(-n+4),
 .ct-pnl .ct-pnl-openings > thead th:nth-last-child(-n+4),
 .ct-pnl :is(.ct-pnl-instrument-total, .ct-pnl-trade-opening) > td:nth-last-child(-n+4),
@@ -173,6 +182,7 @@
 .ct-pnl-view-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
 .ct-pnl .ct-pnl-view-tabs button[aria-selected="false"] { background: transparent; }
 .ct-pnl .ct-pnl-view-tabs button[aria-selected="true"] { font-weight: 700; }
+.ct-pnl .ct-pnl-primary-tabs button[aria-selected="true"] { border-color: var(--pnl-focus); }
 .ct-pnl-line-heading {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px;
   margin-bottom: 4px; color: var(--pnl-ink);
