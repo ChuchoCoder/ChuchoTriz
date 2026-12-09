@@ -107,13 +107,25 @@ async page => {
     (theme === "light" ? "rgb(246, 248, 252)" : "rgb(24, 34, 49)"), "Expected Matriz theme");
 
   const viewport = page.viewportSize();
-  const refresh = panel.getByRole("button", { name: "Actualizar", exact: true });
+  const refreshLabel = "Actualizar desde Matriz";
+  const refresh = panel.getByRole("button", { name: refreshLabel, exact: true });
   const overviewActions = panel.locator(".ct-pnl-overview button");
-  check((await overviewActions.allTextContents()).map(text => text.trim()).join() === "Actualizar",
+  check((await overviewActions.allTextContents()).map(text => text.trim()).join() === refreshLabel,
     "The panel exposes only the Matriz refresh action in the overview");
-  check(await refresh.locator('[aria-hidden="true"]').evaluate(icon => getComputedStyle(icon, "::before").content.includes("↻")),
-    "The Update button displays a decorative refresh icon");
+  const refreshAppearance = button => button.evaluate(element => {
+    const style = getComputedStyle(element);
+    const icon = element.querySelector("svg[aria-hidden=true] path");
+    return { background: style.backgroundColor, border: style.borderTop, color: style.color,
+      padding: style.padding, gap: style.gap, minHeight: style.minHeight,
+      path: icon?.getAttribute("d"), stroke: icon && getComputedStyle(icon).stroke };
+  });
+  const refreshAtRight = () => refresh.evaluate(button =>
+    Math.abs(button.getBoundingClientRect().right - button.parentElement.getBoundingClientRect().right) <= 1);
+  const pnlRefresh = await refreshAppearance(refresh);
+  check(pnlRefresh.path && pnlRefresh.stroke === (theme === "light" ? "rgb(0, 115, 138)" : "rgb(97, 212, 230)"),
+    "The refresh action shows the decorative cyan icon for the active theme");
   await page.setViewportSize({ width: 1700, height: 800 });
+  check(await refreshAtRight(), "The refresh action is right-aligned in the wide header");
   check(await panel.locator(".ct-pnl-overview").evaluate(header => {
     const parts = [...header.children].map(element => element.getBoundingClientRect());
     const centers = parts.map(box => (box.top + box.bottom) / 2);
@@ -163,6 +175,7 @@ async page => {
   check(rightGaps.length === 2 && rightGaps.every(px => px > 0 && px <= 12),
     "Currency cards end at their last amount plus padding " + JSON.stringify(rightGaps));
   await page.setViewportSize({ width: 760, height: 560 });
+  check(await refreshAtRight(), "The refresh action stays on the right when the header wraps");
   check(await cards.evaluate(section => [...section.querySelectorAll("article")].every(card =>
     card.scrollWidth <= card.clientWidth + 1 && card.getBoundingClientRect().right <= section.getBoundingClientRect().right + 1)),
   "Currency cards wrap within their container on narrow screens");
@@ -404,10 +417,17 @@ async page => {
   check(await cards.locator('[data-currency="ARS"]').getByText("N/D", { exact: true }).count() === 3,
     "An affected currency has no P/L when the report only contains a correction");
   await page.evaluate(() => { window.pnlNoFills = true; });
-  await refresh.click();
+  await refresh.press("Enter");
   await panel.getByRole("status").filter({ hasText: "Matriz no devolvió ejecuciones de esta rueda" }).waitFor();
-  check((await overviewActions.allTextContents()).map(text => text.trim()).join() === "Actualizar",
+  check((await overviewActions.allTextContents()).map(text => text.trim()).join() === refreshLabel && await refreshAtRight(),
     "An empty Matriz report only offers another refresh");
+  await settings.getByRole("button", { name: "Operaciones de opciones", exact: true }).click();
+  const options = settings.getByRole("region", { name: "Operaciones de opciones" });
+  const optionsRefresh = options.getByRole("button", { name: refreshLabel, exact: true });
+  await optionsRefresh.waitFor();
+  check(JSON.stringify(await refreshAppearance(optionsRefresh)) === JSON.stringify(pnlRefresh),
+    "P/L and Options Operations share the same refresh button and icon");
+  checks.push("The Matriz refresh button matches Options Operations and stays right-aligned at wide and narrow widths");
   checks.push("BYMA fees and VAT including option premiums, optional ALyC commission, separate currency labels, gross fallback and DLR at A 3500");
   checks.push("Correction-only tickers stay visible and excluded activity is identified on the currency card");
   checks.push("Account changes clear results and the Matriz reader supports fully closed trades and keyboard detail");

@@ -22,7 +22,7 @@
   color-scheme: light;
 }
 .ct-operations-toolbar, .ct-operations-toolbar label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.ct-operations-toolbar button, .ct-operations-toolbar select {
+.ct-operations-toolbar button:where(:not(.ct-matriz-refresh)), .ct-operations-toolbar select {
   min-height: 30px;
   padding: 3px 8px;
   border: 1px solid var(--ops-border);

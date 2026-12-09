@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { MatrizRefreshButton } from "./ToolbarIcon";
 import { MarketReader } from "./optionsSimulator/market";
 import { marketRight, usesA3500, type MarketCharges } from "./intradayMarketFees";
 import { officialDollarApi, readDollarRate, readOfficialDollarDay } from "./ratios/officialDollar";
@@ -507,11 +508,7 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
       {report && <p className="ct-pnl-context">
         Cuenta activa de Matriz · {dayLabel(report.day)} · Lectura {time.format(report.capturedAt)} (Argentina)
       </p>}
-      {embedded && <div className="ct-pnl-actions">
-        <button type="button" className="ct-pnl-refresh" disabled={busy} onClick={() => void refresh()}>
-          <span className="ct-pnl-refresh-icon" aria-hidden="true" />Actualizar
-        </button>
-      </div>}
+      {embedded && <MatrizRefreshButton busy={busy} hasReport={!!report} onRefresh={() => void refresh()} />}
     </header>
     {busy && <p role="status">Leyendo el reporte de la cuenta activa…</p>}
     {issue && <p role="alert" className="ct-pnl-warning">{issue}</p>}

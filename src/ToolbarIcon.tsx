@@ -74,3 +74,11 @@ export default function ToolbarIcon({ name, size = 16, className }: {
       <path key={path} d={path} stroke={`var(--ct-icon-${tone})`} strokeWidth={width} />)}
   </svg>;
 }
+
+export function MatrizRefreshButton({ busy, hasReport, onRefresh }: {
+  busy: boolean; hasReport: boolean; onRefresh(): void;
+}) {
+  return <button type="button" className="ct-matriz-refresh" disabled={busy} onClick={onRefresh}>
+    <ToolbarIcon name="refresh" />{busy && !hasReport ? "Leyendo…" : "Actualizar desde Matriz"}
+  </button>;
+}

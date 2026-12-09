@@ -49,15 +49,13 @@
   align-items: center; gap: 6px 10px;
 }
 .ct-pnl-overview > .ct-pnl-context { grid-column: 2; }
-.ct-pnl-overview > .ct-pnl-actions { grid-column: 3; margin-inline-start: auto; }
+.ct-pnl-overview > .ct-matriz-refresh { grid-column: 3; margin-inline-start: auto; }
 @container (max-width: 1250px) {
   .ct-pnl-overview { display: flex; flex-wrap: wrap; }
   .ct-pnl-overview > .ct-pnl-totals { flex-basis: 100%; flex-wrap: wrap; }
 }
 .ct-pnl-context { color: var(--pnl-muted); }
-.ct-pnl-refresh { display: inline-flex; align-items: center; gap: 4px; }
-.ct-pnl-refresh-icon::before { content: "↻"; font: 1.1em/1 "Segoe UI Symbol", sans-serif; }
-.ct-pnl button, .ct-pnl select, .ct-pnl input:not([type="checkbox"]) {
+.ct-pnl button:where(:not(.ct-matriz-refresh)), .ct-pnl select, .ct-pnl input:not([type="checkbox"]) {
   background: var(--pnl-raised);
   color: var(--pnl-ink);
   border: 1px solid var(--pnl-border);
@@ -65,9 +63,9 @@
   font: inherit;
   padding: 3px 7px;
 }
-.ct-pnl button:disabled { opacity: .65; }
+.ct-pnl button:disabled:where(:not(.ct-matriz-refresh)) { opacity: .65; }
 .ct-pnl button:not(:disabled), .ct-pnl summary, .ct-pnl input[type="checkbox"] { cursor: pointer; }
-.ct-pnl button:focus-visible, .ct-pnl select:focus-visible, .ct-pnl input:focus-visible,
+.ct-pnl button:focus-visible:where(:not(.ct-matriz-refresh)), .ct-pnl select:focus-visible, .ct-pnl input:focus-visible,
 .ct-pnl summary:focus-visible, .ct-pnl-table:focus-visible { outline: 2px solid var(--pnl-focus); outline-offset: 2px; }
 .ct-pnl [aria-invalid="true"] { border-color: var(--pnl-negative); }
 .ct-pnl label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; }

@@ -15,8 +15,10 @@ En una fila ancha, verificar que moneda, porcentaje e importes compartan la
 misma línea de base y que las banderas queden centradas junto a ellos.
 Cada tarjeta debe ajustar su ancho a los importes que muestra y poder saltar
 de línea en una ventana angosta.
-Verificar que la fecha de lectura aparezca después de las tarjetas y que
-**Actualizar** tenga un ícono de recarga y vuelva a leer Matriz.
+Verificar que la fecha de lectura aparezca después de las tarjetas. En claro y
+oscuro, **Actualizar desde Matriz** queda a la derecha incluso cuando el encabezado
+salta de línea, usa el mismo estilo e ícono cian que **Operaciones de opciones**
+y vuelve a leer Matriz al activarlo con el teclado.
 **Comisión ALyC % por lado** queda en el encabezado de operaciones y se puede dejar vacía.
 La base bruta de entrada se usa para el cálculo. Verificar en ambos temas que la moneda
 aparezca en su propia columna en operaciones y saldos, y que el texto del ticker no la incluya.
