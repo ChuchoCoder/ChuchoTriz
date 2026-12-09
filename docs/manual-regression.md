@@ -16,7 +16,7 @@ misma línea de base y que las banderas queden centradas junto a ellos.
 Cada tarjeta debe ajustar su ancho a los importes que muestra y poder saltar
 de línea en una ventana angosta.
 Verificar que la fecha de lectura aparezca después de las tarjetas. En claro y
-oscuro, **Actualizar desde Matriz** queda a la derecha incluso cuando el encabezado
+oscuro, **Actualizar** queda a la izquierda incluso cuando el encabezado
 salta de línea, usa el mismo estilo e ícono cian que **Operaciones de opciones**
 y vuelve a leer Matriz al activarlo con el teclado.
 **Comisión ALyC % por lado** queda en el encabezado de operaciones y se puede dejar vacía.

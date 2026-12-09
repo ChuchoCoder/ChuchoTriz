@@ -40,7 +40,7 @@ it.each(["light", "dark"])("shows % P/L in %s mode without using yesterday's cos
     expect(disclosure.getAttribute("aria-expanded")).toBe("true");
     expect(cards.closest("details")).toBeNull();
     expect(panel.textContent).not.toMatch(/Base inicial|Base de entrada/);
-    expect([...panel.querySelectorAll(".ct-pnl-overview button")].map(item => item.textContent)).toEqual(["Actualizar desde Matriz"]);
+    expect([...panel.querySelectorAll(".ct-pnl-overview button")].map(item => item.textContent)).toEqual(["Actualizar"]);
     const group = operations.querySelector(".ct-pnl-instrument")!;
     const groupToggle = group.querySelector("button")!;
     expect(group.querySelectorAll("tr")).toHaveLength(1);
@@ -82,7 +82,7 @@ it.each(["light", "dark"])("shows % P/L in %s mode without using yesterday's cos
     expect(panel.textContent).toContain("30 / 30");
     expect(panel.querySelector('[aria-label="Resultado por moneda"]')?.textContent).toContain("+2,38%");
     report.unmatched = 1;
-    await act(async () => button("Actualizar desde Matriz").click());
+    await act(async () => button("Actualizar").click());
     expect(panel.textContent).toContain("sin identificar");
     expect(panel.querySelector('[aria-label="Resultado por moneda"]')?.textContent).toContain("N/D");
     expect(panel.querySelector(".ct-pnl-instrument-total")?.textContent).toContain("Por conciliar");
@@ -102,7 +102,7 @@ it.each(["light", "dark"])("shows % P/L in %s mode without using yesterday's cos
       instrument: { id: "pend", label: "PEND", currency: "ARS", factor: 1 },
       fills: [{ id: 5, quantity: -1, price: 30, timestamp }],
     });
-    await act(async () => button("Actualizar desde Matriz").click());
+    await act(async () => button("Actualizar").click());
     expect(panel.querySelectorAll(".ct-pnl-instrument-total")).toHaveLength(3);
     expect(panel.querySelector(".ct-pnl-instrument-total")?.textContent).toContain("Por plazo y moneda");
     const closingToggle = button("CERR");
@@ -126,7 +126,7 @@ it.each(["light", "dark"])("shows % P/L in %s mode without using yesterday's cos
     const correctedGroup = { instrument: { id: "corr", label: "CORR", currency: "ARS" as const }, fills: [], issue: correction };
     const arsCard = () => panel.querySelector('[data-currency="ARS"]')?.textContent;
     report.groups = [...report.groups.slice(0, 1), correctedGroup];
-    await act(async () => button("Actualizar desde Matriz").click());
+    await act(async () => button("Actualizar").click());
     expect(arsCard()).toContain("Subtotal · Por conciliar");
     expect(button("CORR").closest("tr")?.textContent).toContain("Por conciliar");
     await act(async () => button("CORR").click());
@@ -135,7 +135,7 @@ it.each(["light", "dark"])("shows % P/L in %s mode without using yesterday's cos
     expect(button("CORR").closest("tbody")?.textContent).toContain(correction);
 
     report.groups = [correctedGroup];
-    await act(async () => button("Actualizar desde Matriz").click());
+    await act(async () => button("Actualizar").click());
     expect(arsCard()).toContain("N/D");
     expect(button("CORR")).toBeTruthy();
   } finally {

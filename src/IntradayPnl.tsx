@@ -481,6 +481,7 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
   return <section className="ct-pnl" aria-label="P/L de aperturas de hoy">
     <style>{styles}</style>
     <header className="ct-pnl-overview">
+      {embedded && <MatrizRefreshButton label="Actualizar" busy={busy} hasReport={!!report} onRefresh={() => void refresh()} />}
       {report && <section className="ct-pnl-totals" aria-label="Resultado por moneda">
         {currencies.map(currency => {
           const total = totals.find(item => item.currency === currency);
@@ -508,7 +509,6 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
       {report && <p className="ct-pnl-context">
         Cuenta activa de Matriz · {dayLabel(report.day)} · Lectura {time.format(report.capturedAt)} (Argentina)
       </p>}
-      {embedded && <MatrizRefreshButton busy={busy} hasReport={!!report} onRefresh={() => void refresh()} />}
     </header>
     {busy && <p role="status">Leyendo el reporte de la cuenta activa…</p>}
     {issue && <p role="alert" className="ct-pnl-warning">{issue}</p>}

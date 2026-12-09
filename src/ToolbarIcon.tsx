@@ -75,10 +75,10 @@ export default function ToolbarIcon({ name, size = 16, className }: {
   </svg>;
 }
 
-export function MatrizRefreshButton({ busy, hasReport, onRefresh }: {
-  busy: boolean; hasReport: boolean; onRefresh(): void;
+export function MatrizRefreshButton({ busy, hasReport, label = "Actualizar desde Matriz", onRefresh }: {
+  busy: boolean; hasReport: boolean; label?: string; onRefresh(): void;
 }) {
   return <button type="button" className="ct-matriz-refresh" disabled={busy} onClick={onRefresh}>
-    <ToolbarIcon name="refresh" />{busy && !hasReport ? "Leyendo…" : "Actualizar desde Matriz"}
+    <ToolbarIcon name="refresh" />{busy && !hasReport ? "Leyendo…" : label}
   </button>;
 }

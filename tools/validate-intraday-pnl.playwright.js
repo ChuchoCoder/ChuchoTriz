@@ -107,7 +107,7 @@ async page => {
     (theme === "light" ? "rgb(246, 248, 252)" : "rgb(24, 34, 49)"), "Expected Matriz theme");
 
   const viewport = page.viewportSize();
-  const refreshLabel = "Actualizar desde Matriz";
+  const refreshLabel = "Actualizar";
   const refresh = panel.getByRole("button", { name: refreshLabel, exact: true });
   const overviewActions = panel.locator(".ct-pnl-overview button");
   check((await overviewActions.allTextContents()).map(text => text.trim()).join() === refreshLabel,
@@ -119,13 +119,14 @@ async page => {
       padding: style.padding, gap: style.gap, minHeight: style.minHeight,
       path: icon?.getAttribute("d"), stroke: icon && getComputedStyle(icon).stroke };
   });
-  const refreshAtRight = () => refresh.evaluate(button =>
-    Math.abs(button.getBoundingClientRect().right - button.parentElement.getBoundingClientRect().right) <= 1);
+  const refreshAtLeft = () => refresh.evaluate(button =>
+    button.parentElement.firstElementChild === button &&
+    Math.abs(button.getBoundingClientRect().left - button.parentElement.getBoundingClientRect().left) <= 1);
   const pnlRefresh = await refreshAppearance(refresh);
   check(pnlRefresh.path && pnlRefresh.stroke === (theme === "light" ? "rgb(0, 115, 138)" : "rgb(97, 212, 230)"),
     "The refresh action shows the decorative cyan icon for the active theme");
   await page.setViewportSize({ width: 1700, height: 800 });
-  check(await refreshAtRight(), "The refresh action is right-aligned in the wide header");
+  check(await refreshAtLeft(), "The refresh action is left-aligned in the wide header");
   check(await panel.locator(".ct-pnl-overview").evaluate(header => {
     const parts = [...header.children].map(element => element.getBoundingClientRect());
     const centers = parts.map(box => (box.top + box.bottom) / 2);
@@ -175,7 +176,7 @@ async page => {
   check(rightGaps.length === 2 && rightGaps.every(px => px > 0 && px <= 12),
     "Currency cards end at their last amount plus padding " + JSON.stringify(rightGaps));
   await page.setViewportSize({ width: 760, height: 560 });
-  check(await refreshAtRight(), "The refresh action stays on the right when the header wraps");
+  check(await refreshAtLeft(), "The refresh action stays on the left at a narrow width");
   check(await cards.evaluate(section => [...section.querySelectorAll("article")].every(card =>
     card.scrollWidth <= card.clientWidth + 1 && card.getBoundingClientRect().right <= section.getBoundingClientRect().right + 1)),
   "Currency cards wrap within their container on narrow screens");
@@ -419,15 +420,15 @@ async page => {
   await page.evaluate(() => { window.pnlNoFills = true; });
   await refresh.press("Enter");
   await panel.getByRole("status").filter({ hasText: "Matriz no devolvió ejecuciones de esta rueda" }).waitFor();
-  check((await overviewActions.allTextContents()).map(text => text.trim()).join() === refreshLabel && await refreshAtRight(),
+  check((await overviewActions.allTextContents()).map(text => text.trim()).join() === refreshLabel && await refreshAtLeft(),
     "An empty Matriz report only offers another refresh");
   await settings.getByRole("button", { name: "Operaciones de opciones", exact: true }).click();
   const options = settings.getByRole("region", { name: "Operaciones de opciones" });
-  const optionsRefresh = options.getByRole("button", { name: refreshLabel, exact: true });
+  const optionsRefresh = options.getByRole("button", { name: "Actualizar desde Matriz", exact: true });
   await optionsRefresh.waitFor();
   check(JSON.stringify(await refreshAppearance(optionsRefresh)) === JSON.stringify(pnlRefresh),
     "P/L and Options Operations share the same refresh button and icon");
-  checks.push("The Matriz refresh button matches Options Operations and stays right-aligned at wide and narrow widths");
+  checks.push("Actualizar stays on the left at wide and narrow widths with the Options Operations style and icon");
   checks.push("BYMA fees and VAT including option premiums, optional ALyC commission, separate currency labels, gross fallback and DLR at A 3500");
   checks.push("Correction-only tickers stay visible and excluded activity is identified on the currency card");
   checks.push("Account changes clear results and the Matriz reader supports fully closed trades and keyboard detail");
