@@ -163,7 +163,11 @@ async (page, group) => {
     await checkPalette('Copiar dentro de Operaciones', panel.locator('.ct-operations-copy-button:enabled svg').first(), ['muted', 'blue', 'blue']);
     await checkPalette('Actualizar dentro de Operaciones', panel.getByRole('button', { name: 'Actualizar desde Matriz' }).locator('svg'), ['cyan']);
     await panel.getByRole('button', { name: 'Ratios', exact: true }).click();
-    await contrast('TH-08', 'Texto auxiliar del registro de Ratios', panel.locator('.ro-heading small'));
+    const ratioSteps = panel.getByRole('navigation', { name: 'Pasos de ratios' });
+    await contrast('TH-08', 'Pestaña Monitor seleccionada', ratioSteps.getByRole('button', { name: '1 · Monitor', exact: true, pressed: true }));
+    if (!await ratioSteps.evaluate(nav => nav === nav.parentElement.firstElementChild)) {
+      throw Error('El panel de Ratios debe empezar con la navegación');
+    }
     const pairEditor = panel.locator('.ro-monitor-controls');
     await contrast('TH-31', 'Agregar referencia C en el formulario debajo de la grilla', pairEditor.locator('.ro-compare'));
     const belowGrid = await pairEditor.evaluate(form => {
@@ -173,7 +177,6 @@ async (page, group) => {
     });
     if (!belowGrid) throw Error('El formulario para agregar pares debe quedar debajo de la grilla y después en el orden del DOM');
 
-    const ratioSteps = panel.getByRole('navigation', { name: 'Pasos de ratios' });
     const ratioStepNames = ['2 · Abrir operación de ratio', '3 · Operaciones abiertas (0)', '1 · Monitor'];
     for (const name of ratioStepNames) {
       const step = ratioSteps.getByRole('button', { name, exact: true, pressed: false });
@@ -245,7 +248,7 @@ async (page, group) => {
       await checkPalette(`${name} en la barra izquierda`, rail.getByRole('link', { name, exact: true }).locator('svg'), tones);
     }
     const targets = [
-      ['Ratios', '.ro-heading small'],
+      ['Ratios', '.ro-steps'],
       ['Simulador de opciones', '.ct-sim th'],
       ['Operaciones de opciones', '.ct-operations-group h3'],
     ];
@@ -254,6 +257,12 @@ async (page, group) => {
       await button.click();
       await panel.getByRole('heading', { name, exact: true }).waitFor();
       await panel.locator(selector).first().waitFor();
+      if (name === 'Ratios') {
+        await contrast('TH-08', 'Título Ratios del panel independiente', panel.getByRole('heading', { name, exact: true }));
+        if (await panel.getByRole('heading', { name: 'Ratios · Long / Short', exact: true }).count()) {
+          throw Error('El panel independiente de Ratios debe mostrar un solo título');
+        }
+      }
       if (await button.getAttribute('aria-expanded') !== 'true' || await menu.getAttribute('aria-expanded') !== 'false' || await tabs.count() !== 0) {
         throw Error(`La barra debe marcar únicamente el acceso activo de ${name}`);
       }
