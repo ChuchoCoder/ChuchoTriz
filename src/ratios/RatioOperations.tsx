@@ -801,7 +801,6 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const entryActions = <div className="ro-entry-footer"><button className="ro-primary" type="submit" disabled={!available}>{busy ? "Guardando…" : edit ? "Guardar cambios" : "Abrir operación"}</button><button type="button" disabled={busy} onClick={() => { const wasEdit = !!edit; setEdit(undefined); setDraft(emptyDraft()); setView(wasEdit ? "operations" : "monitor"); setIssue(""); setPickerSession(n => n + 1); }}>{edit ? "Cancelar edición" : "Volver al monitor"}</button><small>Registro local de las patas ingresadas. Verificá las ejecuciones y tenencias en tu cuenta.</small></div>;
 
   return <section className="ct-ratio-ops" aria-label="Operaciones de ratios">
-    <header className="ro-heading"><h2>Ratios · Long / Short</h2><small>Registro manual local por cuenta y sitio. No envía órdenes.</small></header>
     <nav className="ro-steps" aria-label="Pasos de ratios">
       {views.map(([key, label, icon], i) => (
         <button key={key} type="button" aria-pressed={view === key} disabled={busy} onClick={() => { setView(key); setIssue(""); if (key === "operations" && !selected) setSelected(book.operations.find(o => all || !isClosed(o))?.id); }}>
@@ -932,7 +931,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
               onClick={() => changeReference({ positionSide: side })}>{label}</button>)}
         </div>}
         {ref && <section className="ro-entry-reference" aria-labelledby="ro-reference-title">
-          <h4 id="ro-reference-title">Referencia C · {ref.instrument.symbol}</h4>
+          <h2 id="ro-reference-title">Referencia C · {ref.instrument.symbol}</h2>
           <div className="ro-close-fields">
             <label>{sideC !== undefined && nominalReference ? "Precio ejecutado C" : "Precio C al abrir"}<input type="number" step="any" min={Number.MIN_VALUE} required value={ref.price} disabled={!available}
               onChange={e => changeReference({ price: e.target.value, copiedPrice: false })} /></label>
@@ -972,7 +971,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
           </div>}
         </section>}
         <aside className="ro-entry-costs" aria-labelledby={ref ? "ro-entry-data-title" : undefined}>
-          {ref && <h4 id="ro-entry-data-title">Datos de la operación</h4>}
+          {ref && <h2 id="ro-entry-data-title">Datos de la operación</h2>}
           <label>Comisión % · compra y venta<input aria-label="Comisión %" type="number" min="0" max="100" step="any" value={draft.commission} disabled={!available} required onChange={e => setDraft(p => ({ ...p, commission: e.target.value }))} /></label><small>Un único porcentaje en cada compra y venta, al abrir y cerrar.</small>
           <label>Fecha/hora de apertura · Argentina<input type="datetime-local" value={draft.at} max={dateInput()} disabled={!available} required onChange={e => changeEntryDate(e.target.value)} /></label>
           {!ref && <>
@@ -1004,7 +1003,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
       </div>
       {op && <aside className="ro-detail">
         <header className="ro-detail-heading">
-          <h3 className={op.reference ? "ro-detail-position" : undefined}>{op.reference ? <OperationLegs operation={op} /> : `${op.legs[0].instrument.symbol}/${op.legs[1].instrument.symbol}`}</h3>
+          <h2 className={op.reference ? "ro-detail-position" : undefined}>{op.reference ? <OperationLegs operation={op} /> : `${op.legs[0].instrument.symbol}/${op.legs[1].instrument.symbol}`}</h2>
           <small>{openedAtLabel(op.openedAt)}</small>
           <div className="ro-detail-ratio" aria-label={op.reference ? "Brecha de la operación" : "Ratio de la operación"}>{operationSummary(op)}</div>
           {op.reference && <small>C de entrada · {numberLabel(op.reference.entry)}</small>}
@@ -1014,7 +1013,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
           <table><thead><tr><th>Pata</th><th>Entrada</th><th>Abierta / total</th></tr></thead><tbody>{op.legs.map((l, i) => <tr key={i}><td>{l.side === 1 ? "Long" : "Short"} {l.instrument.symbol}<small>DDMM {input(l.ddmm)}%</small></td><td>{numberLabel(l.entry)}</td><td>{numberLabel(remaining(l))} / {numberLabel(l.quantity)}</td></tr>)}</tbody></table>
         </div>
         {selectedPnl.some(p => p.issue) && <p className="ro-issue">{selectedPnl.find(p => p.issue)?.issue}</p>}
-        {closeQuotes && !isClosed(op) && <section className="ro-close-form" aria-labelledby="ro-close-title"><h4 id="ro-close-title">Registrar cierre</h4>
+        {closeQuotes && !isClosed(op) && <section className="ro-close-form" aria-labelledby="ro-close-title"><h3 id="ro-close-title">Registrar cierre</h3>
           {op.legs[2] && <label className="ro-compare"><input type="checkbox" checked={!!independentQuantities} disabled={!available} onChange={e => {
             changeCloseInput({ independentQuantities: e.target.checked ? [] : undefined });
             setCloseDraft(undefined);
@@ -1085,7 +1084,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
     {operationToRemove && <dialog ref={removeDialog} className="ro-remove-dialog" role="alertdialog" data-ct-inline-editor
       aria-labelledby={removeDialogTitle} aria-describedby={`${removeDialogTitle}-description`}
       onCancel={event => { event.preventDefault(); dismissRemoval(); }}>
-      <h3 id={removeDialogTitle}>¿Eliminar la operación abierta?</h3>
+      <h2 id={removeDialogTitle}>¿Eliminar la operación abierta?</h2>
       <p id={`${removeDialogTitle}-description`}>
         Se eliminará el registro local de {pairLabel(operationPair(operationToRemove))} del <time dateTime={operationToRemove.openedAt}>{openedAtLabel(operationToRemove.openedAt)}</time>. Podés deshacer la eliminación.
       </p>
