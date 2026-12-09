@@ -121,15 +121,18 @@ export async function recoverBrowserTab(client, { token, targetId, origin }) {
   return result.closed;
 }
 
-export function browserCode({ theme, groupArgument, focusEmulation = true }, { url, token, validator, screenshot, receiver }) {
+export function browserCode({ theme, groupArgument, focusEmulation = true }, { url, token, peerToken, validator, screenshot, receiver }) {
   return `async currentPage => {
     const errors = [], blocked = [], origin = ${JSON.stringify(new URL(url).origin)};
     const classify = ${browserFailure.toString()};
-    let page, session, checking = false, crashed = false, outcome;
+    let page, peer, session, checking = false, crashed = false, outcome;
+    const peerMarker = ${JSON.stringify(peerToken ? tabMarker(peerToken) : null)};
     try {
       const context = currentPage.context(), marker = ${JSON.stringify(tabMarker(token))};
-      page = context.pages().find(candidate => candidate.url() === marker);
-      if (!page) page = await context.waitForEvent('page', { predicate: candidate => candidate.url() === marker, timeout: 6000 });
+      const findTab = async expected => context.pages().find(tab => tab.url() === expected) ??
+        context.waitForEvent('page', { predicate: tab => tab.url() === expected, timeout: 6000 });
+      page = await findTab(marker);
+      if (peerMarker) peer = await findTab(peerMarker);
       page.on('crash', () => { crashed = true; });
       session = await page.context().newCDPSession(page);
       page.on('pageerror', error => errors.push(error.message));
@@ -171,7 +174,7 @@ export function browserCode({ theme, groupArgument, focusEmulation = true }, { u
         throw Error('Unexpected fixture theme: ' + JSON.stringify(actual));
       }
       checking = true;
-      const result = await (${validator})(page, ${JSON.stringify(groupArgument) ?? 'undefined'});
+      const result = await (${validator})(page, ${JSON.stringify(groupArgument) ?? 'undefined'}, peer);
       blocked.push(...await page.evaluate(() => window.__ctQaWebSocketAttempts ?? []));
       if (errors.length) throw Error('Uncaught page errors: ' + errors.join('; '));
       if (blocked.length) throw Error('Unexpected external requests were blocked: ' + blocked.join(', '));
@@ -184,9 +187,11 @@ export function browserCode({ theme, groupArgument, focusEmulation = true }, { u
       }
     } finally {
       if (session) await session.detach().catch(() => {});
-      if (page && !page.isClosed()) {
-        try { await page.close(); } catch (error) {
-          if (!page.isClosed()) outcome.cleanupError = 'Could not close the QA tab: ' + error.message;
+      if (!page || (peerMarker && !peer)) outcome.cleanupError = 'Could not identify every prepared QA tab.';
+      for (const tab of [peer, page]) {
+        if (!tab || tab.isClosed()) continue;
+        try { await tab.close(); } catch (error) {
+          if (!tab.isClosed()) outcome.cleanupError ??= 'Could not close a QA tab: ' + error.message;
         }
       }
     }

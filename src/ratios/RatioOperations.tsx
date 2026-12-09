@@ -17,11 +17,10 @@ import { alertPairKey, type AlertPair, type RatioAlert } from "./monitorAlertSig
 import { datedSpotReference, formatRatioDeviation, marketDay, movingCloseCount, ratioDeviation, type CloseBand } from "./dailyRatioHistory";
 import { useMonitorCloseBands } from "./useMonitorCloseBands";
 import { spotId, useOfficialDollar } from "./officialDollar";
-import { readTradingBook, tradingStorageKey } from "./tradingStorage";
-import { registerQuantityClose, updateReviewedClose, updateReviewedSecuritiesLoan, updateTradingRegister, type TradingRegisterSession } from "./tradingRegister";
+import { observeTradingRegister, registerQuantityClose, updateReviewedClose, updateReviewedSecuritiesLoan, updateTradingRegister, type TradingRegisterSession, type TradingRegisterSnapshot } from "./tradingRegister";
 import { applyDefaultWatch, bestBookPrice, closeOperation, needsCloseReference, partialCloseQuantities, validateIndependentClose, closedQuantity, correctOperation, counterpart, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, invertWatchPair, isMonitorOnly, isRateInstrument, resolveDefaultWatch, resolveOperationFactor, resolveReferenceFactor,
   canEstimateSecuritiesLoan, canTradeReference, closeMetrics, currentSpread, dollarFuturePesoLeg, earliestSecuritiesLoanDate, goalComparison, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, sameCurrency,
-  parseSpreadGoal, recordedCloses, reviseRecordedClose, spreadAt, spreadGoalInput, spreadGoalReached, suggestedReferenceQuantity, tradingLegNames, validateBook, validateOperation, type CloseCorrection, type OperationReference, type SecuritiesLoan, type TradingLegIndex, type RatioOperation, type TradingBook, type TradingInstrument, type TradingLeg, type TradingPair, type TradingQuote } from "./trading";
+  parseSpreadGoal, recordedCloses, reviseRecordedClose, spreadAt, spreadGoalInput, spreadGoalReached, suggestedReferenceQuantity, tradingLegNames, validateOperation, type CloseCorrection, type OperationReference, type SecuritiesLoan, type TradingLegIndex, type RatioOperation, type TradingBook, type TradingInstrument, type TradingLeg, type TradingPair, type TradingQuote } from "./trading";
 import styles from "./RatioOperations.css?inline";
 import { installToolStyles } from "../toolStyles";
 
@@ -176,7 +175,8 @@ const operationStatus = (o: RatioOperation) => isClosed(o) ? "Cerrada" : o.legs.
 const dailyLabel = (n: number) => n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" }) + "%";
 
 export default function RatioOperations({ active }: { active: boolean }) {
-  const [session, setSession] = useState<{ scope: string; book: TradingBook; error?: string }>();
+  const [session, setSession] = useState<TradingRegisterSnapshot & { scope: string }>();
+  const observation = useRef<ReturnType<typeof observeTradingRegister> | undefined>(undefined);
   const [view, setView] = useState<View>("monitor"), [draft, setDraft] = useState<Draft>(emptyDraft);
   const [watchA, setWatchA] = useState<TradingInstrument>(), [watchB, setWatchB] = useState<TradingInstrument>(), [watchC, setWatchC] = useState<TradingInstrument>();
   const [compare, setCompare] = useState(false);
@@ -313,17 +313,12 @@ export default function RatioOperations({ active }: { active: boolean }) {
     defaultsGeneration.current++; defaultsAttempt.current = undefined; setLoadingDefaults(false);
     setView("monitor"); setHistorySelection(undefined); setIssue(""); setNotice(""); setPickerSession(n => n + 1);
     if (!active || !scope) return;
-    let closed = false;
-    const key = tradingStorageKey(scope);
-    void readTradingBook(key).then(next => { if (!closed) setSession({ scope, book: next }); })
-      .catch(error => { if (!closed) setSession({ scope, book: emptyBook(), error: error.message }); });
-    const changed = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
-      if (area !== "local" || !changes[key]) return;
-      try { const next = changes[key].newValue === undefined ? emptyBook() : validateBook(changes[key].newValue); if (!closed) setSession({ scope, book: next }); }
-      catch { if (!closed) setSession(previous => previous && { ...previous, error: "El registro cambió a un formato inválido; no se reemplazó el guardado." }); }
+    const observer = observeTradingRegister(scope, snapshot => setSession({ scope, ...snapshot }));
+    observation.current = observer;
+    return () => {
+      observation.current = undefined;
+      observer.stop();
     };
-    chrome.storage.onChanged.addListener(changed);
-    return () => { closed = true; chrome.storage.onChanged.removeListener(changed); };
   }, [scope, active]);
 
   useEffect(() => {
@@ -357,15 +352,18 @@ export default function RatioOperations({ active }: { active: boolean }) {
 
   async function runBookWrite(write: (register: TradingRegisterSession) => Promise<TradingBook>): Promise<boolean> {
     const source = current.current.session, context = marketRef.current.context;
-    if (!current.current.active || pending.current || !source || source.error || !context || source.scope !== context.storageScope) { setIssue("Esperá a que se cargue el registro de la cuenta activa."); return false; }
+    const owner = observation.current;
+    if (!owner || !current.current.active || pending.current || !source || source.error || !context || source.scope !== context.storageScope) { setIssue("Esperá a que se cargue el registro de la cuenta activa."); return false; }
+    const isCurrent = () => observation.current === owner && current.current.active && marketRef.current.context?.storageScope === source.scope;
     pending.current = true; setBusy(true); setIssue("");
     try {
       const saved = await write({ scope: source.scope, book: source.book, referenceFactors: factors,
         verifyAccount: () => marketRef.current.verify(context) });
-      if (current.current.session?.scope === source.scope && marketRef.current.context?.storageScope === source.scope) setSession({ scope: source.scope, book: saved });
-      return current.current.active && marketRef.current.context?.storageScope === source.scope;
+      if (!isCurrent()) return false;
+      owner.confirmWrite(source.book, saved);
+      return true;
     } catch (error) {
-      if (marketRef.current.context?.storageScope === source.scope) setIssue(error instanceof Error ? error.message : "No se pudo guardar el registro.");
+      if (isCurrent()) setIssue(error instanceof Error ? error.message : "No se pudo guardar el registro.");
       return false;
     } finally { pending.current = false; setBusy(false); }
   }
