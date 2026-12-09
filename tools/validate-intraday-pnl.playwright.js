@@ -51,11 +51,14 @@ async page => {
       window.pnlReads++;
       if (window.pnlNoFills) return [];
       const fills = [
-        { ...entry, id: 1, securityId: "bma", lastQty: 80, lastPx: 1000, transactTime: new Date(now - 1000).toISOString() },
+        { ...entry, id: 1, securityId: "bma", orderId: "ORDER-FIXTURE", cumQty: 80, lastQty: 80, lastPx: 1000,
+          transactTime: new Date(now - 1000).toISOString() },
         { ...entry, id: 4, securityId: "bma", lastQty: 20, lastPx: 1100 },
         { ...entry, id: 2, securityId: "al30d", lastQty: 1000, lastPx: 65 },
         { ...entry, id: 5, securityId: "cerr", lastQty: 10, lastPx: 20 },
       ];
+      fills.push({ ...fills[0], id: 10, ordStatus: "5" });
+      if (window.pnlBadExecution) fills.push({ ...entry, id: 11, securityId: "cerr", lastQty: 1, lastPx: 0 });
       if (window.pnlSupplyUnknown) fills.push({ ...entry, id: 3, lastQty: 20, lastPx: 100 });
       if (window.pnlSupplyDollar) fills.push({ ...entry, id: 8, securityId: "rx_DDF_DLR_DIC26", lastQty: 1, lastPx: 1500 });
       if (window.pnlSupplyOption) fills.push(
@@ -203,7 +206,8 @@ async page => {
   await bmaToggle.press("Enter");
   await bma.getByRole("tab", { name: "Trades" }).press("ArrowRight");
   const executions = bma.getByRole("tabpanel", { name: "Ejecuciones" });
-  check(await executions.locator("tbody > tr").count() === 2, "The ticker execution tab contains only its two raw fills");
+  check(await executions.locator("tbody > tr").count() === 2,
+    "A replaced order report with another row ID does not duplicate the confirmed execution");
   await checkStripes(executions.locator("tbody > tr"), "Raw execution rows alternate their backgrounds");
   check(await panel.evaluate(element => element.scrollWidth <= element.clientWidth + 1),
     "Ticker details stay within the panel on a narrow viewport");
@@ -467,12 +471,24 @@ async page => {
     "A subtotal identifies excluded corrections directly on the affected currency card");
   await corrected.getByRole("button", { name: /CORR/ }).click();
   await corrected.getByRole("tab", { name: "Ejecuciones" }).click();
-  check(await corrected.getByText(/ejecución corregida o anulada/).isVisible(), "A correction-only ticker explains why no raw fill is shown");
+  check(await corrected.getByText(/ejecución corregida/).isVisible(), "A correction-only ticker explains why no raw fill is shown");
   await page.evaluate(() => { window.pnlOnlyCorrection = true; });
   await refresh.click();
   await corrected.getByText("Por conciliar", { exact: true }).waitFor();
   check(await cards.locator('[data-currency="ARS"]').getByText("N/D", { exact: true }).count() === 3,
     "An affected currency has no P/L when the report only contains a correction");
+  await page.evaluate(() => { window.pnlOnlyCorrection = false; window.pnlIncludeCorrection = false; window.pnlBadExecution = true; });
+  await refresh.click();
+  await closingOnly.getByText("Por conciliar", { exact: true }).waitFor();
+  await closingOnly.getByRole("button", { name: /CERR/ }).click();
+  await closingOnly.getByRole("tab", { name: "Ejecuciones" }).click();
+  check(await closingOnly.getByText("Precio de ejecución inválido.", { exact: true }).isVisible() &&
+    await closingOnly.getByRole("tabpanel").locator("tbody > tr").count() === 1,
+    "The executions tab shows the exact warning alongside verified rows for the same ticker");
+  await balancesTab.click();
+  check(await balanceTable.getByText("Precio de ejecución inválido.", { exact: true }).isVisible(),
+    "Opening balances identify the same invalid field");
+  await operationsTab.click();
   await page.evaluate(() => { window.pnlNoFills = true; });
   await refresh.press("Enter");
   await panel.getByRole("status").filter({ hasText: "Matriz no devolvió ejecuciones de esta rueda" }).waitFor();
@@ -488,7 +504,7 @@ async page => {
     "P/L and Options Operations share the same refresh button and icon");
   checks.push("Actualizar stays on the left at wide and narrow widths with the Options Operations style and icon");
   checks.push("BYMA fees and VAT including option premiums, optional ALyC commission, separate currency labels, gross fallback and DLR at A 3500");
-  checks.push("Correction-only tickers stay visible and excluded activity is identified on the currency card");
+  checks.push("Replacement copies are counted once and unreconciled lines explain corrections or invalid fields");
   checks.push("Account changes clear results and the Matriz reader supports fully closed trades and keyboard detail");
   checks.push("Empty reports provide a message in each tab and let the user refresh");
   checks.push("The trade detail heading keeps the P/L text color against Matriz heading styles");

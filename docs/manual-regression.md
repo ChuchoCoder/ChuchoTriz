@@ -44,6 +44,10 @@ ejecuciones. Si un ticker sólo contiene una corrección, su fila debe quedar
 visible y la tarjeta debe identificar el subtotal de la moneda cuando haya otras
 aperturas conciliadas. Con dos aperturas a precios y cantidades distintos, comprobar que
 seleccionar una apertura sólo ajusta las tarjetas por moneda.
+Verificar que un reporte de orden reemplazada con la misma orden, acumulado,
+fecha, lado, cantidad y precio cuente una vez aunque cambie su identificador de
+fila. En ambos temas, revisar el motivo concreto de una ejecución por conciliar
+en **Ejecuciones** y **Saldos iniciales**, por ejemplo **Precio de ejecución inválido**.
 Comprobar que los fondos de los tickers, las aperturas y las ejecuciones
 alternen en claro y oscuro. Al desplegar el detalle de una apertura, la
 secuencia de fondos de las aperturas debe mantenerse.

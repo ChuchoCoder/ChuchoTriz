@@ -126,7 +126,7 @@ it.each(["light", "dark"])("shows % P/L in %s mode without using yesterday's cos
     expect(closingTicker.querySelectorAll('[aria-label="Ejecuciones de CERR · ARS"] tbody tr')).toHaveLength(1);
     expect(call.mock.calls.filter(([method]) => method === "intradayExecutions")).toHaveLength(3);
 
-    const correction = "Hay una ejecución corregida o anulada. Revisá el reporte en Matriz.";
+    const correction = "Hay una ejecución corregida. Revisá el reporte en Matriz.";
     const correctedGroup = { instrument: { id: "corr", label: "CORR", currency: "ARS" as const }, fills: [], issue: correction };
     const arsCard = () => panel.querySelector('[data-currency="ARS"]')?.textContent;
     report.groups = [...report.groups.slice(0, 1), correctedGroup];

@@ -113,10 +113,57 @@ test('intraday report projects each asset for the Argentina day, deduplicates, a
   assert.equal(first.instrument.bid, undefined);
   assert.equal(second.instrument.last, undefined);
   assert.equal(second.instrument.factor, 100);
-  assert.match(second.issue, /corregida o anulada/);
+  assert.match(second.issue, /ejecución corregida/);
   assert.equal(JSON.stringify(result).includes('PRIVATE'), false);
   f.advance(11 * 60000);
   assert.match((await f.request('verifyExecutionContext', { contextId: result.contextId, day: result.day })).error, /fecha de rueda/);
+});
+
+test('intraday keeps distinct trades with replaced order status and collapses repeated Matriz records', async () => {
+  const f = fixture();
+  const now = Date.parse('2026-12-07T20:00:00Z');
+  f.advance(now - Date.now());
+  f.mainStore.securityStore.findSecurityFromId = () => call;
+  const partial = { ...event, id: 1, transactTime: '2026-12-07T15:00:00Z', lastQty: 2, cumQty: 2 };
+  const replacement = { ...partial, id: 2, ordStatus: '5' };
+  const distinct = { ...replacement, id: 3, lastQty: 3, cumQty: 5 };
+  const otherOrder = { ...replacement, id: 4, orderId: 'OTHER_ORDER' };
+  const replaceAcknowledgment = { ...replacement, id: 5, execType: '5' };
+  for (const rows of [
+    [partial, replacement, { ...replacement }, distinct, otherOrder, replaceAcknowledgment],
+    [replaceAcknowledgment, otherOrder, distinct, replacement, partial],
+  ]) {
+    f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => rows;
+    const { result } = await f.request('intradayExecutions');
+    assert.equal(result.groups[0].issue, undefined);
+    assert.deepEqual(Array.from(result.groups[0].fills, fill => fill.quantity).sort(), [2, 2, 3]);
+    assert.equal(JSON.stringify(result).includes('PRIVATE'), false);
+  }
+});
+
+test('intraday identifies incompatible replacement copies and the exact invalid execution fields', async () => {
+  const f = fixture();
+  const now = Date.parse('2026-12-07T20:00:00Z');
+  f.advance(now - Date.now());
+  f.mainStore.securityStore.findSecurityFromId = () => call;
+  const fill = { ...event, id: 1, transactTime: '2026-12-07T15:00:00Z' };
+  f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => [
+    fill,
+    { ...fill, id: 2, ordStatus: '5', lastPx: 12 },
+    { ...fill, id: 3, ordStatus: '4' },
+    { ...fill, id: 4, transactTime: undefined, lastQty: 0 },
+    { ...fill, id: 5, side: '0', lastPx: 0 },
+    { ...fill, id: undefined },
+  ];
+  const { result } = await f.request('intradayExecutions');
+  const { issue } = result.groups[0];
+  assert.match(issue, /mismo acumulado.*precio/);
+  assert.match(issue, /estado de orden 4/i);
+  assert.match(issue, /falta la fecha de ejecución/i);
+  assert.match(issue, /cantidad ejecutada inválida/i);
+  assert.match(issue, /precio de ejecución inválido/i);
+  assert.match(issue, /lado de ejecución inválido/i);
+  assert.match(issue, /identificador de ejecución inválido o ausente/i);
 });
 
 test('intraday projects the native BYMA option underlying class and premium factor without extra lookups', async () => {
@@ -160,7 +207,7 @@ test('intraday preserves native BYMA futures units and identifies groups with ju
   assert.equal(result.groups[0].fills.length, 1);
   assert.equal(result.groups[1].instrument.label, 'CORR');
   assert.equal(result.groups[1].fills.length, 0);
-  assert.match(result.groups[1].issue, /corregida o anulada/);
+  assert.match(result.groups[1].issue, /ejecución corregida/);
   assert.equal(result.unmatched, 0);
 });
 

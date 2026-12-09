@@ -294,6 +294,45 @@
     return {};
   }
 
+  function orderProgressKey({ order, cumulative, quantity }) {
+    return order && positive(cumulative) && cumulative >= Math.abs(quantity) ? JSON.stringify([order, cumulative]) : undefined;
+  }
+
+  function fillDifferences(prior, fill) {
+    return [
+      prior.timestamp !== fill.timestamp && "fecha",
+      Math.sign(prior.quantity) !== Math.sign(fill.quantity) && "lado",
+      Math.abs(prior.quantity) !== Math.abs(fill.quantity) && "cantidad",
+      prior.price !== fill.price && "precio",
+    ].filter(Boolean);
+  }
+
+  function distinctReplacementFills(fills, replacementProgress, issues) {
+    if (!replacementProgress?.size) return fills;
+    const byProgress = new Map(), duplicates = new Set();
+    for (const fill of fills) {
+      const progress = orderProgressKey(fill);
+      if (!replacementProgress.has(progress)) continue;
+      const copies = byProgress.get(progress) ?? new Map();
+      byProgress.set(progress, copies);
+      const terms = JSON.stringify([fill.timestamp, fill.quantity, fill.price]);
+      const prior = copies.get(terms);
+      if (!prior) {
+        if (copies.size) {
+          const differences = fillDifferences(copies.values().next().value, fill);
+          issues.add(`Hay ejecuciones de una orden reemplazada con el mismo acumulado y diferencias en ${differences.join(", ")}.`);
+        }
+        copies.set(terms, fill);
+      } else if (prior.replaced && !fill.replaced) {
+        duplicates.add(prior);
+        copies.set(terms, fill);
+      } else {
+        duplicates.add(fill);
+      }
+    }
+    return fills.filter(fill => !duplicates.has(fill));
+  }
+
   async function projectIntraday(report, { account, securities }, day, now, assertCurrent, remainingTime) {
     const events = Array.isArray(report) ? report : report?.orderEvents;
     check(Array.isArray(events) && events.length <= 50000 && !report?.nextTime,
@@ -308,13 +347,28 @@
       const id = event.securityId;
       if (event.account !== account || !text(id)) { unmatched++; continue; }
       let group = executions.get(id);
-      if (!group) { group = { fills: [], lastFillAt: 0 }; executions.set(id, group); }
-      if (event.execType !== "F") { group.issue = "Hay una ejecución corregida o anulada. Revisá el reporte en Matriz."; continue; }
+      if (!group) { group = { fills: [], lastFillAt: 0, issues: new Set() }; executions.set(id, group); }
+      if (event.execType !== "F") {
+        group.issues.add(event.execType === "G" ? "Hay una ejecución corregida. Revisá el reporte en Matriz."
+          : "Hay una ejecución anulada. Revisá el reporte en Matriz.");
+        continue;
+      }
       const fillId = Number.isSafeInteger(event.id) || text(event.id) ? String(event.id) : undefined;
       const side = String(event.side), quantity = numeric(event.lastQty), price = numeric(event.lastPx);
-      if (!fillId || !["1", "2"].includes(side) || !positive(quantity) || !positive(price) || !Number.isFinite(timestamp) ||
-        !["1", "2"].includes(String(event.ordStatus))) {
-        group.issue = "Matriz devolvió una ejecución sin fecha, estado, cantidad o precio válido.";
+      const status = String(event.ordStatus), validStatus = ["1", "2", "5"].includes(status);
+      const validSide = ["1", "2"].includes(side), validTime = Number.isFinite(timestamp);
+      if (!fillId || !validSide || !positive(quantity) || !positive(price) || !validTime || !validStatus) {
+        const problems = [
+          !fillId && "Identificador de ejecución inválido o ausente.",
+          !validTime && (event.transactTime == null || event.transactTime === ""
+            ? "Falta la fecha de ejecución." : "Fecha de ejecución inválida o sin zona horaria."),
+          !validSide && "Lado de ejecución inválido.",
+          !positive(quantity) && "Cantidad ejecutada inválida.",
+          !positive(price) && "Precio de ejecución inválido.",
+          !validStatus && (event.ordStatus == null || status === "" ? "Falta el estado de la orden."
+            : `Estado de orden${/^[0-9A-Z]$/.test(status) ? ` ${status}` : ""} no admitido para una ejecución.`),
+        ];
+        for (const problem of problems) if (problem) group.issues.add(problem);
         continue;
       }
       const signedQuantity = side === "1" ? quantity : -quantity;
@@ -322,16 +376,28 @@
       const clientOrder = text(event.clOrdId) ? event.clOrdId : undefined;
       const cum = numeric(event.cumQty);
       const cumulative = Number.isFinite(cum) ? cum : undefined;
-      if (seen.has(fillId)) {
-        const prior = seen.get(fillId);
-        if (prior.id !== id || prior.timestamp !== timestamp || prior.quantity !== signedQuantity || prior.price !== price ||
-          prior.order !== order || prior.clientOrder !== clientOrder || prior.cumulative !== cumulative) {
-          group.issue = prior.group.issue = "Matriz devolvió ejecuciones duplicadas que no coinciden.";
+      const fill = { id: seen.size, timestamp, quantity: signedQuantity, price, order, clientOrder, cumulative, replaced: status === "5" };
+      const progress = fill.replaced ? orderProgressKey(fill) : undefined;
+      const prior = seen.get(fillId);
+      if (prior) {
+        const differences = fillDifferences(prior.fill, fill);
+        if (prior.group !== group) differences.push("instrumento");
+        if (prior.fill.order !== order) differences.push("orden");
+        if (prior.fill.cumulative !== cumulative) differences.push("cantidad acumulada");
+        const replacementCopy = (fill.replaced || prior.fill.replaced) && orderProgressKey(fill) !== undefined;
+        if (!replacementCopy && prior.fill.clientOrder !== clientOrder) differences.push("identificador de orden cliente");
+        if (differences.length) {
+          const reason = `El mismo identificador de ejecución tiene diferencias en ${differences.join(", ")}.`;
+          group.issues.add(reason);
+          prior.group.issues.add(reason);
+        } else {
+          if (progress) (group.replacementProgress ??= new Set()).add(progress);
+          if (prior.fill.replaced && !fill.replaced) Object.assign(prior.fill, { replaced: false, clientOrder });
         }
         continue;
       }
-      const fill = { id: seen.size, timestamp, quantity: signedQuantity, price, order, clientOrder, cumulative };
-      seen.set(fillId, { ...fill, id, group });
+      if (progress) (group.replacementProgress ??= new Set()).add(progress);
+      seen.set(fillId, { fill, group });
       group.fills.push(fill);
       group.lastFillAt = Math.max(group.lastFillAt, timestamp);
     }
@@ -369,7 +435,7 @@
     }
     for (let offset = 0; offset < entries.length; offset += 8) {
       assertCurrent();
-      const batch = await Promise.all(entries.slice(offset, offset + 8).map(async ([id, { lastFillAt, ...group }]) => {
+      const batch = await Promise.all(entries.slice(offset, offset + 8).map(async ([id, group]) => {
         const cached = securities.findSecurityFromId?.(id);
         const security = cached?.id === id ? cached : await securities.getSecurity(id).catch(() => undefined);
         assertCurrent();
@@ -377,7 +443,9 @@
         const families = security?.id === id ? [...new Set([...(relation?.families ?? []), ...spotFamilies(security)])] : [];
         const nativeSecurity = security?.id === id ? security : undefined;
         const underlying = readUnderlying(nativeSecurity);
-        return { ...group, families, nativeSecurity, position: positionIdentity(nativeSecurity), lastFillAt,
+        const fills = distinctReplacementFills(group.fills, group.replacementProgress, group.issues);
+        const issue = group.issues.size ? [...group.issues].join(" ") : undefined;
+        return { fills, issue, families, nativeSecurity, position: positionIdentity(nativeSecurity), lastFillAt: group.lastFillAt,
           instrument: intradayInstrument(id, security, relation?.currency, underlying) };
       }));
       groups.push(...batch);

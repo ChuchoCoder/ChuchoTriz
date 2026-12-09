@@ -241,6 +241,7 @@ function ExecutionTable({ group }: { group: IntradayGroup }) {
 
   if (executions.length === 0) return group.issue ? <p className="ct-pnl-note">{group.issue}</p> : null;
   return <div className="ct-pnl-executions">
+      {group.issue && <p className="ct-pnl-warning">{group.issue}</p>}
       <table aria-label={`Ejecuciones de ${nameOf(group.instrument)}`}>
         <thead><tr><th>Hora</th><th>Lado</th><th>Cantidad</th><th>Precio</th></tr></thead><tbody>
         {executions.slice(0, limit).map(fill => <tr key={fill.id}>
