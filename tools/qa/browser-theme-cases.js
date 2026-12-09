@@ -362,15 +362,20 @@ async (page, group) => {
     cases.push({ id: 'TH-34', status: 'PASS', detail: 'Apagado global, reintento, teclado, persistencia, cantidad manual y recuperación de Autocompletar' });
 
     await page.addInitScript(() => {
-      window.chrome = { storage: {
-        local: { get: async () => ({}), set: async () => {} },
-        onChanged: { addListener() {}, removeListener() {} },
-      } };
+      window.chrome = {
+        runtime: { getURL: path => new URL(`/${path}`, location.origin).href },
+        storage: {
+          local: { get: async () => ({}), set: async () => {} },
+          onChanged: { addListener() {}, removeListener() {} },
+        },
+      };
     });
     await page.goto(new URL('/index.html', page.url()).href, { waitUntil: 'domcontentloaded' });
     await contrast('TH-09', 'Título de Opciones independiente', page.locator('.options-heading h1'));
     await page.getByRole('button', { name: 'Ratios', exact: true }).click();
-    await contrast('TH-09', 'Título Ratios en la página de Opciones', page.getByRole('heading', { name: 'Ratios', exact: true, level: 1 }));
+    const ratiosTitle = page.getByRole('heading', { name: 'Ratios', exact: true, level: 1 });
+    const { alpha } = await contrast('TH-09', 'Título Ratios en la página de Opciones', ratiosTitle);
+    if (alpha !== 0) throw Error('El título de Ratios en Opciones debe quedar sobre el fondo de la herramienta');
     await page.getByRole('navigation', { name: 'Pasos de ratios' }).waitFor();
   } else if (group === 'ticket-position') {
     // Simulate the broker timestamp inside the fixture. The Playwright clock affects the shared browser context.
