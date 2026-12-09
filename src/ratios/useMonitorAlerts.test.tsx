@@ -17,10 +17,11 @@ const start = Date.parse("2026-12-02T14:00:00-03:00");
 const pairs = [{ id: "ab", a: "A", b: "B" }];
 const book = (id: string, ask: number, size = 100) => ({ id, bid: { price: ask - .01, size }, ask: { price: ask, size } });
 const quotes = [book("A", 100), book("B", 50)];
+const refreshContext = async () => false;
 let container: HTMLDivElement, root: Root;
 
 function Probe() {
-  const { notice, markers } = useMonitorAlerts("scope", pairs, true);
+  const { notice, markers } = useMonitorAlerts("scope", pairs, true, refreshContext);
   return <output data-toast={notice?.a.size ?? ""} data-marker={markers.get("ab")?.a.size ?? ""} />;
 }
 

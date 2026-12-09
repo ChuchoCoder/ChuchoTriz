@@ -12,7 +12,6 @@
 .ct-tools-content[hidden], .ct-tools-embedded > .ct-tools-content[hidden] { display: none; }
 .ct-tools button:focus-visible, .ct-tools-tabs a:focus-visible, .ct-tools input:focus-visible, .ct-tools select:focus-visible, .ct-tools summary:focus-visible { outline: 2px solid #c8a9ff; outline-offset: 2px; }
 .ct-tool-icon-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
-.ct-tool-icon { flex: none; }
 .ct-tool-status { margin: 0; padding: 12px; }
 .ct-general-settings { display: grid; align-content: start; gap: 16px; padding: 16px; overflow-y: auto;
   background: var(--settings-header, #212936); color: var(--settings-text, #ededed); --general-error: #ffb1ba; }

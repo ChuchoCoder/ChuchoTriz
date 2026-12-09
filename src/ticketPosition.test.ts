@@ -73,6 +73,11 @@ beforeEach(() => {
     constructor(callback: MutationCallback) { super(callback); observers.push(this); }
   });
   vi.stubGlobal("mainStore", { profileStore: profile, portfolioStore: portfolio, securityStore: catalog });
+  const listen = document.addEventListener.bind(document);
+  vi.spyOn(document, "addEventListener").mockImplementation((type, listener, options) => {
+    if (type === "visibilitychange") visibilityListeners.push(listener);
+    listen(type, listener, options);
+  });
   portfolio.detailedPositionReport = withRows(holding(al30, 0, 80), holding(al30d, 1, -25), holding(al30c, 0, 5));
   reportRequest.mockReset().mockImplementation(async () => read());
   catalog.securities = [al30, al30Ci, al30d, al30c];
@@ -80,8 +85,11 @@ beforeEach(() => {
 });
 
 const observers: MutationObserver[] = [];
+const visibilityListeners: EventListenerOrEventListenerObject[] = [];
 afterEach(() => {
   observers.splice(0).forEach(observer => observer.disconnect());
+  visibilityListeners.splice(0).forEach(listener => document.removeEventListener("visibilitychange", listener));
+  vi.restoreAllMocks();
   document.body.replaceChildren();
   document.documentElement.removeAttribute("data-ct-ticket-position-visible");
   vi.useRealTimers();
@@ -107,6 +115,77 @@ it("groups pesos, D and C, using the report's effective settlement even for a 24
   await wait();
   expect(row(0)).toEqual(["CI", "85", "85", "85"]);
   expect(row(1)).toEqual(["24 h", "60", "80", "40"]);
+});
+
+it("pauses polling when the panel is closed, the tab is hidden or the form is absent", async () => {
+  let hidden = false;
+  vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+  const lookup = vi.spyOn(document, "getElementById");
+  const formLookups = () => lookup.mock.calls.filter(([id]) => id === "MiniOrderForm").length;
+  const setHidden = (value: boolean) => {
+    hidden = value;
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  new Function(script)();
+  await wait();
+  document.documentElement.setAttribute("data-ct-ticket-position-visible", "false");
+  await wait();
+  lookup.mockClear();
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(formLookups()).toBe(0);
+
+  document.documentElement.removeAttribute("data-ct-ticket-position-visible");
+  await wait();
+  expect(panel().hidden).toBe(false);
+  setHidden(true);
+  lookup.mockClear();
+  const reads = reportRequest.mock.calls.length;
+  fixture();
+  setQuantity("19");
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(formLookups()).toBe(0);
+  expect(reportRequest).toHaveBeenCalledTimes(reads);
+
+  setHidden(false);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(panel().parentElement?.id).toBe("MiniOrderForm");
+  expect(panel().hidden).toBe(false);
+  await wait();
+  expect(reportRequest).toHaveBeenCalledTimes(reads + 1);
+  expect(qty().value).toBe("19");
+
+  document.getElementById("MiniOrderForm")!.remove();
+  await wait();
+  lookup.mockClear();
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(formLookups()).toBe(0);
+  fixture();
+  await wait();
+  expect(panel().hidden).toBe(false);
+  expect(reportRequest).toHaveBeenCalledTimes(reads + 2);
+});
+
+it("follows the form id when Matriz assigns or reassigns it to mounted nodes", async () => {
+  const form = document.getElementById("MiniOrderForm")!;
+  form.id = "PendingForm";
+  const replacement = form.cloneNode(true) as HTMLElement;
+  replacement.id = "WaitingForm";
+  document.body.append(replacement);
+  new Function(script)();
+  await wait();
+  expect(panel()).toBeNull();
+
+  form.id = "MiniOrderForm";
+  await wait();
+  expect(panel()?.parentElement).toBe(form);
+  expect(row(0)[1]).toBe("85");
+
+  form.id = "PreviousForm";
+  replacement.id = "MiniOrderForm";
+  await wait();
+  expect(panel()?.parentElement).toBe(replacement);
+  expect(document.querySelectorAll("#ct-ticket-position")).toHaveLength(1);
+  expect(document.querySelectorAll(".ct-ticket-position-show")).toHaveLength(1);
 });
 
 it("does not sell a future long in CI and only writes the native quantity field", async () => {
@@ -211,6 +290,52 @@ it("drops replies for another account and hides during instrument search", async
   expect(panel().hidden).toBe(true);
   button().click();
   expect(qty().value).toBe("");
+});
+
+it("loads CI and 24 h and refreshes with Usar when the wall clock stops advancing", async () => {
+  vi.setSystemTime(new Date("2026-12-08T13:00:00-03:00"));
+  portfolio.detailedPositionReport = withRows(holding(al30, 0, 80), holding(al30, 1, -20));
+  const wallClock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+  const visibility = vi.spyOn(document, "hidden", "get");
+  try {
+    select(al30Ci);
+    new Function(script)();
+    await wait();
+    expect(row(0)[1]).toBe("80");
+    expect(row(1)[1]).toBe("60");
+    select(al30);
+    await wait();
+    expect(panel().querySelector(".ct-ticket-position-label span")?.textContent).toBe("Orden a 24 h");
+    expect(button().textContent).toBe("Usar 60");
+
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(reportRequest).toHaveBeenCalledTimes(3);
+    button().click();
+    await wait();
+    expect(reportRequest).toHaveBeenCalledTimes(4);
+    expect(qty().value).toBe("60");
+
+    visibility.mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(reportRequest).toHaveBeenCalledTimes(4);
+    let completeRefresh!: () => void;
+    reportRequest.mockImplementationOnce(() => new Promise(resolve => {
+      completeRefresh = () => resolve(read());
+    }));
+    visibility.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(panel().querySelector(".ct-ticket-position-projection")).toHaveProperty("hidden", true);
+    expect(button().hidden).toBe(true);
+    expect(reportRequest).toHaveBeenCalledTimes(5);
+    completeRefresh();
+    await wait();
+    expect(button().hidden).toBe(false);
+  } finally {
+    visibility.mockRestore();
+    wallClock.mockRestore();
+  }
 });
 
 it("distinguishes an empty or short position from an unavailable report", async () => {

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MarketReader } from "../optionsSimulator/market";
 import { useRatioMarket } from "./tradingMarket";
 vi.mock("../optionsSimulator/positionStorage", () => ({ positionStorageSalt: async () => "a".repeat(64) }));
-let root: Root, node: HTMLDivElement, state: ReturnType<typeof useRatioMarket>, scope: string, fail: boolean, contextFail: boolean;
+let root: Root, node: HTMLDivElement, state: ReturnType<typeof useRatioMarket>, scope: string, fail: boolean, contextFail: boolean, hidden: boolean;
 function Probe({ references }: { references?: string[] }) {
   state = useRatioMarket(true, ["BMA"], "a".repeat(64), references);
   return null;
@@ -15,6 +15,8 @@ beforeEach(() => {
   vi.stubGlobal("location", { hostname: "matriz.cocos.xoms.com.ar", origin: "https://matriz.cocos.xoms.com.ar" });
   vi.stubGlobal("chrome", { runtime: { getURL: (s: string) => "/" + s } });
   scope = "a".repeat(64); fail = contextFail = false;
+  hidden = false;
+  vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
   vi.spyOn(MarketReader.prototype, "call").mockImplementation(async method => {
     if (method === "ratioContext") { if (contextFail) throw Error("no context"); return { contextId: scope, storageScope: scope, connected: true }; }
     if (fail) throw Error("transient quotes"); return { contextId: scope, instruments: { BMA: { last: 100 } } };
@@ -23,6 +25,79 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); node.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 const tick = async () => { await act(async () => vi.advanceTimersByTimeAsync(1300)); };
+const setHidden = (next: boolean) => act(async () => {
+  hidden = next;
+  document.dispatchEvent(new Event("visibilitychange"));
+});
+it("starts only when visible and refreshes immediately on return with the same verified context", async () => {
+  hidden = true;
+  const call = vi.mocked(MarketReader.prototype.call);
+  await act(async () => root.render(createElement(Probe)));
+  await tick();
+  expect(call).not.toHaveBeenCalled();
+  await setHidden(false);
+  await tick();
+  expect(state.quotes.BMA.last).toBe(100);
+  const context = state.context;
+
+  await setHidden(true);
+  call.mockClear();
+  await act(async () => vi.advanceTimersByTimeAsync(6000));
+  expect(call).not.toHaveBeenCalled();
+  expect(state.context).toBe(context);
+  call.mockImplementation(async method => method === "ratioContext" ? context : { contextId: scope, instruments: { BMA: { last: 110 } } });
+  await setHidden(false);
+  expect(state.quotes.BMA.last).toBe(110);
+  expect(call.mock.calls.map(([method]) => method)).toEqual(["ratioContext", "ratioQuotes", "ratioContext"]);
+  await setHidden(false);
+  expect(call).toHaveBeenCalledTimes(3);
+});
+
+it("retires an in-flight quote round when hidden and ignores its reply after a newer round", async () => {
+  const call = vi.mocked(MarketReader.prototype.call);
+  await act(async () => root.render(createElement(Probe)));
+  await tick();
+  let finishOld!: (result: unknown) => void, oldSignal: AbortSignal | undefined;
+  call.mockImplementationOnce(async () => state.context);
+  call.mockImplementationOnce(async (_method, _params, options) => {
+    oldSignal = options?.signal;
+    return new Promise(resolve => { finishOld = resolve; });
+  });
+  await tick();
+  expect(oldSignal?.aborted).toBe(false);
+  await setHidden(true);
+  expect(oldSignal?.aborted).toBe(true);
+  const contextReads = () => call.mock.calls.filter(([method]) => method === "ratioContext").length;
+  const beforeResume = contextReads();
+  call.mockImplementation(async method => method === "ratioContext" ? state.context : { contextId: scope, instruments: { BMA: { last: 120 } } });
+  await setHidden(false);
+  expect(state.quotes.BMA.last).toBe(120);
+  await act(async () => finishOld({ contextId: scope, instruments: { BMA: { last: 90 } } }));
+  expect(state.quotes.BMA.last).toBe(120);
+  expect(contextReads()).toBe(beforeResume + 2);
+  await tick();
+  expect(contextReads()).toBe(beforeResume + 4);
+});
+
+it("refreshes only the alert context on hidden reconnects and clears quotes from the previous context", async () => {
+  const call = vi.mocked(MarketReader.prototype.call);
+  await act(async () => root.render(createElement(Probe)));
+  await tick();
+  const previous = state.context!;
+  await setHidden(true);
+  call.mockClear();
+  let connected = false;
+  call.mockImplementation(async () => ({ ...previous, contextId: connected ? "reconnect" : "offline", connected }));
+  const { signal } = new AbortController();
+  await act(async () => state.refreshAlertContext(previous.contextId, signal));
+  expect(state.context).toMatchObject({ contextId: "offline", connected: false });
+  connected = true;
+  await act(async () => state.refreshAlertContext("offline", signal));
+  expect(state.context?.contextId).toBe("reconnect");
+  expect(state.quotes).toEqual({});
+  expect(call.mock.calls.map(([method]) => method)).toEqual(["ratioContext", "ratioContext"]);
+});
+
 it("preserves verified account scope on quote-only failure and recovers without resetting the draft owner", async () => {
   await act(async () => root.render(createElement(Probe))); await tick(); expect(state.quotes.BMA.last).toBe(100);
   fail = true; await tick(); expect(state.context?.storageScope).toBe(scope); expect(state.quotes).toEqual({}); expect(state.issue).toBe("transient quotes");
@@ -77,8 +152,7 @@ it("keeps factors already recovered when the selection changes and Matriz return
 });
 
 it("pauses unresolved factor retries while hidden and refreshes immediately on return", async () => {
-  let hidden = false, reads = 0;
-  vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+  let reads = 0;
   vi.mocked(MarketReader.prototype.call).mockImplementation(async method => {
     if (method === "ratioContext") return { contextId: scope, storageScope: scope, connected: true };
     if (method === "ratioReferenceFactors") return ++reads === 1 ? {} : { D29E7: .01 };
@@ -86,12 +160,10 @@ it("pauses unresolved factor retries while hidden and refreshes immediately on r
   });
   await act(async () => root.render(createElement(Probe, { references: ["D29E7"] })));
   expect(reads).toBe(1);
-  hidden = true;
-  document.dispatchEvent(new Event("visibilitychange"));
+  await setHidden(true);
   await act(async () => vi.advanceTimersByTimeAsync(35_000));
   expect(reads).toBe(1);
-  hidden = false;
-  await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+  await setHidden(false);
   expect(reads).toBe(2);
   expect(state.referenceFactors).toEqual({ D29E7: .01 });
 });

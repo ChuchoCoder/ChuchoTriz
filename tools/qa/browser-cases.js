@@ -143,6 +143,9 @@ async (page, group) => {
       const header = page.locator('.ct-free-settings-header');
       await header.getByRole('heading', { name: heading, exact: true }).waitFor();
       await link.and(page.locator('[aria-current=page]')).waitFor();
+      if (slug === 'configuracion') {
+        await page.locator('#ct-free-settings-panel input[role="searchbox"]:enabled').waitFor();
+      }
     }
     await sidebar.locator('a.Item[href="#favoritos"]').click();
     await page.waitForURL(new URL('#favoritos', source).href);

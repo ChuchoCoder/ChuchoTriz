@@ -1,5 +1,5 @@
 import { Component, useEffect, useId, useState, type ComponentType, type ReactNode } from "react";
-import InstrumentPresetsOptions, { type PresetEditorRequest } from "./InstrumentPresetsOptions";
+import type { PresetEditorRequest } from "./InstrumentPresetsOptions";
 import GeneralSettings from "./GeneralSettings";
 import type { useBooleanPreference } from "./GeneralPreferences";
 import ToolbarIcon from "./ToolbarIcon";
@@ -12,6 +12,7 @@ const loadOptionsOperations = () => import("./OptionsOperations");
 const loadOptionsSimulator = () => import("./optionsSimulator/OptionsSimulator");
 const loadCapitalizables = () => import("./capitalizables/Capitalizables");
 const loadRatioOperations = () => import("./ratios/RatioOperations");
+const loadInstrumentPresets = () => import("./InstrumentPresetsOptions");
 
 const loadError = <p className="ct-tool-status" role="alert">No se pudo cargar esta herramienta. Recargá la página para volver a intentarlo.</p>;
 
@@ -56,7 +57,7 @@ export const toolTabs = [
   { id: "ratios", label: "Ratios", icon: "quotes" },
   { id: "capitalizables", label: "Curva y tabla", icon: "curve" },
   { id: "simulator", label: "Simulador de opciones", icon: "simulator" },
-  { id: "executions", label: "Operaciones de opciones", icon: "operations" },
+  { id: "executions", label: "Operaciones de opciones", icon: "copy" },
   presetsTab,
   generalTab,
 ] as const;
@@ -115,7 +116,8 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
       <DeferredTool active={active && tab === "executions"} load={loadOptionsOperations} toolProps={{ embedded }} />
     </div>
     <div id={`${id}-presets`} className="ct-tools-content" hidden={tab !== "presets"}>
-      <InstrumentPresetsOptions embedded={embedded} active={active && tab === "presets"} presetRequest={presetRequest} />
+      <DeferredTool active={active && tab === "presets"} keepMounted load={loadInstrumentPresets}
+        toolProps={{ embedded, active: active && tab === "presets", presetRequest }} />
     </div>
     <div id={`${id}-general`} className="ct-tools-content" hidden={tab !== "general"}>
       {active && tab === "general" && <GeneralSettings sidebar={sidebarPreference} />}

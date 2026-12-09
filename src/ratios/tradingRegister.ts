@@ -1,6 +1,72 @@
-import { closeOperationByQuantity, closeOperationIndependently, resolveOperationFactor, resolveReferenceFactor,
+import { closeOperationByQuantity, closeOperationIndependently, emptyBook, resolveOperationFactor, resolveReferenceFactor, validateBook,
   type RatioOperation, type TradingBook, type TradingLegIndex } from "./trading";
-import { saveTradingBook, tradingStorageKey } from "./tradingStorage";
+import { readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
+
+export interface TradingRegisterSnapshot {
+  book: TradingBook;
+  error?: string;
+}
+
+export function observeTradingRegister(scope: string, publish: (snapshot: TradingRegisterSnapshot) => void) {
+  const key = tradingStorageKey(scope);
+  let active = true, reading = false, generation = 0;
+  let snapshot: TradingRegisterSnapshot | undefined;
+  const accept = (next: TradingRegisterSnapshot) => {
+    snapshot = next;
+    publish(next);
+  };
+
+  function refresh() {
+    const request = ++generation;
+    reading = true;
+    const apply = (next: TradingRegisterSnapshot) => {
+      if (!active || request !== generation) return;
+      reading = false;
+      if (next.error || snapshot?.error || !next.book.revision || snapshot?.book.revision !== next.book.revision) accept(next);
+    };
+    void readTradingBook(key).then(book => apply({ book }), error => {
+      apply({ book: snapshot?.book ?? emptyBook(), error: error instanceof Error ? error.message : "No se pudo leer el registro." });
+    });
+  }
+
+  const changed = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+    const change = changes[key];
+    if (!active || area !== "local" || !change) return;
+    if (reading || !snapshot?.book.revision || snapshot.error) {
+      refresh();
+      return;
+    }
+
+    let next: TradingRegisterSnapshot;
+    try {
+      next = { book: change.newValue === undefined ? emptyBook() : validateBook(change.newValue) };
+    } catch {
+      next = { book: snapshot.book, error: "El registro cambió a un formato inválido; no se reemplazó el guardado." };
+    }
+    if (!next.error && next.book.revision === snapshot.book.revision) return;
+    // Revisions have no ordering. An unlinked notification must be reconciled against storage.
+    const previous = change.oldValue;
+    const linked = previous && typeof previous === "object" && "revision" in previous && previous.revision === snapshot.book.revision;
+    const legacy = change.newValue !== undefined && !next.error && !next.book.revision;
+    if (!linked || legacy) {
+      refresh();
+      return;
+    }
+    accept(next);
+  };
+
+  chrome.storage.onChanged.addListener(changed);
+  refresh();
+  return {
+    confirmWrite(previous: TradingBook, saved: TradingBook) {
+      if (active && !reading && snapshot?.book === previous && !snapshot.error) accept({ book: saved });
+    },
+    stop() {
+      active = false;
+      chrome.storage.onChanged.removeListener(changed);
+    },
+  };
+}
 
 export interface TradingRegisterSession {
   scope: string;

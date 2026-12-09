@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import ToolbarIcon from "../ToolbarIcon";
 import { createPortal } from "react-dom";
 import { MarketReader } from "../optionsSimulator/market";
 import { installToolStyles } from "../toolStyles";
@@ -318,7 +319,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   return <section id={id} className="ct-ratio-history" aria-labelledby={titleId}>
     <header>
       <div><span>Histórico diario</span><strong id={titleId} ref={title} tabIndex={-1}>{label}</strong></div>
-      <button type="button" className="ct-ratio-history-close" aria-label="Cerrar histórico de Ratios" onClick={onClose}>×</button>
+      <button type="button" className="ct-ratio-history-close" aria-label="Cerrar histórico de Ratios" onClick={onClose}><ToolbarIcon name="close" /></button>
     </header>
     <div className="ct-ratio-history-controls">
       <div className="ct-ratio-history-toggles" role="group" aria-label="Rango histórico">
@@ -415,7 +416,7 @@ export function RatioHistoryDialog({ pair, quotes, close }: {
     onCancel={event => { event.preventDefault(); close(); }} onClick={event => event.stopPropagation()}>
     {contextId ? <RatioHistory id={id} pair={chartPair} reverse={false} label={label} contextId={contextId} quotes={quotes} read={read}
       official={official} onClose={close} /> : <section className="ct-ratio-history">
-      <header><strong>{label}</strong><button className="ct-ratio-history-close" type="button" aria-label="Cerrar histórico de Ratios" onClick={close}>×</button></header>
+      <header><strong>{label}</strong><button className="ct-ratio-history-close" type="button" aria-label="Cerrar histórico de Ratios" onClick={close}><ToolbarIcon name="close" /></button></header>
       <p role="status">{issue || "Conectando con Matriz…"}</p>
       {issue && <button type="button" className="ct-ratio-history-retry" onClick={() => { setIssue(""); setAttempt(value => value + 1); }}>Reintentar histórico</button>}
     </section>}

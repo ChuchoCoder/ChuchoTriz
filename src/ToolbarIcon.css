@@ -1,0 +1,50 @@
+.ct-tool-icon {
+  flex: none;
+  vertical-align: middle;
+  color-scheme: dark;
+  --ct-icon-axis: light-dark(#687587, #a3aec0);
+  --ct-icon-blue: light-dark(#2455b3, #8ab7ff);
+  --ct-icon-cyan: light-dark(#00738a, #61d4e6);
+  --ct-icon-gold: light-dark(#925904, #ffcd69);
+  --ct-icon-green: light-dark(#087548, #5ad89b);
+  --ct-icon-muted: light-dark(#5277bc, #799edf);
+  --ct-icon-red: light-dark(#b22649, #ff8196);
+  --ct-icon-violet: light-dark(#6b43ab, #c5a8ff);
+}
+
+:where(:is(html, body)[data-theme="dma_day"], [data-color-scheme="light"]) .ct-tool-icon {
+  color-scheme: light;
+}
+
+:where(.ct-free-settings-panel[data-color-scheme="dark"]) .ct-tool-icon {
+  color-scheme: dark;
+}
+
+/* A selected tab or copied confirmation can use a light surface in the dark theme. */
+.ct-tools-tabs [aria-pressed="true"] .ct-tool-icon,
+.ct-sim :is(.ct-sim-view-tabs [aria-selected="true"], .ct-sim-position-tabs [aria-pressed="true"]) .ct-tool-icon,
+.ct-operations-copy-button[data-copied] .ct-tool-icon {
+  color-scheme: light;
+}
+
+.ct-tools-tabs [aria-pressed="true"] .ct-tool-icon,
+.ct-sim :is(.ct-sim-view-tabs [aria-selected="true"], .ct-sim-position-tabs [aria-pressed="true"]) .ct-tool-icon {
+  --ct-icon-cyan: light-dark(#00586b, #61d4e6);
+  --ct-icon-gold: light-dark(#714400, #ffcd69);
+  --ct-icon-green: light-dark(#075d36, #5ad89b);
+  --ct-icon-red: light-dark(#951b39, #ff8196);
+}
+
+.ct-tools-tabs [aria-pressed="true"] .ct-tool-icon {
+  --ct-icon-axis: #4e5869;
+  --ct-icon-muted: #345a9b;
+}
+
+[data-color-scheme="light"] .ct-sim :is(.ct-sim-view-tabs [aria-selected="true"], .ct-sim-position-tabs [aria-pressed="true"]) .ct-tool-icon {
+  color-scheme: dark;
+}
+
+.ct-free-tool-shortcut:is(:hover, .selected) .ct-tool-icon {
+  --ct-icon-axis: light-dark(#5d697b, #b0bacc);
+  --ct-icon-muted: light-dark(#4468a8, #8ab7ff);
+}
