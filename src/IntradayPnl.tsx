@@ -585,7 +585,7 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
             </div>
           </> : <p role="status">{report.unmatched > 0
             ? "No hay ejecuciones identificadas en el reporte."
-            : "Matriz no devolvió ejecuciones de esta rueda."}</p>}
+            : "No hay ejecuciones para P/L en esta rueda."}</p>}
         </div>
         <div className="ct-pnl-workspace-panel" data-pnl-section="balances" role="tabpanel"
           id={`${sectionsId}-balances`} aria-labelledby={`${sectionsId}-balances-tab`}

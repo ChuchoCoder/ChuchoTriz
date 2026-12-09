@@ -18,6 +18,8 @@ async page => {
         fixSymbol: "MERV - XMEV - CERR - 24hs", refData: { totalAmountFactor: 1, contractMultiplier: 1 } },
       { id: "rx_DDF_DLR_DIC26", symbolStr: "DLR/DIC26", currency: "ARS", marketId: "rx", cfiCode: "FXXXSX",
         md: { lst: 1490, lstdStr: new Date(now).toISOString() } },
+      { id: "repo-ars", symbolStr: "PESOS - 1D", currency: "ARS", marketId: "bm", cfiCode: "RPXXXX" },
+      { id: "repo-usd", symbolStr: "DOLAR - 1D", currency: "USD", marketId: "bm", cfiCode: "RPXXXX" },
       { id: "corrected", symbolStr: "CORR", currency: "ARS", marketId: "bm", settlementType: "2", cfiCode: "ESXXXX",
         fixSymbol: "MERV - XMEV - CORR - 24hs", refData: { totalAmountFactor: 1, contractMultiplier: 1 } },
       { id: "ggal", symbolStr: "GGAL", currency: "ARS", marketId: "bm", cfiCode: "ESXXXX" },
@@ -50,12 +52,18 @@ async page => {
     store.orderEventStore.getOrderEventsForAccountReport = async () => {
       window.pnlReads++;
       if (window.pnlNoFills) return [];
+      const repos = [
+        { ...entry, id: 12, securityId: "repo-ars", lastQty: 1000, lastPx: 31 },
+        { ...entry, id: 13, securityId: "repo-usd", lastQty: 100, lastPx: 2 },
+      ];
+      if (window.pnlOnlyRepos) return repos;
       const fills = [
         { ...entry, id: 1, securityId: "bma", orderId: "ORDER-FIXTURE", cumQty: 80, lastQty: 80, lastPx: 1000,
           transactTime: new Date(now - 1000).toISOString() },
         { ...entry, id: 4, securityId: "bma", lastQty: 20, lastPx: 1100 },
         { ...entry, id: 2, securityId: "al30d", lastQty: 1000, lastPx: 65 },
         { ...entry, id: 5, securityId: "cerr", lastQty: 10, lastPx: 20 },
+        ...repos,
       ];
       fills.push({ ...fills[0], id: 10, ordStatus: "5" });
       if (window.pnlBadExecution) fills.push({ ...entry, id: 11, securityId: "cerr", lastQty: 1, lastPx: 0 });
@@ -103,6 +111,9 @@ async page => {
   const short = bma.locator(".ct-pnl-instrument-total");
   const bmaToggle = short.getByRole("button");
   await trades.locator("tbody tr").first().waitFor();
+  check(await trades.getByRole("button", { name: /^(PESOS|DOLAR) - 1D/ }).count() === 0 &&
+    await panel.getByText("3 tickers · 2 aperturas · 4 ejecuciones", { exact: true }).isVisible(),
+    "ARS and USD cauciones are excluded from operations and execution counts");
   check(await bmaToggle.innerText() === "BMA · 24 h", "A BYMA ticker displays its settlement without the market label");
   await checkStripes(trades.locator(".ct-pnl-instrument-total"), "Summary rows alternate their background by ticker");
   check(await cards.isVisible() && await operationsTab.getAttribute("aria-selected") === "true",
@@ -150,6 +161,8 @@ async page => {
   check(await fillsAvailableHeight(trades), "The operations table fills the remaining height and keeps a sticky header");
   await balancesTab.click();
   check(await fillsAvailableHeight(balanceTable), "The balances table fills the remaining height and keeps a sticky header");
+  check(await balanceTable.getByRole("rowheader", { name: /^(PESOS|DOLAR) - 1D/ }).count() === 0,
+    "Cauciones do not create opening balances or reconciliation warnings");
   await operationsTab.click();
   await cards.locator("img").evaluateAll(flags => Promise.all(flags.map(flag => flag.decode())));
   const cardStyles = await cards.evaluate(section => ["ARS", "USD"].map(currency => {
@@ -491,11 +504,17 @@ async page => {
   await operationsTab.click();
   await page.evaluate(() => { window.pnlNoFills = true; });
   await refresh.press("Enter");
-  await panel.getByRole("status").filter({ hasText: "Matriz no devolvió ejecuciones de esta rueda" }).waitFor();
+  await panel.getByRole("status").filter({ hasText: "No hay ejecuciones para P/L en esta rueda" }).waitFor();
   check((await overviewActions.allTextContents()).map(text => text.trim()).join() === refreshLabel && await refreshAtLeft(),
     "An empty Matriz report still offers refresh");
   await operationsTab.press("End");
   check(await panel.getByRole("status").filter({ hasText: "No hay saldos iniciales" }).isVisible(), "The balances tab has an empty state");
+  await operationsTab.click();
+  await page.evaluate(() => { window.pnlNoFills = false; window.pnlOnlyRepos = true; });
+  await refresh.click();
+  await panel.getByRole("status").filter({ hasText: "No hay ejecuciones para P/L en esta rueda" }).waitFor();
+  check(await cards.locator("article").count() === 0 && !await trades.isVisible(),
+    "A report with only cauciones yields no currency totals or operations");
   await settings.getByRole("button", { name: "Operaciones de opciones", exact: true }).click();
   const options = settings.getByRole("region", { name: "Operaciones de opciones" });
   const optionsRefresh = options.getByRole("button", { name: "Actualizar desde Matriz", exact: true });

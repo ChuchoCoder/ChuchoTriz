@@ -4,6 +4,8 @@ Para **P/L de hoy**, `node tools/qa/run.mjs --group=intraday-pnl` prueba el
 paquete Free en claro y oscuro con el reporte de cuenta simulado. Comprueba la
 carga automática al entrar, la reconstrucción de saldo con tenencia y ejecuciones, la reversión sin PPC anterior, el ajuste manual,
 monedas separadas, cotización ausente, cambio de cuenta y foco del detalle.
+Comprobar que las cauciones de pesos y dólares queden fuera de las operaciones,
+los saldos y los totales de P/L en claro y oscuro.
 Las tarjetas por moneda quedan visibles al alternar entre **Operaciones de hoy**
 y **Saldos iniciales**. La tabla activa usa la altura disponible y conserva su
 encabezado al desplazarse.

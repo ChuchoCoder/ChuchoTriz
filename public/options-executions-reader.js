@@ -337,7 +337,7 @@
     const events = Array.isArray(report) ? report : report?.orderEvents;
     check(Array.isArray(events) && events.length <= 50000 && !report?.nextTime,
       "Matriz devolvió un reporte incompleto o fuera del límite de lectura.");
-    const executions = new Map(), seen = new Map();
+    const executions = new Map(), seen = new Map(), excluded = new Set();
     let unmatched = 0;
     for (const event of events) {
       if (event?.eventSubtype !== "execution_report" || !["F", "G", "H"].includes(event.execType)) continue;
@@ -346,8 +346,19 @@
       if (Number.isFinite(timestamp) && marketDate.format(timestamp) !== day) continue;
       const id = event.securityId;
       if (event.account !== account || !text(id)) { unmatched++; continue; }
+      if (excluded.has(id)) continue;
       let group = executions.get(id);
-      if (!group) { group = { fills: [], lastFillAt: 0, issues: new Set() }; executions.set(id, group); }
+      if (!group) {
+        const cached = securities.findSecurityFromId?.(id);
+        const native = cached?.id === id ? cached : undefined;
+        if (native?.cfiCode === "RPXXXX") {
+          excluded.add(id);
+          continue;
+        }
+        check(executions.size < 200, "El reporte supera los 200 instrumentos admitidos en esta vista.");
+        group = { fills: [], lastFillAt: 0, issues: new Set(), cached: native };
+        executions.set(id, group);
+      }
       if (event.execType !== "F") {
         group.issues.add(event.execType === "G" ? "Hay una ejecución corregida. Revisá el reporte en Matriz."
           : "Hay una ejecución anulada. Revisá el reporte en Matriz.");
@@ -401,7 +412,6 @@
       group.fills.push(fill);
       group.lastFillAt = Math.max(group.lastFillAt, timestamp);
     }
-    check(executions.size <= 200, "El reporte supera los 200 instrumentos admitidos en esta vista.");
     const related = new Map();
     const advertised = securities.securities;
     const catalog = Array.isArray(advertised) && advertised.length <= 30000 && executions.size ? advertised : [];
@@ -436,9 +446,9 @@
     for (let offset = 0; offset < entries.length; offset += 8) {
       assertCurrent();
       const batch = await Promise.all(entries.slice(offset, offset + 8).map(async ([id, group]) => {
-        const cached = securities.findSecurityFromId?.(id);
-        const security = cached?.id === id ? cached : await securities.getSecurity(id).catch(() => undefined);
+        const security = group.cached ?? await securities.getSecurity(id).catch(() => undefined);
         assertCurrent();
+        if (security?.id === id && security.cfiCode === "RPXXXX") return undefined;
         const relation = related.get(id);
         const families = security?.id === id ? [...new Set([...(relation?.families ?? []), ...spotFamilies(security)])] : [];
         const nativeSecurity = security?.id === id ? security : undefined;
@@ -448,7 +458,7 @@
         return { fills, issue, families, nativeSecurity, position: positionIdentity(nativeSecurity), lastFillAt: group.lastFillAt,
           instrument: intradayInstrument(id, security, relation?.currency, underlying) };
       }));
-      groups.push(...batch);
+      groups.push(...batch.filter(Boolean));
     }
     const familyDomains = new Map(), symbolCounts = new Map();
     for (const { families, position, instrument } of groups) {

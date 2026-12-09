@@ -166,6 +166,34 @@ test('intraday identifies incompatible replacement copies and the exact invalid 
   assert.match(issue, /identificador de ejecución inválido o ausente/i);
 });
 
+test('intraday excludes cauciones by native class in both currencies before projection', async () => {
+  const f = fixture();
+  const now = Date.parse('2026-12-07T20:00:00Z');
+  f.advance(now - Date.now());
+  const pesos = { id: 'repo-ars', symbolStr: 'PESOS - 7D', marketId: 'bm', currency: 'ARS', cfiCode: 'RPXXXX' };
+  const usd = { ...pesos, id: 'repo-usd', symbolStr: 'DOLAR - 1D', currency: 'USD' };
+  const future = { ...usd, id: 'dollar-future', symbolStr: 'DLR/DIC26', marketId: 'rx', currency: 'ARS', cfiCode: 'FXXXSX' };
+  f.mainStore.securityStore.findSecurityFromId = id => [pesos, future].find(item => item.id === id);
+  f.mainStore.securityStore.getSecurity = async id => id === usd.id ? usd : undefined;
+  const fill = { ...event, transactTime: '2026-12-07T15:00:00Z' };
+  const repos = [
+    { ...fill, securityId: pesos.id },
+    { ...fill, id: 2, securityId: pesos.id, execType: 'G' },
+    { ...fill, id: 3, securityId: usd.id, lastPx: 0 },
+  ];
+  f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => [...repos, { ...fill, securityId: future.id }];
+  const { result } = await f.request('intradayExecutions');
+  assert.equal(result.unmatched, 0);
+  assert.equal(result.groups.length, 1);
+  assert.equal(result.groups[0].instrument.id, future.id);
+  assert.equal(result.groups[0].fills.length, 1);
+  assert.equal(result.groups[0].issue, undefined);
+  f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => repos;
+  const onlyRepos = (await f.request('intradayExecutions')).result;
+  assert.equal(onlyRepos.groups.length, 0);
+  assert.equal(onlyRepos.unmatched, 0);
+});
+
 test('intraday projects the native BYMA option underlying class and premium factor without extra lookups', async () => {
   const f = fixture();
   const now = '2026-12-07T14:50:00Z';
