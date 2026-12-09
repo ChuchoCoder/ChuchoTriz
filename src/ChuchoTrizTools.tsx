@@ -102,6 +102,7 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
   return <div className={`ct-tools${embedded ? " ct-tools-embedded" : ""}`}>
     {embedded ? <header className="ct-free-settings-header"><h1>{title}</h1>{navigation}{headerAction}</header> : navigation}
     <div id={`${id}-ratios`} className="ct-tools-content" hidden={tab !== "ratios"}>
+      {!embedded && <h1 className="ct-ratios-title">Ratios</h1>}
       <DeferredTool active={active && tab === "ratios"} keepMounted load={loadRatioOperations}
         toolProps={{ active: active && tab === "ratios" }} />
     </div>

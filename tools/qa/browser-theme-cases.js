@@ -369,6 +369,9 @@ async (page, group) => {
     });
     await page.goto(new URL('/index.html', page.url()).href, { waitUntil: 'domcontentloaded' });
     await contrast('TH-09', 'Título de Opciones independiente', page.locator('.options-heading h1'));
+    await page.getByRole('button', { name: 'Ratios', exact: true }).click();
+    await contrast('TH-09', 'Título Ratios en la página de Opciones', page.getByRole('heading', { name: 'Ratios', exact: true, level: 1 }));
+    await page.getByRole('navigation', { name: 'Pasos de ratios' }).waitFor();
   } else if (group === 'ticket-position') {
     // Simulate the broker timestamp inside the fixture. The Playwright clock affects the shared browser context.
     const olderReport = await page.evaluate(() => {

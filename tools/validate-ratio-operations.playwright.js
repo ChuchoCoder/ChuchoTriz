@@ -320,6 +320,7 @@ async page => {
   const confirmRemove = removeDialog.getByRole('button', { name: 'Eliminar operación', exact: true });
   await removeOpen.press('Enter');
   await removeDialog.waitFor();
+  assert(await removeDialog.getByRole('heading', { level: 2 }).isVisible(), 'Removal dialog has a level-two heading');
   assert(await focusIs(cancelRemove) && JSON.stringify(await book()) === JSON.stringify(saved), 'Open operation waits for confirmation with focus on Cancelar');
   assert(await removeDialog.locator('time').getAttribute('datetime') === saved.operations[0].openedAt, 'Confirmation identifies the opening time of the selected record');
   await checkButtonColor(cancelRemove, 'focus');
@@ -618,6 +619,9 @@ async page => {
   await click(page.locator('.ro-monitor-table tr').filter({has:button('Invertir BMA/GGAL')}).getByRole('button',{name:'Abrir operación',exact:true}));
   await label('Cantidad A').fill('100'); await label('Precio de entrada A').fill('100'); await label('Precio de entrada B').fill('50');
   await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
+  assert(await page.locator('.ro-detail-heading').getByRole('heading', { level: 2 }).isVisible()
+    && await page.getByRole('heading', { name: 'Registrar cierre', exact: true, level: 3 }).isVisible(),
+  'The close heading is nested under the operation detail heading');
   const manualId=(await book()).operations.at(-1).id;
   const manual=async()=> (await book()).operations.find(o=>o.id===manualId);
   await label('Cantidad cierre A').fill('25');
@@ -823,6 +827,7 @@ async page => {
   await click(button('Cerrar 25%')); await reviewWaitHistory(correctionId, [[25], [50]]);
   await click(button('Cerrar todo')); await reviewWaitHistory(correctionId, [[25, 75], [50, 150]]);
   const history = page.getByRole('region', { name: 'Historial de cierres', exact: true });
+  assert(await history.getByRole('heading', { level: 3 }).isVisible(), 'The close history heading is nested under the operation detail heading');
   const closeRows = history.getByRole('listitem');
   // Both closes can have the same timestamp at the form's minute precision.
   const partialClose = closeRows.filter({ hasText: /BMA · 25,00 a / });
@@ -931,6 +936,9 @@ async page => {
   await click(button('Abrir operación'));
   assert(await entryC.isVisible(), 'Entry with a missing C is blocked');
   const referencePanel = page.getByRole('region', { name: /^Referencia C/ });
+  assert(await referencePanel.getByRole('heading', { level: 2 }).isVisible()
+    && await page.getByRole('heading', { name: 'Datos de la operación', exact: true, level: 2 }).isVisible(),
+  'Both entry sections have level-two headings');
   const placement = () => referencePanel.evaluate(panel => {
     const grid = panel.parentElement;
     const [a, b] = [...grid.querySelectorAll(':scope > .ro-leg')].map(leg => leg.getBoundingClientRect());
