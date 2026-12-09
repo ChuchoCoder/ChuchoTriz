@@ -24,6 +24,7 @@ y vuelve a leer Matriz al activarlo con el teclado.
 **Comisión ALyC % por lado** queda en el encabezado de operaciones y se puede dejar vacía.
 La base bruta de entrada se usa para el cálculo. Verificar en ambos temas que la moneda
 aparezca en su propia columna en operaciones y saldos, y que el texto del ticker no la incluya.
+En **Operaciones de hoy**, una sola línea de BYMA muestra el ticker y su plazo, por ejemplo **BMA · 24 h**.
 En el detalle de la apertura, contrastar **DDMM**, **IVA** y **Comisión ALyC** de BYMA y
 confirmar que editar la comisión no cambia los derechos. En el fixture de pruebas, la opción
 sobre GGAL aplica 0,20% más IVA sobre las dos primas negociadas y muestra +9,49%.

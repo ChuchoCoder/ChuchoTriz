@@ -44,6 +44,7 @@ it.each(["light", "dark"])("shows % P/L in %s mode without using yesterday's cos
     expect([...panel.querySelectorAll(".ct-pnl-overview button")].map(item => item.textContent)).toEqual(["Actualizar"]);
     const group = operations.querySelector(".ct-pnl-instrument")!;
     const groupToggle = group.querySelector("button")!;
+    expect(groupToggle.textContent).toBe("BMA · 24 h");
     expect(group.querySelectorAll("tr")).toHaveLength(1);
     expect(group.textContent).toContain("50 / 50");
     expect(group.querySelector("td:last-child")?.textContent).toBe("+2,38%");
@@ -89,7 +90,7 @@ it.each(["light", "dark"])("shows % P/L in %s mode without using yesterday's cos
     expect(panel.textContent).toContain("sin identificar");
     expect(panel.querySelector('[aria-label="Resultado por moneda"]')?.textContent).toContain("N/D");
     expect(panel.querySelector(".ct-pnl-instrument-total")?.textContent).toContain("Por conciliar");
-    await act(async () => button("BMA · BYMA · 24 h").click());
+    await act(async () => button("BMA · 24 h").click());
     await act(async () => button("Ejecuciones").click());
     expect(panel.querySelector('[aria-label="Ejecuciones de BMA · BYMA · 24 h · ARS"] tbody tr')).toBeTruthy();
     report.unmatched = 0;

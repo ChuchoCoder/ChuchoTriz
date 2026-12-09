@@ -268,7 +268,10 @@ function TickerOperations({ ticker, lines, blocked, controls }: {
   const executionCount = lines.reduce((count, line) => count + line.group.fills.length, 0);
   const pending = blocked || lines.some(line => line.issue);
   const state = pending ? "Por conciliar" : "Sólo cierres";
-  const label = single ? [ticker, instrumentLine(single.group.instrument)].filter(Boolean).join(" · ") : ticker;
+  const instrument = single?.group.instrument;
+  const market = instrument?.market;
+  const label = [ticker, market === "bm" ? undefined : marketLabel(market), settlementLabel(instrument?.settlement)]
+    .filter(Boolean).join(" · ");
   const clearOwnDetail = () => {
     if (controls.activeTrade !== undefined && lines.some(line => line.trades.some(trade => trade.entry.id === controls.activeTrade))) {
       controls.toggleDetail(undefined);

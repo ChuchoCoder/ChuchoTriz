@@ -100,6 +100,7 @@ async page => {
   const short = bma.locator(".ct-pnl-instrument-total");
   const bmaToggle = short.getByRole("button");
   await trades.locator("tbody tr").first().waitFor();
+  check(await bmaToggle.innerText() === "BMA · 24 h", "A BYMA ticker displays its settlement without the market label");
   await checkStripes(trades.locator(".ct-pnl-instrument-total"), "Summary rows alternate their background by ticker");
   check(await cards.isVisible() && await operationsTab.getAttribute("aria-selected") === "true",
     "Currency cards and operations are visible on entry");
@@ -326,9 +327,9 @@ async page => {
   await panel.getByRole("button", { name: "Confirmar saldo de AL30D", exact: false }).click();
   await operationsTab.click();
   const al30d = trades.locator(".ct-pnl-instrument-total").filter({ hasText: "AL30D" });
-  check(await al30d.getByRole("button").innerText() === "AL30D · BYMA · CI" &&
+  check(await al30d.getByRole("button").innerText() === "AL30D · CI" &&
     await al30d.getByRole("cell", { name: "USD", exact: true }).count() === 1,
-    "The ticker carries no currency suffix and the currency has its own column");
+    "A BYMA ticker keeps its settlement and shows currency in its own column");
   check((await al30d.innerText()).includes("1.000 / 1.000"), "Show the size of the reconciled bond position");
   check(await al30d.getByText("N/D", { exact: true }).count() === 2, "Missing mark suppresses pending and percentage");
   check(await panel.locator(".ct-pnl-totals article").count() === 2, "Currencies stay separate");
@@ -416,6 +417,7 @@ async page => {
   const rate = panel.getByRole("textbox", { name: "A 3500 (ARS/USD)" });
   await rate.waitFor();
   const dollar = trades.locator(".ct-pnl-instrument-total").filter({ hasText: "DLR/DIC26" });
+  check((await dollar.getByRole("button").innerText()).includes(" · A3"), "A3 tickers identify their market");
   const dollarBalance = panel.getByRole("textbox", { name: /Saldo inicial de DLR\/DIC26/ });
   await balancesTab.click();
   await dollarBalance.fill("0");
