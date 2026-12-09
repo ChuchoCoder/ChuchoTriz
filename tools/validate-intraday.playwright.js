@@ -453,6 +453,21 @@ async (page, screenshots) => {
   const notice = page.getByRole('complementary', { name: 'Aviso de salto intradiario', exact: true });
   const marker = monitorTable.getByRole('button', { name: 'Ver alerta de BMA/GGAL', exact: true });
   assert(!await detection.isChecked() && await popups.isChecked(), 'The Monitor starts with global detection disabled');
+  const lastAlertStep = 537;
+  const testStart = await page.evaluate(lastStep => {
+    // Set the fixture clock before activation so the reference seed observes the same timeline.
+    // The profile is shared with Matriz. A Playwright Clock would change every tab.
+    const realDate = Date;
+    const sessionEnd = window.ratiosFixture.sessionStart + 86_400_000;
+    let now = Math.min(realDate.now(), sessionEnd - lastStep * 1_000 - 1);
+    window.ratiosFixture.setAlertTime = value => { now = value; };
+    window.Date = new Proxy(realDate, {
+      apply: date => new date(now).toString(),
+      construct: (date, args, target) => Reflect.construct(date, args.length ? args : [now], target),
+      get: (date, key, receiver) => key === 'now' ? () => now : Reflect.get(date, key, receiver),
+    });
+    return now;
+  }, lastAlertStep);
   const started = await page.evaluateHandle(() => ({ result: new Promise(resolve => {
     let requestId;
     const listen = ({ data }) => {
@@ -468,18 +483,6 @@ async (page, screenshots) => {
   await detection.press('Space');
   assert(await started.evaluate(handle => handle.result), 'Global activation attaches to the existing Matriz fixture socket');
   await started.dispose();
-  const testStart = await page.evaluate(() => {
-    // The profile is shared with Matriz. A Playwright Clock would change every tab.
-    const realDate = Date;
-    let now = realDate.now();
-    window.ratiosFixture.setAlertTime = value => { now = value; };
-    window.Date = new Proxy(realDate, {
-      apply: date => new date(now).toString(),
-      construct: (date, args, target) => Reflect.construct(date, args.length ? args : [now], target),
-      get: (date, key, receiver) => key === 'now' ? () => now : Reflect.get(date, key, receiver),
-    });
-    return now;
-  });
   const frame = async (seconds, books) => {
     await page.evaluate(({ levels, now }) => new Promise((resolve, reject) => {
       window.ratiosFixture.setAlertTime(now);
@@ -494,6 +497,10 @@ async (page, screenshots) => {
       window.ratiosFixture.bookTicks(levels);
     }), { levels: books, now: testStart + seconds * 1000 });
   };
+  const regainVisibilityAt = seconds => page.evaluate(now => {
+    window.ratiosFixture.setAlertTime(now);
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, testStart + seconds * 1000);
   const normalBooks = [['BMA-2', 11950, 12000, 100], ['GGAL-2', 10998, 11000, 100], ['ALUA-2', 775, 776, 100]];
   const jump = [['BMA-2', 11880, 11900, 3000]];
   for (let i = 0; i < 12; i++) await frame(i * 10, normalBooks);
@@ -501,9 +508,13 @@ async (page, screenshots) => {
   await frame(111, [['BMA-2', 11970, 11980, 100]]);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert(!await notice.count() && !await marker.count(), 'A tighter spread with a steady midpoint and ordinary size leaves no alert');
-  await frame(112, [...jump, ...normalBooks]);
+  await frame(112, [['BMA-2', 11880, 11900, 100]]);
+  await frame(113, normalBooks);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert(!await notice.count() && !await marker.count(), 'A brief large price move with ordinary size leaves no alert');
+  await frame(114, [...jump, ...normalBooks]);
   await notice.getByText('2 avisos pendientes', { exact: true }).waitFor();
-  assert(await marker.isVisible() && (await marker.getAttribute('title')).includes('Tamaño destacado'),
+  assert(await marker.isVisible() && (await marker.getAttribute('title')).includes('tamaño excepcional en BMA'),
     'A transient book change leaves a marker with the observed size after the price recovers');
   const first = (await notice.locator('strong').textContent()).trim();
   const pairs = ['BMA/GGAL', 'BMA/ALUA'];
@@ -525,10 +536,15 @@ async (page, screenshots) => {
     if (name === first) await notice.getByRole('button', { name: 'Cerrar aviso de salto intradiario' }).click();
   }
   checks.push('Both simultaneously affected pairs have a notice and a keyboard-accessible chart');
+  await regainVisibilityAt(205);
+  await notice.waitFor({ state: 'hidden' });
+  assert(await marker.isVisible() && await detection.evaluate(element => document.activeElement === element),
+    'The focused notice expires without another quote, keeps its row marker and returns focus to the switch');
   await popups.click();
   await notice.waitFor({ state: 'hidden' });
   await page.locator('.ro-alert-controls input[type="checkbox"]:not([role]):enabled:not(:checked)').waitFor();
-  await frame(113, [['BMA-2', 11950, 11960, 350000]]);
+  for (const seconds of [205, 215, 225, 235]) await frame(seconds, normalBooks);
+  await frame(236, [['BMA-2', 11950, 11960, 350000]]);
   await page.waitForFunction(() => document.querySelector('.ro-alert-marker')?.getAttribute('title')?.includes('350.000'));
   assert(!await notice.count() && await marker.isVisible(), 'Icon-only mode keeps detecting jumps and does not show an emergent notice');
   await marker.click();
@@ -538,6 +554,14 @@ async (page, screenshots) => {
   await page.keyboard.press('Escape');
   await monitorRatioDialog.waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.activeElement?.matches('.ro-alert-marker[aria-label="Ver alerta de BMA/GGAL"]'));
+  await marker.press('Enter');
+  await monitorRatioDialog.getByRole('img').waitFor();
+  await regainVisibilityAt(lastAlertStep);
+  await marker.waitFor({ state: 'hidden' });
+  assert(await monitorRatioDialog.isVisible(), 'The row marker expires while its already open chart remains usable');
+  await page.keyboard.press('Escape');
+  await monitorRatioDialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.matches('.ro-alert-controls input[role="switch"]'));
   await detection.press('Space');
   await marker.waitFor({ state: 'hidden' });
   await page.locator('.ro-alert-controls input[role="switch"]:enabled:not(:checked)').waitFor();

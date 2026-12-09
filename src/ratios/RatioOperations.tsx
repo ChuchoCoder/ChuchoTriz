@@ -190,6 +190,13 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const [monitorSort, setMonitorSort] = useState<GridSort>(), [operationsSort, setOperationsSort] = useState<GridSort>();
   const [historySelection, setHistorySelection] = useState<HistorySelection>();
   const [alertChart, setAlertChart] = useState<{ contextId: string; alert: RatioAlert; trigger: HTMLButtonElement }>();
+  const alertSwitch = useRef<HTMLInputElement>(null);
+  const alertControlRef = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      if (document.activeElement === button) alertSwitch.current?.focus();
+    };
+  }, []);
   const historyButton = useRef<HTMLButtonElement>(null);
   const historyPanelId = useId();
   const gridSortVersion = useRef({ watch: 0, operations: 0 });
@@ -809,7 +816,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
     {view === "monitor" && <div className="ro-monitor">
       <div className="ro-grid-tools"><GridColumnPicker label="Monitor" columns={monitorColumns} preferences={monitorPreferences} /><small>Arrastrá ⠿ para mover · con foco, usá ↑/↓</small><button type="button" className="ro-manual-order" disabled={!monitorSort} onClick={() => changeGridSort("watch")}>Orden manual</button></div>
       <div className="ro-alert-controls" role="group" aria-label="Alertas dinámicas">
-        <label><input type="checkbox" role="switch" checked={alertPreferences.enabled} disabled={alertPreferences.disabled}
+        <label><input ref={alertSwitch} type="checkbox" role="switch" checked={alertPreferences.enabled} disabled={alertPreferences.disabled}
           onChange={event => void alertPreferences.change("enabled", event.target.checked)} />Detectar saltos intradiarios</label>
         <label><input type="checkbox" checked={alertPreferences.popups} disabled={alertPreferences.disabled || !alertPreferences.enabled}
           onChange={event => void alertPreferences.change("popups", event.target.checked)} />Mostrar aviso emergente</label>
@@ -820,15 +827,15 @@ export default function RatioOperations({ active }: { active: boolean }) {
       {alertNotice && noticePair && <aside className="ro-alert-toast" aria-label="Aviso de salto intradiario">
         <div role="status"><strong><ToolbarIcon name="alert" />{pairLabel(noticePair)}</strong><small>{monitorAlertDetail(alertNotice, noticePair)}</small>
           {monitorAlerts.noticeCount > 1 && <small>{monitorAlerts.noticeCount} avisos pendientes</small>}</div>
-        <button type="button" aria-haspopup="dialog" onClick={event => openAlertChart(alertNotice, event.currentTarget)}>Ver intradiario</button>
-        <button type="button" aria-label="Cerrar aviso de salto intradiario" onClick={() => monitorAlerts.dismiss(alertNotice.pairId)}><ToolbarIcon name="close" /></button>
+        <button ref={alertControlRef} type="button" aria-haspopup="dialog" onClick={event => openAlertChart(alertNotice, event.currentTarget)}>Ver intradiario</button>
+        <button ref={alertControlRef} type="button" aria-label="Cerrar aviso de salto intradiario" onClick={() => monitorAlerts.dismiss(alertNotice.pairId)}><ToolbarIcon name="close" /></button>
       </aside>}
       {chartFromAlert && alertChart && <IntradayDialog pair={{ ...monitorChartPair(chartFromAlert), format: defaultRatioFormat(chartFromAlert.a, chartFromAlert.b) }}
         alertDetail={monitorAlertDetail(alertChart.alert, chartFromAlert)}
         initialView={chartFromAlert.c ? "spread" : "comparison"} close={() => {
           const { trigger } = alertChart;
           setAlertChart(undefined);
-          requestAnimationFrame(() => trigger.focus());
+          requestAnimationFrame(() => (trigger.isConnected ? trigger : alertSwitch.current)?.focus());
         }} />}
       <div className={historyPair ? "ro-monitor-content--history" : undefined}>
       <div>
@@ -851,7 +858,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
         return <tr key={p.id} data-row-id={p.id} {...rowDrop("watch", p.id)} onClick={event => {
           if (!(event.target as Element).closest("button,input,select,a")) setHistorySelection({ pairId: p.id });
         }} className={dropTarget === `watch:${p.id}` ? "ro-drop-target" : gridDrag?.from === p.id ? "ro-dragging" : selectedHistory ? "ro-selected" : undefined}><td><div className="ro-pair-cell">{rowHandle("watch", p.id, `par ${label}`, monitorRowIds)}<div><strong title={`${p.a.symbol}/${p.b.symbol}`}>{label}</strong><small>{currencyLabel(p.a.currency)} / {currencyLabel(p.b.currency)}{p.c ? ` · brecha (${formula} ÷ ${reference} − 1) × 100` : rate ? " · tasas TNA" : ""}</small></div>
-          {alert && <button type="button" className="ro-alert-marker" aria-haspopup="dialog" aria-label={`Ver alerta de ${label}`}
+          {alert && <button ref={alertControlRef} type="button" className="ro-alert-marker" aria-haspopup="dialog" aria-label={`Ver alerta de ${label}`}
             title={monitorAlertDetail(alert, p)} onClick={event => openAlertChart(alert, event.currentTarget)}><ToolbarIcon name="alert" /></button>}</div></td>
           {showMonitor("a") && <td title={`Última operación A: ${tradeLabel(a?.tradedAt)}`}><OptionQuoteValue key={p.a.id} value={a?.issue ? undefined : a?.last} formatValue={n => numberLabel(n) + (isRateInstrument(p.a) ? "% TNA" : "")} /></td>}
           {showMonitor("b") && <td title={`Última operación B: ${tradeLabel(b?.tradedAt)}`}><OptionQuoteValue key={p.b.id} value={b?.issue ? undefined : b?.last} formatValue={n => numberLabel(n) + (isRateInstrument(p.b) ? "% TNA" : "")} /></td>}

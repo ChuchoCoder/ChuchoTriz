@@ -8,8 +8,12 @@ const minimumSamples = 12;
 const bookMaxAge = 90_000;
 const referenceMaxAge = 5 * 60_000;
 const minimumJump = 8; // Baseline floor in basis points.
-const minimumBlockMove = 2 * minimumJump;
-const minimumOneSidedMove = 5 * minimumJump;
+const minimumBlockMove = 20;
+const minimumPriceMove = 30;
+const minimumOneSidedMove = 60;
+const priceConfirmationTime = 3_000;
+const maxConfirmationGap = 15_000;
+const priceAlertCooldown = 2 * 60_000;
 const basisPoints = (value: number) => Math.log(value) * 10_000;
 const positive = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
 
@@ -19,7 +23,8 @@ interface AlertQuote { id: string; seq?: number; bid?: TradingDepthLevel; ask?: 
 interface TimedQuote extends AlertQuote { at: number }
 type Direction = "buy" | "sell";
 type Leg = "a" | "b";
-type AlertEvidence = { evidence: "midpoint" | "one-sided"; sizeLeg?: never }
+type PriceEvidence = "midpoint" | "one-sided";
+type AlertEvidence = { evidence: PriceEvidence; sizeLeg?: never }
   | { evidence: "size"; sizeLeg: Leg };
 interface Observation {
   at: number;
@@ -33,7 +38,10 @@ interface Band { center: number; threshold: number }
 interface Calibration {
   samples: Observation[];
   band?: Band;
+  typicalSizes?: Partial<Record<Leg, number>>;
   episodeAt?: number;
+  priceCandidate?: { evidence: PriceEvidence; since: number; lastSeen: number };
+  lastPriceAlertAt?: number;
 }
 type PairCalibration = Record<Direction, Calibration>;
 const directions = ["buy", "sell"] as const;
@@ -78,13 +86,32 @@ function executableRatio(a: TradingDepthLevel | undefined, b: TradingDepthLevel 
 
 const favorableMove = (side: Direction, value: number, reference: number) => side === "buy" ? reference - value : value - reference;
 
-function exceptionalSize(sample: Observation, prior: Observation, history: Observation[], improvement: Record<Leg, number>) {
-  const legs: Leg[] = improvement.a >= improvement.b ? ["a", "b"] : ["b", "a"];
-  return legs.find(leg => improvement[leg] >= minimumJump && sample[leg].size >= 4 * prior[leg].size &&
-    sample[leg].size >= 4 * median(history.map(item => item[leg].size)));
+function typicalSize(state: Calibration, leg: Leg) {
+  const sizes = state.typicalSizes ??= {};
+  return sizes[leg] ??= median(state.samples.map(item => item[leg].size));
 }
 
-function signal(pair: AlertPair, sample: Observation, prior: Observation, history: Observation[], side: Direction, threshold: number): RatioAlert | undefined {
+function exceptionalSize(sample: Observation, prior: Observation, state: Calibration, improvement: Record<Leg, number>) {
+  const legs: Leg[] = improvement.a >= improvement.b ? ["a", "b"] : ["b", "a"];
+  return legs.find(leg => improvement[leg] >= minimumJump && sample[leg].size >= 4 * prior[leg].size &&
+    sample[leg].size >= 4 * typicalSize(state, leg));
+}
+
+function confirmPrice(state: Calibration, at: number, evidence: PriceEvidence | undefined) {
+  if (!evidence || (state.lastPriceAlertAt !== undefined && at - state.lastPriceAlertAt < priceAlertCooldown)) {
+    state.priceCandidate = undefined;
+    return false;
+  }
+  const candidate = state.priceCandidate;
+  if (candidate?.evidence !== evidence || at - candidate.lastSeen > maxConfirmationGap) {
+    state.priceCandidate = { evidence, since: at, lastSeen: at };
+    return false;
+  }
+  candidate.lastSeen = at;
+  return at - candidate.since >= priceConfirmationTime;
+}
+
+function signal(pair: AlertPair, sample: Observation, prior: Observation, state: Calibration, side: Direction, threshold: number): RatioAlert | undefined {
   const { a, b } = sample;
   const changeA = basisPoints(a.price / prior.a.price);
   const changeB = basisPoints(prior.b.price / b.price);
@@ -92,23 +119,29 @@ function signal(pair: AlertPair, sample: Observation, prior: Observation, histor
   const driver = changeC > Math.max(Math.abs(changeA), Math.abs(changeB)) ? "C" : Math.abs(changeA) >= Math.abs(changeB) ? "A" : "B";
   const driverLeg = driver === "C" ? undefined : driver === "A" ? "a" : "b";
   const improvement = favorableMove(side, sample.value, prior.value);
+  const sizeLeg = improvement >= minimumBlockMove ? exceptionalSize(sample, prior, state, {
+    a: favorableMove(side, changeA, 0), b: favorableMove(side, changeB, 0),
+  }) : undefined;
   let confirmation: AlertEvidence;
-  // A narrowing spread can improve both executable ratios while their midpoint barely moves.
-  if (sample.midpoint !== undefined && prior.midpoint !== undefined &&
-    favorableMove(side, sample.midpoint, prior.midpoint) >= Math.max(minimumJump, .6 * improvement)) {
-    confirmation = { evidence: "midpoint" };
+  if (sizeLeg) {
+    confirmation = { evidence: "size", sizeLeg };
   } else {
-    const sizeLeg = improvement >= minimumBlockMove ? exceptionalSize(sample, prior, history, {
-      a: favorableMove(side, changeA, 0), b: favorableMove(side, changeB, 0),
-    }) : undefined;
-    if (sizeLeg) confirmation = { evidence: "size", sizeLeg };
-    else if ((sample.midpoint === undefined || prior.midpoint === undefined) && improvement >= Math.max(minimumOneSidedMove, 1.5 * threshold)) {
-      confirmation = { evidence: "one-sided" };
-    } else return;
+    let evidence: PriceEvidence | undefined;
+    // Ordinary moves must exceed the pair's noise band and survive another quote.
+    if (sample.midpoint !== undefined && prior.midpoint !== undefined) {
+      if (improvement >= Math.max(minimumPriceMove, threshold) &&
+        favorableMove(side, sample.midpoint, prior.midpoint) >= .6 * improvement) evidence = "midpoint";
+    } else if (improvement >= Math.max(minimumOneSidedMove, 1.5 * threshold)) {
+      evidence = "one-sided";
+    }
+    if (!confirmPrice(state, sample.at, evidence) || !evidence) return;
+    state.lastPriceAlertAt = sample.at;
+    confirmation = { evidence };
   }
+  state.priceCandidate = undefined;
 
   const large = confirmation.evidence === "size" || (driverLeg !== undefined &&
-    sample[driverLeg].size >= 2 * median(history.map(item => item[driverLeg].size)));
+    sample[driverLeg].size >= 2 * typicalSize(state, driverLeg));
   return { pairId: pair.id, pairKey: alertPairKey(pair), at: sample.at, direction: side, move: sample.value - prior.value,
     a, b, reference: sample.reference, driver, large, ...confirmation };
 }
@@ -118,6 +151,7 @@ function observe(pair: AlertPair, side: Direction, state: Calibration, sample: O
   const oldest = samples.findIndex(item => sample.at - item.at <= calibrationWindow);
   if (oldest !== 0) {
     samples.splice(0, oldest < 0 ? samples.length : oldest);
+    state.typicalSizes = undefined;
     state.band = samples.length >= minimumSamples ? band(samples) : undefined;
   }
   const prior = samples.findLast(item => sample.at - item.at >= 30_000 && sample.at - item.at <= bookMaxAge);
@@ -126,17 +160,18 @@ function observe(pair: AlertPair, side: Direction, state: Calibration, sample: O
   if (strength < 0.5) state.episodeAt = undefined;
   if (bounds && prior && state.episodeAt === undefined && strength >= 1 &&
     favorableMove(side, sample.value, prior.value) >= bounds.threshold * 0.65) {
-    const alert = signal(pair, sample, prior, samples, side, bounds.threshold);
+    const alert = signal(pair, sample, prior, state, side, bounds.threshold);
     if (alert) {
       state.episodeAt = sample.at;
       return { strength, alert };
     }
-  }
+  } else state.priceCandidate = undefined;
   const previous = samples.at(-1);
   const newInterval = !previous || Math.floor(sample.at / sampleInterval) > Math.floor(previous.at / sampleInterval);
   // Let a lasting repricing enter the baseline after the initial episode.
   if (newInterval && (state.episodeAt === undefined || sample.at - state.episodeAt >= bookMaxAge)) {
     samples.push(sample);
+    state.typicalSizes = undefined;
     if (samples.length >= minimumSamples) state.band = band(samples);
   }
 }
@@ -199,13 +234,20 @@ export class MonitorAlertSignals {
       related.forEach(pair => affected.add(pair));
     }
     for (const pair of affected) {
+      const existing = this.state.get(pair);
       const a = this.quotes.get(pair.a), b = this.quotes.get(pair.b);
-      if (!freshBook(a, at) || !freshBook(b, at)) continue;
+      if (!freshBook(a, at) || !freshBook(b, at)) {
+        if (existing) for (const side of directions) existing[side].priceCandidate = undefined;
+        continue;
+      }
       const c = pair.c ? this.quotes.get(pair.c) : undefined;
       const reference = referencePrice(c?.last, pair.factor);
       if (pair.c && (!reference || !positive(c?.tradedAt) || c.tradedAt > at || marketDay(c.tradedAt) !== day ||
-        pair.c !== "rx_DDF_DLR_SPOT" && at - c.tradedAt > referenceMaxAge)) continue;
-      const state = this.state.get(pair) ?? emptyCalibration();
+        pair.c !== "rx_DDF_DLR_SPOT" && at - c.tradedAt > referenceMaxAge)) {
+        if (existing) for (const side of directions) existing[side].priceCandidate = undefined;
+        continue;
+      }
+      const state = existing ?? emptyCalibration();
       this.state.set(pair, state);
       const logReference = reference ? basisPoints(reference) : 0;
       const buy = executableRatio(a.ask, b.bid, logReference), sell = executableRatio(a.bid, b.ask, logReference);
@@ -214,7 +256,10 @@ export class MonitorAlertSignals {
       for (const side of directions) {
         const levelA = side === "buy" ? a.ask : a.bid, levelB = side === "buy" ? b.bid : b.ask;
         const value = side === "buy" ? buy : sell;
-        if (value === undefined || !levelA || !levelB) continue;
+        if (value === undefined || !levelA || !levelB) {
+          state[side].priceCandidate = undefined;
+          continue;
+        }
         const signal = observe(pair, side, state[side], { at, value, a: levelA, b: levelB, reference, midpoint });
         if (signal && (!strongest || signal.strength > strongest.strength)) strongest = signal;
       }
