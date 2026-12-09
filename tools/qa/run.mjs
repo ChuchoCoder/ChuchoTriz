@@ -116,6 +116,11 @@ try {
     const tools = await client.request('tools/list', {});
     if (!tools.tools.some(tool => tool.name === 'browser_run_code_unsafe')) throw Error('The shared MCP server does not expose browser_run_code_unsafe.');
     if (report.activeTab) {
+      const { peer, origin } = report.activeTab;
+      if (peer) {
+        const closed = await recoverBrowserTab(client, { ...peer, origin });
+        console.log(closed ? 'Closed the interrupted peer QA tab.' : 'The interrupted peer QA tab is already gone.');
+      }
       const closed = await recoverBrowserTab(client, report.activeTab);
       console.log(closed ? 'Closed the interrupted QA tab.' : 'The interrupted QA tab is already gone.');
       delete report.activeTab;
@@ -132,10 +137,17 @@ try {
       const screenshot = join(output, `${theme}-${group}.png`);
       const token = randomUUID();
       report.activeTab = { token, origin: new URL(url).origin };
+      const peer = suite.peer ? { token: randomUUID() } : undefined;
+      if (peer) report.activeTab.peer = peer;
       checkpoint();
       report.activeTab.targetId = await prepareBrowserTab(client, token);
       checkpoint();
-      const outcome = await receiver.run(client, endpoint => browserCode(suite, { url, token, validator, screenshot, receiver: endpoint }), mcpTimeoutMs);
+      if (peer) {
+        peer.targetId = await prepareBrowserTab(client, peer.token);
+        checkpoint();
+      }
+      const outcome = await receiver.run(client, endpoint => browserCode(suite, { url, token, peerToken: peer?.token,
+        validator, screenshot, receiver: endpoint }), mcpTimeoutMs);
       if (!outcome.cleanupError) delete report.activeTab;
       assertPlan();
       return outcome;
