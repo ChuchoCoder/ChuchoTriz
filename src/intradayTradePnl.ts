@@ -229,15 +229,21 @@ export function pnlPercent(basis: number, realized: number, pending?: number) {
 
 export function summarizeIntraday(trades: IntradayTrade[]) {
   const gross = new Set(trades.filter(trade => trade.rightsIssue).map(trade => trade.instrument.currency));
-  const totals = new Map<string, { currency: string; basis: number; realized: number; pending?: number; gross: boolean }>();
+  const totals = new Map<string, {
+    currency: string; basis: number; realized: number; valuedPending?: number; unpricedOpenings: number; gross: boolean;
+  }>();
   for (const trade of trades) {
     const currency = trade.instrument.currency!;
-    const total = totals.get(currency) ?? { currency, basis: 0, realized: 0, pending: 0, gross: gross.has(currency) };
+    const total = totals.get(currency) ?? { currency, basis: 0, realized: 0, unpricedOpenings: 0, gross: gross.has(currency) };
     const pending = total.gross ? trade.grossPending : trade.pending;
     total.basis += trade.basis;
     total.realized += total.gross ? trade.grossRealized : trade.realized;
-    total.pending = pending === undefined || total.pending === undefined ? undefined : total.pending + pending;
+    if (pending === undefined) total.unpricedOpenings++;
+    else if (trade.remaining > 0) total.valuedPending = (total.valuedPending ?? 0) + pending;
     totals.set(currency, total);
   }
-  return [...totals.values()];
+  return [...totals.values()].map(total => ({
+    ...total,
+    pending: total.unpricedOpenings === 0 ? total.valuedPending ?? 0 : undefined,
+  }));
 }

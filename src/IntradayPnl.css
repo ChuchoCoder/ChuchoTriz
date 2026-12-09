@@ -108,6 +108,7 @@
 .ct-pnl-currency-percent { font-size: 1.25em; }
 .ct-pnl-totals dl { align-items: baseline; }
 .ct-pnl-totals dd { font-weight: 700; }
+.ct-pnl .ct-pnl-unpriced { color: var(--pnl-warning); }
 .ct-pnl :is(.ct-pnl-totals, .ct-pnl-line-heading) dl {
   display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; font-variant-numeric: tabular-nums;
 }

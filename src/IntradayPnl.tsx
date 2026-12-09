@@ -494,6 +494,8 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
         {currencies.map(currency => {
           const total = totals.find(item => item.currency === currency);
           const needsReconciliation = incompleteCurrencies.has(currency) || incompleteCurrencies.has(undefined);
+          const unpricedOpenings = total?.unpricedOpenings ?? 0;
+          const pendingIsSubtotal = unpricedOpenings > 0 && total?.valuedPending !== undefined;
           const missing = report.unmatched || needsReconciliation ? "N/D" : "—";
           const value = (value: number | undefined, unit: string) => total ? <Metric value={validFee ? value : undefined} unit={unit} /> : missing;
           return <article key={currency} data-currency={currency}>
@@ -506,8 +508,12 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
             </h4>
             <dl>
               <div><dt>Realizado</dt><dd>{value(total?.realized, "")}</dd></div>
-              <div><dt>Pendiente</dt><dd>{value(total?.pending, "")}</dd></div>
+              <div><dt>{pendingIsSubtotal ? "Pendiente (subtotal)" : "Pendiente"}</dt>
+                <dd>{value(pendingIsSubtotal ? total?.valuedPending : total?.pending, "")}</dd></div>
             </dl>
+            {unpricedOpenings > 0 && <small className="ct-pnl-unpriced">
+              {numbers.format(unpricedOpenings)} {unpricedOpenings === 1 ? "apertura sin precio" : "aperturas sin precio"}
+            </small>}
             {total?.gross && <small className="ct-pnl-gross">Bruto · DDMM incompletos</small>}
             {total && needsReconciliation && <small>Subtotal · Por conciliar</small>}
           </article>;

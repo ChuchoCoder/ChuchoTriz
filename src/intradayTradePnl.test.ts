@@ -145,12 +145,18 @@ describe("P/L de aperturas de hoy", () => {
     expect(effectiveOpeningQuantity(undefined, { kind: "shortCapacity", quantity: 100 })).toBeUndefined();
   });
 
-  it("retains realized P/L with missing quote and uses a separate currency summary", () => {
+  it("keeps a pending subtotal and counts unpriced openings separately by currency", () => {
     const withoutQuote = intradayTrades(group([[1, 30, 100], [2, -10, 120]], { last: undefined }), 0, 0);
+    const secondWithoutQuote = intradayTrades(group([[1, 1, 100]], { last: undefined }), 0, 0);
+    const valuedArs = intradayTrades(group([[1, 1, 100]], { last: 110 }), 0, 0);
     const usd = intradayTrades(group([[1, -1000, 65]], { currency: "USD", factor: .01, last: 66 }), 0, 0);
-    expect(summarizeIntraday([...withoutQuote.trades, ...usd.trades])).toEqual([
-      { currency: "ARS", basis: 3000, realized: 200, pending: undefined, gross: true },
-      { currency: "USD", basis: 650, realized: 0, pending: -10, gross: true },
+    const ext = intradayTrades(group([[1, 1, 100], [2, -1, 105], [3, 1, 100]], { currency: "EXT", last: undefined }), 0, 0);
+    expect(summarizeIntraday([
+      ...withoutQuote.trades, ...secondWithoutQuote.trades, ...valuedArs.trades, ...usd.trades, ...ext.trades,
+    ])).toEqual([
+      { currency: "ARS", basis: 3200, realized: 200, pending: undefined, valuedPending: 10, unpricedOpenings: 2, gross: true },
+      { currency: "USD", basis: 650, realized: 0, pending: -10, valuedPending: -10, unpricedOpenings: 0, gross: true },
+      { currency: "EXT", basis: 200, realized: 5, pending: undefined, unpricedOpenings: 1, gross: true },
     ]);
     expect(pnlPercent(3000, 200, undefined)).toBeUndefined();
   });

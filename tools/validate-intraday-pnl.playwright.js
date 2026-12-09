@@ -333,8 +333,29 @@ async page => {
   check((await al30d.innerText()).includes("1.000 / 1.000"), "Show the size of the reconciled bond position");
   check(await al30d.getByText("N/D", { exact: true }).count() === 2, "Missing mark suppresses pending and percentage");
   check(await panel.locator(".ct-pnl-totals article").count() === 2, "Currencies stay separate");
+  const usdCard = cards.locator('[data-currency="USD"]');
+  check(await usdCard.getByText("1 apertura sin precio", { exact: true }).isVisible() &&
+    await usdCard.locator("dl dd").last().innerText() === "N/D", "The USD card identifies missing prices without an amount when all pending openings lack marks");
+  await balancesTab.click();
+  const closingBalance = panel.getByRole("textbox", { name: "Saldo inicial de CERR · BYMA · 24 h · ARS" });
+  await closingBalance.fill("0");
+  await closingBalance.press("Enter");
+  await operationsTab.click();
+  const arsCard = cards.locator('[data-currency="ARS"]');
+  const expectedPending = (await short.getByRole("cell").nth(-2).innerText()).replace(/ ARS$/, "");
+  check(await arsCard.getByText("Pendiente (subtotal)", { exact: true }).isVisible() &&
+    await arsCard.locator("dl dd").last().innerText() === expectedPending &&
+    await arsCard.getByText("1 apertura sin precio", { exact: true }).isVisible() &&
+    await arsCard.locator(".ct-pnl-currency-percent").innerText() === "N/D",
+  "The ARS card shows the marked subtotal, counts its unavailable opening, and leaves the full percentage unavailable");
+  await balancesTab.click();
+  await panel.getByRole("button", { name: "Usar saldo de Matriz para CERR", exact: false }).click();
+  await operationsTab.click();
+  check(await arsCard.getByText("Pendiente", { exact: true }).isVisible() &&
+    await arsCard.getByText("1 apertura sin precio", { exact: true }).count() === 0,
+    "The regular pending total returns when each open trade has a mark");
   check(await page.evaluate(() => window.pnlReads === 1 && window.pnlPositionReads === 1), "Local interactions haven't repeated the native reports");
-  checks.push("Missing quotes and separate currencies have independent display states");
+  checks.push("Each currency shows its known pending subtotal and counts unpriced openings without a partial P/L percentage");
 
   await balancesTab.click();
   await adjustment.selectOption("shortCapacity");

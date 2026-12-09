@@ -13,6 +13,10 @@ como en la barra lateral, también al seleccionar el acceso.
 En una ventana ancha, verificar que contexto, tarjetas y acciones compartan
 la misma línea, con borde de 1 px, importes en negrita y las banderas de ARS y USD.
 Comprobar que los códigos de moneda se lean con el color de texto de cada tema.
+Cuando falte el último precio de alguna apertura, verificar que la tarjeta de su
+moneda indique cuántas aperturas quedaron sin precio. Si hay otras pendientes
+valuadas, mostrar **Pendiente (subtotal)** con su suma. El **P/L %** total queda
+en **N/D** hasta contar con todos los precios.
 En una fila ancha, verificar que moneda, porcentaje e importes compartan la
 misma línea de base y que las banderas queden centradas junto a ellos.
 Cada tarjeta debe ajustar su ancho a los importes que muestra y poder saltar
