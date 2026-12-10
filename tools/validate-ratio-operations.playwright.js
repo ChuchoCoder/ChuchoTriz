@@ -190,6 +190,30 @@ async page => {
   const openBmaGgal = bma.getByRole('button', { name: 'Abrir operación' });
   await click(openBmaGgal); await label('Precio de entrada A').waitFor();
   assert(await page.locator('.ro-entry-heading').count() === 0, 'No redundant opening title');
+  const entryCosts = page.locator('.ro-entry-costs');
+  const entryActions = entryCosts.locator(':scope > .ro-entry-footer');
+  for (const width of [1440, 1024, 420]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const layout = await entryActions.evaluate(actions => {
+      const rect = element => element.getBoundingClientRect();
+      const costs = actions.parentElement, sizing = costs.previousElementSibling;
+      const targetHelp = costs.querySelector(':scope > small:last-of-type');
+      return {
+        afterHelp: actions === costs.lastElementChild && rect(actions).top >= rect(targetHelp).bottom,
+        right: rect(actions).left >= rect(sizing).right,
+        stacked: rect(actions).top >= rect(sizing).bottom,
+        fits: [...actions.children].every(control => rect(control).right <= rect(costs).right && control.scrollWidth <= control.clientWidth),
+      };
+    });
+    assert(layout.afterHelp && layout.fits && (width === 1440 ? layout.right : layout.stacked), `Entry actions fit below ratio help at ${width}px`);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await label('Ratio objetivo').press('Tab');
+  const submitEntry = entryActions.getByRole('button', { name: 'Abrir operación', exact: true });
+  assert(await submitEntry.evaluate(element => element.matches(':focus-visible') && element === document.activeElement), 'Tab from the ratio goal focuses the submit action');
+  await checkButtonColor(submitEntry);
+  await checkButtonColor(entryActions.getByRole('button', { name: 'Volver al monitor', exact: true }));
+  checks.push('Entry actions under ratio goal help on desktop and stacked layouts, with keyboard focus and contrast');
   const longA = button('Long BMA / Short GGAL'), longB = button('Long GGAL / Short BMA');
   assert(await longA.getAttribute('aria-pressed') === 'true', 'Long A uses its actual ticker');
   assert(await label('Precio de entrada A').inputValue() === '100.1' && await label('Precio de entrada B').inputValue() === '49.9', 'Opening from Monitor prefills Ask A / Bid B');
@@ -310,7 +334,19 @@ async page => {
     saved.operations[0].legs[1].exits[0].price === 50.1, 'Partial close saves both manual and copied prices');
   await click(button('Editar'));
   assert((await label('Ratio de apertura').innerText()) === '100,00%', 'Editing shows the stored entry ratio rather than the live market ratio');
-  await label('Comisión %').fill('0.5'); await click(button('Guardar cambios'));
+  const saveEdit = entryActions.getByRole('button', { name: 'Guardar cambios', exact: true });
+  const cancelEdit = entryActions.getByRole('button', { name: 'Cancelar edición', exact: true });
+  await checkButtonColor(cancelEdit);
+  await label('Comisión %').fill('0.75');
+  await label('Ratio objetivo').press('Tab');
+  assert(await focusIs(saveEdit), 'Tab from the ratio goal focuses Save in edit mode');
+  await page.keyboard.press('Tab');
+  assert(await focusIs(cancelEdit), 'Tab from Save focuses Cancel in edit mode');
+  await page.keyboard.press('Enter');
+  await button('Editar').waitFor();
+  assert(JSON.stringify((await book()).operations) === JSON.stringify(saved.operations), 'Cancel leaves the stored operation unchanged');
+  await click(button('Editar'));
+  await label('Comisión %').fill('0.5'); await click(saveEdit);
   await button('Editar').waitFor();
   saved = await book(); assert(saved.operations.length === 1 && saved.operations[0].id === id && saved.operations[0].legs[0].exits.length === 1 && saved.operations[0].commission === .5, 'Edit keeps identity and close');
   checks.push('Open, partial close and edit same operation with retained history');
