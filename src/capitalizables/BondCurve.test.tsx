@@ -43,11 +43,11 @@ it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s"
     expect([...container.querySelectorAll(".ct-bond-main > section")].map(el => el.getAttribute("aria-label")))
       .toEqual(["Curva de rendimientos", "Detalle del bono"]);
     expect(container.querySelectorAll(".ct-bond-comparison tbody tr")).toHaveLength(60);
-    expect(get(".ct-bond-loading").textContent).toContain("Buscando cotizaciones a 24 h en Matriz");
+    expect(get('[role="status"]').textContent).toContain("Buscando cotizaciones a 24 h en Matriz");
     await act(async () => vi.advanceTimersByTimeAsync(5000));
-    expect(get(".ct-bond-loading")).toBeTruthy();
+    expect(get('[role="status"]')).toBeTruthy();
     await act(async () => vi.advanceTimersByTimeAsync(5000));
-    expect(get(".ct-bond-loading")).toBeNull();
+    expect(get('[role="status"]')).toBeNull();
     expect(get(".ct-bond-detail").textContent).toContain("Sin operaciones en la rueda");
     await act(async () => vi.advanceTimersByTimeAsync(5000));
     expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(4);

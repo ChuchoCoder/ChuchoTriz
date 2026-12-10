@@ -45,6 +45,9 @@ async page => {
       }));
       securities.push(...bondSecurities);
       window.curveFixture = { daily: [], quotes: 0, bonds: 0, bondSecurities };
+      window.curveFixture.initialLetterBooks = securities.filter(security => !bondSecurities.includes(security))
+        .map(security => [security, security.md]);
+      window.curveFixture.initialLetterBooks.forEach(([security]) => { security.md = {}; });
       window.addEventListener('message', event => {
         if (event.data?.kind === 'request' && event.data.method === 'curveMarket') window.curveFixture.quotes++;
         if (event.data?.kind === 'request' && event.data.method === 'bondCurveMarket') {
@@ -66,14 +69,31 @@ async page => {
     await page.getByRole('link', { name: 'Configuración (ChuchoTriz)' }).click();
     const panel = page.getByRole('region', { name: 'Configuración de ChuchoTriz' });
     const curveTab = panel.getByRole('button', { name: 'Curva y tabla', exact: true });
-    const icon = await curveTab.locator('svg path').getAttribute('d');
-    check(/[cC]/.test(icon || ''), 'El menú muestra ejes y una línea curva');
+    check(await curveTab.locator('svg path').evaluateAll(paths => paths.some(path => /[cC]/.test(path.getAttribute('d') || ''))),
+      'El menú muestra ejes y una línea curva');
     await curveTab.click();
     const curve = panel.locator('.ct-curve');
     const mode = curve.getByLabel('Comparar con', { exact: true });
     const compare = curve.getByRole('checkbox', { name: 'Comparar', exact: true });
     const start = curve.getByLabel('Desde', { exact: true });
+    const letterChart = curve.getByRole('region', { name: 'Curva de rendimientos' });
+    const loadingLetters = letterChart.getByRole('status').filter({ hasText: 'Buscando precios actuales en Matriz…' });
+    await curve.getByText('Cobertura TEM · Actual 0/8 · Promedio 3/8 · Comparables 0/8').waitFor();
+    check(await loadingLetters.isVisible() && await loadingLetters.locator('span[aria-hidden="true"]').isVisible() &&
+      await letterChart.getByRole('button', { name: /T15E7 · Promedio/ }).isVisible() &&
+      !await letterChart.getByRole('button', { name: /· Actual/ }).count(),
+      'El gráfico indica que busca precios actuales mientras muestra el promedio ya disponible');
+    const loadingColors = await loadingLetters.evaluate(element => ({
+      text: getComputedStyle(element).color, indicator: getComputedStyle(element.firstElementChild).borderTopColor,
+      background: getComputedStyle(element.closest('.ct-curve-card')).backgroundColor,
+    }));
+    await page.evaluate(() => {
+      window.curveFixture.initialLetterBooks.forEach(([security, md]) => { security.md = md; });
+      delete window.curveFixture.initialLetterBooks;
+    });
     await curve.getByText('Cobertura TEM · Actual 2/8 · Promedio 3/8 · Comparables 2/8').waitFor();
+    check(!await loadingLetters.count() && await letterChart.getByRole('button', { name: /T15E7 · Actual/ }).isVisible(),
+      'El aviso desaparece con el primer precio disponible aunque falten cotizaciones de otras especies');
     check(await compare.isChecked() && await mode.inputValue() === 'average' && await start.inputValue() === '2026-11-17' &&
       (await curve.innerText()).includes('Hasta 30/11/2026 · 9 ruedas'), 'Comparar abre tildado en el promedio de los últimos 14 días corridos');
     const initialCalls = await page.evaluate(() => window.curveFixture.daily);
@@ -219,6 +239,10 @@ async page => {
     const text = luminance(layout.text), bg = luminance(layout.background);
     check(layout.scheme === (light ? 'light' : 'dark') && (Math.max(text, bg) + .05) / (Math.min(text, bg) + .05) >= 4.5,
       'Tema nativo y contraste mínimo de texto en la vista');
+    const loadingBackground = luminance(loadingColors.background);
+    const contrast = color => (Math.max(luminance(color), loadingBackground) + .05) / (Math.min(luminance(color), loadingBackground) + .05);
+    check(contrast(loadingColors.text) >= 4.5 && contrast(loadingColors.indicator) >= 3,
+      'Mensaje y animación de precios legibles sobre el gráfico');
     await panel.getByRole('button', { name: 'Cantidades rápidas', exact: true }).click();
     await curve.waitFor({ state: 'detached' });
     const before = await page.evaluate(() => window.curveFixture.quotes);
