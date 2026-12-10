@@ -24,8 +24,15 @@ async page => {
     await interest.getByText(`ARS ${value}`, { exact: true }).waitFor();
   };
 
-  await page.clock.setFixedTime(new Date('2026-01-08T13:00:00.000Z'));
-  await page.addInitScript(() => {
+  await page.addInitScript(({ origin, fixedTime }) => {
+    if (location.origin !== origin) return;
+    // Playwright's clock is shared by the browser context. Freeze only this fixture page.
+    const NativeDate = Date;
+    window.Date = new Proxy(NativeDate, {
+      apply: () => new NativeDate(fixedTime).toString(),
+      construct: (target, args, newTarget) => Reflect.construct(target, args.length ? args : [fixedTime], newTarget),
+      get: (target, property, receiver) => property === 'now' ? () => fixedTime : Reflect.get(target, property, receiver),
+    });
     let store;
     Object.defineProperty(window, 'mainStore', { configurable: true, get: () => store, set: next => {
       store = next;
@@ -34,7 +41,7 @@ async page => {
         Object.assign(instrument.refData, { totalAmountFactor: 1, contractMultiplier: 1, roundLot: 1 });
       }
     } });
-  });
+  }, { origin: new URL(page.url()).origin, fixedTime: Date.parse('2026-01-08T13:00:00.000Z') });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('link', { name: 'Configuración' }).click();
   await button('Ratios').click();
