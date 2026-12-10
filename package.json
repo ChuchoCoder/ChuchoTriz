@@ -44,7 +44,10 @@
     "picomatch": "file:vendor/picomatch"
   },
   "overrides": {
-    "minimatch": "11.0.8",
+    "css-select": {
+      "css-what": "8.1.0"
+    },
+    "minimatch": "11.0.12",
     "picomatch": "$picomatch"
   },
   "engines": {

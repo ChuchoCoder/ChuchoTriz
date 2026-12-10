@@ -23,11 +23,15 @@ issues públicos. Usar el canal privado habitual con el propietario.
 - .npmrc deshabilita lifecycle scripts, guarda versiones exactas y exige el engine.
   CI usa npm ci --ignore-scripts --no-audit y no comparte caché npm. Los comandos
   explícitos de build y tests siguen ejecutando código del proyecto y sus dependencias.
-- El override exacto de minimatch 11.0.8 incluye las correcciones de GHSA-g3hv-75wg-m249,
-  GHSA-cf2h-pxjq-68xw y GHSA-c859-jr93-m5j4 en las dependencias transitivas de
-  ESLint y typescript-eslint.
+- El override exacto de minimatch 11.0.12 incluye las correcciones de GHSA-g3hv-75wg-m249,
+  GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 y GHSA-3924-r96c-gp9w en las
+  dependencias transitivas de ESLint y typescript-eslint.
   Retirarlo cuando esas herramientas resuelvan una versión corregida sin override;
   validar instalación, lint, tests y auditoría al actualizarlo.
+- El override de css-what 8.1.0 está limitado a css-select, usado por la
+  cadena de empaquetado de @crxjs/vite-plugin. Cubre GHSA-4x64-245j-54h4,
+  GHSA-2xp8-p559-r942 y GHSA-9j36-46c5-8qff. Retirarlo cuando esa cadena
+  resuelva una versión corregida y volver a verificar el paquete Free.
 - ESLint analiza JS/JSX/MJS/CJS/TS/TSX de src y public. Rechaza usos directos de eval,
   Function, callbacks dinámicos de temporizadores, imports remotos/dinámicos y sinks
   de HTML inseguro. Los fixtures *.test.* están excluidos y no se distribuyen.

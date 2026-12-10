@@ -266,6 +266,7 @@
   "src/ratios/trading.test.ts",
   "src/ratios/tradingStorage.test.ts",
   "scripts/ratio-operations-reader.test.mjs",
+  "tools/validate-ratio-loan.playwright.js",
   "tools/validate-ratio-operations.playwright.js",
   "tools/validate-ratio-register.playwright.js",
   "src/ratios/tradingMarket.test.ts",
