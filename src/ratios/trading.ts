@@ -1,5 +1,8 @@
 import { currentPriceFactor, pairKey, ratioLabel, referencePrice, tickerKey, validPriceFactor, type RatioInstrument, type RatioQuote, type RatioReference } from "./model";
 import { formatOptionInput } from "../optionsSimulator/format";
+import { sameCurrency, validRatioQuantity as quantity } from "./quantity";
+
+export { counterpart, sameCurrency } from "./quantity";
 
 export interface TradingInstrument extends RatioInstrument {
   cfi: string;
@@ -127,7 +130,6 @@ const finite = (n: unknown): n is number => typeof n === "number" && Number.isFi
 const rate = (n: unknown): n is number => finite(n) && n >= 0 && n <= 100;
 const text = (n: unknown): n is string => typeof n === "string" && n.length > 0 && n.length <= 240 && !/[\u0000-\u001f\u007f]/.test(n);
 const date = (n: unknown): n is string => typeof n === "string" && Number.isFinite(Date.parse(n)) && new Date(n).toISOString() === n;
-const quantity = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) > 0 && (n as number) <= 1e12;
 export type InstrumentKind = "Acción" | "CEDEAR" | "Bono" | "ON" | "Letra" | "Opción" | "Futuro" | "Desconocido";
 export function instrumentKind(cfi: string): InstrumentKind {
   return ({ ESXXXX: "Acción", EMXXXX: "CEDEAR", DBXXXX: "Bono", DBXXFR: "ON", DYXTXR: "Letra", FXXXSX: "Futuro",
@@ -141,7 +143,6 @@ export function defaultMarketRights(i: Pick<TradingInstrument, "cfi" | "market">
   if (kind === "Letra") return .001;
   if (kind !== "Desconocido") return .01;
 }
-export const sameCurrency = (a: RatioInstrument, b: RatioInstrument) => !!a.currency && a.currency === b.currency;
 export const pairRatioLabel = (raw: number | undefined, a: RatioInstrument, b: RatioInstrument) => ratioLabel(raw, sameCurrency(a, b) ? "percent" : "number");
 export const goalInput = (o: RatioOperation): string => o.reference || o.targetRatio === null ? "" : String(sameCurrency(o.legs[0].instrument, o.legs[1].instrument) ? Number(((o.targetRatio - 1) * 100).toFixed(10)) : o.targetRatio);
 export function parseGoal(value: string, a: RatioInstrument, b: RatioInstrument): number | null {
@@ -168,12 +169,6 @@ export const goalReached = (o: RatioOperation, raw: number | undefined) => !o.re
 export const closedQuantity = (l: TradingLeg) => l.exits.reduce((n, e) => n + e.quantity, 0);
 export const remaining = (l: TradingLeg) => l.quantity - closedQuantity(l);
 export const isClosed = (o: RatioOperation) => o.legs.every(l => remaining(l) === 0);
-export function counterpart(qa: number, pa: number, pb: number, fa: number, fb: number, step: number, a: RatioInstrument, b: RatioInstrument): number {
-  if (!sameCurrency(a, b)) return quantity(qa) ? qa : NaN;
-  if (![qa, pa, pb, fa, fb, step].every(positive)) return NaN;
-  const result = Math.round(qa * pa * fa / (pb * fb * step)) * step;
-  return quantity(result) ? result : NaN;
-}
 export function validateOperation(o: RatioOperation): void {
   if (!text(o?.id) || !date(o.openedAt) || Date.parse(o.openedAt) > Date.now() || ![1, -1].includes(o.direction) || !rate(o.commission) || !positive(o.fx) ||
     o.targetRatio !== null && !positive(o.targetRatio) || !Array.isArray(o.legs) || ![2, 3].includes(o.legs.length) ||

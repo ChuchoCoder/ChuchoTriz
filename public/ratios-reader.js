@@ -5,11 +5,13 @@
   if (window.__chuchotrizRatiosReader) { window.__chuchotrizRatiosReader.attach(channel); return; }
   const TYPE = "ChuchoTrizRatiosWidget", KEY = "chuchotrizRatios";
   const DOLLAR_TYPE = "ChuchoTrizIntradayDollarWidget", DOLLAR_KEY = "chuchotrizIntradayDollar";
+  const QUANTITY_TYPE = "ChuchoTrizRatioQuantityWidget", QUANTITY_KEY = "chuchotrizRatioQuantity";
   const DAY = 86400000, HISTORY_DAYS = 7, WIDGET_HISTORY_DAYS = 11;
   const DEFAULT_PAIRS = [["AL30", "AL30D"], ["AL30", "AL30C"], ["AL30D", "AL30C"], ["GD30", "AL30"],
     ["BMA", "GGAL"], ["ALUA", "TXAR"], ["PESOS - 7D", "PESOS - 1D"],
     ["AL30", "AL30D", "DLR/SPOT"], ["AL30", "AL30C", "DLR/SPOT"]];
   const channels = new Set([channel]), retired = new Set(), subscriptions = new Set(), sequences = new Map(), patched = new Map();
+  const sizingBooks = new Map(), booksBeforeReconnect = new Map();
   const legacyDollarPairs = new WeakMap();
   let identity, revision = 0, writing = false;
   const intradayDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
@@ -39,7 +41,15 @@
       ...(custom ? { a: descriptor(cfg.a), b: descriptor(cfg.b) } : { kind: cfg.kind, bond: cfg.bond, term: cfg.term }),
       ...(cfg.c ? { c: descriptor(cfg.c) } : {}) };
   }
-  const ownsWidget = w => ownConfig(w) || dollarConfig(w);
+  function quantityConfig(w) {
+    const cfg = w?.settings?.[QUANTITY_KEY];
+    if (w?.component !== QUANTITY_TYPE || cfg?.schema !== 1 || !short(cfg.id) ||
+      !Number.isSafeInteger(cfg.revision) || cfg.revision < 0) return;
+    const { pair } = cfg;
+    if (pair !== undefined && (!short(pair?.a?.id) || !short(pair.b?.id) || pair.a.id === pair.b.id)) return;
+    return { schema: 1, id: cfg.id, revision: cfg.revision, ...(pair ? { pair: { a: descriptor(pair.a), b: descriptor(pair.b) } } : {}) };
+  }
+  const ownsWidget = w => ownConfig(w) || dollarConfig(w) || quantityConfig(w);
   const COLUMN_KEYS = ["lastA", "lastB", "referenceC"];
   function columnsOf(w) {
     const stored = w.settings?.chuchotrizRatiosColumns;
@@ -72,6 +82,12 @@
     const d = ds.currentDashboard;
     const next = [ms, ds, ss, d, ms.profileStore?.activeAccount, ms.dmaWebSocket, ms.webSocketConnectionStatus, ms.dmaWebSocket?.socket];
     if (!identity || next.some((v, i) => v !== identity[i])) {
+      if (!identity || next.slice(0, 5).some((v, i) => v !== identity[i])) {
+        sizingBooks.clear();
+        booksBeforeReconnect.clear();
+      } else if (identity[6]) {
+        for (const [id, book] of sizingBooks) booksBeforeReconnect.set(id, book);
+      }
       identity = next; revision++; subscriptions.clear(); sequences.clear();
       for (const old of patched.keys()) if (old !== d) restore(old);
     }
@@ -146,18 +162,42 @@
     const value = raw instanceof Date ? raw.getTime() : typeof raw === "string" ? Date.parse(raw) : NaN;
     return finite(value) && value <= Date.now() ? value : undefined;
   }
-  function currentMarketData(sec, lastSequence) {
+  function currentMarketData(sec, lastSequence, awaitingBook = false) {
     const md = sec.md || {}, seq = md.seq;
     if (finite(seq) && seq < (lastSequence.get(sec.id) ?? -Infinity)) return;
-    if (finite(seq)) lastSequence.set(sec.id, seq);
+    if (finite(seq) && !awaitingBook) lastSequence.set(sec.id, seq);
     return md;
   }
-  function quote(c, id, sec = c.ss.securities.find(s => s?.id === id)) {
+  function quantityData(sec, md, awaitingBook) {
+    const level = (price, size) => priceFactorOf(size) === undefined ? undefined : priceFactorOf(price);
+    const ref = sec.refData || {}, cfi = sec.cfiCode || "";
+    // Keep the monetary units used by the ratio operation entry ticket.
+    const derivative = sec.marketId !== "rx" && /^(?:O[CP]|FXXXSX)/.test(cfi);
+    const spot = ["ESXXXX", "EMXXXX", "DBXXXX", "DBXXFR", "DYXTXR"].includes(cfi);
+    const lot = priceFactorOf(ref.roundLot);
+    const factor = priceFactorOf(ref.totalAmountFactor), multiplier = priceFactorOf(ref.contractMultiplier);
+    const amountFactor = factor && multiplier && (spot || derivative && lot)
+      ? priceFactorOf(factor * multiplier * (derivative ? lot : 1)) : undefined;
+    return { bid: awaitingBook ? undefined : level(md.bid, md.bsz), ask: awaitingBook ? undefined : level(md.ask, md.asz),
+      awaitingBook, currency: clean(sec.currency), amountFactor,
+      quantityStep: derivative ? 1 : spot && Number.isSafeInteger(lot) ? lot : undefined };
+  }
+  function quote(c, id, sec = c.ss.securities.find(s => s?.id === id), sizing = false) {
     if (!sec) return { issue: "Instrumento no disponible" };
-    const md = currentMarketData(sec, sequences);
+    const cached = booksBeforeReconnect.get(id), trackBook = sizing || sizingBooks.has(id);
+    const data = trackBook || cached ? sec.md || {} : undefined;
+    const book = data && [data.seq, data.bid, data.bsz, data.ask, data.asz];
+    const awaitingBook = cached?.every((value, index) => Object.is(value, book[index])) ?? false;
+    // A retained snapshot must not set the high-water mark for a new stream.
+    const md = currentMarketData(sec, sequences, awaitingBook);
     if (!md) return { issue: "Esperando datos de mercado actuales" };
+    if (!awaitingBook) {
+      if (cached) booksBeforeReconnect.delete(id);
+      if (trackBook) sizingBooks.set(id, book);
+    }
     const refAt = timestamp(md.refdStr || md.refd);
     return { last: finite(md.lst) ? md.lst : undefined, reference: finite(md.refp) ? md.refp : undefined,
+      ...(sizing ? { sizing: quantityData(sec, md, awaitingBook) } : {}),
       tradedAt: timestamp(md.lstdStr || md.lstd), referenceDate: refAt === undefined ? undefined : new Date(refAt).toISOString().slice(0, 10) };
   }
   function intradayMarket(ids) {
@@ -331,11 +371,26 @@
         }
       }
     }
+    const sizingIds = new Set();
+    const quantityWidgets = owned.flatMap(w => {
+      const config = quantityConfig(w);
+      if (!config) return [];
+      if (config.pair) for (const { id } of [config.pair.a, config.pair.b]) {
+        active.add(id);
+        if (visible?.has(config.id)) {
+          requested.add(id);
+          sizingIds.add(id);
+        }
+      }
+      return [{ config, width: w.w, height: w.h }];
+    });
     const ids = [...requested];
     // Track only this dashboard's active instruments. Native subscriptions can
     // be shared with other widgets, so never cancel them when a ratio is removed.
     for (const id of subscriptions) if (!active.has(id)) subscriptions.delete(id);
     for (const id of sequences.keys()) if (!active.has(id)) sequences.delete(id);
+    for (const id of sizingBooks.keys()) if (!active.has(id)) sizingBooks.delete(id);
+    for (const id of booksBeforeReconnect.keys()) if (!active.has(id)) booksBeforeReconnect.delete(id);
     if (connected && ids.length) {
       if (typeof c.ms.dmaWebSocket?.addSubscription !== "function") throw Error("Suscripciones de mercado no disponibles.");
       const fresh = ids.filter(id => !subscriptions.has(id) && c.ss.securities.some(s => s.id === id));
@@ -348,7 +403,7 @@
       }
     }
     return { context: c.revision, dashboardId: c.d.id, canAdd: !finite(c.ds.widgetsLimit) || c.d.layout.length < c.ds.widgetsLimit,
-      connected, widgets, dollarWidgets, quotes: connected ? Object.fromEntries(ids.map(id => [id, quote(c, id, referenceSecurities.get(id))])) : {}, issue: connected ? undefined : "Mercado desconectado. Esperando reconexión de Matriz." };
+      connected, widgets, dollarWidgets, quantityWidgets, quotes: connected ? Object.fromEntries(ids.map(id => [id, quote(c, id, referenceSecurities.get(id), sizingIds.has(id))])) : {}, issue: connected ? undefined : "Mercado desconectado. Esperando reconexión de Matriz." };
   }
   function assertCurrent(op) {
     if (!channels.has(op.channel) || retired.has(op.id) || Date.now() > op.deadline || context().revision !== op.context) throw Error("Cambió el dashboard o la lectura fue retirada. Volvé a intentarlo.");
@@ -359,8 +414,8 @@
   }
   const delay = ms => new Promise(resolve => setTimeout(() => resolve(), ms));
   const savedSignature = d => JSON.stringify(d.layout.filter(ownsWidget).map(w => {
-    const dollar = dollarConfig(w);
-    return { config: dollar || configOf(w), columns: dollar ? undefined : columnsOf(w), x: w.x, y: w.y, width: w.w, height: w.h };
+    const standalone = dollarConfig(w) || quantityConfig(w);
+    return { config: standalone || configOf(w), columns: standalone ? undefined : columnsOf(w), x: w.x, y: w.y, width: w.w, height: w.h };
   }).sort((a, b) => a.config.id.localeCompare(b.config.id)));
   async function verifiedSave(c, op) {
     const expected = savedSignature(c.d);
@@ -389,7 +444,7 @@
     }
     return { x: 0, y: Math.ceil(Math.max(0, ...boxes.map(b => b.y + b.h)) / row) + 1 };
   }
-  function checkDollarResize(d, widget, width, height) {
+  function checkAvailableResize(d, widget, width, height) {
     if (!(d.width > 0 && d.cols > 0 && d.rowHeight > 0)) return;
     const unit = d.width / d.cols, row = d.rowHeight;
     const left = widget.x * unit, top = widget.y * row;
@@ -409,31 +464,49 @@
   async function mutate(method, params, op) {
     const c = context(), d = selected(c, params);
     assertCurrent(op);
-    if (method === "ratiosAdd" || method === "dollarAdd") {
+    if (["ratiosAdd", "dollarAdd", "quantityAdd"].includes(method)) {
       if (finite(c.ds.widgetsLimit) && d.layout.length >= c.ds.widgetsLimit) throw Error("Se alcanzó el límite de widgets de este dashboard.");
       if (!(d.width > 0 && d.cols > 0 && d.rowHeight > 0)) throw Error("Esperando las dimensiones del dashboard.");
       const isDollar = method === "dollarAdd";
-      const width = Math.min(isDollar ? 480 : 560, Math.max(360, d.width - 20)), height = isDollar ? 350 : 300;
-      const defaults = isDollar ? undefined : initialPairs(c);
+      const isQuantity = method === "quantityAdd";
+      const width = Math.min(isQuantity ? 420 : isDollar ? 480 : 560, Math.max(360, d.width - 20));
+      const height = isQuantity ? 250 : isDollar ? 350 : 300;
       const identity = { id: crypto.randomUUID(), revision: 0 };
-      const settings = defaults
-        ? { [KEY]: { ...identity, schema: defaults.pairs.some(p => p.c) ? 2 : 1, pairs: defaults.pairs }, chuchotrizRatiosInitialMissing: defaults.missing }
-        : { [DOLLAR_KEY]: { ...identity, schema: 1, kind: "MEP", bond: "AL30", term: "24h" } };
+      let component, settings;
+      if (isQuantity) {
+        component = QUANTITY_TYPE;
+        settings = { [QUANTITY_KEY]: { ...identity, schema: 1 } };
+      } else if (isDollar) {
+        component = DOLLAR_TYPE;
+        settings = { [DOLLAR_KEY]: { ...identity, schema: 1, kind: "MEP", bond: "AL30", term: "24h" } };
+      } else {
+        component = TYPE;
+        const { pairs, missing } = initialPairs(c);
+        settings = { [KEY]: { ...identity, schema: pairs.some(p => p.c) ? 2 : 1, pairs }, chuchotrizRatiosInitialMissing: missing };
+      }
       const widget = c.ds.createDashboard({ id: d.id, name: d.name, layout: [{
-        component: isDollar ? DOLLAR_TYPE : TYPE, ...position(c, width, height), w: width, h: height,
+        component, ...position(c, width, height), w: width, h: height,
         settings: { ...settings, chuchotrizRatiosSize: { width, height } }, selectionCriteria: { securities: [] },
       }] }).layout[0];
       widget.dashboard = d; preserveSizes(d); d.addWidget(widget);
     } else {
-      const configFor = method === "dollarEdit" ? dollarConfig : ["ratiosRemove", "ratiosResize"].includes(method) ? ownsWidget : ownConfig;
+      const configFor = method === "quantityEdit" ? quantityConfig : method === "dollarEdit" ? dollarConfig :
+        ["ratiosRemove", "ratiosResize"].includes(method) ? ownsWidget : ownConfig;
       const widget = d.layout.find(w => configFor(w)?.id === params.widgetId);
       if (!widget) throw Error("El widget ya no está en este dashboard.");
-      const cfg = dollarConfig(widget) || configOf(widget);
+      const cfg = dollarConfig(widget) || quantityConfig(widget) || configOf(widget);
       if (params.revision !== cfg.revision) throw Error("El widget cambió mientras lo editabas. Revisá los datos y volvé a intentar.");
       if (method === "ratiosRemove") {
         // Native removeWidget groups by security: empty widgets share that value.
         // Remove this exact instance, without touching any other empty widget.
         d.layout = d.layout.filter(w => w !== widget); d.widgetsDicts.delete(widget.key);
+      } else if (method === "quantityEdit") {
+        if (cfg.revision === Number.MAX_SAFE_INTEGER || !short(params.a) || !short(params.b) || params.a === params.b) throw Error("Elegí dos instrumentos diferentes.");
+        const previous = [cfg.pair?.a, cfg.pair?.b];
+        const resolve = id => previous.find(i => i?.id === id) ?? instrument(byId(c, id));
+        widget.settings = { ...widget.settings, [QUANTITY_KEY]: {
+          ...cfg, revision: cfg.revision + 1, pair: { a: resolve(params.a), b: resolve(params.b) },
+        } };
       } else if (method === "dollarEdit") {
         if (cfg.revision === Number.MAX_SAFE_INTEGER) throw Error("Selección de dólar intradiario inválida.");
         const changingPair = params.a !== undefined || params.b !== undefined;
@@ -464,7 +537,7 @@
         if (!finite(params.width) || !finite(params.height)) throw Error("Tamaño inválido.");
         const width = Math.round(Math.max(360, Math.min(2200, params.width)));
         const height = Math.round(Math.max(180, Math.min(1400, params.height)));
-        if (dollarConfig(widget)) checkDollarResize(d, widget, width, height);
+        if (dollarConfig(widget) || quantityConfig(widget)) checkAvailableResize(d, widget, width, height);
         widget.w = width;
         widget.h = height;
         widget.settings = { ...widget.settings, chuchotrizRatiosSize: { width: widget.w, height: widget.h } };
@@ -503,7 +576,7 @@
       } else throw Error("Cambio de Ratios no permitido.");
     }
     await verifiedSave(c, op);
-    return state();
+    return state(params.visibleWidgetIds);
   }
   window.addEventListener("message", async event => {
     const msg = event.data;
@@ -519,9 +592,9 @@
     let ownsWrite = false;
     try {
       const params = msg.params || {};
+      const { visibleWidgetIds } = params;
+      if (visibleWidgetIds !== undefined && (!Array.isArray(visibleWidgetIds) || !visibleWidgetIds.every(id => short(id)))) throw Error("Widgets visibles inválidos.");
       if (msg.method === "ratiosState") {
-        const { visibleWidgetIds } = params;
-        if (visibleWidgetIds !== undefined && (!Array.isArray(visibleWidgetIds) || !visibleWidgetIds.every(id => short(id)))) throw Error("Widgets visibles inválidos.");
         reply({ result: state(visibleWidgetIds) }); return;
       }
       if (msg.method === "bookIntraday") { reply({ result: await bookIntraday(params.id) }); return; }
@@ -548,7 +621,7 @@
         const result = c.ss.securities.map(instrument).filter(s => s && (tickerKey(s.symbol).normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(query) || s.id === "rx_DDF_DLR_SPOT" && "DOLAR OFICIAL DOLAR USA DLR/SPOT".includes(query))).sort((a, b) => Number(tickerKey(b.symbol) === query) - Number(tickerKey(a.symbol) === query) || a.symbol.localeCompare(b.symbol) || a.id.localeCompare(b.id)).slice(0, 40);
         reply({ result }); return;
       }
-      if (!["ratiosAdd", "ratiosEdit", "ratiosRemove", "ratiosResize", "ratiosColumns", "dollarAdd", "dollarEdit"].includes(msg.method)) throw Error("Método no permitido por Ratios.");
+      if (!["ratiosAdd", "ratiosEdit", "ratiosRemove", "ratiosResize", "ratiosColumns", "dollarAdd", "dollarEdit", "quantityAdd", "quantityEdit"].includes(msg.method)) throw Error("Método no permitido por Ratios.");
       if (writing) throw Error("Hay un cambio guardándose. Esperá a que termine.");
       writing = true; ownsWrite = true;
       const result = await mutate(msg.method, params, { id: msg.id, channel: msg.channel, context: c.revision, deadline: Date.now() + 12000 });

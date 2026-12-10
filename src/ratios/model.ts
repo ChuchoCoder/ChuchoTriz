@@ -11,6 +11,7 @@ export interface RatioPair extends RatioReference { id: string; a: RatioInstrume
 export interface RatioConfig { schema: 1 | 2 | 3; id: string; revision: number; pairs: RatioPair[] }
 export interface RatioQuote {
   last?: number; reference?: number; tradedAt?: number; referenceDate?: string; issue?: string; priceFactor?: number;
+  sizing?: { bid?: number; ask?: number; amountFactor?: number; quantityStep?: number; currency: string; awaitingBook: boolean };
 }
 export interface RatioColumns { lastA: boolean; lastB: boolean; referenceC: boolean }
 export const defaultRatioColumns: RatioColumns = { lastA: true, lastB: true, referenceC: true };
@@ -22,9 +23,15 @@ export interface DollarWidgetState {
   pair?: Pick<RatioPair, "a" | "b"> & RatioReference;
   issue?: string;
 }
+export interface RatioQuantityWidgetState {
+  config: { id: string; revision: number; pair?: Pick<RatioPair, "a" | "b"> };
+  width: number;
+  height: number;
+}
 export interface RatiosState {
   context: number; dashboardId?: string; canAdd: boolean; connected: boolean;
-  widgets: RatioWidgetState[]; dollarWidgets?: DollarWidgetState[]; quotes: Record<string, RatioQuote>; issue?: string;
+  widgets: RatioWidgetState[]; dollarWidgets?: DollarWidgetState[]; quantityWidgets?: RatioQuantityWidgetState[];
+  quotes: Record<string, RatioQuote>; issue?: string;
 }
 export const emptyState: RatiosState = { context: 0, canAdd: false, connected: false, widgets: [], quotes: {} };
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
