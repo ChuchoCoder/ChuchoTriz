@@ -1,3 +1,4 @@
+import { officialDollarEnabled, type A3500Request, type A3500Status } from "../bcraA3500";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import ToolbarIcon from "../ToolbarIcon";
 import { createPortal } from "react-dom";
@@ -8,7 +9,7 @@ import {
   currentDailyPoint, dailyRatioPoints, datedSpotReference, dayMilliseconds, displayValue, historicalBands, marketDay, maxHistoryDays, monthRange, movingCloseCount,
   type BandMode, type CloseBand, type DailyHistory, type DailyRange, type ReadDailyHistory,
 } from "./dailyRatioHistory";
-import { isoDay, officialDollarApi, officialDollarSource, referenceSourceLabels, saveOfficialDollar, spotId, useOfficialDollar, type OfficialDollar } from "./officialDollar";
+import { isoDay, officialDollarApi, officialDollarSource, officialDollarAt, referenceSourceLabels, saveOfficialDollar, spotId, useOfficialDollar, type OfficialDollar } from "./officialDollar";
 import { readRatioHistory } from "./tradingMarket";
 import styles from "./RatioHistory.css?inline";
 
@@ -19,6 +20,51 @@ const fullDate = new Intl.DateTimeFormat("es-AR", { dateStyle: "medium", timeZon
 const amount = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 6 });
 const fieldDate = isoDay;
 const display = (value: number, percent: boolean) => amount.format(value) + (percent ? "%" : "");
+function missingA3500Dates(history: DailyHistory | undefined, a: string, b: string, from: number, to: number) {
+  if (!history) return [];
+  const observed = [...(history[a]?.points ?? []), ...(history[b]?.points ?? [])];
+  return [...new Set(observed.flatMap(({ day }) => day >= from && day <= to && officialDollarAt(day) === undefined
+    ? [isoDay(day)] : []))].sort();
+}
+
+function useA3500Sync(current: string[], previous: string[], visible: boolean) {
+  const key = current.length || previous.length ? JSON.stringify([current, previous]) : "";
+  const [response, setResponse] = useState<{ key: string; status: A3500Status }>();
+  const [enabled, setEnabled] = useState(0);
+  const [retry, setRetry] = useState<{ key: string; attempt: number }>();
+  const attempt = retry?.key === key ? retry.attempt : 0;
+  const requestKey = JSON.stringify([key, enabled, attempt]);
+  useEffect(() => {
+    if (!visible || !key || !chrome.runtime?.sendMessage || !chrome.storage?.onChanged) return;
+    const update: Parameters<typeof chrome.storage.onChanged.addListener>[0] = (changes, area) => {
+      if (area === "local" && officialDollarEnabled in changes) setEnabled(n => n + 1);
+    };
+    chrome.storage.onChanged.addListener(update);
+    return () => chrome.storage.onChanged.removeListener(update);
+  }, [visible, key]);
+  useEffect(() => {
+    if (!visible || !key || !chrome.runtime?.sendMessage) return;
+    let alive = true;
+    const groups = (JSON.parse(key) as string[][]).filter(dates => dates.length);
+    void Promise.all(groups.map(dates => chrome.runtime.sendMessage<A3500Request, A3500Status>({
+      type: "a3500:sync", dates, retry: attempt > 0,
+    }))).then(statuses => {
+      const status = statuses.every(status => status === "ready") ? "ready"
+        : statuses.includes("permission") ? "permission" : "unavailable";
+      if (alive) setResponse({ key: requestKey, status });
+    }, () => { if (alive) setResponse({ key: requestKey, status: "unavailable" }); });
+    return () => { alive = false; };
+  }, [visible, key, requestKey, attempt]);
+  const retrySync = () => setRetry({ key, attempt: attempt + 1 });
+  const openOptions = () => {
+    void chrome.runtime.sendMessage<A3500Request, A3500Status>({ type: "a3500:options" }).then(status => {
+      if (status !== "ready") setResponse({ key: requestKey, status: "unavailable" });
+    }, () => setResponse({ key: requestKey, status: "unavailable" }));
+  };
+  return { status: key && typeof globalThis.chrome?.runtime?.sendMessage === "function" ? response?.key === requestKey ? response.status : "loading" : undefined,
+    retrySync, openOptions };
+}
+
 const rangePresets = [["1", "1 mes"], ["3", "3 meses"], ["6", "6 meses"], ["12", "12 meses"]] as const;
 type PlotPoints = ReturnType<typeof historicalBands>;
 type ChartPoint = PlotPoints[number] & { inProgress?: true };
@@ -269,6 +315,11 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     );
     return () => controller.abort();
   }, [visible, needsOlder, older, contextId, ids, closeFrom, closeTo, requestKey, attempt, read]);
+  const currentA3500 = useMemo(() => spot ? missingA3500Dates(history, a, b, closeFrom, closeTo) : [],
+    [spot, history, a, b, closeFrom, closeTo]);
+  const olderA3500 = useMemo(() => spot && needsOlder ? missingA3500Dates(older?.history, a, b, Number.NEGATIVE_INFINITY, closeFrom - dayMilliseconds) : [],
+    [spot, needsOlder, older?.history, a, b, closeFrom]);
+  const a3500 = useA3500Sync(currentA3500, olderA3500, visible);
   const { closed, count, observed, todayBand } = useMemo(() => {
     if (closeWindow) {
       const mean = displayValue(closeWindow.mean, format);
@@ -373,6 +424,14 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
         {needsOlder && !older ? "Buscando cierres previos…" : hasBands ? `Bandas de los ${movingCloseCount} cierres coincidentes previos.`
           : `Se necesitan ${movingCloseCount} cierres previos para las bandas móviles.`}
       </p>}
+    </>}
+    {a3500.status === "loading" && <p className="ct-ratio-history-status" role="status">Buscando A 3500 en el BCRA…</p>}
+    {a3500.status === "permission" && <button className="ct-ratio-history-retry" type="button" onClick={a3500.openOptions}>
+      Activar actualización automática de A 3500
+    </button>}
+    {a3500.status === "unavailable" && <>
+      <p className="ct-ratio-history-status" role="status">No se pudo actualizar el A 3500. Se muestran los datos disponibles.</p>
+      <button className="ct-ratio-history-retry" type="button" onClick={a3500.retrySync}>Reintentar A 3500</button>
     </>}
     {spot && hasClosedDays && <ImportOfficialDollar from={from} to={closeTo} onImported={() => {
       if (closeWindow) {

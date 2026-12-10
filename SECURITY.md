@@ -36,8 +36,12 @@ issues públicos. Usar el canal privado habitual con el propietario.
   Function, callbacks dinámicos de temporizadores, imports remotos/dinámicos y sinks
   de HTML inseguro. Los fixtures *.test.* están excluidos y no se distribuyen.
 - scripts/check-free.mjs mantiene la autoridad única del manifest y paquete: solo
-  storage, dominios actuales y recursos explícitos, sin workers, permisos opcionales
-  ni acceso ampliado. El simulador usa dos lectores de página acotados.
+  storage, los dominios de Matriz y recursos explícitos. Para el A 3500 admite un
+  único worker MV3, no expuesto como recurso web, y acceso opcional a
+  `https://api.bcra.gob.ar/*`. El worker construye la URL fija de la serie 5,
+  recibe solo fechas cerradas y consulta sin credenciales ni redirecciones.
+  El resto del paquete no puede agregar otros permisos ni llamadas de red
+  directas. El simulador usa dos lectores de página acotados.
   `options-market-reader.js` se limita al catálogo y las cotizaciones públicas
   nativas. `options-position-reader.js` consulta el reporte nativo de la cuenta
   activa al abrir el simulador o pulsar **Cargar posición** o **Recargar tenencia**. Devuelve los

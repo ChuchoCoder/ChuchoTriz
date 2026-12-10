@@ -99,6 +99,7 @@ test('preserves Free restrictions in built manifests as well as source', () => {
   const built = structuredClone(manifest);
   built.content_scripts[0].js = ['assets/main.tsx-loader-abc123.js'];
   built.web_accessible_resources = [{ matches: built.content_scripts[0].matches, resources: ['assets/src-main.tsx-abc123.js'] }];
+  built.background.service_worker = 'service-worker-loader.js';
   assert.doesNotThrow(() => checkManifest(built, true));
   for (const mutate of [
     m => { m.permissions.push('declarativeNetRequest'); },
