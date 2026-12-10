@@ -37,6 +37,8 @@ it.each([
   { theme: "dark", initial: "current", following: "empty" },
   { theme: "light", initial: "stale", following: "empty" },
   { theme: "dark", initial: "stale", following: "empty" },
+  { theme: "light", initial: "partial", following: "complete" },
+  { theme: "dark", initial: "partial", following: "complete" },
   { theme: "light", initial: "empty-catalog", following: "unrelated" },
   { theme: "dark", initial: "empty-catalog", following: "unrelated" },
   { theme: "light", initial: "empty-catalog", following: "current" },
@@ -51,12 +53,17 @@ it.each([
   let resolveFirst: (value: ReturnType<typeof snapshot>) => void = () => {};
   const first = new Promise<ReturnType<typeof snapshot>>(resolve => { resolveFirst = resolve; });
   let firstSelectedRead = true;
+  let requestedTickers: string[] = [];
   let nextSnapshot = snapshot({});
   call.mockImplementation((method: string, params: { tickers?: string[] }) => {
     if (method === "curveHistory") return Promise.resolve({});
     // Preferences are loaded asynchronously and the catalog can be read before there is a selection.
     if (!params.tickers?.length) return Promise.resolve({ contextId: "test", catalog, quotes: {} });
-    if (firstSelectedRead) { firstSelectedRead = false; return first; }
+    if (firstSelectedRead) {
+      firstSelectedRead = false;
+      requestedTickers = params.tickers;
+      return first;
+    }
     return Promise.resolve(nextSnapshot);
   });
   const status = () => container.querySelector('.ct-letters-chart [role="status"]')?.textContent;
@@ -67,23 +74,40 @@ it.each([
     expect(container.querySelector(".ct-letters-chart .ct-curve-empty")).toBeNull();
     const trade = { value: 100, at: Date.parse("2026-12-01T15:01:05Z") };
     const staleTrade = { ...trade, at: Date.parse("2026-11-30T15:01:05Z") };
+    const complete: Snapshot = {
+      contextId: "test",
+      catalog: requestedTickers.map(ticker => ({ ticker, id: ticker + "-24h", priceFactor: .01 })),
+      quotes: Object.fromEntries(requestedTickers.map(ticker => [ticker, trade])),
+    };
     const firstSnapshots: Record<string, Snapshot> = {
-      current: snapshot(trade),
+      current: complete,
+      partial: snapshot(trade),
       stale: snapshot(staleTrade),
       "empty-catalog": { contextId: "test", catalog: [], quotes: {} },
       issue: snapshot({ issue: "Mercado desconectado" }),
     };
     await act(async () => resolveFirst(firstSnapshots[initial]));
-    const waiting = initial === "stale" || initial === "empty-catalog";
+    const waiting = initial === "stale" || initial === "empty-catalog" || initial === "partial";
     expect(status() !== undefined).toBe(waiting);
+
+    const points = () => container.querySelectorAll(".ct-curve-actual .ct-curve-point");
+    if (initial === "partial") {
+      expect(points()).toHaveLength(1);
+      expect(container.querySelector(".ct-curve-coverage")?.textContent).toContain("Actual 1/8");
+    }
 
     if (following === "unrelated") {
       nextSnapshot = { contextId: "test", catalog: [{ ticker: "S15E7", id: "S15E7-24h", priceFactor: .01 }], quotes: {} };
     }
     if (following === "current") nextSnapshot = snapshot(trade);
+    if (following === "complete") nextSnapshot = complete;
     await advance();
-    expect(status() !== undefined).toBe(waiting && following !== "current");
-    if (following === "current") expect(container.querySelectorAll(".ct-curve-actual .ct-curve-point")).toHaveLength(1);
+    expect(status() !== undefined).toBe(waiting && following !== "complete");
+    if (following === "current") expect(points()).toHaveLength(1);
+    if (following === "complete") {
+      expect(points()).toHaveLength(8);
+      expect(container.querySelector(".ct-curve-coverage")?.textContent).toContain("Actual 8/8");
+    }
     nextSnapshot = snapshot({});
     await advance();
     expect(status()).toBeUndefined();

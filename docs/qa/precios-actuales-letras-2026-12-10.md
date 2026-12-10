@@ -18,3 +18,9 @@ En Matriz, la primera lectura con instrumentos seleccionados devolvió un catál
 La regresión de Curva y tabla aprobó 115 comprobaciones en claro y 115 en oscuro. En ambos temas, el aviso siguió visible con el primer catálogo vacío y desapareció con los primeros precios. También pasó `npm test`.
 
 Comparé `a7eaf00` con el candidato en el mismo fixture oscuro con Chromium al 4×. Tras abrir, ambas versiones hicieron una lectura con catálogo vacío, una con catálogo y libros vacíos y una con precios. En los 5,2 segundos posteriores a cerrar la curva hubo cero lecturas nuevas en ambas. El candidato mostró el aviso durante las dos primeras lecturas.
+
+## Cobertura parcial durante la espera inicial
+
+Con la primera cotización disponible, la curva podía quedar en 1/8 sin aviso mientras Matriz completaba la cobertura. Los precios parciales ahora se grafican junto a «Buscando precios actuales en Matriz…». El aviso termina con los precios vigentes de todas las especies seleccionadas, al completar las tres lecturas iniciales o cuando todas las respuestas disponibles son errores explícitos.
+
+La regresión cubre en claro y oscuro la convivencia entre los puntos actuales y el aviso con cobertura parcial, su retiro al completar la cobertura y su retiro cuando se agota la espera. El cambio evalúa la cobertura en las lecturas existentes y no cambia su frecuencia.

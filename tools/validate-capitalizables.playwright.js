@@ -107,7 +107,7 @@ async page => {
     });
     await curve.getByText('Cobertura TEM · Actual 2/8 · Promedio 3/8 · Comparables 2/8').waitFor();
     check(!await loadingLetters.count() && await letterChart.getByRole('button', { name: /T15E7 · Actual/ }).isVisible(),
-      'El aviso desaparece con el primer precio disponible aunque falten cotizaciones de otras especies');
+      'El aviso se retira al terminar la espera inicial y deja visibles los precios disponibles');
     check(await compare.isChecked() && await mode.inputValue() === 'average' && await start.inputValue() === '2026-11-17' &&
       (await curve.innerText()).includes('Hasta 30/11/2026 · 9 ruedas'), 'Comparar abre tildado en el promedio de los últimos 14 días corridos');
     const initialCalls = await page.evaluate(() => window.curveFixture.daily);
@@ -264,6 +264,8 @@ async page => {
     check(await page.evaluate(() => window.curveFixture.quotes) === before, 'Salir de Curva y tabla detiene el sondeo');
     await panel.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
     await curve.getByText('Cobertura TEM · Actual 2/8 · Promedio 3/8 · Comparables 2/8').waitFor();
+    check(await loadingLetters.isVisible() && await letterChart.getByRole('button', { name: /T15E7 · Actual/ }).isVisible(),
+      'Con cobertura parcial se muestran a la vez el aviso y los precios disponibles');
     await row('T15E7').getByRole('button').click();
     check((await detail.innerText()).includes('16/01/2027') && await row('S16L7').count() === 0,
       'La edición y la exclusión persisten al reabrir');
