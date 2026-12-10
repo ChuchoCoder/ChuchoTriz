@@ -28,7 +28,9 @@ async page => {
     ];
     const entry = { account: store.profileStore.activeAccount, eventSubtype: "execution_report", execType: "F", ordStatus: "2",
       transactTime: new Date(now).toISOString(), side: "2" };
-    store.securityStore.findSecurityFromId = id => securities.find(security => security.id === id);
+    const getSecurity = store.securityStore.getSecurity.bind(store.securityStore);
+    store.securityStore.findSecurityFromId = id => id === "repo-usd" ? undefined : securities.find(security => security.id === id);
+    store.securityStore.getSecurity = async id => id === "repo-usd" ? securities.find(security => security.id === id) : getSecurity(id);
     window.pnlReads = 0;
     window.pnlPositionReads = 0;
     Object.getPrototypeOf(store.portfolioStore).getDetailedPositionReport = async function () {
@@ -54,7 +56,7 @@ async page => {
       if (window.pnlNoFills) return [];
       const repos = [
         { ...entry, id: 12, securityId: "repo-ars", lastQty: 1000, lastPx: 31 },
-        { ...entry, id: 13, securityId: "repo-usd", lastQty: 100, lastPx: 2 },
+        { ...entry, id: 1, securityId: "repo-usd", lastQty: 100, lastPx: 2 },
       ];
       if (window.pnlOnlyRepos) return repos;
       const fills = [
@@ -67,6 +69,9 @@ async page => {
       ];
       fills.push({ ...fills[0], id: 10, ordStatus: "5" });
       if (window.pnlBadExecution) fills.push({ ...entry, id: 11, securityId: "cerr", lastQty: 1, lastPx: 0 });
+      if (window.pnlFutureExecution) fills.push({ ...entry, id: 14, securityId: "cerr", lastQty: 1, lastPx: 20,
+        transactTime: new Date(Date.now() + 15000).toISOString() });
+      if (window.pnlAmbiguousReplacement) fills.push({ ...fills[0], id: 15, ordStatus: "5", cumQty: undefined });
       if (window.pnlSupplyUnknown) fills.push({ ...entry, id: 3, lastQty: 20, lastPx: 100 });
       if (window.pnlSupplyDollar) fills.push({ ...entry, id: 8, securityId: "rx_DDF_DLR_DIC26", lastQty: 1, lastPx: 1500 });
       if (window.pnlSupplyOption) fills.push(
@@ -502,6 +507,20 @@ async page => {
   check(await balanceTable.getByText("Precio de ejecución inválido.", { exact: true }).isVisible(),
     "Opening balances identify the same invalid field");
   await operationsTab.click();
+  await page.evaluate(() => {
+    window.pnlBadExecution = false;
+    window.pnlFutureExecution = true;
+    window.pnlAmbiguousReplacement = true;
+  });
+  await refresh.click();
+  await closingOnly.getByText("Por conciliar", { exact: true }).waitFor();
+  check(await trades.locator(".ct-pnl-instrument-total").filter({ hasText: "AL30D" }).isVisible(),
+    "A future execution leaves other tickers available");
+  await balancesTab.click();
+  check(await balanceTable.getByText("Fecha de ejecución posterior a la lectura del reporte.", { exact: true }).isVisible() &&
+    await balanceTable.getByText(/Falta una cantidad acumulada válida/).isVisible(),
+    "The balances tab distinguishes a future execution from an ambiguous replacement copy");
+  await operationsTab.click();
   await page.evaluate(() => { window.pnlNoFills = true; });
   await refresh.press("Enter");
   await panel.getByRole("status").filter({ hasText: "No hay ejecuciones para P/L en esta rueda" }).waitFor();
@@ -523,7 +542,7 @@ async page => {
     "P/L and Options Operations share the same refresh button and icon");
   checks.push("Actualizar stays on the left at wide and narrow widths with the Options Operations style and icon");
   checks.push("BYMA fees and VAT including option premiums, optional ALyC commission, separate currency labels, gross fallback and DLR at A 3500");
-  checks.push("Replacement copies are counted once and unreconciled lines explain corrections or invalid fields");
+  checks.push("Replacement copies are counted once, and unreconciled lines identify ambiguous copies, future timestamps and other invalid fields");
   checks.push("Account changes clear results and the Matriz reader supports fully closed trades and keyboard detail");
   checks.push("Empty reports provide a message in each tab and let the user refresh");
   checks.push("The trade detail heading keeps the P/L text color against Matriz heading styles");

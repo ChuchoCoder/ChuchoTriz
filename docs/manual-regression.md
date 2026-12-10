@@ -50,6 +50,10 @@ Verificar que un reporte de orden reemplazada con la misma orden, acumulado,
 fecha, lado, cantidad y precio cuente una vez aunque cambie su identificador de
 fila. En ambos temas, revisar el motivo concreto de una ejecución por conciliar
 en **Ejecuciones** y **Saldos iniciales**, por ejemplo **Precio de ejecución inválido**.
+El fixture también comprueba que una hora posterior a la lectura deje visible el
+resto del reporte, que una copia con estado 5 sin identidad suficiente indique
+qué dato falta y que una caución resuelta fuera del catálogo local no interfiera
+si comparte un identificador de ejecución con otro instrumento.
 Comprobar que los fondos de los tickers, las aperturas y las ejecuciones
 alternen en claro y oscuro. Al desplegar el detalle de una apertura, la
 secuencia de fondos de las aperturas debe mantenerse.

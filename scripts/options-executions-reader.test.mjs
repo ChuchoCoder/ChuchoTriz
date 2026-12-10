@@ -179,19 +179,62 @@ test('intraday excludes cauciones by native class in both currencies before proj
   const repos = [
     { ...fill, securityId: pesos.id },
     { ...fill, id: 2, securityId: pesos.id, execType: 'G' },
+    { ...fill, securityId: usd.id },
     { ...fill, id: 3, securityId: usd.id, lastPx: 0 },
   ];
-  f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => [...repos, { ...fill, securityId: future.id }];
-  const { result } = await f.request('intradayExecutions');
-  assert.equal(result.unmatched, 0);
-  assert.equal(result.groups.length, 1);
-  assert.equal(result.groups[0].instrument.id, future.id);
-  assert.equal(result.groups[0].fills.length, 1);
-  assert.equal(result.groups[0].issue, undefined);
+  const futuresFill = { ...fill, securityId: future.id };
+  for (const rows of [[...repos, futuresFill], [futuresFill, ...repos]]) {
+    f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => rows;
+    const { result } = await f.request('intradayExecutions');
+    assert.equal(result.unmatched, 0);
+    assert.equal(result.groups.length, 1);
+    assert.equal(result.groups[0].instrument.id, future.id);
+    assert.equal(result.groups[0].fills.length, 1);
+    assert.equal(result.groups[0].issue, undefined);
+  }
   f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => repos;
   const onlyRepos = (await f.request('intradayExecutions')).result;
   assert.equal(onlyRepos.groups.length, 0);
   assert.equal(onlyRepos.unmatched, 0);
+});
+
+test('intraday isolates a future execution from other lines in the same report', async () => {
+  const f = fixture();
+  const now = Date.parse('2026-12-07T20:00:00Z');
+  f.advance(now - Date.now());
+  f.mainStore.securityStore.findSecurityFromId = id => [call, put].find(item => item.id === id);
+  const fill = { ...event, transactTime: new Date(now - 1000).toISOString() };
+  f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => [
+    fill, { ...fill, id: 2, securityId: put.id, transactTime: new Date(now + 1000).toISOString() },
+  ];
+  const { result } = await f.request('intradayExecutions', { readAt: now });
+  assert.equal(result.unmatched, 0);
+  assert.equal(result.groups[0].fills.length, 1);
+  assert.equal(result.groups[0].issue, undefined);
+  assert.equal(result.groups[1].fills.length, 0);
+  assert.match(result.groups[1].issue, /fecha de ejecución posterior a la lectura/i);
+});
+
+test('intraday flags replacement copies when the order or cumulative quantity cannot establish identity', async () => {
+  const f = fixture();
+  const now = Date.parse('2026-12-07T20:00:00Z');
+  f.advance(now - Date.now());
+  f.mainStore.securityStore.findSecurityFromId = () => call;
+  const fill = { ...event, transactTime: new Date(now - 1000).toISOString() };
+  for (const [field, why] of [['orderId', /identificador de orden/i], ['cumQty', /cantidad acumulada válida/i]]) {
+    for (const missingStatus of ['1', '5']) {
+      const partial = { ...fill, [field]: missingStatus === '1' ? undefined : fill[field] };
+      const replacement = { ...fill, id: 2, ordStatus: '5', [field]: missingStatus === '5' ? undefined : fill[field] };
+      f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => [replacement, partial];
+      const { result } = await f.request('intradayExecutions');
+      assert.match(result.groups[0].issue, why);
+    }
+  }
+  const otherOrder = { ...fill, id: 2, orderId: 'OTHER_ORDER', ordStatus: '5', cumQty: undefined };
+  f.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => [otherOrder, fill];
+  const distinct = (await f.request('intradayExecutions')).result.groups[0];
+  assert.equal(distinct.issue, undefined);
+  assert.equal(distinct.fills.length, 2);
 });
 
 test('intraday projects the native BYMA option underlying class and premium factor without extra lookups', async () => {

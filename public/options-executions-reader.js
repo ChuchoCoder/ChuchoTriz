@@ -294,8 +294,12 @@
     return {};
   }
 
-  function orderProgressKey({ order, cumulative, quantity }) {
-    return order && positive(cumulative) && cumulative >= Math.abs(quantity) ? JSON.stringify([order, cumulative]) : undefined;
+  function validCumulative({ cumulative, quantity }) {
+    return positive(cumulative) && cumulative >= Math.abs(quantity);
+  }
+
+  function orderProgressKey(fill) {
+    return fill.order && validCumulative(fill) ? JSON.stringify([fill.order, fill.cumulative]) : undefined;
   }
 
   function fillDifferences(prior, fill) {
@@ -333,11 +337,42 @@
     return fills.filter(fill => !duplicates.has(fill));
   }
 
+  function flagAmbiguousReplacementFills(fills, issues) {
+    const fromReplacement = fill => fill.replaced || fill.alsoReportedAsReplaced;
+    if (!fills.some(fromReplacement)) return;
+    const byTerms = new Map();
+    for (const fill of fills) {
+      const terms = JSON.stringify([fill.timestamp, fill.quantity, fill.price]);
+      const copies = byTerms.get(terms) ?? [];
+      copies.push(fill);
+      byTerms.set(terms, copies);
+    }
+    for (const copies of byTerms.values()) {
+      if (copies.length < 2 || !copies.some(fromReplacement)) continue;
+      if (copies.some(fill => !fill.order)) {
+        issues.add("Falta el identificador de orden para distinguir una posible copia de una ejecución con estado 5.");
+      }
+      const byOrder = new Map();
+      for (const fill of copies) {
+        if (!fill.order) continue;
+        const order = byOrder.get(fill.order) ?? { count: 0, replaced: false, missingCumulative: false };
+        order.count++;
+        order.replaced ||= fromReplacement(fill);
+        order.missingCumulative ||= !validCumulative(fill);
+        byOrder.set(fill.order, order);
+      }
+      if ([...byOrder.values()].some(order => order.count > 1 && order.replaced && order.missingCumulative)) {
+        issues.add("Falta una cantidad acumulada válida para distinguir una posible copia de una ejecución con estado 5.");
+      }
+    }
+  }
+
   async function projectIntraday(report, { account, securities }, day, now, assertCurrent, remainingTime) {
     const events = Array.isArray(report) ? report : report?.orderEvents;
     check(Array.isArray(events) && events.length <= 50000 && !report?.nextTime,
       "Matriz devolvió un reporte incompleto o fuera del límite de lectura.");
-    const executions = new Map(), seen = new Map(), excluded = new Set();
+    const executionCutoff = Math.floor(now());
+    const executions = new Map(), excluded = new Set(), rows = [];
     let unmatched = 0;
     for (const event of events) {
       if (event?.eventSubtype !== "execution_report" || !["F", "G", "H"].includes(event.execType)) continue;
@@ -356,9 +391,24 @@
           continue;
         }
         check(executions.size < 200, "El reporte supera los 200 instrumentos admitidos en esta vista.");
-        group = { fills: [], lastFillAt: 0, issues: new Set(), cached: native };
+        group = { fills: [], lastFillAt: 0, issues: new Set(), security: native };
         executions.set(id, group);
       }
+      rows.push({ event, timestamp, group });
+    }
+    // Resolve instrument class before IDs enter the shared deduplication index.
+    const entries = [...executions];
+    for (let offset = 0; offset < entries.length; offset += 8) {
+      assertCurrent();
+      await Promise.all(entries.slice(offset, offset + 8).map(async ([id, group]) => {
+        group.security ??= await securities.getSecurity(id).catch(() => undefined);
+        assertCurrent();
+        if (group.security?.id === id && group.security.cfiCode === "RPXXXX") executions.delete(id);
+      }));
+    }
+    const seen = new Map();
+    for (const { event, timestamp, group } of rows) {
+      if (!executions.has(event.securityId)) continue;
       if (event.execType !== "F") {
         group.issues.add(event.execType === "G" ? "Hay una ejecución corregida. Revisá el reporte en Matriz."
           : "Hay una ejecución anulada. Revisá el reporte en Matriz.");
@@ -368,11 +418,13 @@
       const side = String(event.side), quantity = numeric(event.lastQty), price = numeric(event.lastPx);
       const status = String(event.ordStatus), validStatus = ["1", "2", "5"].includes(status);
       const validSide = ["1", "2"].includes(side), validTime = Number.isFinite(timestamp);
-      if (!fillId || !validSide || !positive(quantity) || !positive(price) || !validTime || !validStatus) {
+      const futureTime = validTime && timestamp > executionCutoff;
+      if (!fillId || !validSide || !positive(quantity) || !positive(price) || !validTime || futureTime || !validStatus) {
         const problems = [
           !fillId && "Identificador de ejecución inválido o ausente.",
           !validTime && (event.transactTime == null || event.transactTime === ""
             ? "Falta la fecha de ejecución." : "Fecha de ejecución inválida o sin zona horaria."),
+          futureTime && "Fecha de ejecución posterior a la lectura del reporte.",
           !validSide && "Lado de ejecución inválido.",
           !positive(quantity) && "Cantidad ejecutada inválida.",
           !positive(price) && "Precio de ejecución inválido.",
@@ -403,6 +455,7 @@
           prior.group.issues.add(reason);
         } else {
           if (progress) (group.replacementProgress ??= new Set()).add(progress);
+          if (fill.replaced || prior.fill.replaced) prior.fill.alsoReportedAsReplaced = true;
           if (prior.fill.replaced && !fill.replaced) Object.assign(prior.fill, { replaced: false, clientOrder });
         }
         continue;
@@ -426,7 +479,7 @@
         }
       }
     }
-    const groups = [], entries = [...executions];
+    const groups = [];
     let optionUnderlyings;
     function readUnderlying(security) {
       const option = security?.marketId === "bm" && /^O[CP]/.test(security.cfiCode);
@@ -443,22 +496,17 @@
       }
       return optionUnderlyings.get(security.underlying);
     }
-    for (let offset = 0; offset < entries.length; offset += 8) {
-      assertCurrent();
-      const batch = await Promise.all(entries.slice(offset, offset + 8).map(async ([id, group]) => {
-        const security = group.cached ?? await securities.getSecurity(id).catch(() => undefined);
-        assertCurrent();
-        if (security?.id === id && security.cfiCode === "RPXXXX") return undefined;
-        const relation = related.get(id);
-        const families = security?.id === id ? [...new Set([...(relation?.families ?? []), ...spotFamilies(security)])] : [];
-        const nativeSecurity = security?.id === id ? security : undefined;
-        const underlying = readUnderlying(nativeSecurity);
-        const fills = distinctReplacementFills(group.fills, group.replacementProgress, group.issues);
-        const issue = group.issues.size ? [...group.issues].join(" ") : undefined;
-        return { fills, issue, families, nativeSecurity, position: positionIdentity(nativeSecurity), lastFillAt: group.lastFillAt,
-          instrument: intradayInstrument(id, security, relation?.currency, underlying) };
-      }));
-      groups.push(...batch.filter(Boolean));
+    for (const [id, group] of executions) {
+      const security = group.security;
+      const relation = related.get(id);
+      const families = security?.id === id ? [...new Set([...(relation?.families ?? []), ...spotFamilies(security)])] : [];
+      const nativeSecurity = security?.id === id ? security : undefined;
+      const underlying = readUnderlying(nativeSecurity);
+      flagAmbiguousReplacementFills(group.fills, group.issues);
+      const fills = distinctReplacementFills(group.fills, group.replacementProgress, group.issues);
+      const issue = group.issues.size ? [...group.issues].join(" ") : undefined;
+      groups.push({ fills, issue, families, nativeSecurity, position: positionIdentity(nativeSecurity), lastFillAt: group.lastFillAt,
+        instrument: intradayInstrument(id, security, relation?.currency, underlying) });
     }
     const familyDomains = new Map(), symbolCounts = new Map();
     for (const { families, position, instrument } of groups) {
