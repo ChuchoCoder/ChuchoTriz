@@ -12,7 +12,8 @@ vi.mock("../optionsSimulator/market", () => ({
 }));
 
 const catalog = [{ ticker: "T15E7", id: "T15E7-24h", priceFactor: .01 }];
-const snapshot = (quote: Price) => ({ contextId: "test", catalog, quotes: { T15E7: quote } });
+type Snapshot = { contextId: string; catalog: typeof catalog; quotes: Record<string, Price> };
+const snapshot = (quote: Price): Snapshot => ({ contextId: "test", catalog, quotes: { T15E7: quote } });
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -32,11 +33,13 @@ afterEach(() => {
 });
 
 it.each([
-  { theme: "light", initialPrice: true },
-  { theme: "dark", initialPrice: true },
-  { theme: "light", initialPrice: false },
-  { theme: "dark", initialPrice: false },
-])("distingue la carga de la falta de precios en tema $theme (precio inicial: $initialPrice)", async ({ theme, initialPrice }) => {
+  { theme: "light", initial: "current" },
+  { theme: "dark", initial: "current" },
+  { theme: "light", initial: "stale" },
+  { theme: "dark", initial: "stale" },
+  { theme: "light", initial: "empty-catalog" },
+  { theme: "dark", initial: "empty-catalog" },
+])("distingue la carga de la falta de precios en tema $theme (primera lectura: $initial)", async ({ theme, initial }) => {
   const container = document.createElement("div");
   container.dataset.colorScheme = theme;
   document.body.append(container);
@@ -60,7 +63,10 @@ it.each([
     expect(container.querySelector(".ct-letters-chart .ct-curve-empty")).toBeNull();
     const trade = { value: 100, at: Date.parse("2026-12-01T15:01:05Z") };
     const staleTrade = { ...trade, at: Date.parse("2026-11-30T15:01:05Z") };
-    await act(async () => resolveFirst(snapshot(initialPrice ? trade : staleTrade)));
+    const initialPrice = initial === "current";
+    const firstSnapshot = initial === "empty-catalog" ? { contextId: "test", catalog: [], quotes: {} } :
+      snapshot(initialPrice ? trade : staleTrade);
+    await act(async () => resolveFirst(firstSnapshot));
     expect(status() !== undefined).toBe(!initialPrice);
     await advance();
     expect(status() !== undefined).toBe(!initialPrice);
