@@ -33,13 +33,17 @@ afterEach(() => {
 });
 
 it.each([
-  { theme: "light", initial: "current" },
-  { theme: "dark", initial: "current" },
-  { theme: "light", initial: "stale" },
-  { theme: "dark", initial: "stale" },
-  { theme: "light", initial: "empty-catalog" },
-  { theme: "dark", initial: "empty-catalog" },
-])("distingue la carga de la falta de precios en tema $theme (primera lectura: $initial)", async ({ theme, initial }) => {
+  { theme: "light", initial: "current", following: "empty" },
+  { theme: "dark", initial: "current", following: "empty" },
+  { theme: "light", initial: "stale", following: "empty" },
+  { theme: "dark", initial: "stale", following: "empty" },
+  { theme: "light", initial: "empty-catalog", following: "unrelated" },
+  { theme: "dark", initial: "empty-catalog", following: "unrelated" },
+  { theme: "light", initial: "empty-catalog", following: "current" },
+  { theme: "dark", initial: "empty-catalog", following: "current" },
+  { theme: "light", initial: "issue", following: "empty" },
+  { theme: "dark", initial: "issue", following: "empty" },
+])("distingue la carga de la falta de precios en $theme ($initial → $following)", async ({ theme, initial, following }) => {
   const container = document.createElement("div");
   container.dataset.colorScheme = theme;
   document.body.append(container);
@@ -47,13 +51,13 @@ it.each([
   let resolveFirst: (value: ReturnType<typeof snapshot>) => void = () => {};
   const first = new Promise<ReturnType<typeof snapshot>>(resolve => { resolveFirst = resolve; });
   let firstSelectedRead = true;
-  let quote: Price = {};
+  let nextSnapshot = snapshot({});
   call.mockImplementation((method: string, params: { tickers?: string[] }) => {
     if (method === "curveHistory") return Promise.resolve({});
     // Preferences are loaded asynchronously and the catalog can be read before there is a selection.
     if (!params.tickers?.length) return Promise.resolve({ contextId: "test", catalog, quotes: {} });
     if (firstSelectedRead) { firstSelectedRead = false; return first; }
-    return Promise.resolve(snapshot(quote));
+    return Promise.resolve(nextSnapshot);
   });
   const status = () => container.querySelector('.ct-letters-chart [role="status"]')?.textContent;
   const advance = () => act(async () => vi.advanceTimersByTimeAsync(5000));
@@ -63,17 +67,28 @@ it.each([
     expect(container.querySelector(".ct-letters-chart .ct-curve-empty")).toBeNull();
     const trade = { value: 100, at: Date.parse("2026-12-01T15:01:05Z") };
     const staleTrade = { ...trade, at: Date.parse("2026-11-30T15:01:05Z") };
-    const initialPrice = initial === "current";
-    const firstSnapshot = initial === "empty-catalog" ? { contextId: "test", catalog: [], quotes: {} } :
-      snapshot(initialPrice ? trade : staleTrade);
-    await act(async () => resolveFirst(firstSnapshot));
-    expect(status() !== undefined).toBe(!initialPrice);
+    const firstSnapshots: Record<string, Snapshot> = {
+      current: snapshot(trade),
+      stale: snapshot(staleTrade),
+      "empty-catalog": { contextId: "test", catalog: [], quotes: {} },
+      issue: snapshot({ issue: "Mercado desconectado" }),
+    };
+    await act(async () => resolveFirst(firstSnapshots[initial]));
+    const waiting = initial === "stale" || initial === "empty-catalog";
+    expect(status() !== undefined).toBe(waiting);
+
+    if (following === "unrelated") {
+      nextSnapshot = { contextId: "test", catalog: [{ ticker: "S15E7", id: "S15E7-24h", priceFactor: .01 }], quotes: {} };
+    }
+    if (following === "current") nextSnapshot = snapshot(trade);
     await advance();
-    expect(status() !== undefined).toBe(!initialPrice);
+    expect(status() !== undefined).toBe(waiting && following !== "current");
+    if (following === "current") expect(container.querySelectorAll(".ct-curve-actual .ct-curve-point")).toHaveLength(1);
+    nextSnapshot = snapshot({});
     await advance();
     expect(status()).toBeUndefined();
     expect(container.querySelector(".ct-letters-chart .ct-curve-empty")?.textContent).toContain("cuando haya TEM calculadas");
-    quote = trade;
+    nextSnapshot = snapshot(trade);
     await advance();
     expect(status()).toBeUndefined();
     expect(container.querySelectorAll(".ct-curve-actual .ct-curve-point")).toHaveLength(1);

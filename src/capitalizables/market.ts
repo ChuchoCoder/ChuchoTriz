@@ -65,9 +65,10 @@ export function useCapitalizableMarket(preferences: Preference[], requestedDay: 
           // Matriz can return an empty catalog while it connects, or publish it before the quotes.
           // Wait for a valid price or up to two ordinary follow-up reads.
           const session = currentSession(marketDay(at)) ?? "";
-          const quotes = Object.values(snapshot.quotes).filter(quote => !quote.issue);
-          awaitingQuotes = --initialReadsRemaining > 0 && (snapshot.catalog.length === 0 || quotes.length > 0) &&
-            !quotes.some(quote => positive(currentTrade(quote, session, at)?.value));
+          const quotes = Object.values(snapshot.quotes);
+          const readableQuotes = quotes.filter(quote => !quote.issue);
+          awaitingQuotes = --initialReadsRemaining > 0 && (quotes.length === 0 || readableQuotes.length > 0) &&
+            !readableQuotes.some(quote => positive(currentTrade(quote, session, at)?.value));
         }
         const loading = awaitingQuotes;
         setMarket(previous => ({ ...snapshot, at, selectionKey, awaitingQuotes: loading,

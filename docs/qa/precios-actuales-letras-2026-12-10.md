@@ -13,7 +13,7 @@ Comparación de lecturas con CPU 4× y el mismo fixture oscuro: 0 antes de abrir
 
 ## Primera lectura con catálogo vacío
 
-En Matriz, la primera lectura con instrumentos seleccionados devolvió un catálogo vacío. El aviso desapareció con la cobertura en 0/8. La siguiente lectura encontró el primer precio y la tercera completó la cobertura. La vista conserva el aviso durante la espera inicial de un catálogo vacío y lo quita con el primer precio de la rueda o al terminar las tres lecturas iniciales.
+En Matriz, la primera lectura con instrumentos seleccionados devolvió un catálogo vacío. El aviso desapareció con la cobertura en 0/8. La siguiente lectura encontró el primer precio y la tercera completó la cobertura. La vista conserva el aviso durante la espera inicial cuando Matriz todavía no devuelve registros para las especies elegidas. El aviso se retira con el primer precio de la rueda, al terminar las tres lecturas iniciales o ante un error explícito en todas las especies devueltas. La regresión de componente cubre un catálogo parcial sin coincidencias y un precio que llega en la segunda lectura.
 
 La regresión de Curva y tabla aprobó 115 comprobaciones en claro y 115 en oscuro. En ambos temas, el aviso siguió visible con el primer catálogo vacío y desapareció con los primeros precios. También pasó `npm test`.
 
