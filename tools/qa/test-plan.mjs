@@ -15,6 +15,7 @@ const dedicated = [
   { group: 'ratio-loan', file: 'validate-ratio-loan.playwright.js', fixture: 'ratios' },
   { group: 'ratio-register', file: 'validate-ratio-register.playwright.js', fixture: 'preview', peer: true },
   { group: 'ratios-widget', file: 'validate-ratios-widget.playwright.js', fixture: 'ratios', mcpTimeoutMs: 300000 },
+  { group: 'ratio-quantity', file: 'validate-ratio-quantity.playwright.js', fixture: 'ratios' },
   { group: 'ratio-history', file: 'validate-ratio-history.playwright.js', fixture: 'ratios' },
   { group: 'ratio-chart', file: 'validate-ratio-chart.playwright.js', fixture: 'ratios' },
   { group: 'ratio-futures', file: 'validate-ratio-futures.playwright.js', fixture: 'ratios' },

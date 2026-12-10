@@ -1,5 +1,18 @@
 # Ratios de instrumentos
 
+## Calculadora de ratios
+
+En un dashboard de Matriz, elegí **Nuevo widget → Calculadora de ratios - ChuchoTriz**.
+Seleccioná los instrumentos A y B y guardá el par. Elegí desde qué pata calcular,
+escribí la cantidad y seleccioná **Bid**, **Ask** o **Último** para cada instrumento.
+El resultado estima la cantidad equivalente de la otra pata para igualar los
+montos brutos en la misma moneda. Usa los factores monetarios de Matriz y redondea
+al lote más cercano de la pata calculada. Requiere cotizaciones y lotes de ambas
+patas. El par se guarda con el dashboard. El cálculo se actualiza con las
+cotizaciones. Después de una desconexión, Bid y Ask esperan datos nuevos de
+Matriz. Las opciones con factor y lote de catálogo muestran su cantidad en
+contratos. Las tasas y las referencias de monitor quedan fuera del cálculo.
+
 ## Abrir el gráfico nativo
 
 Cada fila del widget Ratios, del Monitor y de Operaciones abiertas ofrece un
