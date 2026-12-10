@@ -6,6 +6,7 @@ async page => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const label = name => page.getByLabel(name, { exact: true });
   const button = name => page.getByRole('button', { name, exact: true });
+  const entryActions = page.locator('.ro-entry-costs > .ro-entry-footer');
   const finishAnimations = () => page.evaluate(() => {
     for (const animation of document.getAnimations()) {
       if (animation.playbackRate && Number.isFinite(animation.effect?.getComputedTiming().endTime)) animation.finish();
@@ -14,8 +15,8 @@ async page => {
   const click = async locator => { await finishAnimations(); await locator.click({ force: true }); };
   const wait = async (fn, arg = null) => page.waitForFunction(fn, arg, { polling: 100, timeout: 10000 });
   const book = () => page.evaluate(async () => Object.values(await chrome.storage.local.get(null)).find(v => [1, 2, 3, 4, 5, 6].includes(v?.schema) && Array.isArray(v.operations)));
-  async function checkButtonColor(control, tone) {
-    const matches = await control.evaluate((element, expected) => {
+  async function checkButtonColor(control, tone, focusSurface = 'dialog') {
+    const matches = await control.evaluate((element, { expected, focusSurface }) => {
       const style = getComputedStyle(element);
       const rgb = value => value.match(/\d+/g).slice(0, 3).map(Number);
       const hue = ([r, g, b]) => expected === 'neutral' ? Math.max(r, g, b) - Math.min(r, g, b) < 40
@@ -27,12 +28,30 @@ async page => {
         return (Math.max(...lightness) + .05) / (Math.min(...lightness) + .05);
       };
       if (expected === 'focus') return element.matches(':focus-visible') &&
-        contrast(style.outlineColor, getComputedStyle(element.closest('dialog')).backgroundColor) >= 3;
+        contrast(style.outlineColor, getComputedStyle(element.closest(focusSurface)).backgroundColor) >= 3;
       const background = rgb(style.backgroundColor), border = rgb(style.borderTopColor);
       return contrast(style.backgroundColor, style.color) >= 4.5 &&
         (!expected || element.getAttribute('aria-pressed') === 'true' && hue(background) && hue(border));
-    }, tone);
+    }, { expected: tone, focusSurface });
     assert(matches, `The ${await control.innerText()} button has the expected ${tone || 'text'} color and contrast`);
+  }
+  async function checkEntryActionsLayout(width, previousControl, sizingPlacement) {
+    const layout = await entryActions.evaluate((actions, previousControl) => {
+      const rect = element => element.getBoundingClientRect();
+      const costs = actions.parentElement;
+      const sizing = costs.parentElement.querySelector(':scope > .ro-sizing');
+      const lastControl = actions.previousElementSibling;
+      const actionBounds = rect(actions), costsBounds = rect(costs);
+      return {
+        afterControl: actions === costs.lastElementChild && lastControl?.textContent.includes(previousControl) &&
+          Math.max(...[...costs.children].filter(child => child !== actions).map(child => rect(child).bottom)) <= actionBounds.top,
+        right: sizing && actionBounds.left >= rect(sizing).right,
+        stacked: sizing && actionBounds.top >= rect(sizing).bottom,
+        fits: [...actions.children].every(control => rect(control).right <= costsBounds.right && control.scrollWidth <= control.clientWidth),
+      };
+    }, previousControl);
+    assert(layout.afterControl && layout.fits && (!sizingPlacement || layout[sizingPlacement]),
+      `Entry actions fit below "${previousControl}" at ${width}px`);
   }
   async function choose(name, value) {
     const control = label(name); await control.fill(value); await control.blur();
@@ -190,29 +209,21 @@ async page => {
   const openBmaGgal = bma.getByRole('button', { name: 'Abrir operación' });
   await click(openBmaGgal); await label('Precio de entrada A').waitFor();
   assert(await page.locator('.ro-entry-heading').count() === 0, 'No redundant opening title');
-  const entryCosts = page.locator('.ro-entry-costs');
-  const entryActions = entryCosts.locator(':scope > .ro-entry-footer');
   for (const width of [1440, 1024, 420]) {
     await page.setViewportSize({ width, height: 1000 });
-    const layout = await entryActions.evaluate(actions => {
-      const rect = element => element.getBoundingClientRect();
-      const costs = actions.parentElement, sizing = costs.previousElementSibling;
-      const targetHelp = costs.querySelector(':scope > small:last-of-type');
-      return {
-        afterHelp: actions === costs.lastElementChild && rect(actions).top >= rect(targetHelp).bottom,
-        right: rect(actions).left >= rect(sizing).right,
-        stacked: rect(actions).top >= rect(sizing).bottom,
-        fits: [...actions.children].every(control => rect(control).right <= rect(costs).right && control.scrollWidth <= control.clientWidth),
-      };
-    });
-    assert(layout.afterHelp && layout.fits && (width === 1440 ? layout.right : layout.stacked), `Entry actions fit below ratio help at ${width}px`);
+    await checkEntryActionsLayout(width, 'Ratio ≥ objetivo', width === 1440 ? 'right' : 'stacked');
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
   await label('Ratio objetivo').press('Tab');
   const submitEntry = entryActions.getByRole('button', { name: 'Abrir operación', exact: true });
-  assert(await submitEntry.evaluate(element => element.matches(':focus-visible') && element === document.activeElement), 'Tab from the ratio goal focuses the submit action');
+  assert(await focusIs(submitEntry), 'Tab from the ratio goal focuses the submit action');
+  await checkButtonColor(submitEntry, 'focus', '.ct-ratio-ops');
   await checkButtonColor(submitEntry);
-  await checkButtonColor(entryActions.getByRole('button', { name: 'Volver al monitor', exact: true }));
+  const backToMonitor = entryActions.getByRole('button', { name: 'Volver al monitor', exact: true });
+  await page.keyboard.press('Tab');
+  assert(await focusIs(backToMonitor), 'Tab from the submit action focuses the return action');
+  await checkButtonColor(backToMonitor, 'focus', '.ct-ratio-ops');
+  await checkButtonColor(backToMonitor);
   checks.push('Entry actions under ratio goal help on desktop and stacked layouts, with keyboard focus and contrast');
   const longA = button('Long BMA / Short GGAL'), longB = button('Long GGAL / Short BMA');
   assert(await longA.getAttribute('aria-pressed') === 'true', 'Long A uses its actual ticker');
@@ -340,8 +351,10 @@ async page => {
   await label('Comisión %').fill('0.75');
   await label('Ratio objetivo').press('Tab');
   assert(await focusIs(saveEdit), 'Tab from the ratio goal focuses Save in edit mode');
+  await checkButtonColor(saveEdit, 'focus', '.ct-ratio-ops');
   await page.keyboard.press('Tab');
   assert(await focusIs(cancelEdit), 'Tab from Save focuses Cancel in edit mode');
+  await checkButtonColor(cancelEdit, 'focus', '.ct-ratio-ops');
   await page.keyboard.press('Enter');
   await button('Editar').waitFor();
   assert(JSON.stringify((await book()).operations) === JSON.stringify(saved.operations), 'Cancel leaves the stored operation unchanged');
@@ -385,6 +398,10 @@ async page => {
   await page.evaluate(() => { mainStore.profileStore.activeAccount = 'DEMO-NO-BROKER'; });
   await wait(() => document.querySelectorAll('.ro-table-wrap tbody tr').length === 11); checks.push('Account switch clears old account, seeds defaults separately and restores original local book');
   const bond = page.locator('.ro-monitor-table tr').filter({ has: button('Invertir MEP AL30') }); await click(bond.getByRole('button', { name: 'Abrir operación' }));
+  for (const width of [420, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await checkEntryActionsLayout(width, 'El P&L se mantiene separado por moneda.', width === 1440 ? 'right' : 'stacked');
+  }
   assert(await label('DDMM A %').inputValue() === '0.01', 'Bond DDMM');
   assert(await label('Conversión para cantidades').count() === 0, 'Mixed currencies require no FX input');
   await wait(() => document.querySelector('[aria-label="Cantidad B"]').value === '100');
@@ -1002,13 +1019,16 @@ async page => {
     };
   });
   const desktop = await placement();
+  await checkEntryActionsLayout(1440, 'El P&L se mantiene separado por moneda.');
   assert(desktop.four && desktop.inlineControls, 'A, B, C and data align in four columns with costs and submission inside their cards');
   assert(desktop.directionsAligned, 'Long/Short buttons span A and B with the market spread centered at desktop width');
   await page.setViewportSize({ width: 1024, height: 950 });
   const intermediate = await placement();
+  await checkEntryActionsLayout(1024, 'El P&L se mantiene separado por moneda.');
   assert(intermediate.two && intermediate.directionsAligned, 'At intermediate widths the cards form two rows and Long/Short spans A and B');
   await page.setViewportSize({ width: 760, height: 950 });
   const narrow = await placement();
+  await checkEntryActionsLayout(760, 'El P&L se mantiene separado por moneda.');
   assert(narrow.stack && narrow.directionsAligned, 'At narrow widths the cards stack in order and Long/Short fits above A');
   await entryC.focus();
   await page.keyboard.press('Tab');
