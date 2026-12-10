@@ -66,7 +66,7 @@ export class MarketReader {
     });
     document.documentElement.append(this.script);
   }
-  async call<T>(method: "catalog" | "snapshot" | "caucion" | "positions" | "verifyPositionContext" | "executions" | "intradayExecutions" | "ratiosState" | "ratiosSearch" | "ratiosAdd" | "ratiosEdit" | "ratiosRemove" | "ratiosResize" | "ratiosColumns" | "dollarAdd" | "dollarEdit" | "bookIntraday" | "ratioIntradayHistory" | "ratioIntradayQuotes" | "ratioDailyHistory" | "ratioHistoryContext" | "curveMarket" | "bondCurveMarket" | "dollarFuturesHistory" | "curveHistory" | "ratioContext" | "ratioSearch" | "ratioQuotes" | "ratioReferenceFactors" | "ratioWatchAlerts" | "ratioChart" | "verifyExecutionContext", params = {}, options?: { signal: AbortSignal; canDispatch?: () => boolean }): Promise<T> {
+  async call<T>(method: "catalog" | "snapshot" | "caucion" | "positions" | "verifyPositionContext" | "executions" | "intradayExecutions" | "ratiosState" | "ratiosSearch" | "ratiosAdd" | "ratiosEdit" | "ratiosRemove" | "ratiosResize" | "ratiosColumns" | "dollarAdd" | "dollarEdit" | "quantityAdd" | "quantityEdit" | "bookIntraday" | "ratioIntradayHistory" | "ratioIntradayQuotes" | "ratioDailyHistory" | "ratioHistoryContext" | "curveMarket" | "bondCurveMarket" | "dollarFuturesHistory" | "curveHistory" | "ratioContext" | "ratioSearch" | "ratioQuotes" | "ratioReferenceFactors" | "ratioWatchAlerts" | "ratioChart" | "verifyExecutionContext", params = {}, options?: { signal: AbortSignal; canDispatch?: () => boolean }): Promise<T> {
     const { signal, canDispatch } = options ?? {};
     await this.ready;
     if (this.disposed || signal?.aborted || canDispatch?.() === false) throw Error("Lectura cerrada.");
