@@ -1,5 +1,6 @@
 import { currentPriceFactor, pairKey, ratioLabel, referencePrice, tickerKey, validPriceFactor, type RatioInstrument, type RatioQuote, type RatioReference } from "./model";
 import { formatOptionInput } from "../optionsSimulator/format";
+import { dayMilliseconds, marketDay, possibleSettlementDay, validDate } from "../capitalizables/calendar";
 
 export interface TradingInstrument extends RatioInstrument {
   cfi: string;
@@ -18,9 +19,15 @@ export interface TradingPair extends RatioReference { id: string; a: TradingInst
 export interface RatioExit { quantity: number; price: number; at: string; closeId?: string; referencePrice?: number }
 export type TradingLegIndex = 0 | 1 | 2;
 export const tradingLegNames = ["A", "B", "C"] as const;
+export interface SecuritiesLoan {
+  startDate: string;
+  annualRate: number;
+  basePrice?: number;
+}
 export interface TradingLeg {
   instrument: TradingInstrument; side: 1 | -1; quantity: number; entry: number;
   factor: number; step: number; ddmm: number; exits: RatioExit[];
+  securitiesLoan?: SecuritiesLoan;
 }
 type TradingLegs = [TradingLeg, TradingLeg] | [TradingLeg, TradingLeg, TradingLeg];
 export interface OperationReference {
@@ -34,7 +41,7 @@ export interface RatioOperation {
   fx: number; // Retained for compatibility with historical records; sizing no longer converts currencies.
   targetRatio: number | null; legs: TradingLegs; reference?: OperationReference;
 }
-export interface TradingBook { schema: 1 | 2 | 3 | 4 | 5; revision: string; watchDefaults?: 1; watch: TradingPair[]; operations: RatioOperation[] }
+export interface TradingBook { schema: 1 | 2 | 3 | 4 | 5 | 6; revision: string; watchDefaults?: 1; watch: TradingPair[]; operations: RatioOperation[] }
 
 export function resolveReferenceFactor<T extends TradingInstrument | undefined>(instrument: T, factors: Record<string, number>, quote?: TradingQuote): T {
   if (!instrument) return instrument;
@@ -49,7 +56,9 @@ export function resolveOperationFactor(operation: RatioOperation, factors: Recor
   return instrument === reference.instrument ? operation : { ...operation, reference: { ...reference, instrument } };
 }
 
+const hasSecuritiesLoan = (o: RatioOperation) => Array.isArray(o?.legs) && o.legs.some(leg => leg?.securitiesLoan !== undefined);
 export function tradingBookSchema(watch: readonly TradingPair[], operations: readonly RatioOperation[] = []): TradingBook["schema"] {
+  if (operations.some(hasSecuritiesLoan)) return 6;
   if (operations.some(o => o.reference?.invertPair)) return 5;
   if (operations.some(o => o.reference)) return 4;
   return watch.some(p => p.c) ? 2 : 1;
@@ -133,6 +142,21 @@ export function instrumentKind(cfi: string): InstrumentKind {
   return ({ ESXXXX: "Acción", EMXXXX: "CEDEAR", DBXXXX: "Bono", DBXXFR: "ON", DYXTXR: "Letra", FXXXSX: "Futuro",
     OCASPS: "Opción", OPASPS: "Opción", OCAFXS: "Opción", OPAFXS: "Opción" } as Record<string, InstrumentKind>)[cfi] || "Desconocido";
 }
+export function canEstimateSecuritiesLoan({ side, instrument }: Pick<TradingLeg, "side" | "instrument">) {
+  return side === -1 && instrument.market === "bm" && /^[12]$/.test(instrument.settlement) &&
+    /^[ED]/.test(instrument.cfi);
+}
+export function earliestSecuritiesLoanDate(openedAt: string, settlement: string) {
+  const day = marketDay(Date.parse(openedAt));
+  if (settlement !== "2" || !validDate(day)) return day;
+  let next = Date.parse(day) + dayMilliseconds;
+  let candidate = new Date(next).toISOString().slice(0, 10);
+  while (validDate(candidate) && !possibleSettlementDay(candidate)) {
+    next += dayMilliseconds;
+    candidate = new Date(next).toISOString().slice(0, 10);
+  }
+  return candidate;
+}
 /** Premium's defaults, excluding its separate broker commission. Equity rights include 21% VAT. */
 export function defaultMarketRights(i: Pick<TradingInstrument, "cfi" | "market">): number | undefined {
   if (i.market !== "bm") return;
@@ -194,6 +218,20 @@ export function validateOperation(o: RatioOperation): void {
     if (validInstrument(l?.instrument) && index < 2 && isMonitorOnly(l.instrument)) throw Error("Las tasas TNA y referencias sólo se monitorean en A y B.");
     if (!validInstrument(l?.instrument) || (index === 2 ? ![1, -1].includes(l.side) : l.side !== (index === 0 ? o.direction : -o.direction)) || !quantity(l.quantity) || !quantity(l.step) || l.quantity % l.step !== 0 ||
       !positive(l.entry) || !positive(l.factor) || !rate(l.ddmm) || l.quantity * l.entry * l.factor > 1e15 || !Array.isArray(l.exits) || l.exits.length > 1000) throw Error("Revisá precios, factores, lotes, cantidades y DDMM de las patas registradas.");
+    if (l.securitiesLoan !== undefined) {
+      const loan = l.securitiesLoan;
+      const openingDay = marketDay(Date.parse(o.openedAt));
+      // Stored effective dates stay readable when the bundled calendar is updated.
+      if (!canEstimateSecuritiesLoan(l) || !validDate(loan?.startDate) || loan.startDate < openingDay ||
+        (l.instrument.settlement === "2" && loan.startDate === openingDay)) {
+        throw Error("Ingresá la fecha de inicio del préstamo. Para 24 h, debe ser posterior al día de apertura.");
+      }
+      if (!finite(loan.annualRate) || loan.annualRate < 0 || loan.annualRate > Number.MAX_SAFE_INTEGER ||
+        (loan.basePrice !== undefined && !positive(loan.basePrice)) ||
+        l.quantity * (loan.basePrice ?? l.entry) * l.factor > 1e15) {
+        throw Error("Revisá la TNA y el precio base del préstamo.");
+      }
+    }
     let at = Date.parse(o.openedAt);
     const closeIds = new Set<string>();
     for (const e of l.exits) {
@@ -226,7 +264,14 @@ export function correctOperation(previous: RatioOperation, next: RatioOperation)
       previous.reference?.instrument.priceFactor !== undefined && previous.reference.instrument.priceFactor !== next.reference?.instrument.priceFactor)) {
     throw Error("Con cierres registrados se conservan instrumentos, sentido y unidades de cotización.");
   }
-  const result: RatioOperation = { ...next, legs: next.legs.map((l, i) => ({ ...l, exits: structuredClone(previous.legs[i]?.exits ?? []) })) as TradingLegs };
+  const result: RatioOperation = { ...next, legs: next.legs.map((leg, i) => {
+    const corrected = { ...leg, exits: structuredClone(previous.legs[i]?.exits ?? []) };
+    if (canEstimateSecuritiesLoan(leg)) {
+      const previousLoan = previous.legs.find(old => old.instrument.id === leg.instrument.id)?.securitiesLoan;
+      if (previousLoan) corrected.securitiesLoan = previousLoan;
+    }
+    return corrected;
+  }) as TradingLegs };
   validateOperation(result);
   preservePairedCloses(previous, result);
   return result;
@@ -386,13 +431,25 @@ export function reviseRecordedClose(o: RatioOperation, key: string, corrections:
   return result;
 }
 
-export interface CurrencyPnl { currency: string; realized: number; pending?: number; net?: number; gross?: number; commission?: number; ddmm?: number; issue?: string }
+export interface CurrencyPnl { currency: string; realized: number; pending?: number; net?: number; gross?: number; commission?: number; ddmm?: number; loanInterest?: number; issue?: string }
 export function quoteUnitChanged(quote: TradingQuote | undefined, savedFactor: number): boolean {
   // The form saves the factor at its displayed precision.
   const factor = quote?.amountFactor;
   return positive(factor) && factor !== savedFactor && formatOptionInput(factor) !== formatOptionInput(savedFactor);
 }
-export function operationPnl(o: RatioOperation, quotes: Record<string, TradingQuote>): CurrencyPnl[] {
+const elapsedLoanDays = (start: number, end: number) => Math.max(0, (end - start) / dayMilliseconds);
+const loanExitDays = new WeakMap<readonly RatioExit[], { start: number; quantityDays: number }>();
+function closedLoanQuantityDays(exits: readonly RatioExit[], start: number) {
+  // Close registration and corrections replace the exit array.
+  const cached = loanExitDays.get(exits);
+  if (cached?.start === start) return cached.quantityDays;
+  const quantityDays = exits.reduce((total, exit) =>
+    total + exit.quantity * elapsedLoanDays(start, Date.parse(marketDay(Date.parse(exit.at)))), 0);
+  loanExitDays.set(exits, { start, quantityDays });
+  return quantityDays;
+}
+
+export function operationPnl(o: RatioOperation, quotes: Record<string, TradingQuote>, now = Date.now()): CurrencyPnl[] {
   const currencies = new Map<string, CurrencyPnl>();
   for (const l of o.legs) {
     const currency = l.instrument.currency, p = currencies.get(currency) || { currency, realized: 0, pending: 0, net: 0, gross: 0, commission: 0, ddmm: 0 };
@@ -401,7 +458,16 @@ export function operationPnl(o: RatioOperation, quotes: Record<string, TradingQu
     const realizedGross = l.exits.reduce((n, e) => n + l.side * e.quantity * (e.price - l.entry) * l.factor, 0);
     const realizedCommission = fee(closed, l.entry, o.commission) + l.exits.reduce((n, e) => n + fee(e.quantity, e.price, o.commission), 0);
     const realizedDdmm = fee(closed, l.entry, l.ddmm) + l.exits.reduce((n, e) => n + fee(e.quantity, e.price, l.ddmm), 0);
-    p.realized += realizedGross - realizedCommission - realizedDdmm;
+    let realizedInterest = 0, pendingInterest = 0;
+    if (l.securitiesLoan) {
+      const { startDate, annualRate, basePrice = l.entry } = l.securitiesLoan;
+      const start = Date.parse(startDate);
+      const dailyInterest = basePrice * l.factor * (annualRate / 100 / 365);
+      realizedInterest = closedLoanQuantityDays(l.exits, start) * dailyInterest;
+      pendingInterest = rest ? rest * elapsedLoanDays(start, Date.parse(marketDay(now))) * dailyInterest : 0;
+      p.loanInterest = (p.loanInterest ?? 0) + realizedInterest + pendingInterest;
+    }
+    p.realized += realizedGross - realizedCommission - realizedDdmm - realizedInterest;
     const issue = rest ? quote?.issue || (!positive(quote?.last) ? "Sin último precio para valuar el remanente." :
       quoteUnitChanged(quote, l.factor) ? "Cambió la unidad de cotización; revisá la operación." : undefined) : undefined;
     if (issue) { p.issue = issue; p.pending = p.net = p.gross = p.commission = p.ddmm = undefined; }
@@ -411,7 +477,7 @@ export function operationPnl(o: RatioOperation, quotes: Record<string, TradingQu
       const commission = realizedCommission + fee(rest, l.entry, o.commission) + fee(rest, current, o.commission);
       const ddmm = realizedDdmm + fee(rest, l.entry, l.ddmm) + fee(rest, current, l.ddmm);
       p.gross! += gross; p.commission! += commission; p.ddmm! += ddmm;
-      p.pending! += gross - commission - ddmm - (realizedGross - realizedCommission - realizedDdmm);
+      p.pending! += gross - commission - ddmm - (realizedGross - realizedCommission - realizedDdmm) - pendingInterest;
     }
     currencies.set(currency, p);
   }
@@ -462,7 +528,7 @@ export function validInstrument(value: unknown): value is TradingInstrument {
 export function validateBook(value: unknown): TradingBook {
   if (!value || typeof value !== "object") throw Error("Registro de ratios inválido; no se reemplazó el guardado.");
   const b = value as TradingBook;
-  if (![1, 2, 3, 4, 5].includes(b.schema) || b.watchDefaults !== undefined && b.watchDefaults !== 1 || typeof b.revision !== "string" || b.revision.length > 80 || !Array.isArray(b.watch) || b.watch.length > MAX_WATCH ||
+  if (![1, 2, 3, 4, 5, 6].includes(b.schema) || b.watchDefaults !== undefined && b.watchDefaults !== 1 || typeof b.revision !== "string" || b.revision.length > 80 || !Array.isArray(b.watch) || b.watch.length > MAX_WATCH ||
     !Array.isArray(b.operations) || b.operations.length > MAX_OPERATIONS || new Set(b.operations.map(o => o?.id)).size !== b.operations.length ||
     new Set(b.watch.map(p => p?.id)).size !== b.watch.length ||
     b.watch.some(p => !text(p?.id) || !validInstrument(p.a) || !validInstrument(p.b) || p.a.id === p.b.id ||
@@ -471,6 +537,7 @@ export function validateBook(value: unknown): TradingBook {
   if (new Set(withoutReference.map(pairKey)).size !== withoutReference.length) throw Error("Registro de ratios inválido; no se reemplazó el guardado.");
   if (b.schema < 4 && b.operations.some(o => o?.reference !== undefined)) throw Error("El registro de ratios con referencia C necesita el esquema 4.");
   if (b.schema < 5 && b.operations.some(o => o?.reference?.invertPair !== undefined)) throw Error("El registro con brecha B/A necesita el esquema 5.");
+  if (b.schema < 6 && b.operations.some(hasSecuritiesLoan)) throw Error("El registro con préstamo de valores necesita el esquema 6.");
   b.operations.forEach(validateOperation);
   // Keep legacy row IDs, prices and goals. Drop manual scaling when reading the book.
   const watch = b.watch.map(p => {

@@ -282,6 +282,20 @@ El grupo `widget-startup` mide cuándo aparecen los widgets guardados de Ratios 
 
 El grupo `intraday-quotes` cuenta las lecturas de cotización de cuatro gráficos idénticos. Comprueba que compartan una lectura por ronda y que mostrar un gráfico no adelante una ronda existente. Si se ocultan todos, el lector deja de consultar y la reapertura usa una cotización vigente aunque la respuesta anterior siga pendiente. También comprueba que todos los gráficos restaurados reciban la primera cotización de su grupo y que cambiar un par conserve los datos de los demás. En ambos temas reproduce un corte de MEP AL30 y verifica que el mismo gráfico recupere el intervalo con una lectura histórica acotada por pata. Las pruebas del componente cubren también el último intervalo cerrado con una sola pata visible, el histórico que llega tarde y las consultas espaciadas a huecos separados.
 
+### Préstamo de valores en Ratios
+
+Validación del 7 de diciembre de 2026 sobre el bundle candidato y el perfil compartido con fixture local.
+
+| Tema | Resultado |
+| --- | --- |
+| Claro | 3 casos aprobados. Activación por teclado, contraste, fecha inválida para 24 h, persistencia, cambio de tasa y precio base, y cierres parcial y total. |
+| Oscuro | 3 casos aprobados con el mismo recorrido. |
+
+- Reposo contra `1f460ac`, con CPU 4× y 12 widgets simulados. Medianas de tres corridas por build, 2.250 → 2.261 ms de trabajo del hilo principal y 351 → 338 ms de JavaScript. En ambos builds se contaron 109 búsquedas del ticket, sin lecturas de Ratios ni escaneos de widgets durante la ventana medida.
+- El archivo de entrada mantuvo su tamaño de 14,59 kB gzip. El módulo diferido de Ratios pasó de 38,23 a 39,80 kB gzip.
+- Cálculo aislado en Node con 50 operaciones y 20 cierres parciales por operación, con préstamo activo en el candidato. Medianas de siete corridas, 0,79 → 6,30 ms en la primera evaluación del registro y 0,108 → 0,404 ms por evaluación posterior. Las evaluaciones posteriores reutilizan las fechas de cierre.
+- La medición de la grilla activa en el navegador quedó inconclusa porque no se pudo cargar el registro sintético de 50 operaciones en el tiempo de espera. El caso de ambos temas sí recorrió el guardado, la recarga y los cierres desde la interfaz.
+
 ## Cobertura automática y comprobaciones humanas
 
 | Casos de la guía | Grupo de navegador | Cobertura reproducible |
@@ -324,6 +338,7 @@ El grupo `intraday-quotes` cuenta las lecturas de cotización de cuatro gráfico
 | TH-38 | `theme-widgets` | Contraste de los iconos de agregar, editar, invertir y cerrar en Ratios, del engranaje de columnas en reposo y al pasar el puntero, y del cierre del aviso del gráfico. |
 | Cadena de opciones | `options-grid` | Densidad, geometría y scroll mientras cargan las cotizaciones. |
 | Ratios | `ratio-operations`, `ratios-widget`, `ratio-history`, `ratio-chart`, `ratio-futures`, `intraday` | Recorridos dedicados en ambos temas. `ratio-operations` verifica los niveles de encabezado en la apertura, el detalle, el cierre, el historial y el diálogo de eliminación. El histórico cubre el Monitor y el botón **1D** del widget, la fuente A 3500, los huecos, la selección, los rangos, las bandas y la recuperación sin datos. |
+| Préstamo de valores en Ratios | `ratio-loan` | En ambos temas, abrir con teclado, verificar el nivel del encabezado del formulario, validar el inicio de una pata short 24 h, guardar y recargar, modificar la TNA y el precio base, y registrar cierres parcial y total con fecha anterior. |
 | Registro de Ratios | `ratio-register` | En dos pestañas, un cierre confirmado prevalece sobre una lectura inicial demorada y un aviso encolado anterior. Al cambiar de cuenta con una lectura pendiente y volver, cada vista conserva su registro vigente. |
 
 Quedan como comprobaciones humanas de integración, no como pasos repetidos sobre
