@@ -11,7 +11,7 @@
     ["BMA", "GGAL"], ["ALUA", "TXAR"], ["PESOS - 7D", "PESOS - 1D"],
     ["AL30", "AL30D", "DLR/SPOT"], ["AL30", "AL30C", "DLR/SPOT"]];
   const channels = new Set([channel]), retired = new Set(), subscriptions = new Set(), sequences = new Map(), patched = new Map();
-  const booksBeforeReconnect = new Map(), booksCheckedOnConnection = new Set();
+  const booksBeforeReconnect = new Map(), booksCheckedOnConnection = new Set(), knownSizingIds = new Set();
   const legacyDollarPairs = new WeakMap();
   let identity, revision = 0, writing = false, checkBooksOnReconnect = false;
   const intradayDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
@@ -84,10 +84,21 @@
     if (!identity || next.some((v, i) => v !== identity[i])) {
       const newCatalog = !identity || ms !== identity[0] || ss !== identity[2];
       const changedConnection = !newCatalog && next.slice(5).some((value, index) => value !== identity[index + 5]);
-      if (newCatalog || changedConnection) {
+      if (newCatalog) {
+        knownSizingIds.clear();
+        checkBooksOnReconnect = false;
+      }
+      if (newCatalog || changedConnection && identity[6]) {
         booksBeforeReconnect.clear();
         booksCheckedOnConnection.clear();
-        checkBooksOnReconnect = changedConnection && !!ms.webSocketConnectionStatus;
+      }
+      if (changedConnection) {
+        checkBooksOnReconnect = !!ms.webSocketConnectionStatus;
+        if (identity[6] && !checkBooksOnReconnect) {
+          // Snapshot Matriz at the observed drop. Native widgets can receive a
+          // fresh quote on the recovered socket before the next Ratios poll.
+          rememberBooks(ss.securities, new Set(knownSizingIds));
+        }
       }
       identity = next; revision++; subscriptions.clear(); sequences.clear();
       for (const old of patched.keys()) if (old !== d) restore(old);
@@ -171,6 +182,16 @@
   }
   function bookSignature(md) {
     return [md?.seq, md?.bid, md?.bsz, md?.ask, md?.asz];
+  }
+  function rememberBooks(securities, ids) {
+    if (!ids.size) return;
+    for (const sec of securities) {
+      if (!ids.delete(sec?.id)) continue;
+      booksBeforeReconnect.set(sec.id, bookSignature(sec.md));
+      booksCheckedOnConnection.add(sec.id);
+      sequences.delete(sec.id);
+      if (!ids.size) break;
+    }
   }
   function quantityData(sec, md, awaitingBook) {
     const level = (price, size) => priceFactorOf(size) === undefined ? undefined : priceFactorOf(price);
@@ -388,17 +409,13 @@
     // be shared with other widgets, so never cancel them when a ratio is removed.
     for (const id of subscriptions) if (!active.has(id)) subscriptions.delete(id);
     for (const id of sequences.keys()) if (!active.has(id)) sequences.delete(id);
-    if (checkBooksOnReconnect && sizingIds.size) {
-      const unverified = new Set([...sizingIds].filter(id => !booksCheckedOnConnection.has(id)));
-      // Matriz can receive another quote between our last poll and the drop.
-      // Read its actual cached book before subscribing on the new connection.
-      if (unverified.size) for (const sec of c.ss.securities) {
-        if (!unverified.delete(sec?.id)) continue;
-        booksBeforeReconnect.set(sec.id, bookSignature(sec.md));
-        booksCheckedOnConnection.add(sec.id);
-        sequences.delete(sec.id);
-        if (!unverified.size) break;
+    if (connected && sizingIds.size) {
+      if (checkBooksOnReconnect) {
+        // Instruments without a snapshot at the drop need a baseline before
+        // their first sizing read on the recovered connection.
+        rememberBooks(c.ss.securities, new Set([...sizingIds].filter(id => !booksCheckedOnConnection.has(id))));
       }
+      for (const id of sizingIds) knownSizingIds.add(id);
     }
     if (connected && ids.length) {
       if (typeof c.ms.dmaWebSocket?.addSubscription !== "function") throw Error("Suscripciones de mercado no disponibles.");

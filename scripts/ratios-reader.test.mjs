@@ -535,7 +535,7 @@ test('quantity subscriptions and metadata stay scoped to visible calculators acr
   assert.deepEqual(clone(f.calls.filter(Array.isArray)), [['md', ['md.a', 'md.ci']]]);
 });
 
-test('quantity books wait for a new quote after reconnect even when the sequence restarts', async () => {
+for (const freshBeforePoll of [false, true]) test(`quantity books accept a restarted sequence ${freshBeforePoll ? 'before' : 'after'} the first poll on reconnect`, async () => {
   const f = fixture();
   const args = { ...await f.args(), visibleWidgetIds: [] };
   const first = (await f.request('quantityAdd', args)).result.quantityWidgets[0].config;
@@ -553,10 +553,12 @@ test('quantity books wait for a new quote after reconnect even when the sequence
   f.ds.currentDashboard = otherDashboard;
   assert.equal(await read(), undefined);
   f.ms.webSocketConnectionStatus = true;
-  const cached = await read();
-  assert.equal(cached.last, 120);
-  assert.equal(cached.sizing.bid, undefined);
-  assert.equal(cached.sizing.awaitingBook, true);
+  if (!freshBeforePoll) {
+    const cached = await read();
+    assert.equal(cached.last, 120);
+    assert.equal(cached.sizing.bid, undefined);
+    assert.equal(cached.sizing.awaitingBook, true);
+  }
   Object.assign(md, { seq: 1, bid: 118 });
   const fresh = await read();
   assert.equal(fresh.sizing.bid, 118);
