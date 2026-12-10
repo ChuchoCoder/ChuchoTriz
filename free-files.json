@@ -243,6 +243,7 @@
   "docs/ratios.md",
   "tools/validate-ratios-widget.playwright.js",
   "tools/validate-ratio-quantity.playwright.js",
+  "docs/qa/ratio-quantity-2026-12-09.md",
   "tools/validate-ratio-history.playwright.js",
   "tools/ratios-fixture.mjs",
   "tools/validate-intraday.playwright.js",
