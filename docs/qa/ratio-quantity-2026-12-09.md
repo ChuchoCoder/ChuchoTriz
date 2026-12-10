@@ -1,26 +1,28 @@
 # Calculadora de ratios
 
-Validación del 9 de diciembre de 2026, Buenos Aires. Base `6375a3b`. Código funcional probado en `6864aea` con el paquete Free 0.0.46 de SHA-256 `c90cb4602a1b33e283c2c23a3a5335e8113f1802ae3da0a9cdc48fed0a431784`. Windows, Node 24.18.0 y Playwright con el perfil compartido ChuchoTriz Free.
+Validación del 9 de diciembre de 2026, Buenos Aires. Base integrada `bed209c`. Código funcional probado en `63f4178` con el paquete Free 0.0.46 de SHA-256 `62681f745fb17f71c7aaacd6a44bdbb966011272baea1cf22f55911c69675c6e`. Windows, Node 24.18.0 y Playwright con el perfil compartido ChuchoTriz Free.
 
 ## Validación
 
 | Caso | Entorno | Claro | Oscuro | Evidencia |
 | --- | --- | --- | --- | --- |
 | `ratio-quantity` | Fixture local del bundle Free | 28 PASS | 28 PASS | BMA/BBAR en ambos sentidos, tres fuentes de precio, lotes, contratos, reconexión, teclado, persistencia y visibilidad. |
+| TH-33 | Fixture local | PASS | PASS | Texto exacto y capitalización de los tres accesos de Ratios en Nuevo widget. |
+| `ratio-loan` | Fixture local del bundle integrado | 5 PASS | 5 PASS | Estimación, registro y cierres de préstamo de valores que ingresaron desde main. |
 | Versión instalada del widget | Matriz | NOT RUN | NOT RUN | Candidata de PR. Se comprobó por separado que BMA y BBAR a 24 h informan lote, factor y puntas en el catálogo. |
 
-El contraste del resultado fue 13,52:1 en claro y 14,63:1 en oscuro. El grupo se ejecutó directamente en el MCP compartido y el fixture de loopback después de un timeout del runner. Esta corrida cubrió el grupo del widget.
+El contraste del resultado fue 13,52:1 en claro y 14,63:1 en oscuro. El grupo se ejecutó directamente en el MCP compartido y el fixture de loopback después de un timeout del runner. Esta corrida cubrió los grupos del widget y préstamo de valores, más el caso de menú.
 
-Pasaron `npm test`, `npm run security:check` y `npm run package:free`. Después del último ajuste de reconexión también pasaron las 36 pruebas de `scripts/ratios-reader.test.mjs` y se recompiló el ZIP.
+Pasaron `npm test`, `npm run security:check` y `npm run package:free`. Las 36 pruebas de `scripts/ratios-reader.test.mjs` cubren ambos órdenes de llegada de la primera punta al reconectar.
 
-`npm audit --audit-level=moderate` informó cuatro vulnerabilidades moderadas en dependencias de desarrollo. `package.json` y `package-lock.json` coinciden con `origin/main`. La auditoría bloquea `npm run test:pr` antes de su regresión completa de navegador.
+La auditoría de la base inicial había informado cuatro vulnerabilidades moderadas. La base integrada trae los cambios de dependencias y `npm audit --audit-level=moderate` informó cero vulnerabilidades. La regresión completa de navegador de `npm run test:pr` queda fuera de esta pasada focalizada.
 
 ## Rendimiento
 
 En el primer candidato `f17d4da` se alternaron tres pasadas de reposo por build a 4×, con 12 widgets nativos y 100 mutaciones. Ambas versiones registraron cero consultas de Ratios y 112 búsquedas del ticket. La mediana del hilo principal pasó de 922,67 a 1.010,99 ms, con rangos superpuestos. Las pasadas de reposo no permiten atribuir esa diferencia al cambio.
 
 El cálculo comparte la lectura de Ratios cada 1,5 s. El caso de visibilidad confirmó que cesan las consultas cuando se oculta la única calculadora y que vuelven con datos vigentes al mostrarla.
-El JavaScript y CSS comprimidos del arranque sumaron 120.006 bytes en la base y 121.869 en el candidato. El lector del dashboard pasó de 11.568 a 12.928 bytes comprimidos.
+En los builds de la comparación con `6375a3b`, el JavaScript y CSS comprimidos del arranque sumaron 120.006 bytes en la base y 121.869 en el candidato. El lector del dashboard pasó de 11.568 a 12.928 bytes comprimidos.
 
 ### Dashboard activo
 
