@@ -523,6 +523,7 @@ test('quantity subscriptions and metadata stay scoped to visible calculators acr
   const first = (await f.request('quantityAdd', args)).result.quantityWidgets[0].config;
   Object.assign(f.securities[0], { cfiCode: 'DBXXXX', refData: { totalAmountFactor: .01, contractMultiplier: 1, roundLot: 5 } });
   Object.assign(f.securities[0].md, { bid: 119, ask: 121, bsz: 100, asz: 0 });
+  Object.assign(f.securities.find(s => s.id === 'ci'), { cfiCode: 'OCASPS', refData: { totalAmountFactor: 1, contractMultiplier: 1, roundLot: 100 } });
   const saved = await f.request('quantityEdit', { ...args, widgetId: first.id, revision: 0, a: 'a', b: 'ci' });
   assert.equal(saved.result.quantityWidgets[0].config.pair.a.id, 'a');
   assert.deepEqual(saved.result.quotes, {});
@@ -530,6 +531,7 @@ test('quantity subscriptions and metadata stay scoped to visible calculators acr
   assert.equal(f.calls.filter(Array.isArray).length, 0);
   const visible = await f.request('ratiosState', { visibleWidgetIds: [first.id] });
   assert.deepEqual(visible.result.quotes.a.sizing, { bid: 119, awaitingBook: false, currency: 'ARS', amountFactor: .01, quantityStep: 5 });
+  assert.deepEqual(visible.result.quotes.ci.sizing, { awaitingBook: false, currency: 'ARS', amountFactor: 100, quantityStep: 1, quantityUnit: 'contratos' });
   assert.deepEqual(clone(f.calls.filter(Array.isArray)), [['md', ['md.a', 'md.ci']]]);
 });
 
@@ -543,7 +545,12 @@ test('quantity books wait for a new quote after reconnect even when the sequence
   const { md } = f.securities[0];
   Object.assign(md, { seq: 100, bid: 119, bsz: 100 });
   assert.equal((await read()).sizing.bid, 119);
+  Object.assign(md, { seq: 101, bid: 117 });
   f.ms.webSocketConnectionStatus = false;
+  assert.equal(await read(), undefined);
+  const otherDashboard = { ...f.d, id: 'other' };
+  f.ds.dashboards.push(otherDashboard);
+  f.ds.currentDashboard = otherDashboard;
   assert.equal(await read(), undefined);
   f.ms.webSocketConnectionStatus = true;
   const cached = await read();

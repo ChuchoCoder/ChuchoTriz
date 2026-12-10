@@ -11,9 +11,9 @@
     ["BMA", "GGAL"], ["ALUA", "TXAR"], ["PESOS - 7D", "PESOS - 1D"],
     ["AL30", "AL30D", "DLR/SPOT"], ["AL30", "AL30C", "DLR/SPOT"]];
   const channels = new Set([channel]), retired = new Set(), subscriptions = new Set(), sequences = new Map(), patched = new Map();
-  const sizingBooks = new Map(), booksBeforeReconnect = new Map();
+  const booksBeforeReconnect = new Map(), booksCheckedOnConnection = new Set();
   const legacyDollarPairs = new WeakMap();
-  let identity, revision = 0, writing = false;
+  let identity, revision = 0, writing = false, checkBooksOnReconnect = false;
   const intradayDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
   const intradayHistory = new Map(), gapHistory = new Map(), bookHistory = new Map();
   const intradaySubscriptions = new Set(), intradaySequences = new Map();
@@ -82,11 +82,12 @@
     const d = ds.currentDashboard;
     const next = [ms, ds, ss, d, ms.profileStore?.activeAccount, ms.dmaWebSocket, ms.webSocketConnectionStatus, ms.dmaWebSocket?.socket];
     if (!identity || next.some((v, i) => v !== identity[i])) {
-      if (!identity || next.slice(0, 5).some((v, i) => v !== identity[i])) {
-        sizingBooks.clear();
+      const newCatalog = !identity || ms !== identity[0] || ss !== identity[2];
+      const changedConnection = !newCatalog && next.slice(5).some((value, index) => value !== identity[index + 5]);
+      if (newCatalog || changedConnection) {
         booksBeforeReconnect.clear();
-      } else if (identity[6]) {
-        for (const [id, book] of sizingBooks) booksBeforeReconnect.set(id, book);
+        booksCheckedOnConnection.clear();
+        checkBooksOnReconnect = changedConnection && !!ms.webSocketConnectionStatus;
       }
       identity = next; revision++; subscriptions.clear(); sequences.clear();
       for (const old of patched.keys()) if (old !== d) restore(old);
@@ -168,6 +169,9 @@
     if (finite(seq) && !awaitingBook) lastSequence.set(sec.id, seq);
     return md;
   }
+  function bookSignature(md) {
+    return [md?.seq, md?.bid, md?.bsz, md?.ask, md?.asz];
+  }
   function quantityData(sec, md, awaitingBook) {
     const level = (price, size) => priceFactorOf(size) === undefined ? undefined : priceFactorOf(price);
     const ref = sec.refData || {}, cfi = sec.cfiCode || "";
@@ -179,25 +183,20 @@
     const amountFactor = factor && multiplier && (spot || derivative && lot)
       ? priceFactorOf(factor * multiplier * (derivative ? lot : 1)) : undefined;
     return { bid: awaitingBook ? undefined : level(md.bid, md.bsz), ask: awaitingBook ? undefined : level(md.ask, md.asz),
-      awaitingBook, currency: clean(sec.currency), amountFactor,
+      awaitingBook, currency: clean(sec.currency), amountFactor, quantityUnit: derivative ? "contratos" : undefined,
       quantityStep: derivative ? 1 : spot && Number.isSafeInteger(lot) ? lot : undefined };
   }
   function quote(c, id, sec = c.ss.securities.find(s => s?.id === id), sizing = false) {
     if (!sec) return { issue: "Instrumento no disponible" };
-    const cached = booksBeforeReconnect.get(id), trackBook = sizing || sizingBooks.has(id);
-    const data = trackBook || cached ? sec.md || {} : undefined;
-    const book = data && [data.seq, data.bid, data.bsz, data.ask, data.asz];
-    const awaitingBook = cached?.every((value, index) => Object.is(value, book[index])) ?? false;
+    const cached = booksBeforeReconnect.get(id);
+    const awaitingBook = cached && bookSignature(sec.md).every((value, index) => Object.is(value, cached[index]));
     // A retained snapshot must not set the high-water mark for a new stream.
     const md = currentMarketData(sec, sequences, awaitingBook);
     if (!md) return { issue: "Esperando datos de mercado actuales" };
-    if (!awaitingBook) {
-      if (cached) booksBeforeReconnect.delete(id);
-      if (trackBook) sizingBooks.set(id, book);
-    }
+    if (!awaitingBook && cached) booksBeforeReconnect.delete(id);
     const refAt = timestamp(md.refdStr || md.refd);
     return { last: finite(md.lst) ? md.lst : undefined, reference: finite(md.refp) ? md.refp : undefined,
-      ...(sizing ? { sizing: quantityData(sec, md, awaitingBook) } : {}),
+      ...(sizing ? { sizing: quantityData(sec, md, !!awaitingBook) } : {}),
       tradedAt: timestamp(md.lstdStr || md.lstd), referenceDate: refAt === undefined ? undefined : new Date(refAt).toISOString().slice(0, 10) };
   }
   function intradayMarket(ids) {
@@ -389,8 +388,18 @@
     // be shared with other widgets, so never cancel them when a ratio is removed.
     for (const id of subscriptions) if (!active.has(id)) subscriptions.delete(id);
     for (const id of sequences.keys()) if (!active.has(id)) sequences.delete(id);
-    for (const id of sizingBooks.keys()) if (!active.has(id)) sizingBooks.delete(id);
-    for (const id of booksBeforeReconnect.keys()) if (!active.has(id)) booksBeforeReconnect.delete(id);
+    if (checkBooksOnReconnect && sizingIds.size) {
+      const unverified = new Set([...sizingIds].filter(id => !booksCheckedOnConnection.has(id)));
+      // Matriz can receive another quote between our last poll and the drop.
+      // Read its actual cached book before subscribing on the new connection.
+      if (unverified.size) for (const sec of c.ss.securities) {
+        if (!unverified.delete(sec?.id)) continue;
+        booksBeforeReconnect.set(sec.id, bookSignature(sec.md));
+        booksCheckedOnConnection.add(sec.id);
+        sequences.delete(sec.id);
+        if (!unverified.size) break;
+      }
+    }
     if (connected && ids.length) {
       if (typeof c.ms.dmaWebSocket?.addSubscription !== "function") throw Error("Suscripciones de mercado no disponibles.");
       const fresh = ids.filter(id => !subscriptions.has(id) && c.ss.securities.some(s => s.id === id));

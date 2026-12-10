@@ -11,7 +11,7 @@ export interface RatioPair extends RatioReference { id: string; a: RatioInstrume
 export interface RatioConfig { schema: 1 | 2 | 3; id: string; revision: number; pairs: RatioPair[] }
 export interface RatioQuote {
   last?: number; reference?: number; tradedAt?: number; referenceDate?: string; issue?: string; priceFactor?: number;
-  sizing?: { bid?: number; ask?: number; amountFactor?: number; quantityStep?: number; currency: string; awaitingBook: boolean };
+  sizing?: { bid?: number; ask?: number; amountFactor?: number; quantityStep?: number; quantityUnit?: "contratos"; currency: string; awaitingBook: boolean };
 }
 export interface RatioColumns { lastA: boolean; lastB: boolean; referenceC: boolean }
 export const defaultRatioColumns: RatioColumns = { lastA: true, lastB: true, referenceC: true };

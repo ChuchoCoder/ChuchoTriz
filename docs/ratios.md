@@ -10,7 +10,8 @@ montos brutos en la misma moneda. Usa los factores monetarios de Matriz y redond
 al lote más cercano de la pata calculada. Requiere cotizaciones y lotes de ambas
 patas. El par se guarda con el dashboard. El cálculo se actualiza con las
 cotizaciones. Después de una desconexión, Bid y Ask esperan datos nuevos de
-Matriz.
+Matriz. Las opciones con factor y lote de catálogo muestran su cantidad en
+contratos. Las tasas y las referencias de monitor quedan fuera del cálculo.
 
 ## Abrir el gráfico nativo
 

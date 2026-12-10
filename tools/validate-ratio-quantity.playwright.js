@@ -20,6 +20,11 @@ async (page) => {
   };
   const setMarket = () => page.evaluate(() => {
     const store = window.mainStore;
+    const catalogue = store.securityStore.securities;
+    const stock = catalogue.find(s => s.id === 'BMA-2');
+    catalogue.push({ ...stock, id: 'BMAC120-2', symbol: 'BMAC120', symbolStr: 'BMAC120',
+      cfiCode: 'OCASPS', refData: { factor: 1, totalAmountFactor: 1, contractMultiplier: 1, roundLot: 100 },
+      md: { ...stock.md, lst: 50 } });
     window.quantityReads = [];
     window.quantitySubscriptions = [];
     store.dmaWebSocket.addSubscription = (_, ids) => window.quantitySubscriptions.push(...ids);
@@ -135,6 +140,14 @@ async (page) => {
     document.querySelector('.ct-quantity-widget').closest('.DashboardGridItem').style.display = '';
   });
   await expected('AL30', '1.500', 'Revealing the calculator requests current quotes');
+  await action('Editar instrumentos').click();
+  await ticker('B', 'BMAC120');
+  await action('Guardar par').click();
+  await quantity('BMA').fill('100');
+  await expected('BMAC120 (contratos)', '240', 'A listed option applies the contract factor and identifies the result unit');
+  await option('Calcular desde', 'b');
+  await quantity('BMAC120 (contratos)').fill('5');
+  await expected('BMA', '2', 'The reverse option calculation identifies the input unit');
   await action('Cerrar calculadora de ratios').click();
   await widget.waitFor({ state: 'detached' });
   assert(await page.getByText('Widget nativo de control').isVisible(), 'Closing the calculator preserves native widgets');

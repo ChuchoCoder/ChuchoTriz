@@ -462,6 +462,8 @@ function QuantityCalculation({ pair, snapshot }: { pair: Pick<RatioPair, "a" | "
   const input = legs[from], output = legs[to];
   const amount = /^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(quantity.trim()) ? Number(quantity.replaceAll(".", "")) : NaN;
   const inputUnits = input.quote?.sizing, outputUnits = output.quote?.sizing;
+  const inputLabel = input.instrument.symbol + (inputUnits?.quantityUnit ? ` (${inputUnits.quantityUnit})` : "");
+  const outputLabel = output.instrument.symbol + (outputUnits?.quantityUnit ? ` (${outputUnits.quantityUnit})` : "");
   let result: number | undefined, issue: string | undefined;
   if (!sameCurrency(input.instrument, output.instrument)) issue = "Elegí instrumentos en la misma moneda para igualar los montos.";
   else if (!snapshot.connected) issue = "Mercado desconectado.";
@@ -498,10 +500,10 @@ function QuantityCalculation({ pair, snapshot }: { pair: Pick<RatioPair, "a" | "
       <label>Calcular desde<select aria-label="Calcular desde" value={from} onChange={event => setFrom(event.target.value as SizingLeg)}>
         {sizingLegs.map(leg => <option key={leg} value={leg}>{leg.toUpperCase()} · {pair[leg].symbol}</option>)}
       </select></label>
-      <label>Cantidad de {input.instrument.symbol}<input id={quantityId} type="text" inputMode="numeric" autoComplete="off"
+      <label>Cantidad de {inputLabel}<input id={quantityId} type="text" inputMode="numeric" autoComplete="off"
         maxLength={24} placeholder="0" value={quantity} onChange={event => setQuantity(event.target.value)} /></label>
-      <div><span>Comprar {output.instrument.symbol}</span>
-        <output htmlFor={quantityId} aria-label={`Cantidad estimada de ${output.instrument.symbol}`}>{result?.toLocaleString("es-AR") ?? "—"}</output>
+      <div><span>Comprar {outputLabel}</span>
+        <output htmlFor={quantityId} aria-label={`Cantidad estimada de ${outputLabel}`}>{result?.toLocaleString("es-AR") ?? "—"}</output>
       </div>
     </div>
     {issue && <p role="status">{issue}</p>}
