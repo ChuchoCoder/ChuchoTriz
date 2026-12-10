@@ -49,6 +49,7 @@ async page => {
   assert(await detail.getByRole('button', { name: /^Estimar préstamo/ }).count() === 1, 'Only the short leg offers a loan');
   await estimateLoan.press('Enter');
   assert(await estimateLoan.getAttribute('aria-expanded') === 'true' && await rate.inputValue() === '2', 'Keyboard opens the settings with 2% TNA');
+  await detail.getByRole('heading', { level: 3, name: 'Préstamo de valores · GGAL', exact: true }).waitFor();
   assert(await start.inputValue() === '' && await start.getAttribute('min') === '2026-01-05', '24 h requires a manual date from the first settlement day');
   await start.fill('2026-01-03');
   await button('Guardar estimación').click();

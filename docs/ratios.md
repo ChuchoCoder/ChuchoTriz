@@ -82,14 +82,18 @@ por sitio y cuenta. Cada par calibra ambos sentidos por separado con las puntas
 de la rueda, en una ventana móvil de 20 minutos. El indicador de calibración
 cuenta los pares con suficientes observaciones. La detección espera puntas
 recientes con cantidad visible en ambas patas y una referencia C vigente cuando
-la fila la usa. El salto de las puntas debe venir acompañado por un movimiento
-del punto medio o por un tamaño excepcional en la pata que mejora. Si falta la
-punta opuesta, se exige un movimiento mayor. Un salto breve puede dejar una marca
-aunque el precio se recupere antes de la siguiente lectura de la grilla.
+la fila la usa. Una señal de precio tiene un piso relativo de aproximadamente
+0,30 % y debe superar la banda de ruido del par, venir acompañada por el punto
+medio y seguir presente al menos tres segundos. Si pasan más de quince segundos
+entre actualizaciones que confirman el salto, la confirmación empieza de nuevo.
+Sin un punto medio comparable, el piso sube a aproximadamente 0,60 %. En un
+mismo sentido, las señales de precio se espacian dos minutos. Una mejora de
+aproximadamente 0,20 % con un tamaño excepcional puede avisar en el acto, aunque
+el precio se recupere antes de la siguiente lectura de la grilla.
 
-El icono de alerta de la fila guarda el último salto de la sesión de monitoreo.
+El icono de alerta de la fila guarda el último salto durante cinco minutos.
 Al pasar el puntero muestra la hora, el movimiento y las puntas observadas. El
-aviso emergente muestra esos datos y el botón **Ver intradiario**. Si hay más
+aviso emergente muestra esos datos y el botón **Ver intradiario** durante 90 segundos. Si hay más
 de un par con aviso pendiente, al cerrar el actual aparece el siguiente. Tanto el aviso
 como el icono abren el mismo gráfico del par. Con **Mostrar aviso emergente**
 desactivado, el icono sigue disponible para abrirlo. El aviso se muestra dentro

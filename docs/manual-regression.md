@@ -325,7 +325,7 @@ Validación del 7 de diciembre de 2026 sobre el bundle candidato y el perfil com
 | RG-07 | `roll` | Rolado comprado/vendido, contratos financiables, gastos y falta de liquidez. |
 | SM-08, SM-09 | `reader-errors` | Reportes vacíos/fallidos, errores sin datos privados, cambio de cuenta y recuperación. |
 | RG-10 | `layout` | Geometría a 1024/1920, scroll, controles, teclado y devolución de foco. |
-| TH-01–TH-09, TH-15 | `theme-controls` | Contraste de presets en reposo y al pasar el mouse, mini formulario, Configuración, editor de presets, simulador, ejecuciones, Ratios y Opciones independiente. |
+| TH-01–TH-09, TH-15 | `theme-controls` | Contraste de presets en reposo y al pasar el mouse, mini formulario, Configuración, editor de presets, simulador, ejecuciones y Opciones independiente. Ratios comienza con su navegación y muestra un solo título en el panel independiente y en la página de Opciones. Se comprueba el contraste de los títulos y del paso Monitor seleccionado. |
 | TH-10–TH-14, TH-16–TH-24 | `theme-widgets` | Contraste del widget Ratios y del Book intradiario, icono del encabezado, ubicación del gráfico, ancho reducido y redimensionamiento del widget. |
 | TH-25–TH-30 | `theme-controls` | Contraste de la preferencia, su error, los iconos de la barra y la pestaña Cantidades rápidas en Configuración. Apertura de cada herramienta, devolución del foco, persistencia y regreso al menú agrupado. |
 | TH-31 | `theme-controls` | Posición del formulario para agregar pares debajo de la grilla de Ratios y contraste de Agregar referencia C. |
@@ -337,8 +337,8 @@ Validación del 7 de diciembre de 2026 sobre el bundle candidato y el perfil com
 | TH-37 | `theme-controls` | Contraste de los iconos al seleccionar Cotizaciones, Posición actual y Análisis, cerrar el selector de estrategias y editar o confirmar un preset. |
 | TH-38 | `theme-widgets` | Contraste de los iconos de agregar, editar, invertir y cerrar en Ratios, del engranaje de columnas en reposo y al pasar el puntero, y del cierre del aviso del gráfico. |
 | Cadena de opciones | `options-grid` | Densidad, geometría y scroll mientras cargan las cotizaciones. |
-| Ratios | `ratio-operations`, `ratios-widget`, `ratio-history`, `ratio-chart`, `ratio-futures`, `intraday` | Recorridos dedicados en ambos temas. El histórico cubre el Monitor y el botón **1D** del widget, la fuente A 3500, los huecos, la selección, los rangos, las bandas y la recuperación sin datos. |
-| Préstamo de valores en Ratios | `ratio-loan` | En ambos temas, abrir con teclado, validar el inicio de una pata short 24 h, guardar y recargar, modificar la TNA y el precio base, y registrar cierres parcial y total con fecha anterior. |
+| Ratios | `ratio-operations`, `ratios-widget`, `ratio-history`, `ratio-chart`, `ratio-futures`, `intraday` | Recorridos dedicados en ambos temas. `ratio-operations` verifica los niveles de encabezado en la apertura, el detalle, el cierre, el historial y el diálogo de eliminación. El histórico cubre el Monitor y el botón **1D** del widget, la fuente A 3500, los huecos, la selección, los rangos, las bandas y la recuperación sin datos. |
+| Préstamo de valores en Ratios | `ratio-loan` | En ambos temas, abrir con teclado, verificar el nivel del encabezado del formulario, validar el inicio de una pata short 24 h, guardar y recargar, modificar la TNA y el precio base, y registrar cierres parcial y total con fecha anterior. |
 | Registro de Ratios | `ratio-register` | En dos pestañas, un cierre confirmado prevalece sobre una lectura inicial demorada y un aviso encolado anterior. Al cambiar de cuenta con una lectura pendiente y volver, cada vista conserva su registro vigente. |
 
 Quedan como comprobaciones humanas de integración, no como pasos repetidos sobre

@@ -200,6 +200,13 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const [monitorSort, setMonitorSort] = useState<GridSort>(), [operationsSort, setOperationsSort] = useState<GridSort>();
   const [historySelection, setHistorySelection] = useState<HistorySelection>();
   const [alertChart, setAlertChart] = useState<{ contextId: string; alert: RatioAlert; trigger: HTMLButtonElement }>();
+  const alertSwitch = useRef<HTMLInputElement>(null);
+  const alertControlRef = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      if (document.activeElement === button) alertSwitch.current?.focus();
+    };
+  }, []);
   const historyButton = useRef<HTMLButtonElement>(null);
   const historyPanelId = useId();
   const gridSortVersion = useRef({ watch: 0, operations: 0 });
@@ -856,7 +863,6 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const entryActions = <div className="ro-entry-footer"><button className="ro-primary" type="submit" disabled={!available}>{busy ? "Guardando…" : edit ? "Guardar cambios" : "Abrir operación"}</button><button type="button" disabled={busy} onClick={() => { const wasEdit = !!edit; setEdit(undefined); setDraft(emptyDraft()); setView(wasEdit ? "operations" : "monitor"); setIssue(""); setPickerSession(n => n + 1); }}>{edit ? "Cancelar edición" : "Volver al monitor"}</button><small>Registro local de las patas ingresadas. Verificá las ejecuciones y tenencias en tu cuenta.</small></div>;
 
   return <section className="ct-ratio-ops" aria-label="Operaciones de ratios">
-    <header className="ro-heading"><h2>Ratios · Long / Short</h2><small>Registro manual local por cuenta y sitio. No envía órdenes.</small></header>
     <nav className="ro-steps" aria-label="Pasos de ratios">
       {views.map(([key, label, icon], i) => (
         <button key={key} type="button" aria-pressed={view === key} disabled={busy} onClick={() => { setView(key); setIssue(""); if (key === "operations" && !selected) setSelected(book.operations.find(o => all || !isClosed(o))?.id); }}>
@@ -871,7 +877,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
     {view === "monitor" && <div className="ro-monitor">
       <div className="ro-grid-tools"><GridColumnPicker label="Monitor" columns={monitorColumns} preferences={monitorPreferences} /><small>Arrastrá ⠿ para mover · con foco, usá ↑/↓</small><button type="button" className="ro-manual-order" disabled={!monitorSort} onClick={() => changeGridSort("watch")}>Orden manual</button></div>
       <div className="ro-alert-controls" role="group" aria-label="Alertas dinámicas">
-        <label><input type="checkbox" role="switch" checked={alertPreferences.enabled} disabled={alertPreferences.disabled}
+        <label><input ref={alertSwitch} type="checkbox" role="switch" checked={alertPreferences.enabled} disabled={alertPreferences.disabled}
           onChange={event => void alertPreferences.change("enabled", event.target.checked)} />Detectar saltos intradiarios</label>
         <label><input type="checkbox" checked={alertPreferences.popups} disabled={alertPreferences.disabled || !alertPreferences.enabled}
           onChange={event => void alertPreferences.change("popups", event.target.checked)} />Mostrar aviso emergente</label>
@@ -882,15 +888,15 @@ export default function RatioOperations({ active }: { active: boolean }) {
       {alertNotice && noticePair && <aside className="ro-alert-toast" aria-label="Aviso de salto intradiario">
         <div role="status"><strong><ToolbarIcon name="alert" />{pairLabel(noticePair)}</strong><small>{monitorAlertDetail(alertNotice, noticePair)}</small>
           {monitorAlerts.noticeCount > 1 && <small>{monitorAlerts.noticeCount} avisos pendientes</small>}</div>
-        <button type="button" aria-haspopup="dialog" onClick={event => openAlertChart(alertNotice, event.currentTarget)}>Ver intradiario</button>
-        <button type="button" aria-label="Cerrar aviso de salto intradiario" onClick={() => monitorAlerts.dismiss(alertNotice.pairId)}><ToolbarIcon name="close" /></button>
+        <button ref={alertControlRef} type="button" aria-haspopup="dialog" onClick={event => openAlertChart(alertNotice, event.currentTarget)}>Ver intradiario</button>
+        <button ref={alertControlRef} type="button" aria-label="Cerrar aviso de salto intradiario" onClick={() => monitorAlerts.dismiss(alertNotice.pairId)}><ToolbarIcon name="close" /></button>
       </aside>}
       {chartFromAlert && alertChart && <IntradayDialog pair={{ ...monitorChartPair(chartFromAlert), format: defaultRatioFormat(chartFromAlert.a, chartFromAlert.b) }}
         alertDetail={monitorAlertDetail(alertChart.alert, chartFromAlert)}
         initialView={chartFromAlert.c ? "spread" : "comparison"} close={() => {
           const { trigger } = alertChart;
           setAlertChart(undefined);
-          requestAnimationFrame(() => trigger.focus());
+          requestAnimationFrame(() => (trigger.isConnected ? trigger : alertSwitch.current)?.focus());
         }} />}
       <div className={historyPair ? "ro-monitor-content--history" : undefined}>
       <div>
@@ -913,7 +919,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
         return <tr key={p.id} data-row-id={p.id} {...rowDrop("watch", p.id)} onClick={event => {
           if (!(event.target as Element).closest("button,input,select,a")) setHistorySelection({ pairId: p.id });
         }} className={dropTarget === `watch:${p.id}` ? "ro-drop-target" : gridDrag?.from === p.id ? "ro-dragging" : selectedHistory ? "ro-selected" : undefined}><td><div className="ro-pair-cell">{rowHandle("watch", p.id, `par ${label}`, monitorRowIds)}<div><strong title={`${p.a.symbol}/${p.b.symbol}`}>{label}</strong><small>{currencyLabel(p.a.currency)} / {currencyLabel(p.b.currency)}{p.c ? ` · brecha (${formula} ÷ ${reference} − 1) × 100` : rate ? " · tasas TNA" : ""}</small></div>
-          {alert && <button type="button" className="ro-alert-marker" aria-haspopup="dialog" aria-label={`Ver alerta de ${label}`}
+          {alert && <button ref={alertControlRef} type="button" className="ro-alert-marker" aria-haspopup="dialog" aria-label={`Ver alerta de ${label}`}
             title={monitorAlertDetail(alert, p)} onClick={event => openAlertChart(alert, event.currentTarget)}><ToolbarIcon name="alert" /></button>}</div></td>
           {showMonitor("a") && <td title={`Última operación A: ${tradeLabel(a?.tradedAt)}`}><OptionQuoteValue key={p.a.id} value={a?.issue ? undefined : a?.last} formatValue={n => numberLabel(n) + (isRateInstrument(p.a) ? "% TNA" : "")} /></td>}
           {showMonitor("b") && <td title={`Última operación B: ${tradeLabel(b?.tradedAt)}`}><OptionQuoteValue key={p.b.id} value={b?.issue ? undefined : b?.last} formatValue={n => numberLabel(n) + (isRateInstrument(p.b) ? "% TNA" : "")} /></td>}
@@ -987,7 +993,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
               onClick={() => changeReference({ positionSide: side })}>{label}</button>)}
         </div>}
         {ref && <section className="ro-entry-reference" aria-labelledby="ro-reference-title">
-          <h4 id="ro-reference-title">Referencia C · {ref.instrument.symbol}</h4>
+          <h2 id="ro-reference-title">Referencia C · {ref.instrument.symbol}</h2>
           <div className="ro-close-fields">
             <label>{sideC !== undefined && nominalReference ? "Precio ejecutado C" : "Precio C al abrir"}<input type="number" step="any" min={Number.MIN_VALUE} required value={ref.price} disabled={!available}
               onChange={e => changeReference({ price: e.target.value, copiedPrice: false })} /></label>
@@ -1027,7 +1033,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
           </div>}
         </section>}
         <aside className="ro-entry-costs" aria-labelledby={ref ? "ro-entry-data-title" : undefined}>
-          {ref && <h4 id="ro-entry-data-title">Datos de la operación</h4>}
+          {ref && <h2 id="ro-entry-data-title">Datos de la operación</h2>}
           <label>Comisión % · compra y venta<input aria-label="Comisión %" type="number" min="0" max="100" step="any" value={draft.commission} disabled={!available} required onChange={e => setDraft(p => ({ ...p, commission: e.target.value }))} /></label><small>Un único porcentaje en cada compra y venta, al abrir y cerrar.</small>
           <label>Fecha/hora de apertura · Argentina<input type="datetime-local" value={draft.at} max={dateInput()} disabled={!available} required onChange={e => changeEntryDate(e.target.value)} /></label>
           {!ref && <>
@@ -1059,7 +1065,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
       </div>
       {op && <aside className="ro-detail">
         <header className="ro-detail-heading">
-          <h3 className={op.reference ? "ro-detail-position" : undefined}>{op.reference ? <OperationLegs operation={op} /> : `${op.legs[0].instrument.symbol}/${op.legs[1].instrument.symbol}`}</h3>
+          <h2 className={op.reference ? "ro-detail-position" : undefined}>{op.reference ? <OperationLegs operation={op} /> : `${op.legs[0].instrument.symbol}/${op.legs[1].instrument.symbol}`}</h2>
           <small>{openedAtLabel(op.openedAt)}</small>
           <div className="ro-detail-ratio" aria-label={op.reference ? "Brecha de la operación" : "Ratio de la operación"}>{operationSummary(op)}</div>
           {op.reference && <small>C de entrada · {numberLabel(op.reference.entry)}</small>}
@@ -1084,7 +1090,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
         {selectedPnl.some(p => p.issue) && <p className="ro-issue">{selectedPnl.find(p => p.issue)?.issue}</p>}
         {loanInput && loanLeg && <form className="ro-close-form ro-loan-form" aria-label={`Estimar préstamo de ${loanLeg.instrument.symbol}`}
           onSubmit={event => { event.preventDefault(); void saveSecuritiesLoan(loanInput); }}>
-          <h4>Préstamo de valores · {loanLeg.instrument.symbol}</h4>
+          <h3>Préstamo de valores · {loanLeg.instrument.symbol}</h3>
           <div className="ro-loan-fields">
             <label>Inicio del préstamo · Argentina<input type="date" required disabled={!available} value={loanInput.startDate}
               min={loanInput.startDate === loanLeg.securitiesLoan?.startDate ? loanInput.startDate :
@@ -1104,7 +1110,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
             {loanLeg.securitiesLoan && <button type="button" disabled={!available} onClick={() => void saveSecuritiesLoan(loanInput, true)}>Quitar estimación</button>}
           </div>
         </form>}
-        {closeQuotes && !isClosed(op) && <section className="ro-close-form" aria-labelledby="ro-close-title"><h4 id="ro-close-title">Registrar cierre</h4>
+        {closeQuotes && !isClosed(op) && <section className="ro-close-form" aria-labelledby="ro-close-title"><h3 id="ro-close-title">Registrar cierre</h3>
           {op.legs[2] && <label className="ro-compare"><input type="checkbox" checked={!!independentQuantities} disabled={!available} onChange={e => {
             changeCloseInput({ independentQuantities: e.target.checked ? [] : undefined });
             setCloseDraft(undefined);
@@ -1175,7 +1181,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
     {operationToRemove && <dialog ref={removeDialog} className="ro-remove-dialog" role="alertdialog" data-ct-inline-editor
       aria-labelledby={removeDialogTitle} aria-describedby={`${removeDialogTitle}-description`}
       onCancel={event => { event.preventDefault(); dismissRemoval(); }}>
-      <h3 id={removeDialogTitle}>¿Eliminar la operación abierta?</h3>
+      <h2 id={removeDialogTitle}>¿Eliminar la operación abierta?</h2>
       <p id={`${removeDialogTitle}-description`}>
         Se eliminará el registro local de {pairLabel(operationPair(operationToRemove))} del <time dateTime={operationToRemove.openedAt}>{openedAtLabel(operationToRemove.openedAt)}</time>. Podés deshacer la eliminación.
       </p>
