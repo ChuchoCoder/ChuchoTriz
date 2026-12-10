@@ -19,6 +19,26 @@ export function officialDollarAt(day: number, imported = empty) {
   return imported[date] ?? rates[date];
 }
 
+export async function readOfficialDollarDay(date: string) {
+  const day = Date.parse(date);
+  if (!validRate(date, 1)) return;
+  const key = storagePrefix + date;
+  const curveKey = "DollarFutures:BCRA:" + date;
+  const stored = await globalThis.chrome?.storage?.local?.get([key, curveKey]).catch(() => undefined);
+  const imported = stored?.[key], curve = stored?.[curveKey];
+  if (validRate(date, imported)) return imported;
+  if (validRate(date, curve)) return curve;
+  return officialDollarAt(day);
+}
+
+export function readDollarRate(text: string) {
+  const raw = text.trim();
+  if (/^\d{1,3}\.\d{3}$/.test(raw)) return;
+  const normalized = /^\d{1,3}(?:\.\d{3})+,\d+$/.test(raw) ? raw.replaceAll(".", "") : raw;
+  const rate = /^\d+(?:[.,]\d+)?$/.test(normalized) ? Number(normalized.replace(",", ".")) : undefined;
+  if (typeof rate === "number" && Number.isFinite(rate) && rate > 0) return rate;
+}
+
 function validRate(date: string, value: unknown): value is number {
   const day = Date.parse(date);
   return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(day) && isoDay(day) === date &&

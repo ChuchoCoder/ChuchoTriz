@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { plotGeometry } from "./RatioHistory";
 import { currentDailyPoint, dailyRatioPoints, dayMilliseconds, formatRatioDeviation, historicalBands, latestCloseBand, marketDay, monthRange, ratioDeviation, type DailyPoint } from "./dailyRatioHistory";
 import type { RatioInstrument, RatioPair } from "./model";
-import { parseOfficialDollar, spotId } from "./officialDollar";
+import { parseOfficialDollar, readDollarRate, readOfficialDollarDay, spotId } from "./officialDollar";
 
 const date = (day: number) => Date.UTC(2026, 0, day);
 const range = { from: date(2), to: date(6) };
@@ -63,6 +63,25 @@ describe("histórico diario de Ratios", () => {
     expect(parseOfficialDollar(payload(5, [row]))).toEqual({ "2026-12-03": 1618 });
     for (const invalid of [payload(4, [row]), payload(5, [row, row]), payload(5, [{ ...row, fecha: "2026-02-30" }]),
       payload(5, [{ ...row, valor: 0 }])]) expect(() => parseOfficialDollar(invalid)).toThrow(/A 3500/);
+  });
+
+  it("lee sólo el A 3500 exacto de la rueda y valida el formato del ingreso manual", async () => {
+    const date = "2026-12-03";
+    const ratio = `Ratios:OfficialDollar:${date}`, curve = `DollarFutures:BCRA:${date}`;
+    const get = vi.fn(async () => ({ [ratio]: 1618.8, [curve]: 1618.9, "Ratios:OfficialDollar:2026-12-02": 1617 }));
+    vi.stubGlobal("chrome", { storage: { local: { get } } });
+    try {
+      expect(await readOfficialDollarDay(date)).toBe(1618.8);
+      expect(get).toHaveBeenLastCalledWith([ratio, curve]);
+      get.mockResolvedValueOnce({ [ratio]: -1, [curve]: 1618.9, "Ratios:OfficialDollar:2026-12-02": 1617 });
+      expect(await readOfficialDollarDay(date)).toBe(1618.9);
+      expect(await readOfficialDollarDay("2026-12-02")).toBe(1617);
+      expect(await readOfficialDollarDay("2026-12-04")).toBeUndefined();
+      expect(await readOfficialDollarDay("2026-02-30")).toBeUndefined();
+      expect(readDollarRate("1.600")).toBeUndefined();
+      expect(readDollarRate("1.600,25")).toBe(1600.25);
+      expect(readDollarRate("1600,25")).toBe(1600.25);
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it("conserva el hueco si faltan ambos cierres y usa spot en la última rueda con A y B", () => {

@@ -17,6 +17,11 @@ const icons = {
     ["blue", "M8 8.15h3.6M8 10.85h2.6", 1.15],
   ],
   operations: [["blue", "M3 2h10v12H3zM5.5 5h5m-5 3h5m-5 3h3"]],
+  pnl: [
+    ["axis", "M1.5 8h13", 1.25],
+    ["green", "M5.5 5.75v-3.25", 2.75],
+    ["red", "M10.5 10.25v3.25", 2.75],
+  ],
   loadTicket: [["blue", "M7 5V2.5h7v11H7V11m2-5.5h3m-3 5h3M2 8h9m-2-2 2 2-2 2"]],
   narrowWidth: [["cyan", "M3 7h10M3 9h10M8 2v3m-2-2 2 2 2-2M8 14v-3m-2 2 2-2 2 2"]],
   widenWidth: [["cyan", "M3 7h10M3 9h10M8 5V2m-2 2 2-2 2 2M8 11v3m-2-2 2 2 2-2"]],
@@ -68,4 +73,12 @@ export default function ToolbarIcon({ name, size = 16, className }: {
     {paths.map(([tone, path, width = 1.5]) =>
       <path key={path} d={path} stroke={`var(--ct-icon-${tone})`} strokeWidth={width} />)}
   </svg>;
+}
+
+export function MatrizRefreshButton({ busy, hasReport, label = "Actualizar desde Matriz", onRefresh }: {
+  busy: boolean; hasReport: boolean; label?: string; onRefresh(): void;
+}) {
+  return <button type="button" className="ct-matriz-refresh" disabled={busy} onClick={onRefresh}>
+    <ToolbarIcon name="refresh" />{busy && !hasReport ? "Leyendo…" : label}
+  </button>;
 }

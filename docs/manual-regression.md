@@ -1,5 +1,86 @@
 # Smoke y regresión de ChuchoTriz Free
 
+Para **P/L de hoy**, `node tools/qa/run.mjs --group=intraday-pnl` prueba el
+paquete Free en claro y oscuro con el reporte de cuenta simulado. Comprueba la
+carga automática al entrar, la reconstrucción de saldo con tenencia y ejecuciones, la reversión sin PPC anterior, el ajuste manual,
+monedas separadas, cotización ausente, cambio de cuenta y foco del detalle.
+Comprobar que las cauciones de pesos y dólares queden fuera de las operaciones,
+los saldos y los totales de P/L en claro y oscuro.
+Las tarjetas por moneda quedan visibles al alternar entre **Operaciones de hoy**
+y **Saldos iniciales**. La tabla activa usa la altura disponible y conserva su
+encabezado al desplazarse.
+En claro y oscuro, comprobar que el ícono de **P/L de hoy** muestre una barra
+verde por encima de la línea de cero y una roja por debajo, tanto en el menú
+como en la barra lateral, también al seleccionar el acceso.
+En una ventana ancha, verificar que contexto, tarjetas y acciones compartan
+la misma línea, con borde de 1 px, importes en negrita y las banderas de ARS y USD.
+Comprobar que los códigos de moneda se lean con el color de texto de cada tema.
+Cuando falte el último precio de alguna apertura, verificar que la tarjeta de su
+moneda indique cuántas aperturas quedaron sin precio. Si hay otras pendientes
+valuadas, mostrar **Pendiente (subtotal)** con su suma. El **P/L %** total queda
+en **N/D** hasta contar con todos los precios.
+En una fila ancha, verificar que moneda, porcentaje e importes compartan la
+misma línea de base y que las banderas queden centradas junto a ellos.
+Cada tarjeta debe ajustar su ancho a los importes que muestra y poder saltar
+de línea en una ventana angosta.
+Verificar que la fecha de lectura aparezca después de las tarjetas. En claro y
+oscuro, **Actualizar** queda a la izquierda incluso cuando el encabezado
+salta de línea, usa el mismo estilo e ícono cian que **Operaciones de opciones**
+y vuelve a leer Matriz al activarlo con el teclado.
+**Comisión ALyC % por lado** queda en el encabezado de operaciones y se puede dejar vacía.
+La base bruta de entrada se usa para el cálculo. Verificar en ambos temas que la moneda
+aparezca en su propia columna en operaciones y saldos, y que el texto del ticker no la incluya.
+En **Operaciones de hoy**, una sola línea de BYMA muestra el ticker y su plazo, por ejemplo **BMA · 24 h**.
+En el detalle de la apertura, contrastar **DDMM**, **IVA** y **Comisión ALyC** de BYMA y
+confirmar que editar la comisión no cambia los derechos. En el fixture de pruebas, la opción
+sobre GGAL aplica 0,20% más IVA sobre las dos primas negociadas y muestra +9,49%.
+Para DLR, el fixture prueba la
+referencia A 3500 automática, el ingreso manual y el P/L bruto si falta la observación.
+Cada ticker agrupa las pestañas **Trades** y
+**Ejecuciones** y mantiene el detalle por plazo y moneda. En ambos temas,
+verificar que un clic sobre cualquier celda de su fila expanda o colapse el
+detalle y que se pueda hacer lo mismo con el teclado desde el botón del ticker.
+Verificar que quedan
+visibles los tickers **Sólo cierres** y **Por conciliar**, con acceso a sus
+ejecuciones. Si un ticker sólo contiene una corrección, su fila debe quedar
+visible y la tarjeta debe identificar el subtotal de la moneda cuando haya otras
+aperturas conciliadas. Con dos aperturas a precios y cantidades distintos, comprobar que
+seleccionar una apertura sólo ajusta las tarjetas por moneda.
+Verificar que un reporte de orden reemplazada con la misma orden, acumulado,
+fecha, lado, cantidad y precio cuente una vez aunque cambie su identificador de
+fila. En ambos temas, revisar el motivo concreto de una ejecución por conciliar
+en **Ejecuciones** y **Saldos iniciales**, por ejemplo **Precio de ejecución inválido**.
+El fixture también comprueba que una hora posterior a la lectura deje visible el
+resto del reporte, que una copia con estado 5 sin identidad suficiente indique
+qué dato falta y que una caución resuelta fuera del catálogo local no interfiera
+si comparte un identificador de ejecución con otro instrumento.
+Comprobar que los fondos de los tickers, las aperturas y las ejecuciones
+alternen en claro y oscuro. Al desplegar el detalle de una apertura, la
+secuencia de fondos de las aperturas debe mantenerse.
+En las aperturas, verificar las etiquetas **Long** en verde y **Short** en rojo.
+Al abrir el detalle de una apertura, verificar en ambos temas que el título del
+instrumento use el color de texto de P/L sobre el fondo del panel.
+En los dos temas, alternar las pestañas con las flechas, Inicio y Fin.
+Verificar en una ventana de 760 × 560 que sólo se muestre la pestaña activa,
+que el desplazamiento horizontal quede en su tabla y que al volver a operaciones
+se conserve el detalle del ticker.
+En Matriz, abrir **ChuchoTriz → P/L de hoy** y comprobar que aparecen ejecuciones
+y P/L sin intervención si se reconcilian el detalle, los totales y las compras y ventas.
+En **Saldos iniciales**, comparar **Inicial**, **Rueda** y **Total**
+con el mismo instrumento y plazo de **Posición** en Matriz. Verificar que
+Inicial + Rueda = Total y que las compras y ventas coincidan por separado.
+En la tabla, verificar los números alineados a la derecha y el desplazamiento
+horizontal dentro del panel al reducir el ancho.
+Comprobar que las filas de saldos alternen los mismos colores que las de
+**Operaciones de hoy** en ambos temas.
+Si la ALyC aportó nominales para habilitar un short, elegir **Nominales
+habilitados para short** en ese instrumento y plazo. Ajustar parte o todo el
+Inicial, comprobar el saldo propio resultante y verificar el P/L pendiente de
+una venta a 24 h sin recompra. Validar también el rechazo de una cantidad
+superior al Inicial y recuperar el cálculo con **Usar Matriz**.
+Corregir manualmente sólo una cantidad que conozcas y comprobar que **Usar Matriz**
+restaura el saldo reconstruido. Revisar las filas que no se pudieron reconciliar.
+
 Para el **gráfico nativo de ratios**, ejecutar
 `tools/validate-ratio-chart.playwright.js` sobre `/fixture` del servidor
 `node tools/ratios-fixture.mjs`, con el MCP compartido. Los gráficos del fixture

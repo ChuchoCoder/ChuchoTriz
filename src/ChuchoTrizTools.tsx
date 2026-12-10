@@ -9,6 +9,7 @@ import "./ratios/IntradayChart.css";
 import "./ratios/RatioChart.css";
 
 const loadOptionsOperations = () => import("./OptionsOperations");
+const loadIntradayPnl = () => import("./IntradayPnl");
 const loadOptionsSimulator = () => import("./optionsSimulator/OptionsSimulator");
 const loadCapitalizables = () => import("./capitalizables/Capitalizables");
 const loadRatioOperations = () => import("./ratios/RatioOperations");
@@ -58,6 +59,7 @@ export const toolTabs = [
   { id: "capitalizables", label: "Curva y tabla", icon: "curve" },
   { id: "simulator", label: "Simulador de opciones", icon: "simulator" },
   { id: "executions", label: "Operaciones de opciones", icon: "copy" },
+  { id: "pnl", label: "P/L de hoy", icon: "pnl" },
   presetsTab,
   generalTab,
 ] as const;
@@ -115,6 +117,9 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
     </div>
     <div id={`${id}-executions`} className="ct-tools-content" hidden={tab !== "executions"}>
       <DeferredTool active={active && tab === "executions"} load={loadOptionsOperations} toolProps={{ embedded }} />
+    </div>
+    <div id={`${id}-pnl`} className="ct-tools-content" hidden={tab !== "pnl"}>
+      <DeferredTool active={active && tab === "pnl"} load={loadIntradayPnl} toolProps={{ embedded }} />
     </div>
     <div id={`${id}-presets`} className="ct-tools-content" hidden={tab !== "presets"}>
       <DeferredTool active={active && tab === "presets"} keepMounted load={loadInstrumentPresets}
