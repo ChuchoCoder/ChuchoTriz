@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MarketReader } from "../optionsSimulator/market";
 import type { DailyHistory } from "../ratios/dailyRatioHistory";
-import { comparisonDates, marketDay, type ComparisonMode } from "./calendar";
-import type { Instrument, Preference, Price } from "./model";
+import { comparisonDates, currentSession, marketDay, type ComparisonMode } from "./calendar";
+import { currentTrade, positive, type Instrument, type Preference, type Price } from "./model";
 
 type Prices = Record<string, Price>;
-type Market = { contextId: string; catalog: Instrument[]; quotes: Prices; at: number };
+type MarketSnapshot = { contextId: string; catalog: Instrument[]; quotes: Prices };
+type Market = MarketSnapshot & { at: number; selectionKey: string; awaitingQuotes: boolean };
 type History = { key: string; series: DailyHistory; issue?: string };
 
 function sameCatalog(previous: Instrument[], next: Instrument[]) {
@@ -51,18 +52,31 @@ export function useCapitalizableMarket(preferences: Preference[], requestedDay: 
     const tickers: string[] = JSON.parse(selectionKey);
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    let awaitingQuotes = tickers.length > 0;
+    let initialReadsRemaining = 3;
     async function read() {
       try {
-        const snapshot = await client!.call<Omit<Market, "at">>("curveMarket", { tickers }, {
+        const snapshot = await client!.call<MarketSnapshot>("curveMarket", { tickers }, {
           signal: controller.signal, canDispatch: () => !document.hidden,
         });
         if (controller.signal.aborted) return;
-        setMarket(previous => ({ ...snapshot, at: Date.now(),
+        const at = Date.now();
+        if (awaitingQuotes) {
+          // Matriz may publish the catalog before the first quotes. Stop showing initial loading
+          // after a valid price or up to two ordinary follow-up reads, without restarting on empty books.
+          const session = currentSession(marketDay(at)) ?? "";
+          const quotes = Object.values(snapshot.quotes).filter(quote => !quote.issue);
+          awaitingQuotes = --initialReadsRemaining > 0 && quotes.length > 0 &&
+            !quotes.some(quote => positive(currentTrade(quote, session, at)?.value));
+        }
+        const loading = awaitingQuotes;
+        setMarket(previous => ({ ...snapshot, at, selectionKey, awaitingQuotes: loading,
           catalog: previous?.contextId === snapshot.contextId && sameCatalog(previous.catalog, snapshot.catalog) ? previous.catalog : snapshot.catalog,
         }));
         setIssue("");
       } catch (error) {
         if (controller.signal.aborted) return;
+        awaitingQuotes = false;
         setMarket(undefined);
         setIssue(error instanceof Error ? error.message : "No se pudo leer el mercado.");
       } finally {
@@ -118,6 +132,9 @@ export function useCapitalizableMarket(preferences: Preference[], requestedDay: 
   }, [contextId, from, historyKey, historySelection, refresh, to, visible]);
 
   const sameHistory = history?.key === historyKey;
+  const loading = visible && supported && !market && !issue;
+  const loadingQuotes = visible && supported && preferences.length > 0 && !issue &&
+    (market?.selectionKey !== selectionKey || market.awaitingQuotes);
   return {
     now, ...dates, period, catalog, quotes: market?.quotes,
     history: sameHistory ? history.series : undefined,
@@ -126,6 +143,6 @@ export function useCapitalizableMarket(preferences: Preference[], requestedDay: 
     canRefreshHistory: !!contextId && !!from && historySelection !== "[]",
     loadingHistory: visible && !!contextId && !!from && historySelection !== "[]" && !sameHistory,
     issue: supported ? issue : "Abrí Curva y tabla desde ChuchoTriz dentro de Matriz para ver los precios.",
-    loading: supported && !market && !issue,
+    loading, loadingQuotes,
   };
 }

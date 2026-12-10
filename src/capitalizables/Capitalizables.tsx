@@ -94,6 +94,7 @@ function CapitalizableCurve({ active: marketActive }: { active: boolean }) {
     return value?.tem === undefined || value.days === undefined ? [] : [{ ticker: row.ticker, tem: value.tem, days: value.days }];
   });
   const actual = points("actual"), historical = points("historical");
+  const loadingPrices = view.loadingQuotes;
   const active = rows.find(row => row.ticker === selected) ?? rows[0];
   const invalidDate = comparing && view.comparison && !view.period;
   const paired = rows.filter(row => row.actual.tem !== undefined && row.historical?.tem !== undefined).length;
@@ -139,7 +140,7 @@ function CapitalizableCurve({ active: marketActive }: { active: boolean }) {
           <ToolbarIcon name="refresh" />{average ? "Actualizar promedio" : "Actualizar cierre"}
         </button>}
       </div>
-      {view.loading && <p role="status">Esperando el catálogo de Matriz…</p>}
+      {view.loading && !rows.length && <p role="status">Esperando el catálogo de Matriz…</p>}
       {view.issue && <p role="status">{view.issue}</p>}
       {!currentSettlement && <p role="status">El calendario BYMA disponible cubre 2026. Liquidación actual sin confirmar.</p>}
       {invalidDate && <p role="status">{average ? "Elegí un período anterior cubierto por el calendario BYMA." : "Elegí una rueda anterior con liquidación T+1 confirmada en el calendario BYMA."}</p>}
@@ -149,9 +150,13 @@ function CapitalizableCurve({ active: marketActive }: { active: boolean }) {
       {!!rows.length && <>
         <p className="ct-curve-coverage">Cobertura TEM · Actual {actual.length}/{rows.length}{comparing && <> · {average ? "Promedio" : "Histórica"} {historical.length}/{rows.length} · Comparables {paired}/{rows.length}</>}</p>
         <div className="ct-curve-grid">
-          <section className="ct-curve-card" aria-label="Curva de rendimientos">
+          <section className="ct-curve-card ct-letters-chart" aria-label="Curva de rendimientos">
             <h3>Curva de rendimientos</h3>
-            <CurveChart current={actual} historical={historical} comparisonName={comparing ? comparisonName : undefined} selected={active.ticker} onSelect={selectPoint} />
+            {loadingPrices && <p className="ct-curve-loading" role="status">
+              <span aria-hidden="true" />Buscando precios actuales en Matriz…
+            </p>}
+            {(!loadingPrices || historical.length > 0) && <CurveChart current={actual} historical={historical}
+              comparisonName={comparing ? comparisonName : undefined} selected={active.ticker} onSelect={selectPoint} />}
           </section>
           <section className="ct-curve-card" aria-label="Tabla de rendimientos">
             <h3>Comparación por especie</h3>

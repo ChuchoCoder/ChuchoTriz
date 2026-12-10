@@ -100,6 +100,7 @@
   "src/capitalizables/bondPreferences.test.ts",
   "src/capitalizables/BondCurve.test.tsx",
   "src/capitalizables/Capitalizables.css",
+  "src/capitalizables/Capitalizables.test.tsx",
   "src/capitalizables/Capitalizables.tsx",
   "src/capitalizables/DollarFuturesCurve.tsx",
   "src/capitalizables/dollarFutures.ts",
@@ -322,5 +323,6 @@
   "docs/qa/ratios-modal-intradiario-2026-11-27.md",
   "docs/qa/ratios-botonera-referencia-c-2026-11-27.md",
   "docs/qa/ratio-factor-precio-2026-11-29.md",
-  "docs/qa/botonera-pata-c-2026-11-29.md"
+  "docs/qa/botonera-pata-c-2026-11-29.md",
+  "docs/qa/precios-actuales-letras-2026-12-10.md"
 ]

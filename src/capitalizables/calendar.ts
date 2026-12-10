@@ -54,8 +54,12 @@ export function previousSession(date: string): string | undefined {
   }
 }
 
+export function currentSession(today: string) {
+  return tradingDay(today) ? today : previousSession(today);
+}
+
 export function comparisonDates(today: string, mode: ComparisonMode, requestedDay?: string) {
-  const session = tradingDay(today) ? today : previousSession(today);
+  const session = currentSession(today);
   const cutoff = mode === "average" ? today : session ?? today;
   const lastSession = previousSession(cutoff);
   const defaultStart = lastSession && shift(lastSession, -(averageDays - 1));

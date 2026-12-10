@@ -200,7 +200,7 @@ export default function BondCurve() {
       </div>
     </div>
     {storageIssue && <p role="alert">{storageIssue}</p>}
-    {(!data || loadingQuotes) && <p className="ct-bond-loading" role="status">
+    {(!data || loadingQuotes) && <p className="ct-curve-loading" role="status">
       <span aria-hidden="true" />{data ? "Buscando cotizaciones a 24 h en Matriz…" : "Cargando configuración de bonos…"}
     </p>}
     {data && !!items.length && <div className="ct-curve-controls ct-bond-controls">
