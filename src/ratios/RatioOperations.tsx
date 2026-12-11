@@ -180,6 +180,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const [view, setView] = useState<View>("monitor"), [draft, setDraft] = useState<Draft>(emptyDraft);
   const [watchDialogScope, setWatchDialogScope] = useState<string>();
   const watchDialog = useRef<HTMLDialogElement>(null);
+  const watchDialogIssue = useRef<HTMLParagraphElement>(null);
   const addRatioButton = useRef<HTMLButtonElement>(null);
   const watchDialogTitle = useId();
   const [watchA, setWatchA] = useState<TradingInstrument>(), [watchB, setWatchB] = useState<TradingInstrument>(), [watchC, setWatchC] = useState<TradingInstrument>();
@@ -305,6 +306,9 @@ export default function RatioOperations({ active }: { active: boolean }) {
     const dialog = watchDialog.current;
     if (addingRatio && dialog && !dialog.open) dialog.showModal();
   }, [addingRatio]);
+  useEffect(() => {
+    if (addingRatio && issue && !busy) watchDialogIssue.current?.focus();
+  }, [addingRatio, issue, busy]);
   useEffect(() => {
     const dialog = removeDialog.current;
     if (operationToRemove && dialog && !dialog.open) dialog.showModal();
@@ -1206,15 +1210,15 @@ export default function RatioOperations({ active }: { active: boolean }) {
       <h2 id={watchDialogTitle}>Nuevo ratio</h2>
       <form onSubmit={event => { event.preventDefault(); void addWatchPair(); }}>
         <div className="ro-add-instruments">
-          <InstrumentPicker label="Instrumento A" value={watchA} onChange={i => setWatchA(i as TradingInstrument | undefined)} search={market.search} disabled={!available} acceptSuggestionOnTab />
-          <InstrumentPicker label="Instrumento B" value={watchB} onChange={i => setWatchB(i as TradingInstrument | undefined)} search={market.search} disabled={!available} acceptSuggestionOnTab />
+          <InstrumentPicker label="Instrumento A" value={watchA} onChange={i => setWatchA(i as TradingInstrument | undefined)} search={market.search} disabled={!available} acceptSuggestionOnTab escapeClosesParent />
+          <InstrumentPicker label="Instrumento B" value={watchB} onChange={i => setWatchB(i as TradingInstrument | undefined)} search={market.search} disabled={!available} acceptSuggestionOnTab escapeClosesParent />
         </div>
         <label className="ro-compare"><input type="checkbox" checked={compare} disabled={!available} onChange={event => {
           setCompare(event.target.checked); setFocusReference(event.target.checked); setWatchC(undefined);
         }} />Agregar referencia C</label>
         {compare && <InstrumentPicker label="Referencia C · ej. DLR/SPOT" value={watchC} onChange={i => setWatchC(i as TradingInstrument | undefined)}
-          search={market.search} disabled={!available} autoFocus={focusReference} onAutoFocus={() => setFocusReference(false)} />}
-        {issue && <p className="ro-issue" role="alert">{issue}</p>}
+          search={market.search} disabled={!available} autoFocus={focusReference} onAutoFocus={() => setFocusReference(false)} escapeClosesParent />}
+        {issue && <p ref={watchDialogIssue} className="ro-issue" role="alert" tabIndex={-1}>{issue}</p>}
         <div className="ro-actions">
           <button type="button" disabled={busy} onClick={dismissWatchDialog}>Cancelar</button>
           <button type="submit" className="ro-primary" disabled={!available || !watchA || !watchB || (compare && !watchC)}>
