@@ -1,3 +1,8 @@
 :root { color-scheme: dark; background: #202122; }
 body { margin: 0; min-width: 320px; }
 .container { width: 1400px; max-width: 100%; margin: 0 auto; container-type: inline-size; }
+.official-dollar-options { padding: 12px 16px; color: #ededed; font: 14px system-ui, sans-serif; }
+.official-dollar-options p { margin: 0 0 8px; }
+.official-dollar-options button { padding: 6px 10px; font: inherit; }
+.official-dollar-options button:focus-visible { outline: 2px solid #81d8ff; outline-offset: 3px; }
+.official-dollar-options [role="alert"] { margin: 8px 0 0; color: #ffb7b7; }

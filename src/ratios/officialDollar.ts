@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import packaged from "./officialDollar.json";
-import { decodeOfficialDollar, isoDay, officialDollarCache, officialDollarImport as storagePrefix, validRate, type OfficialDollar } from "../bcraA3500";
+import { decodeOfficialDollar, isoDay, officialDollarCache, officialDollarImport as storagePrefix, validRate, type A3500Cache, type OfficialDollar } from "../bcraA3500";
 export { isoDay, officialDollarApi, type OfficialDollar } from "../bcraA3500";
 
 export const spotId = "rx_DDF_DLR_SPOT";
@@ -21,10 +21,12 @@ export async function readOfficialDollarDay(date: string) {
   if (!validRate(date, 1)) return;
   const key = storagePrefix + date;
   const curveKey = "DollarFutures:BCRA:" + date;
-  const stored = await globalThis.chrome?.storage?.local?.get([key, curveKey]).catch(() => undefined);
+  const stored = await globalThis.chrome?.storage?.local?.get([key, curveKey, officialDollarCache]).catch(() => undefined);
   const imported = stored?.[key], curve = stored?.[curveKey];
   if (validRate(date, imported)) return imported;
   if (validRate(date, curve)) return curve;
+  const cached = (stored?.[officialDollarCache] as A3500Cache | undefined)?.rates?.[date];
+  if (validRate(date, cached)) return cached;
   return officialDollarAt(day);
 }
 

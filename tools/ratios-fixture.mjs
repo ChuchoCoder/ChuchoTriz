@@ -142,14 +142,17 @@ function install() {
 }
 // The A 3500 Playwright case imports the packaged worker. Only the Chrome APIs and the remote endpoint are simulated.
 function installA3500() {
-  const state = { calls: [], permission: false, options: 0, fail: false, hold: null, listener: null };
+  const state = { calls: [], syncs: 0, permission: false, options: 0, fail: false, hold: null, listener: null };
   const extensionId = 'a3500-fixture';
   chrome.permissions = { contains: async () => state.permission };
   Object.assign(chrome.runtime, {
     id: extensionId,
     openOptionsPage: async () => { state.options++; },
     onMessage: { addListener: callback => { state.listener = callback; } },
-    sendMessage: message => new Promise(resolve => state.listener(message, { id: extensionId }, resolve)),
+    sendMessage: message => new Promise(resolve => {
+      if (message.type === 'a3500:sync') state.syncs++;
+      state.listener(message, { id: extensionId }, resolve);
+    }),
   });
   window.fetch = async (url, options) => {
     const destination = new URL(url);

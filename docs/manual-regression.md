@@ -316,6 +316,11 @@ navegador aislado en CI.
 
 ## Temas claro y oscuro
 
+Para la actualización del A 3500, `ratio-a3500` comprueba el histórico de Ratios
+con el BCRA simulado. Incluye carga bajo demanda, caché, reintento y las ruedas
+previas de las bandas móviles. `theme-controls` comprueba la pantalla de Opciones
+con el permiso concedido, denegado y con error, además de la activación por teclado.
+
 Smoke, regression y cada `--group` ejecutan los casos en ambos temas por
 defecto. El claro y el oscuro usan orígenes loopback distintos con su propia
 paleta de Matriz. Configuración detecta el tema a partir de ese fondo, como
