@@ -13,7 +13,7 @@ function AutomaticOfficialDollar() {
     let active = true;
     const update = () => { void chrome.permissions.contains({ origins: [bcraOrigin] }).then(
       result => { if (active) setEnabled(result); },
-      () => { if (active) setError(true); },
+      () => { if (active) { setEnabled(undefined); setError(true); } },
     ); };
     update();
     chrome.permissions.onAdded.addListener(update);
@@ -32,9 +32,9 @@ function AutomaticOfficialDollar() {
       if (granted) await chrome.storage.local.set({ [officialDollarEnabled]: Date.now() });
     }).catch(() => setError(true));
   }
-  return <section aria-label="Actualización de A 3500">
+  return <section className="official-dollar-options" aria-label="Actualización de A 3500">
     <p>ChuchoTriz puede consultar al BCRA el A 3500 al abrir el histórico de Ratios.</p>
-    {enabled !== true && <button type="button" disabled={enabled === undefined} onClick={activate}>Activar actualización automática de A 3500</button>}
+    {enabled !== true && <button type="button" disabled={enabled === undefined && !error} onClick={activate}>Activar actualización automática de A 3500</button>}
     {enabled && <p role="status">Actualización automática de A 3500 activada.</p>}
     {error && <p role="alert">No se pudo activar la actualización automática.</p>}
   </section>;
@@ -42,7 +42,7 @@ function AutomaticOfficialDollar() {
 
 function OptionsPage() {
   const [tab, setTab] = useState<ChuchoTrizTool>("presets");
-  return <> <AutomaticOfficialDollar /><ChuchoTrizTools tab={tab} onTabChange={setTab} /></>;
+  return <><AutomaticOfficialDollar /><ChuchoTrizTools tab={tab} onTabChange={setTab} /></>;
 }
 
 const root = document.createElement("div")

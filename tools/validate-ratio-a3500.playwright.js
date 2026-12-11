@@ -76,12 +76,24 @@ async page => {
     await loading.waitFor({ state: 'hidden' });
     assert(Number.parseInt(await summary.innerText(), 10) > count && (await records()).length === 3,
       'Retry downloads the missing earlier range and updates the chart without reloading.');
+    const syncs = await page.evaluate(() => window.a3500Fixture.syncs);
+    await page.evaluate(() => chrome.storage.local.set({ 'Ratios:A3500:Enabled': Date.now() + 1 }));
+    await page.waitForFunction(before => window.a3500Fixture.syncs > before, syncs);
+    await loading.waitFor({ state: 'hidden' });
+    assert((await records()).length === 3, 'A later sync honors the negative cache after a successful manual retry.');
+
+    const earliest = (await records())[2].from;
+    const previousWeek = new Date(Date.parse(earliest) - 7 * 86400000).toISOString().slice(0, 10);
     await dialog.getByRole('button', { name: 'Móviles', exact: true }).click();
+    await page.waitForFunction(({ earliest, previousWeek }) => window.a3500Fixture.calls.slice(3).some(({ from, to }) =>
+      from <= previousWeek && to >= previousWeek && to < earliest), { earliest, previousWeek });
+    await loading.waitFor({ state: 'hidden' });
     await dialog.getByText('Bandas de los 20 cierres coincidentes previos.', { exact: true }).waitFor();
+    checks.push('Moving bands download the closes immediately preceding the visible period.');
     assert(await graph.locator('path[data-sigma]').count() === 4, 'Moving bands use the downloaded dated values.');
     await close();
     assert(errors.length === 0, 'No unhandled browser errors.');
-    return checks;
+    return { checks };
   } finally {
     await clock?.dispose?.();
     page.off('pageerror', onError);

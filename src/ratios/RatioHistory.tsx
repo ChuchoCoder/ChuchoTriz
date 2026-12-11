@@ -32,6 +32,7 @@ function useA3500Sync(current: string[], previous: string[], visible: boolean) {
   const [response, setResponse] = useState<{ key: string; status: A3500Status }>();
   const [enabled, setEnabled] = useState(0);
   const [retry, setRetry] = useState<{ key: string; attempt: number }>();
+  const usedRetry = useRef<typeof retry>(undefined);
   const attempt = retry?.key === key ? retry.attempt : 0;
   const requestKey = JSON.stringify([key, enabled, attempt]);
   useEffect(() => {
@@ -45,16 +46,18 @@ function useA3500Sync(current: string[], previous: string[], visible: boolean) {
   useEffect(() => {
     if (!visible || !key || !chrome.runtime?.sendMessage) return;
     let alive = true;
+    const force = retry?.key === key && retry !== usedRetry.current;
+    if (force) usedRetry.current = retry;
     const groups = (JSON.parse(key) as string[][]).filter(dates => dates.length);
     void Promise.all(groups.map(dates => chrome.runtime.sendMessage<A3500Request, A3500Status>({
-      type: "a3500:sync", dates, retry: attempt > 0,
+      type: "a3500:sync", dates, retry: force,
     }))).then(statuses => {
       const status = statuses.every(status => status === "ready") ? "ready"
         : statuses.includes("permission") ? "permission" : "unavailable";
       if (alive) setResponse({ key: requestKey, status });
     }, () => { if (alive) setResponse({ key: requestKey, status: "unavailable" }); });
     return () => { alive = false; };
-  }, [visible, key, requestKey, attempt]);
+  }, [visible, key, requestKey, retry]);
   const retrySync = () => setRetry({ key, attempt: attempt + 1 });
   const openOptions = () => {
     void chrome.runtime.sendMessage<A3500Request, A3500Status>({ type: "a3500:options" }).then(status => {
@@ -315,11 +318,15 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     );
     return () => controller.abort();
   }, [visible, needsOlder, older, contextId, ids, closeFrom, closeTo, requestKey, attempt, read]);
-  const currentA3500 = useMemo(() => spot ? missingA3500Dates(history, a, b, closeFrom, closeTo) : [],
-    [spot, history, a, b, closeFrom, closeTo]);
-  const olderA3500 = useMemo(() => spot && needsOlder ? missingA3500Dates(older?.history, a, b, Number.NEGATIVE_INFINITY, closeFrom - dayMilliseconds) : [],
-    [spot, needsOlder, older?.history, a, b, closeFrom]);
-  const a3500 = useA3500Sync(currentA3500, olderA3500, visible);
+  const currentA3500 = useMemo(() => spot && hasClosedDays ? missingA3500Dates(history, a, b, closeFrom, closeTo) : [],
+    [spot, hasClosedDays, history, a, b, closeFrom, closeTo]);
+  const previousA3500 = useMemo(() => {
+    if (!spot || mode !== "moving") return [];
+    const until = from - dayMilliseconds;
+    return [...missingA3500Dates(older?.history, a, b, Number.NEGATIVE_INFINITY, until),
+      ...missingA3500Dates(history, a, b, Number.NEGATIVE_INFINITY, until)];
+  }, [spot, mode, history, older?.history, a, b, from]);
+  const a3500 = useA3500Sync(currentA3500, previousA3500, visible);
   const { closed, count, observed, todayBand } = useMemo(() => {
     if (closeWindow) {
       const mean = displayValue(closeWindow.mean, format);
