@@ -318,7 +318,7 @@ navegador aislado en CI.
 
 Para la actualización del A 3500, `ratio-a3500` comprueba el histórico de Ratios
 con el BCRA simulado. Incluye carga bajo demanda, caché, reintento y las ruedas
-previas de las bandas móviles. `theme-controls` comprueba la pantalla de Opciones
+previas de las bandas móviles. `a3500-options` comprueba la pantalla de Opciones
 con el permiso concedido, denegado y con error, además de la activación por teclado.
 
 Smoke, regression y cada `--group` ejecutan los casos en ambos temas por
@@ -422,7 +422,7 @@ Validación del 7 de diciembre de 2026 sobre el bundle candidato y el perfil com
 | TH-36 | `theme-controls` | Paleta y contraste de cada trazo en el menú y la barra lateral. Incluye el Butterfly, el icono de copiar con líneas, pestañas seleccionadas y las acciones de copiar y actualizar dentro de Operaciones de opciones. |
 | TH-37 | `theme-controls` | Contraste de los iconos al seleccionar Cotizaciones, Posición actual y Análisis, cerrar el selector de estrategias y editar o confirmar un preset. |
 | TH-38 | `theme-widgets` | Contraste de los iconos de agregar, editar, invertir y cerrar en Ratios, del engranaje de columnas en reposo y al pasar el puntero, y del cierre del aviso del gráfico. |
-| TH-39 | `theme-controls` | Contraste, foco y activación por teclado de A 3500 en Opciones, incluida la denegación y el reintento tras errores. |
+| TH-39 | `a3500-options` | Contraste, foco y activación por teclado de A 3500 en Opciones, incluida la denegación y el reintento tras errores. |
 | Cadena de opciones | `options-grid` | Densidad, geometría y scroll mientras cargan las cotizaciones. |
 | Ratios | `ratio-operations`, `ratios-widget`, `ratio-quantity`, `ratio-history`, `ratio-chart`, `ratio-futures`, `intraday` | Recorridos dedicados en ambos temas. `ratio-quantity` cubre los dos sentidos, la elección de precios por pata, factores, lotes, desconexión, foco y contraste. `ratio-operations` verifica los niveles de encabezado en la apertura, el detalle, el cierre, el historial y el diálogo de eliminación. Comprueba la ubicación de las acciones de apertura con y sin C y las acciones de edición a 420, 1024 y 1440 px con moneda común o monedas distintas. También cubre el contraste del foco por teclado, el guardado y la cancelación. El histórico cubre el Monitor y el botón **1D** del widget, la fuente A 3500, los huecos, la selección, los rangos, las bandas y la recuperación sin datos. |
 | Préstamo de valores en Ratios | `ratio-loan` | En ambos temas, abrir con teclado, verificar el nivel del encabezado del formulario, validar el inicio de una pata short 24 h, guardar y recargar, modificar la TNA y el precio base, y registrar cierres parcial y total con fecha anterior. |
