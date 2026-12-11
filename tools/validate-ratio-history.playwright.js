@@ -401,17 +401,19 @@ async page => {
   await monitor.getByRole('button', { name: /^3 · Operaciones abiertas/ }).click();
   assert(!await panel.count(), 'The daily chart exists only in the Monitor step');
   await monitor.getByRole('button', { name: '1 · Monitor', exact: true }).click();
+  await monitor.getByRole('button', { name: 'Agregar ratio', exact: true }).click();
+  const pairDialog = monitor.getByRole('dialog', { name: 'Nuevo ratio', exact: true });
   async function selectInstrument(label, symbol, id) {
-    const picker = monitor.getByRole('combobox', { name: label, exact: true });
+    const picker = pairDialog.getByRole('combobox', { name: label, exact: true });
     await picker.fill(symbol);
     await picker.locator('..').getByRole('option').filter({ has: page.getByText(symbol, { exact: true }) }).click();
     await picker.locator('..').locator(`small[title="${id}"]`).waitFor();
   }
   await selectInstrument('Instrumento A', 'AL30D', 'AL30D-2');
   await selectInstrument('Instrumento B', 'AL30', 'AL30-2');
-  await monitor.getByLabel('Agregar referencia C').check();
+  await pairDialog.getByLabel('Agregar referencia C').check();
   await selectInstrument('Referencia C · ej. DLR/SPOT', 'DLR/DIC26', 'rx_DDF_DLR_DIC26');
-  await monitor.getByRole('button', { name: 'Agregar par', exact: true }).click();
+  await pairDialog.getByRole('button', { name: 'Agregar ratio', exact: true }).click();
   const future = 'AL30D/AL30 vs DLR/DIC26';
   await rowButton(future).click();
   await graph(future).waitFor();

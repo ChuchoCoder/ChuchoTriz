@@ -36,9 +36,11 @@ async page => {
   await page.waitForFunction(() => [...document.querySelectorAll('.ct-ratios tbody tr')].some(r => r.textContent.includes(' vs DLR/NOV26') && !r.textContent.includes('-20,00%')));
   assert(true, 'Missing future last price clears the comparison instead of substituting a close or another contract');
   await settings();
+  await page.locator('.ro-monitor-toolbar').getByRole('button', { name: 'Agregar ratio', exact: true }).click();
   await select('Instrumento A', 'AL30'); await select('Instrumento B', 'AL30D');
   await page.getByRole('checkbox', { name: 'Agregar referencia C', exact: true }).check();
-  await select('Referencia C · ej. DLR/SPOT', 'DLR/DIC26'); await button('Agregar par').click();
+  await select('Referencia C · ej. DLR/SPOT', 'DLR/DIC26');
+  await page.getByRole('dialog', { name: 'Nuevo ratio' }).getByRole('button', { name: 'Agregar ratio', exact: true }).click();
   const monitorRow = page.locator('.ro-monitor-table tbody tr').filter({ hasText: 'MEP AL30 vs DLR/DIC26' });
   await monitorRow.waitFor();
   await page.waitForFunction(() => [...document.querySelectorAll('.ro-monitor-table tbody tr')].some(r => r.textContent.includes(' vs DLR/DIC26') && r.textContent.includes('-15,15% (250,00)')));
