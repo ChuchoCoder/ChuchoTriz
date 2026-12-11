@@ -167,20 +167,30 @@ async (page, group) => {
     await contrast('TH-07', 'Encabezado de una ejecución', panel.locator('.ct-operations-group h3').first());
     await checkPalette('Copiar dentro de Operaciones', panel.locator('.ct-operations-copy-button:enabled svg').first(), ['muted', 'blue', 'blue']);
     await checkPalette('Actualizar dentro de Operaciones', panel.getByRole('button', { name: 'Actualizar desde Matriz' }).locator('svg'), ['cyan']);
+    // The theme fixture has an account but may omit the catalog array required by Ratios.
+    await page.evaluate(() => { window.mainStore.securityStore.securities ??= []; });
     await panel.getByRole('button', { name: 'Ratios', exact: true }).click();
     const ratioSteps = panel.getByRole('navigation', { name: 'Pasos de ratios' });
     await contrast('TH-08', 'Pestaña Monitor seleccionada', ratioSteps.getByRole('button', { name: '1 · Monitor', exact: true, pressed: true }));
     if (!await ratioSteps.evaluate(nav => nav === nav.parentElement.firstElementChild)) {
       throw Error('El panel de Ratios debe empezar con la navegación');
     }
-    const pairEditor = panel.locator('.ro-monitor-controls');
-    await contrast('TH-31', 'Agregar referencia C en el formulario debajo de la grilla', pairEditor.locator('.ro-compare'));
-    const belowGrid = await pairEditor.evaluate(form => {
-      const grid = form.parentElement.querySelector('.ro-monitor-wrap');
-      return !!grid && Boolean(grid.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING)
-        && form.getBoundingClientRect().top >= grid.getBoundingClientRect().bottom;
+    const addRatio = panel.getByRole('button', { name: 'Agregar ratio', exact: true });
+    await panel.locator('.ro-monitor-toolbar button.ro-primary:enabled').waitFor();
+    await contrast('TH-31', 'Agregar ratio arriba de la grilla', addRatio);
+    await iconContrast('TH-31', 'Icono de Agregar ratio', addRatio.locator('svg'));
+    const aboveGrid = await addRatio.evaluate(button => {
+      const grid = button.closest('.ro-monitor').querySelector('.ro-monitor-wrap');
+      return !!grid && Boolean(button.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING)
+        && button.getBoundingClientRect().bottom <= grid.getBoundingClientRect().top;
     });
-    if (!belowGrid) throw Error('El formulario para agregar pares debe quedar debajo de la grilla y después en el orden del DOM');
+    if (!aboveGrid) throw Error('Agregar ratio debe quedar arriba de la grilla y antes en el orden del DOM');
+    await addRatio.click();
+    const pairDialog = panel.getByRole('dialog', { name: 'Nuevo ratio', exact: true });
+    await contrast('TH-31', 'Título del diálogo Nuevo ratio', pairDialog.getByRole('heading'));
+    await contrast('TH-31', 'Agregar referencia C en el diálogo', pairDialog.locator('.ro-compare'));
+    await contrast('TH-31', 'Cancelar en el diálogo', pairDialog.getByRole('button', { name: 'Cancelar' }));
+    await pairDialog.getByRole('button', { name: 'Cancelar' }).click();
 
     const ratioStepNames = ['2 · Abrir operación de ratio', '3 · Operaciones abiertas (0)', '1 · Monitor'];
     for (const name of ratioStepNames) {

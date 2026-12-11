@@ -8,9 +8,9 @@
 .ro-steps button{display:inline-flex;align-items:center;justify-content:center;gap:5px}
 .ro-steps .ct-tool-icon{width:14px;height:14px;flex:none}
 .ct-ratio-ops h2,.ct-ratio-ops h3{color:var(--ro-text)}
-.ro-monitor-controls{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;margin-top:10px}
-.ro-monitor-controls>.ct-ratio-picker{width:clamp(125px,16%,220px);max-width:100%}
-.ro-monitor-controls>button{margin-top:20px}
+.ro-monitor-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.ro-monitor-toolbar .ro-primary{display:inline-flex;align-items:center;gap:5px}
+.ro-monitor-toolbar .ro-primary .ct-tool-icon path{stroke:currentColor}
 .ct-ratio-ops .ro-compare{display:flex;align-items:center;gap:6px;margin-top:24px;font-size:11px}
 .ro-compare input{width:auto;min-height:0}
 .ct-ratio-ops .ro-monitor-table{width:max-content;table-layout:auto;font-variant-numeric:tabular-nums}
@@ -237,6 +237,23 @@
 .ct-ratio-ops .ro-remove-dialog button:focus-visible{outline-color:var(--ro-grid-accent)}
 .ct-free-settings-panel[data-color-scheme=light] .ct-ratio-ops .ro-remove-dialog .ro-danger{color:#812641}
 .ro-remove-dialog .ro-actions{justify-content:flex-end;margin-top:14px}
+.ct-ratio-ops .ro-add-dialog{
+  width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 24px);padding:18px;
+  border:1px solid var(--ro-line);border-radius:8px;background:var(--ro-bg);color:var(--ro-text);
+  box-shadow:0 12px 40px #0004;
+}
+.ro-add-dialog::backdrop{background:rgb(0 0 0 / .45)}
+.ct-ratio-ops .ro-add-dialog h2{font-size:16px;margin-bottom:14px}
+.ro-add-dialog form{display:grid;gap:12px}
+.ro-add-instruments{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ct-ratio-ops .ro-add-dialog .ro-compare{margin:0;color:var(--ro-text)}
+.ro-add-dialog .ro-compare input{margin:0}
+.ro-add-dialog .ct-ratio-picker ul{position:static;width:100%;max-width:none;max-height:140px;margin-top:4px}
+.ro-add-dialog .ct-ratio-picker li span{white-space:normal;overflow-wrap:anywhere}
+.ro-add-dialog .ro-actions{padding-top:12px;border-top:1px solid var(--ro-line);gap:8px}
+.ro-add-dialog .ro-actions button{font-size:11px;padding:5px 10px}
+.ct-ratio-ops .ro-add-dialog :is(button,input):focus-visible{outline-color:var(--ro-grid-accent)}
+@media(max-width:400px){.ro-add-instruments{grid-template-columns:1fr}}
 
 @container ratio-detail (max-width:260px){
   .ro-detail-summary table{table-layout:fixed}
