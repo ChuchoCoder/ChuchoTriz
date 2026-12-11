@@ -72,20 +72,29 @@ export function GridColumnPicker({ label, columns, preferences, iconOnly = false
   </details>;
 }
 
-export interface GridSort { column: string; direction: "asc" | "desc" }
+export interface GridSort { column: string; direction: "asc" | "desc" | "absolute" }
 export type GridValue = string | number | undefined;
 const collator = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
 const usable = (value: GridValue) => typeof value === "number" && !Number.isFinite(value) ? undefined : value;
+const sortArrows = { asc: "↑", desc: "↓", absolute: "|%|" };
+const ariaSort = { asc: "ascending", desc: "descending", absolute: "other" } as const;
 
 export function nextGridSort(previous: GridSort | undefined, column: string): GridSort | undefined {
-  return previous?.column !== column ? { column, direction: "asc" } : previous.direction === "asc" ? { column, direction: "desc" } : undefined;
+  if (previous?.column !== column) return { column, direction: "asc" };
+  if (previous.direction === "asc") return { column, direction: "desc" };
+  if (previous.direction === "desc" && column === "daily") return { column, direction: "absolute" };
 }
 export function sortGridRows<T>(rows: readonly T[], sort: GridSort | undefined, value: (row: T, column: string) => GridValue): T[] {
   if (!sort) return [...rows];
-  return rows.map((row, index) => ({ row, index, value: usable(value(row, sort.column)) })).sort((a, b) => {
+  const absolute = sort.direction === "absolute";
+  const order = sort.direction === "asc" ? 1 : -1;
+  return rows.map((row, index) => {
+    const raw = usable(value(row, sort.column));
+    return { row, index, value: absolute && typeof raw === "number" ? Math.abs(raw) : raw };
+  }).sort((a, b) => {
     if (a.value === undefined || b.value === undefined) return a.value === b.value ? a.index - b.index : a.value === undefined ? 1 : -1;
     const comparison = typeof a.value === "number" && typeof b.value === "number" ? a.value - b.value : collator.compare(String(a.value), String(b.value));
-    return comparison ? comparison * (sort.direction === "asc" ? 1 : -1) : a.index - b.index;
+    return comparison ? comparison * order : a.index - b.index;
   }).map(item => item.row);
 }
 
@@ -102,11 +111,14 @@ export function reorderGridRows<T extends { id: string }>(rows: readonly T[], di
 export function GridSortHeader({ label, column, sort, onSort, disabled, description, leading }: {
   label: string; column: string; sort?: GridSort; onSort(column: string): void; disabled: boolean; description?: string; leading?: ReactNode;
 }) {
-  const active = sort?.column === column;
-  return <th scope="col" aria-sort={active ? sort.direction === "asc" ? "ascending" : "descending" : "none"}>
+  const direction = sort?.column === column ? sort.direction : undefined;
+  const absoluteDescription = direction === "absolute" ? "Orden actual por valor absoluto, de mayor a menor" : undefined;
+  const cycle = column === "daily" ? "Ascendente → descendente → valor absoluto → orden manual" : "Ascendente → descendente → orden manual";
+  return <th scope="col" aria-sort={direction ? ariaSort[direction] : "none"}>
     {leading}
-    <button type="button" className="ro-sort-button" disabled={disabled} onClick={() => onSort(column)} aria-label={`Ordenar por ${label}`} title={description || "Ascendente → descendente → orden manual"}>
-      <span className="ro-sort-label">{label}</span><span aria-hidden="true" className={`ct-tool-icon ro-sort-arrow${active ? "" : " ro-sort-idle"}`}>{active ? sort.direction === "asc" ? "↑" : "↓" : "↕"}</span>
+    <button type="button" className="ro-sort-button" disabled={disabled} onClick={() => onSort(column)} aria-label={`Ordenar por ${label}`}
+      aria-description={absoluteDescription} title={absoluteDescription ? `${absoluteDescription} · Siguiente: orden manual` : description || cycle}>
+      <span className="ro-sort-label">{label}</span><span aria-hidden="true" className={`ct-tool-icon ro-sort-arrow${direction ? "" : " ro-sort-idle"}`}>{direction ? sortArrows[direction] : "↕"}</span>
     </button>
   </th>;
 }

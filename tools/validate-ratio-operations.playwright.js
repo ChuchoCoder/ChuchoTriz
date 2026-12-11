@@ -200,6 +200,52 @@ async page => {
   await page.evaluate(() => { const s = mainStore.securityStore.securities.find(s => s.id === 'BMA'); s.md.refdStr = mainStore.securityStore.securities.find(s => s.id === 'GGAL').md.refdStr; });
   await wait(() => [...document.querySelectorAll('.ro-monitor-table tr')].find(r => r.textContent.includes('BMA/GGAL'))?.querySelector('.ro-daily').textContent === '0,00%');
   checks.push('Missing or mismatched daily references show a dash while retaining the current ratio');
+  const dailyHeader = button('Ordenar por Var. diaria');
+  const monitorRows = page.locator('.ro-monitor-table tbody tr');
+  const dailyTop = () => monitorRows.first().locator('.ro-daily').innerText();
+  const alua = monitorRows.filter({ hasText: 'ALUA/TXAR' }).locator('.ro-daily');
+  const gd30 = monitorRows.filter({ hasText: 'GD30/AL30' }).locator('.ro-daily');
+  const savedDailyBook = await book();
+  const dailyBackup = await page.evaluate(() => {
+    const updates = { BMA: { lst: 88 }, ALUA: { lst: 108 }, GD30: { refp: undefined } };
+    return Object.entries(updates).map(([id, change]) => {
+      const { md } = mainStore.securityStore.securities.find(security => security.id === id);
+      const previous = { lst: md.lst, refp: md.refp };
+      Object.assign(md, change, { seq: md.seq + 1 });
+      return { id, previous };
+    });
+  });
+  await bma.getByText('-12,00%', { exact: true }).first().waitFor();
+  await alua.getByText('+8,00%', { exact: true }).waitFor();
+  await gd30.getByText('—', { exact: true }).waitFor();
+  await dailyHeader.press('Enter');
+  assert(await dailyHeader.locator('..').getAttribute('aria-sort') === 'ascending' && await dailyTop() === '-12,00%', 'Daily sort starts with signed ascending order');
+  await dailyHeader.press('Enter');
+  assert(await dailyHeader.locator('..').getAttribute('aria-sort') === 'descending' && await dailyTop() === '+8,00%', 'Daily sort keeps signed descending order');
+  await dailyHeader.press('Enter');
+  assert(await dailyHeader.locator('..').getAttribute('aria-sort') === 'other' &&
+    (await dailyHeader.getAttribute('aria-description')).includes('valor absoluto') &&
+    (await dailyHeader.innerText()).includes('|%|'), 'Absolute order has a distinct visible and accessible indicator');
+  const dailyOrder = await monitorRows.locator('.ro-daily').allTextContents();
+  assert(dailyOrder[0] === '-12,00%' && dailyOrder[1] === '+8,00%' && dailyOrder.at(-1) === '—',
+    'Absolute daily order ranks both signs by magnitude and puts missing values last');
+  await page.evaluate(() => {
+    const { md } = mainStore.securityStore.securities.find(security => security.id === 'ALUA');
+    md.lst = 120; md.seq++;
+  });
+  await monitorRows.first().locator('.ro-daily').getByText('+20,00%', { exact: true }).waitFor();
+  await dailyHeader.press('Enter');
+  assert(await dailyHeader.locator('..').getAttribute('aria-sort') === 'none' &&
+    JSON.stringify(await monitorRows.evaluateAll(rows => rows.map(row => row.dataset.rowId))) === JSON.stringify(savedDailyBook.watch.map(pair => pair.id)) &&
+    (await book()).revision === savedDailyBook.revision, 'Fourth click restores manual order and leaves the saved register intact');
+  await page.evaluate(backup => {
+    for (const { id, previous } of backup) {
+      const { md } = mainStore.securityStore.securities.find(security => security.id === id);
+      Object.assign(md, previous, { seq: md.seq + 1 });
+    }
+  }, dailyBackup);
+  await alua.getByText('0,00%', { exact: true }).waitFor();
+  checks.push('Daily variation cycles signed ascending, signed descending, absolute and manual; live updates keep both signs, missing values last and the saved register intact');
   await click(button('Quitar par MEP AL30'));
   await wait(() => document.querySelectorAll('.ro-table-wrap tbody tr').length === 9);
   await page.reload({ waitUntil: 'domcontentloaded' }); await page.getByRole('link', { name: 'Configuración' }).click(); await click(button('Ratios'));
