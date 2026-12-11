@@ -1571,5 +1571,27 @@ async page => {
     'Confirmation cannot delete an open record changed after the dialog appeared');
   checks.push('Confirmation rejects changes to a record made in another tab before deletion');
 
+  const popoverSupport = await page.evaluateHandle(() => {
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'showPopover');
+    Object.defineProperty(HTMLElement.prototype, 'showPopover', { value: undefined, configurable: true, writable: true });
+    return original;
+  });
+  try {
+    await click(button('1 · Monitor'));
+    const fallback = page.locator('details.ro-column-fallback');
+    const gear = fallback.locator('summary');
+    await gear.press('Enter');
+    const option = fallback.getByRole('checkbox', { name: 'Último A', exact: true });
+    await option.waitFor();
+    await option.press('Escape');
+    await option.waitFor({ state: 'hidden' });
+    assert(await gear.evaluate(control => document.activeElement === control) && await monitorRows.first().isVisible(),
+      'Escape from the fallback menu returns focus to the gear and keeps the Monitor open');
+  } finally {
+    await page.evaluate(original => Object.defineProperty(HTMLElement.prototype, 'showPopover', original), popoverSupport);
+    await popoverSupport.dispose();
+  }
+  checks.push('The columns gear uses a keyboard-accessible disclosure when Popover API is unavailable');
+
   return { checks, count: checks.length, productionBundle: true, syntheticOnly: true };
 }

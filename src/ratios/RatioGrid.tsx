@@ -87,15 +87,12 @@ export function GridColumnPicker({ label, columns, preferences, iconOnly = false
     <div id={id} popover="auto" className="ro-column-options ro-column-popover" role="dialog" aria-label={name}
       onToggle={event => { if (event.newState === "closed") focusedControl.current = null; }}>{options}</div>
   </>;
-  if (iconOnly) return <details className="ro-column-fallback" onToggle={event => {
-    const details = event.currentTarget;
-    details.toggleAttribute("data-ct-inline-editor", details.open);
-    if (!details.open) focusedControl.current = null;
-  }} onKeyDown={event => {
+  if (iconOnly) return <details className="ro-column-fallback" data-ct-inline-editor onKeyDown={event => {
     const details = event.currentTarget;
     if (event.key !== "Escape" || !details.open) return;
     event.preventDefault();
     event.stopPropagation();
+    focusedControl.current = null;
     details.open = false;
     details.querySelector("summary")?.focus();
   }}>
