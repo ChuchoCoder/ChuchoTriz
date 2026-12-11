@@ -37,15 +37,24 @@ export function useGridColumns(scope: string | undefined, kind: string, columns:
       const visible = apply(previous);
       if (currentKey.current !== key) return;
       await chrome.storage.local.set({ [key]: visible });
-      if (currentKey.current === key && writing.current.get(key) === request) setState({ key, visible });
+      return visible;
     };
-    try { if (navigator.locks) await navigator.locks.request(key, save); else await save(); }
+    let result: typeof state | undefined = undefined;
+    try {
+      const visible = await (navigator.locks ? navigator.locks.request(key, save) : save());
+      if (visible) result = { key, visible };
+    }
     catch {
       let visible = before;
       try { visible = storedGridColumns((await chrome.storage.local.get(key))[key], columns); } catch { /* Keep the last confirmed layout. */ }
-      if (currentKey.current === key && writing.current.get(key) === request) setState({ key, visible, error: "No se pudieron guardar las columnas. Volvé a intentar." });
+      result = { key, visible, error: "No se pudieron guardar las columnas. Volvé a intentar." };
     }
-    finally { if (writing.current.get(key) === request) writing.current.delete(key); }
+    finally {
+      if (writing.current.get(key) === request) {
+        writing.current.delete(key);
+        if (result && currentKey.current === key) setState(result);
+      }
+    }
   }
   const loaded = !!key && state?.key === key;
   return { has: (column: string) => (loaded ? state.visible : columns.map(([id]) => id)).includes(column), change, disabled: !loaded || !!state?.busy || !!key && writing.current.has(key), error: loaded ? state.error : undefined };
@@ -81,7 +90,18 @@ export function GridColumnPicker({ label, columns, preferences, iconOnly = false
     <div id={id} popover="auto" className="ro-column-options ro-column-popover" role="dialog" aria-label={name}
       onToggle={event => { if (event.newState === "closed") focusedControl.current = null; }}>{options}</div>
   </>;
-  if (iconOnly) return <details className="ro-column-fallback" onToggle={event => { if (!event.currentTarget.open) focusedControl.current = null; }}>
+  if (iconOnly) return <details className="ro-column-fallback" onToggle={event => {
+    const details = event.currentTarget;
+    details.toggleAttribute("data-ct-inline-editor", details.open);
+    if (!details.open) focusedControl.current = null;
+  }} onKeyDown={event => {
+    const details = event.currentTarget;
+    if (event.key !== "Escape" || !details.open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    details.open = false;
+    details.querySelector("summary")?.focus();
+  }}>
     <summary className="ro-column-gear" aria-label={name} title="Mostrar u ocultar columnas"><ToolbarIcon name="settings" size={15} /></summary>
     <div className="ro-column-options ro-column-menu" aria-label={name}>{options}</div>
   </details>;
