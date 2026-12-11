@@ -396,6 +396,7 @@ async (page, group) => {
     const activateA3500 = a3500Options.getByRole('button', { name: 'Activar actualización automática de A 3500' });
     await contrast('TH-39', 'Descripción del permiso de A 3500', a3500Options.locator('p').first());
     await contrast('TH-39', 'Botón de permiso de A 3500', activateA3500);
+    await a3500Options.locator('button:enabled').waitFor();
     await activateA3500.press('Enter');
     await contrast('TH-39', 'Error al pedir permiso para A 3500', a3500Options.getByRole('alert'));
     if (!await activateA3500.evaluate(button => button.matches(':focus-visible') && getComputedStyle(button).outlineStyle === 'solid')) {
