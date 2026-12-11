@@ -394,10 +394,10 @@ async (page, group) => {
     await page.goto(new URL('/index.html', page.url()).href, { waitUntil: 'domcontentloaded' });
     const a3500Options = page.getByRole('region', { name: 'Actualización de A 3500' });
     const activateA3500 = a3500Options.getByRole('button', { name: 'Activar actualización automática de A 3500' });
-    await contrast('TH-36', 'Descripción del permiso de A 3500', a3500Options.locator('p').first());
-    await contrast('TH-36', 'Botón de permiso de A 3500', activateA3500);
+    await contrast('TH-39', 'Descripción del permiso de A 3500', a3500Options.locator('p').first());
+    await contrast('TH-39', 'Botón de permiso de A 3500', activateA3500);
     await activateA3500.press('Enter');
-    await contrast('TH-36', 'Error al pedir permiso para A 3500', a3500Options.getByRole('alert'));
+    await contrast('TH-39', 'Error al pedir permiso para A 3500', a3500Options.getByRole('alert'));
     if (!await activateA3500.evaluate(button => button.matches(':focus-visible') && getComputedStyle(button).outlineStyle === 'solid')) {
       throw Error('El permiso de A 3500 debe conservar el foco visible al fallar');
     }
@@ -409,13 +409,13 @@ async (page, group) => {
     }
     await page.evaluate(() => { window.a3500OptionsFixture.result = 'grant'; });
     await activateA3500.press('Enter');
-    await contrast('TH-36', 'Actualización de A 3500 activada', a3500Options.getByRole('status'));
+    await contrast('TH-39', 'Actualización de A 3500 activada', a3500Options.getByRole('status'));
     if (!await page.evaluate(() => {
       const { origins, storage } = window.a3500OptionsFixture;
       return origins.length === 3 && origins.every(value => value.length === 1 && value[0] === 'https://api.bcra.gob.ar/*') &&
         typeof storage['Ratios:A3500:Enabled'] === 'number';
     })) throw Error('Aceptar el permiso debe activar el histórico para el único origen del BCRA');
-    cases.push({ id: 'TH-36', status: 'PASS', detail: 'Error, denegación y activación del permiso por teclado' });
+    cases.push({ id: 'TH-39', status: 'PASS', detail: 'Error, denegación y activación del permiso por teclado' });
     await contrast('TH-09', 'Título de Opciones independiente', page.locator('.options-heading h1'));
     await page.getByRole('button', { name: 'Ratios', exact: true }).click();
     const ratiosTitle = page.getByRole('heading', { name: 'Ratios', exact: true, level: 1 });
