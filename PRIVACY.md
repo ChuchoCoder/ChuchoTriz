@@ -66,6 +66,13 @@ intradiarios de las filas de Ratios consultan precios recientes y series
 históricas de esos instrumentos en Matriz. ChuchoTriz mantiene las series
 en memoria en la pestaña abierta.
 
+El histórico de Ratios con DLR/SPOT puede consultar la serie pública A 3500
+directamente al BCRA si se activa la actualización automática en Chrome.
+La consulta contiene únicamente la serie y el rango de fechas, sin
+credenciales ni datos de instrumentos, cuentas u operaciones. La respuesta
+queda en `chrome.storage.local` dentro del perfil. Si se retira el permiso,
+la extensión deja de consultar al BCRA y conserva la serie guardada.
+
 La extensión no incorpora analítica, servidores propios, cuentas de usuario,
 pagos ni transmisión de esos datos a terceros. No lee contraseñas, cookies ni
 tokens de autenticación. Las comunicaciones de Matriz con su broker son

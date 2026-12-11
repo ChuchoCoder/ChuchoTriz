@@ -34,5 +34,7 @@
   }],
   "permissions": [
     "storage"
-  ]
+  ],
+  "optional_host_permissions": ["https://api.bcra.gob.ar/*"],
+  "background": { "service_worker": "src/bcraA3500Worker.ts", "type": "module" }
 }
