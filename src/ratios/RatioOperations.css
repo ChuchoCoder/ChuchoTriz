@@ -163,6 +163,20 @@
 .ro-grid-wrap th:first-child .ro-sort-label{text-align:left}
 .ro-grid-wrap th:first-child .ro-sort-button{justify-content:flex-start}
 .ct-ratio-ops .ro-grid-wrap th:first-child{padding-left:35px}
+.ct-ratio-ops .ro-column-gear{
+  position:absolute;inset-inline-start:6px;top:50%;transform:translateY(-50%);width:23px;height:23px;
+  display:grid;place-items:center;padding:0;background:transparent;border-color:transparent;
+  anchor-name:--ro-monitor-columns;
+}
+.ct-ratio-ops .ro-column-gear .ct-tool-icon path{stroke:currentColor}
+.ct-ratio-ops .ro-column-gear:is(:hover,:has(+ .ro-column-popover:popover-open)){background:var(--ro-grid-hover);border-color:var(--ro-line)}
+.ct-ratio-ops .ro-column-gear:focus-visible{outline-color:var(--ro-grid-accent)}
+.ro-column-options.ro-column-popover{
+  position:fixed;position-anchor:--ro-monitor-columns;inset:auto;top:anchor(bottom,8px);left:anchor(left,8px);margin:4px 0 0;
+  position-try-fallbacks:flip-block,flip-inline;max-height:min(340px,calc(100dvh - 16px));overflow:auto;
+  color:var(--ro-text);font-weight:400;text-align:left;text-transform:none;
+}
+.ro-column-popover:not(:popover-open){display:none}
 .ro-sort-idle{opacity:.75}
 .ct-ratio-ops .ro-grid-wrap tbody td{border-bottom:1px solid var(--ro-grid-border);padding-top:6px;padding-bottom:6px}
 .ro-grid-wrap tbody tr:nth-child(even){background:var(--ro-grid-alt)}
