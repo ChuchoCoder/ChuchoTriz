@@ -16,7 +16,7 @@ async page => {
   const click = async locator => { await finishAnimations(); await locator.click({ force: true }); };
   const wait = async (fn, arg = null) => page.waitForFunction(fn, arg, { polling: 100, timeout: 10000 });
   const book = () => page.evaluate(async () => Object.values(await chrome.storage.local.get(null)).find(v => [1, 2, 3, 4, 5, 6].includes(v?.schema) && Array.isArray(v.operations)));
-  async function checkButtonColor(control, tone, focusSurface = 'dialog') {
+  async function checkControlColor(control, tone, focusSurface = 'dialog') {
     const matches = await control.evaluate((element, { expected, focusSurface }) => {
       const style = getComputedStyle(element);
       const rgb = value => value.match(/\d+/g).slice(0, 3).map(Number);
@@ -34,7 +34,7 @@ async page => {
       return contrast(style.backgroundColor, style.color) >= 4.5 &&
         (!expected || element.getAttribute('aria-pressed') === 'true' && hue(background) && hue(border));
     }, { expected: tone, focusSurface });
-    assert(matches, `The ${await control.innerText()} button has the expected ${tone || 'text'} color and contrast`);
+    assert(matches, `The ${await control.innerText()} control has the expected ${tone || 'text'} color and contrast`);
   }
   async function checkEntryActionsLayout(width, previousControl, sizingPlacement) {
     const layout = await entryActions.evaluate((actions, previousControl) => {
@@ -127,8 +127,10 @@ async page => {
   await openPair();
   assert(await numerator.inputValue() === '' && await denominator.inputValue() === '' && !await compareToggle.isChecked(), 'Escape discards the draft');
   await choose('Instrumento A', 'BMA'); await choose('Instrumento B', 'GGAL');
-  await click(savePair);
-  await pairDialog.getByRole('alert').filter({ hasText: 'El par ya está en el monitor.' }).waitFor();
+  await savePair.press('Enter');
+  const duplicateIssue = pairDialog.getByRole('alert').filter({ hasText: 'El par ya está en el monitor.' });
+  await duplicateIssue.and(page.locator(':focus')).waitFor();
+  await checkControlColor(duplicateIssue);
   assert(await numerator.inputValue() === 'BMA' && await denominator.inputValue() === 'GGAL', 'A duplicate keeps the draft visible for correction');
   await click(cancelPair);
   await pairDialog.waitFor({ state: 'hidden' });
@@ -287,13 +289,13 @@ async page => {
   await label('DDMM B %').press('Tab');
   const submitEntry = openingActions.getByRole('button', { name: 'Abrir operación', exact: true });
   assert(await focusIs(submitEntry), 'Tab from the final DDMM field focuses the opening action');
-  await checkButtonColor(submitEntry, 'focus', '.ct-ratio-ops');
-  await checkButtonColor(submitEntry);
+  await checkControlColor(submitEntry, 'focus', '.ct-ratio-ops');
+  await checkControlColor(submitEntry);
   const backToMonitor = openingActions.getByRole('button', { name: 'Volver al monitor', exact: true });
   await page.keyboard.press('Tab');
   assert(await focusIs(backToMonitor), 'Tab from the submit action focuses the return action');
-  await checkButtonColor(backToMonitor, 'focus', '.ct-ratio-ops');
-  await checkButtonColor(backToMonitor);
+  await checkControlColor(backToMonitor, 'focus', '.ct-ratio-ops');
+  await checkControlColor(backToMonitor);
   checks.push('Opening without C keeps both actions below the grid, with keyboard focus and contrast');
   const longA = button('Long BMA / Short GGAL'), longB = button('Long GGAL / Short BMA');
   assert(await longA.getAttribute('aria-pressed') === 'true', 'Long A uses its actual ticker');
@@ -421,15 +423,15 @@ async page => {
     await page.setViewportSize({ width, height: 1000 });
     await checkEntryActionsLayout(width, 'Ratio ≥ objetivo', width === 1440 ? 'right' : 'stacked');
   }
-  await checkButtonColor(saveEdit);
-  await checkButtonColor(cancelEdit);
+  await checkControlColor(saveEdit);
+  await checkControlColor(cancelEdit);
   await label('Comisión %').fill('0.75');
   await label('Ratio objetivo').press('Tab');
   assert(await focusIs(saveEdit), 'Tab from the ratio goal focuses Save in edit mode');
-  await checkButtonColor(saveEdit, 'focus', '.ct-ratio-ops');
+  await checkControlColor(saveEdit, 'focus', '.ct-ratio-ops');
   await page.keyboard.press('Tab');
   assert(await focusIs(cancelEdit), 'Tab from Save focuses Cancel in edit mode');
-  await checkButtonColor(cancelEdit, 'focus', '.ct-ratio-ops');
+  await checkControlColor(cancelEdit, 'focus', '.ct-ratio-ops');
   await page.keyboard.press('Enter');
   await button('Editar').waitFor();
   assert(JSON.stringify((await book()).operations) === JSON.stringify(saved.operations), 'Cancel leaves the stored operation unchanged');
@@ -447,8 +449,8 @@ async page => {
   assert(await removeDialog.getByRole('heading', { level: 2 }).isVisible(), 'Removal dialog has a level-two heading');
   assert(await focusIs(cancelRemove) && JSON.stringify(await book()) === JSON.stringify(saved), 'Open operation waits for confirmation with focus on Cancelar');
   assert(await removeDialog.locator('time').getAttribute('datetime') === saved.operations[0].openedAt, 'Confirmation identifies the opening time of the selected record');
-  await checkButtonColor(cancelRemove, 'focus');
-  await checkButtonColor(confirmRemove);
+  await checkControlColor(cancelRemove, 'focus');
+  await checkControlColor(confirmRemove);
   await page.keyboard.press('Escape');
   await removeDialog.waitFor({ state: 'hidden' });
   assert(await focusIs(removeOpen) && JSON.stringify(await book()) === JSON.stringify(saved), 'Escape keeps the record and restores focus to Eliminar');
@@ -700,7 +702,25 @@ async page => {
   const monitorPicker = page.getByRole('dialog', { name: 'Columnas de Monitor', exact: true });
   await click(button('Ordenar por Último A'));
   await monitorColumnsButton.press('Enter');
-  await monitorPicker.getByLabel('Último A',{exact:true}).uncheck();
+  await page.evaluate(() => {
+    const write = chrome.storage.local.set;
+    chrome.storage.local.set = async values => {
+      if (Object.keys(values).some(key => key.startsWith('RatioGridColumnsV1:') && key.endsWith(':monitor'))) {
+        chrome.storage.local.set = write;
+        await new Promise(resolve => { window.finishMonitorColumnsSave = resolve; });
+      }
+      return write(values);
+    };
+  });
+  const lastAColumn = monitorPicker.getByLabel('Último A', { exact: true });
+  await lastAColumn.press('Space');
+  await wait(() => typeof window.finishMonitorColumnsSave === 'function');
+  assert(await lastAColumn.isDisabled(), 'Column controls wait for the pending save');
+  await page.evaluate(() => { window.finishMonitorColumnsSave(); delete window.finishMonitorColumnsSave; });
+  await wait(() => {
+    const input = document.querySelector('.ro-column-popover input');
+    return input === document.activeElement && !input.disabled && !input.checked;
+  });
   await wait(()=>!document.querySelector('.ro-monitor-table [aria-label="Ordenar por Último A"]'));
   await wait(()=>document.querySelector('.ro-manual-order')?.disabled);
   assert(await button('Orden manual').isDisabled(),'Hiding the sorted column clears its invisible sort');
@@ -728,7 +748,7 @@ async page => {
   await monitorColumnsButton.click();
   await wait(()=>!!document.querySelector('.ro-monitor-table [aria-label="Ordenar por Último A"]'));
   assert(JSON.stringify(await book())===columnsLedger,'Column preferences do not write the financial ledger');
-  checks.push('Independent column preferences persist across reload, reset separately and clear hidden sorts without ledger changes');
+  checks.push('Independent column preferences preserve keyboard focus on save, persist across reload, reset separately and clear hidden sorts without ledger changes');
   const timed=await page.evaluate(async()=>{
     const v=await chrome.storage.local.get(null),b=Object.entries(v).find(([k])=>k.startsWith('RatioOperationsV1:'))[1],p=b.watch.find(p=>p.c),at=Date.now()-600000;
     const ids=[p.a.id,p.b.id,p.c.id];
@@ -910,6 +930,29 @@ async page => {
   }finally{await reviewReleaseLock();}
   await page.evaluate(()=>{mainStore.profileStore.activeAccount='DEMO-NO-BROKER';});
   await wait(()=>document.querySelectorAll('.ro-monitor-table tbody tr').length===11&&document.querySelector('.ro-row-handle')?.getAttribute('aria-disabled')==='false');
+  const watchRegisters = () => page.evaluate(async () => Object.entries(await chrome.storage.local.get(null))
+    .filter(([key]) => key.startsWith('RatioOperationsV1:')).map(([key, value]) => [key, value.revision, value.watch]));
+  const watchBefore = await watchRegisters();
+  await openPair();
+  await choose('Instrumento A', 'ON'); await choose('Instrumento B', 'GGAL');
+  const watchLock = await reviewHoldLock(accountCloseId);
+  try {
+    await savePair.press('Enter');
+    await reviewWaitLock(watchLock, true);
+    await page.evaluate(() => { mainStore.profileStore.activeAccount = 'OTHER-DEMO'; });
+    await pairDialog.waitFor({ state: 'hidden' });
+    await wait(() => document.querySelectorAll('.ro-monitor-table tbody tr').length === 10);
+    await reviewReleaseLock();
+    await reviewWaitLock(watchLock, false);
+    await wait(() => document.querySelector('.ro-monitor-toolbar .ro-primary')?.disabled === false);
+    assert(JSON.stringify(await watchRegisters()) === JSON.stringify(watchBefore), 'A queued pair save cannot cross accounts or change either saved watch list');
+  } finally { await reviewReleaseLock(); }
+  await page.evaluate(() => { mainStore.profileStore.activeAccount = 'DEMO-NO-BROKER'; });
+  await wait(() => document.querySelectorAll('.ro-monitor-table tbody tr').length === 11);
+  await openPair();
+  assert(await numerator.inputValue() === '' && await denominator.inputValue() === '', 'Reopening after an account switch starts without the previous draft');
+  await click(cancelPair);
+  checks.push('Account switching during a locked pair save closes the dialog, discards its draft and leaves both watch lists intact');
   await click(page.getByRole('button',{name:/^3 · Operaciones abiertas/}));await click(button('Todas'));
   await click(page.locator('.ro-operations-table tr[data-row-id="'+accountCloseId+'"]').getByRole('button',{name:'Detalle',exact:true}));
   assert(await label('Cantidad cierre A').inputValue()===''&&await label('Cantidad cierre B').inputValue()==='','Returning to the original account never restores a pending close draft');
@@ -1222,19 +1265,19 @@ async page => {
   const referenceDirection = page.getByRole('group', { name: 'Posición de la pata C' });
   const cDirection = name => referenceDirection.getByRole('button', { name, exact: true });
   const selectedC = name => cDirection(name).getAttribute('aria-pressed');
-  await checkButtonColor(button('Long AL30 / Short AL30D'), 'green');
-  await checkButtonColor(cDirection('Sin pata C'), 'neutral');
+  await checkControlColor(button('Long AL30 / Short AL30D'), 'green');
+  await checkControlColor(cDirection('Sin pata C'), 'neutral');
   assert(await selectedC('Sin pata C') === 'true' && await label('Contratos C').count() === 0 &&
     (await referenceDirection.boundingBox()).y < (await referencePanel.boundingBox()).y,
     'C is initially a reference and its three position buttons are above the price');
   await click(cDirection('Long C'));
-  await checkButtonColor(cDirection('Long C'), 'green');
+  await checkControlColor(cDirection('Long C'), 'green');
   assert(await selectedC('Long C') === 'true' && await selectedC('Sin pata C') === 'false', 'Long C selects the position in one action');
   await click(cDirection('Sin pata C'));
   assert(await selectedC('Sin pata C') === 'true' && await label('Contratos C').count() === 0 &&
     await label('Precio C al abrir').inputValue() === '1600', 'Returning to reference-only keeps its price');
   await click(cDirection('Short C'));
-  await checkButtonColor(cDirection('Short C'), 'red');
+  await checkControlColor(cDirection('Short C'), 'red');
   assert(await selectedC('Short C') === 'true' && await selectedC('Long C') === 'false', 'Short C selects the opposite position');
   checks.push('Three exclusive C position buttons sit above the price and keep the reference quote when deselected');
   await referencePanel.getByText(/Factor monetario 1000 · Lote mínimo 1 · Multiplicador/).waitFor();
@@ -1283,7 +1326,7 @@ async page => {
   const futureEdit = futureRow.getByRole('button', { name: 'Editar', exact: true });
   await click(futureEdit);
   await click(button('Long AL30D / Short AL30'));
-  await checkButtonColor(button('Long AL30D / Short AL30'), 'red');
+  await checkControlColor(button('Long AL30D / Short AL30'), 'red');
   checks.push('Selected A/B and C buttons use green for long, red for short and neutral gray for benchmark-only, with readable text');
   assert(await selectedC('Short C') === 'true', 'Reversing A/B keeps the saved C direction selected');
   await click(cDirection('Long C'));

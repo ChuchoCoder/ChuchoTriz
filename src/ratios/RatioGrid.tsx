@@ -56,16 +56,35 @@ export function GridColumnPicker({ label, columns, preferences, iconOnly = false
 }) {
   const id = useId();
   const name = `Columnas de ${label}`;
+  const nativePopover = typeof HTMLElement.prototype.showPopover === "function";
+  const focusedControl = useRef<HTMLInputElement | HTMLButtonElement>(null);
+  useEffect(() => {
+    if (preferences.disabled || !focusedControl.current) return;
+    const control = focusedControl.current;
+    focusedControl.current = null;
+    const menuOpen = nativePopover ? control.closest(":popover-open") : control.closest(".ro-column-fallback[open]");
+    if (menuOpen && control.ownerDocument.activeElement === control.ownerDocument.body) control.focus();
+  }, [nativePopover, preferences.disabled]);
+  function change(control: HTMLInputElement | HTMLButtonElement, column?: string, checked?: boolean) {
+    if (iconOnly && control === control.ownerDocument.activeElement) focusedControl.current = control;
+    void preferences.change(column, checked);
+  }
   const options = <>
-    {columns.map(([id, name]) => <label key={id}><input type="checkbox" checked={preferences.has(id)} disabled={preferences.disabled} onChange={event => void preferences.change(id, event.target.checked)} />{name}</label>)}
-    <button type="button" disabled={preferences.disabled} onClick={() => void preferences.change()}>Restablecer columnas</button>
+    {columns.map(([id, name]) => <label key={id}><input type="checkbox" checked={preferences.has(id)} disabled={preferences.disabled}
+      onChange={event => change(event.currentTarget, id, event.currentTarget.checked)} />{name}</label>)}
+    <button type="button" disabled={preferences.disabled} onClick={event => change(event.currentTarget)}>Restablecer columnas</button>
     {preferences.error && <small role="alert">{preferences.error}</small>}
   </>;
-  if (iconOnly) return <>
+  if (iconOnly && nativePopover) return <>
     <button type="button" className="ro-column-gear" aria-label={name} title="Mostrar u ocultar columnas"
       aria-haspopup="dialog" aria-controls={id} popoverTarget={id}><ToolbarIcon name="settings" size={15} /></button>
-    <div id={id} popover="auto" className="ro-column-options ro-column-popover" role="dialog" aria-label={name}>{options}</div>
+    <div id={id} popover="auto" className="ro-column-options ro-column-popover" role="dialog" aria-label={name}
+      onToggle={event => { if (event.newState === "closed") focusedControl.current = null; }}>{options}</div>
   </>;
+  if (iconOnly) return <details className="ro-column-fallback" onToggle={event => { if (!event.currentTarget.open) focusedControl.current = null; }}>
+    <summary className="ro-column-gear" aria-label={name} title="Mostrar u ocultar columnas"><ToolbarIcon name="settings" size={15} /></summary>
+    <div className="ro-column-options ro-column-menu" aria-label={name}>{options}</div>
+  </details>;
   return <details className="ro-columns">
     <summary>Columnas<span className="ct-ratios-sr"> de {label}</span></summary>
     <div className="ro-column-options" aria-label={name}>{options}</div>
