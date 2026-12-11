@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 import ToolbarIcon from "../ToolbarIcon";
 
 export const monitorColumns = [ ["a", "Último A"], ["b", "Último B"], ["c", "Referencia C"], ["ratio", "Ratio / brecha"], ["daily", "Var. diaria"], ["updated", "Últ. valor"] ] as const;
@@ -51,12 +51,25 @@ export function useGridColumns(scope: string | undefined, kind: string, columns:
   return { has: (column: string) => (loaded ? state.visible : columns.map(([id]) => id)).includes(column), change, disabled: !loaded || !!state?.busy || !!key && writing.current.has(key), error: loaded ? state.error : undefined };
 }
 
-export function GridColumnPicker({ label, columns, preferences }: { label: string; columns: Columns; preferences: ReturnType<typeof useGridColumns> }) {
-  return <details className="ro-columns"><summary>Columnas<span className="ct-ratios-sr"> de {label}</span></summary><div className="ro-column-options" aria-label={`Columnas de ${label}`}>
+export function GridColumnPicker({ label, columns, preferences, iconOnly = false }: {
+  label: string; columns: Columns; preferences: ReturnType<typeof useGridColumns>; iconOnly?: boolean;
+}) {
+  const id = useId();
+  const name = `Columnas de ${label}`;
+  const options = <>
     {columns.map(([id, name]) => <label key={id}><input type="checkbox" checked={preferences.has(id)} disabled={preferences.disabled} onChange={event => void preferences.change(id, event.target.checked)} />{name}</label>)}
     <button type="button" disabled={preferences.disabled} onClick={() => void preferences.change()}>Restablecer columnas</button>
     {preferences.error && <small role="alert">{preferences.error}</small>}
-  </div></details>;
+  </>;
+  if (iconOnly) return <>
+    <button type="button" className="ro-column-gear" aria-label={name} title="Mostrar u ocultar columnas"
+      aria-haspopup="dialog" aria-controls={id} popoverTarget={id}><ToolbarIcon name="settings" size={15} /></button>
+    <div id={id} popover="auto" className="ro-column-options ro-column-popover" role="dialog" aria-label={name}>{options}</div>
+  </>;
+  return <details className="ro-columns">
+    <summary>Columnas<span className="ct-ratios-sr"> de {label}</span></summary>
+    <div className="ro-column-options" aria-label={name}>{options}</div>
+  </details>;
 }
 
 export interface GridSort { column: string; direction: "asc" | "desc" }
@@ -86,11 +99,12 @@ export function reorderGridRows<T extends { id: string }>(rows: readonly T[], di
   return rows.map(row => visible.has(row.id) ? byId.get(ids[index++])! : row);
 }
 
-export function GridSortHeader({ label, column, sort, onSort, disabled, description }: {
-  label: string; column: string; sort?: GridSort; onSort(column: string): void; disabled: boolean; description?: string;
+export function GridSortHeader({ label, column, sort, onSort, disabled, description, leading }: {
+  label: string; column: string; sort?: GridSort; onSort(column: string): void; disabled: boolean; description?: string; leading?: ReactNode;
 }) {
   const active = sort?.column === column;
   return <th scope="col" aria-sort={active ? sort.direction === "asc" ? "ascending" : "descending" : "none"}>
+    {leading}
     <button type="button" className="ro-sort-button" disabled={disabled} onClick={() => onSort(column)} aria-label={`Ordenar por ${label}`} title={description || "Ascendente → descendente → orden manual"}>
       <span className="ro-sort-label">{label}</span><span aria-hidden="true" className={`ct-tool-icon ro-sort-arrow${active ? "" : " ro-sort-idle"}`}>{active ? sort.direction === "asc" ? "↑" : "↓" : "↕"}</span>
     </button>

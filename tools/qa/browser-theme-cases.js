@@ -177,17 +177,25 @@ async (page, group) => {
     }
     const addRatio = panel.getByRole('button', { name: 'Agregar ratio', exact: true });
     await panel.locator('.ro-monitor-toolbar button.ro-primary:enabled').waitFor();
-    await contrast('TH-31', 'Agregar ratio a la izquierda de Columnas', addRatio);
+    await contrast('TH-31', 'Agregar ratio arriba de la grilla', addRatio);
     await iconContrast('TH-31', 'Icono de Agregar ratio', addRatio.locator('svg'));
-    const addPlacement = await addRatio.evaluate(button => {
-      const columns = button.parentElement.querySelector('summary').getBoundingClientRect();
-      const grid = button.closest('.ro-monitor').querySelector('.ro-monitor-wrap');
-      const add = button.getBoundingClientRect();
-      return !!grid && Boolean(button.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING)
-        && add.bottom <= grid.getBoundingClientRect().top && add.right <= columns.left
-        && Math.abs((add.top + add.bottom) - (columns.top + columns.bottom)) < 2;
+    const columns = panel.getByRole('button', { name: 'Columnas de Monitor', exact: true });
+    await iconContrast('TH-31', 'Engranaje de columnas del Monitor', columns.locator('svg'));
+    const gearPlacement = await columns.evaluate(button => {
+      const header = button.closest('th');
+      const sort = header?.querySelector('.ro-sort-button');
+      return header === header?.closest('tr').firstElementChild && sort && button.getBoundingClientRect().right <= sort.getBoundingClientRect().left;
     });
-    if (!addPlacement) throw Error('Agregar ratio debe quedar a la izquierda de Columnas en la misma fila, arriba de la grilla');
+    if (!gearPlacement) throw Error('El engranaje debe quedar a la izquierda de Par A/B en el primer encabezado');
+    await columns.press('Enter');
+    const columnsMenu = panel.getByRole('dialog', { name: 'Columnas de Monitor', exact: true });
+    await contrast('TH-31', 'Opción Último A del menú de columnas', columnsMenu.locator('label').filter({ hasText: 'Último A' }));
+    const menuBox = await columnsMenu.boundingBox(), gearBox = await columns.boundingBox();
+    if (!menuBox || !gearBox || Math.abs(menuBox.x - gearBox.x) > 2 || Math.abs(menuBox.y - gearBox.y - gearBox.height - 4) > 2) {
+      throw Error('El menú debe abrirse debajo del engranaje y alineado a la izquierda');
+    }
+    await page.keyboard.press('Escape');
+    await columnsMenu.waitFor({ state: 'hidden' });
     await addRatio.click();
     const pairDialog = panel.getByRole('dialog', { name: 'Nuevo ratio', exact: true });
     await contrast('TH-31', 'Título del diálogo Nuevo ratio', pairDialog.getByRole('heading'));

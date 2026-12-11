@@ -409,7 +409,7 @@ Validación del 7 de diciembre de 2026 sobre el bundle candidato y el perfil com
 | TH-01–TH-09, TH-15 | `theme-controls` | Contraste de presets en reposo y al pasar el mouse, mini formulario, Configuración, editor de presets, simulador, ejecuciones y Opciones independiente. Ratios comienza con su navegación y muestra un solo título en el panel independiente y en la página de Opciones. Se comprueba el contraste de los títulos y del paso Monitor seleccionado. |
 | TH-10–TH-14, TH-16–TH-24 | `theme-widgets` | Contraste del widget Ratios y del Book intradiario, icono del encabezado, ubicación del gráfico, ancho reducido y redimensionamiento del widget. |
 | TH-25–TH-30 | `theme-controls` | Contraste de la preferencia, su error, los iconos de la barra y la pestaña Cantidades rápidas en Configuración. Apertura de cada herramienta, devolución del foco, persistencia y regreso al menú agrupado. |
-| TH-31 | `theme-controls` | Agregar ratio a la izquierda de Columnas en la misma fila y contraste del botón, título y controles del diálogo Nuevo ratio. |
+| TH-31 | `theme-controls` | Engranaje de columnas a la izquierda de Par A/B, contraste del icono y del menú, y contraste de Agregar ratio y su diálogo. |
 | TH-32 | `theme-controls` | Contraste de los iconos de navegación de Ratios en reposo y seleccionados, activación por teclado y ajuste con las etiquetas a 420 px. |
 | TH-33 | `theme-widgets` | Texto exacto y capitalización de los tres rótulos de Ratios del menú Nuevo widget. |
 | TH-34 | `theme-controls` | Ajuste general de Cantidades rápidas en la pestaña **General**, contigua a **Cantidades rápidas**. Contraste, teclado, error de guardado, ticket sin controles ni Autocompletar al apagar, persistencia y recuperación de las preferencias por instrumento. |

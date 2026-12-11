@@ -150,20 +150,20 @@ async page => {
     const layout = await page.evaluate(() => {
       const panel = document.querySelector('.ct-ratio-ops').getBoundingClientRect();
       const toolbar = document.querySelector('.ro-monitor-toolbar');
-      const add = toolbar.querySelector('.ro-primary').getBoundingClientRect();
-      const columns = toolbar.querySelector('summary').getBoundingClientRect();
-      const addBesideColumns = add.right <= columns.left && Math.abs((add.top + add.bottom) - (columns.top + columns.bottom)) < 2;
-      const controlsFit = [...toolbar.querySelectorAll(':scope > button, summary')].every(e => {
+      const controlsFit = [...toolbar.querySelectorAll(':scope > button')].every(e => {
         const r = e.getBoundingClientRect();
         return r.left >= panel.left - 1 && r.right <= panel.right + 1;
       });
       const chartLinks = [...document.querySelectorAll('.ro-monitor-table .ct-ratio-chart-link')];
       const chartX = chartLinks.map(link => link.getBoundingClientRect().left);
       const chartsAligned = chartLinks.length === 10 && Math.max(...chartX) - Math.min(...chartX) < 1;
-      return { controlsFit, chartsAligned, addBesideColumns };
+      const header = document.querySelector('.ro-monitor-table thead th');
+      const gear = header.querySelector('.ro-column-gear').getBoundingClientRect();
+      const sort = header.querySelector('.ro-sort-button').getBoundingClientRect();
+      return { controlsFit, chartsAligned, gearFits: gear.left >= panel.left && gear.right <= sort.left };
     });
     assert(layout.controlsFit, 'Monitor controls fit at ' + width);
-    assert(layout.addBesideColumns, 'Add ratio stays to the left of Columns on the same line at ' + width);
+    assert(layout.gearFits, 'Columns gear fits to the left of the pair heading at ' + width);
     assert(layout.chartsAligned, 'Chart links align in tradable and monitor-only rows at ' + width);
   }
   checks.push('Compact table, aligned chart links and toolbar controls at desktop, tablet and narrow widths');
@@ -568,7 +568,7 @@ async page => {
   checks.push('Numeric ascending/descending sorting, accessible headers, missing values last and manual reset do not mutate saved records');
   await click(button('Ordenar por Par A/B'));
   await page.setViewportSize({width:1440,height:1400});
-  await page.waitForFunction(()=>document.querySelector('.ro-monitor-table th[aria-sort=ascending] button')?.textContent.includes('Par A/B'));
+  await page.waitForFunction(()=>document.querySelector('.ro-monitor-table th[aria-sort=ascending] .ro-sort-button')?.textContent.includes('Par A/B'));
   const sortedMonitor = await rowIds('.ro-monitor-table'), expectedMonitor = [...sortedMonitor.slice(1), sortedMonitor[0]];
   await page.locator('.ro-monitor-table tbody tr').first().locator('.ro-row-handle').dragTo(
     page.locator('.ro-monitor-table tbody tr').last().locator('td').first(), { timeout: 12000 });
@@ -650,14 +650,16 @@ async page => {
 
   await click(page.getByRole('button',{name:/^1 · Monitor/}));
   const columnsLedger = JSON.stringify(await book());
-  const monitorPicker=page.locator('.ro-columns');
-  await click(monitorPicker.locator('summary'));
+  const monitorColumnsButton = button('Columnas de Monitor');
+  const monitorPicker = page.getByRole('dialog', { name: 'Columnas de Monitor', exact: true });
   await click(button('Ordenar por Último A'));
+  await monitorColumnsButton.press('Enter');
   await monitorPicker.getByLabel('Último A',{exact:true}).uncheck();
   await wait(()=>!document.querySelector('.ro-monitor-table [aria-label="Ordenar por Último A"]'));
   await wait(()=>document.querySelector('.ro-manual-order')?.disabled);
   assert(await button('Orden manual').isDisabled(),'Hiding the sorted column clears its invisible sort');
-  await click(monitorPicker.locator('summary'));
+  await page.keyboard.press('Escape');
+  await monitorPicker.waitFor({state:'hidden'});
   await click(page.getByRole('button',{name:/^3 · Operaciones abiertas/}));
   const operationPicker=page.locator('.ro-columns');
   await click(operationPicker.locator('summary'));
@@ -675,7 +677,9 @@ async page => {
   await click(page.locator('.ro-columns summary'));await click(button('Restablecer columnas'));await click(page.locator('.ro-columns summary'));
   await click(page.getByRole('button',{name:/^1 · Monitor/}));
   assert(await button('Ordenar por Último A').count()===0,'Restoring operations does not change monitor preferences');
-  await click(page.locator('.ro-columns summary'));await click(button('Restablecer columnas'));await click(page.locator('.ro-columns summary'));
+  await monitorColumnsButton.click();
+  await monitorPicker.getByRole('button',{name:'Restablecer columnas'}).click();
+  await monitorColumnsButton.click();
   await wait(()=>!!document.querySelector('.ro-monitor-table [aria-label="Ordenar por Último A"]'));
   assert(JSON.stringify(await book())===columnsLedger,'Column preferences do not write the financial ledger');
   checks.push('Independent column preferences persist across reload, reset separately and clear hidden sorts without ledger changes');
