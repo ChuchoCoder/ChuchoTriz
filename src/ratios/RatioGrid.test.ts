@@ -17,11 +17,23 @@ it("cycles a column ascending, descending and back to manual order", () => {
   expect(nextGridSort(descending, "ratio")).toBeUndefined();
   expect(nextGridSort(descending, "pair")).toEqual({ column: "pair", direction: "asc" });
 });
+it("offers absolute order after descending only for daily variation", () => {
+  const ascending = nextGridSort(undefined, "daily");
+  const descending = nextGridSort(ascending, "daily");
+  const absolute = nextGridSort(descending, "daily");
+  expect(absolute).toEqual({ column: "daily", direction: "absolute" });
+  expect(nextGridSort(absolute, "daily")).toBeUndefined();
+  expect(nextGridSort(absolute, "ratio")).toEqual({ column: "ratio", direction: "asc" });
+});
 it("sorts native numeric values including losses and zero, keeping missing values last in both directions", () => {
   const values = [undefined, 10, -2, 0, NaN, Infinity];
   expect(sortGridRows(values, { column: "net", direction: "asc" }, v => v)).toEqual([-2, 0, 10, undefined, NaN, Infinity]);
   expect(sortGridRows(values, { column: "net", direction: "desc" }, v => v)).toEqual([10, 0, -2, undefined, NaN, Infinity]);
   expect(values).toEqual([undefined, 10, -2, 0, NaN, Infinity]);
+});
+it("sorts absolute movements largest first, preserves signs and ties, and leaves missing values last", () => {
+  const values = [undefined, 6, -9, 4, -4, 0, NaN, Infinity];
+  expect(sortGridRows(values, { column: "daily", direction: "absolute" }, v => v)).toEqual([-9, 6, 4, -4, 0, undefined, NaN, Infinity]);
 });
 it("keeps manual order for ties and compares tickers naturally", () => {
   const rows = [{ id: "first", value: 5 }, { id: "second", value: 5 }];

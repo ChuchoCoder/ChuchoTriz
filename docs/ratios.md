@@ -287,8 +287,10 @@ opciones: verde al subir, rojo al bajar, con limpieza a los 500 ms. No se resalt
 la carga inicial, un dato faltante ni el cambio de identidad al invertir. Con
 movimiento reducido se usa una marca estática breve.
 
-- Agregá los pares al monitor; un ticker exacto y único se resuelve al salir del
-  campo. El par sigue en el monitor después de registrar una apertura.
+- Elegí **Agregar ratio** arriba de la grilla y seleccioná A y B en el diálogo.
+  Si necesitás comparar con C, activá **Agregar referencia C**. Un ticker exacto
+  y único se resuelve al salir del campo. El par sigue en el Monitor después de
+  registrar una apertura.
 - Elegí los instrumentos y precios de entrada desde el book, último o
   escribiéndolos, y luego ingresá la cantidad A. Con la misma moneda, B se dimensiona al lote más cercano para
   igualar montos brutos, usando factores nativos (bonos por 100 nominales: 0,01).
@@ -378,8 +380,9 @@ movimiento reducido se usa una marca estática breve.
 
 ### Columnas y hora del último valor
 
-En Monitor y Operaciones abiertas, **Columnas** permite mostrar u ocultar los
-campos opcionales y **Restablecer columnas** recupera la configuración inicial.
+En el Monitor, abrí el engranaje a la izquierda del encabezado **Par A/B** para
+mostrar u ocultar campos opcionales. En Operaciones abiertas, usá **Columnas**.
+**Restablecer columnas** recupera la configuración inicial de cada grilla.
 Par y Acciones permanecen visibles; en Operaciones también permanece Estado,
 separado de los chips Long/Short para mantenerlos centrados en la fila. Las preferencias se guardan por cuenta/sitio
 y por grilla, independientemente del registro de operaciones. Ocultar una columna
@@ -399,9 +402,11 @@ encabezados permanecen visibles al desplazarse dentro de una lista larga;
 en pantallas angostas la grilla tiene desplazamiento horizontal propio.
 
 - Clic en un encabezado: ascendente → descendente → orden manual. Se ordenan
-  los valores numéricos publicados, no los textos formateados; los valores
-  ausentes siempre quedan al final. Ratio/brecha usa el valor mostrado y la
-  columna de cantidad ordena por la cantidad abierta de A.
+  los valores numéricos publicados. Los valores ausentes siempre quedan al
+  final. Ratio/brecha usa el valor mostrado y la columna de cantidad ordena por
+  la cantidad abierta de A.
+- En **Var. diaria**, el tercer clic activa **|%|** y muestra los mayores
+  movimientos arriba, conservando los signos. El cuarto vuelve al orden manual.
 - Arrastrá el agarre ⠿ hasta otra fila para guardar su posición. También podés
   enfocarlo y usar ↑/↓ varias veces seguidas. Si partís de una vista ordenada,
   ese orden visible, con el movimiento aplicado, pasa a ser el nuevo orden manual.

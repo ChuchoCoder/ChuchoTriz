@@ -8,9 +8,8 @@
 .ro-steps button{display:inline-flex;align-items:center;justify-content:center;gap:5px}
 .ro-steps .ct-tool-icon{width:14px;height:14px;flex:none}
 .ct-ratio-ops h2,.ct-ratio-ops h3{color:var(--ro-text)}
-.ro-monitor-controls{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;margin-top:10px}
-.ro-monitor-controls>.ct-ratio-picker{width:clamp(125px,16%,220px);max-width:100%}
-.ro-monitor-controls>button{margin-top:20px}
+.ro-monitor-toolbar .ro-primary{display:inline-flex;align-items:center;gap:5px}
+.ro-monitor-toolbar .ro-primary .ct-tool-icon path{stroke:currentColor}
 .ct-ratio-ops .ro-compare{display:flex;align-items:center;gap:6px;margin-top:24px;font-size:11px}
 .ro-compare input{width:auto;min-height:0}
 .ct-ratio-ops .ro-monitor-table{width:max-content;table-layout:auto;font-variant-numeric:tabular-nums}
@@ -164,6 +163,28 @@
 .ro-grid-wrap th:first-child .ro-sort-label{text-align:left}
 .ro-grid-wrap th:first-child .ro-sort-button{justify-content:flex-start}
 .ct-ratio-ops .ro-grid-wrap th:first-child{padding-left:35px}
+.ct-ratio-ops .ro-column-gear{
+  position:absolute;inset-inline-start:6px;top:50%;transform:translateY(-50%);width:23px;height:23px;
+  display:grid;place-items:center;padding:0;background:transparent;border:1px solid transparent;border-radius:4px;cursor:pointer;
+  anchor-name:--ro-monitor-columns;
+}
+.ct-ratio-ops .ro-column-gear .ct-tool-icon path{stroke:currentColor}
+.ct-ratio-ops .ro-column-gear:is(:hover,:has(+ .ro-column-popover:popover-open)){background:var(--ro-grid-hover);border-color:var(--ro-line)}
+.ct-ratio-ops .ro-column-gear:focus-visible{outline-color:var(--ro-grid-accent)}
+.ro-column-fallback>.ro-column-gear{list-style:none}
+.ro-column-fallback>.ro-column-gear::-webkit-details-marker{display:none}
+.ro-column-options:is(.ro-column-popover,.ro-column-menu){
+  position:fixed;inset:0;margin:auto;width:max-content;height:max-content;max-height:min(340px,calc(100vh - 16px));overflow:auto;
+  color:var(--ro-text);font-weight:400;text-align:left;text-transform:none;
+}
+.ro-column-options.ro-column-popover,.ro-column-fallback:not([open])>.ro-column-menu{display:none}
+.ro-column-options.ro-column-popover:popover-open{display:grid}
+@supports (top:anchor(bottom)){
+  .ro-column-options:is(.ro-column-popover,.ro-column-menu){
+    position-anchor:--ro-monitor-columns;inset:auto;top:anchor(bottom,8px);left:anchor(left,8px);margin:4px 0 0;
+    position-try-fallbacks:flip-block,flip-inline;
+  }
+}
 .ro-sort-idle{opacity:.75}
 .ct-ratio-ops .ro-grid-wrap tbody td{border-bottom:1px solid var(--ro-grid-border);padding-top:6px;padding-bottom:6px}
 .ro-grid-wrap tbody tr:nth-child(even){background:var(--ro-grid-alt)}
@@ -237,6 +258,23 @@
 .ct-ratio-ops .ro-remove-dialog button:focus-visible{outline-color:var(--ro-grid-accent)}
 .ct-free-settings-panel[data-color-scheme=light] .ct-ratio-ops .ro-remove-dialog .ro-danger{color:#812641}
 .ro-remove-dialog .ro-actions{justify-content:flex-end;margin-top:14px}
+.ct-ratio-ops .ro-add-dialog{
+  width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 24px);padding:18px;
+  border:1px solid var(--ro-line);border-radius:8px;background:var(--ro-bg);color:var(--ro-text);
+  box-shadow:0 12px 40px #0004;
+}
+.ro-add-dialog::backdrop{background:rgb(0 0 0 / .45)}
+.ct-ratio-ops .ro-add-dialog h2{font-size:16px;margin-bottom:14px}
+.ro-add-dialog form{display:grid;gap:12px}
+.ro-add-instruments{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ct-ratio-ops .ro-add-dialog .ro-compare{margin:0;color:var(--ro-text)}
+.ro-add-dialog .ro-compare input{margin:0}
+.ro-add-dialog .ct-ratio-picker ul{position:static;width:100%;max-width:none;max-height:140px;margin-top:4px}
+.ro-add-dialog .ct-ratio-picker li span{white-space:normal;overflow-wrap:anywhere}
+.ro-add-dialog .ro-actions{padding-top:12px;border-top:1px solid var(--ro-line);gap:8px}
+.ro-add-dialog .ro-actions button{font-size:11px;padding:5px 10px}
+.ct-ratio-ops .ro-add-dialog :is(button,input):focus-visible{outline-color:var(--ro-grid-accent)}
+@media(max-width:400px){.ro-add-instruments{grid-template-columns:1fr}}
 
 @container ratio-detail (max-width:260px){
   .ro-detail-summary table{table-layout:fixed}
