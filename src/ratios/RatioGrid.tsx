@@ -31,19 +31,16 @@ export function useGridColumns(scope: string | undefined, kind: string, columns:
     const apply = (visible: string[]) => column ? include ? storedGridColumns([...visible, column], columns) : visible.filter(id => id !== column) : storedGridColumns(undefined, columns);
     const before = state.visible;
     setState({ key, visible: apply(before), busy: true });
+    let result: typeof state | undefined = undefined;
     const save = async () => {
       const values = await chrome.storage.local.get(key);
       const previous = storedGridColumns(values[key], columns);
       const visible = apply(previous);
       if (currentKey.current !== key) return;
       await chrome.storage.local.set({ [key]: visible });
-      return visible;
+      result = { key, visible };
     };
-    let result: typeof state | undefined = undefined;
-    try {
-      const visible = await (navigator.locks ? navigator.locks.request(key, save) : save());
-      if (visible) result = { key, visible };
-    }
+    try { if (navigator.locks) await navigator.locks.request(key, save); else await save(); }
     catch {
       let visible = before;
       try { visible = storedGridColumns((await chrome.storage.local.get(key))[key], columns); } catch { /* Keep the last confirmed layout. */ }
