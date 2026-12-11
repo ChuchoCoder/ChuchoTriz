@@ -8,7 +8,6 @@
 .ro-steps button{display:inline-flex;align-items:center;justify-content:center;gap:5px}
 .ro-steps .ct-tool-icon{width:14px;height:14px;flex:none}
 .ct-ratio-ops h2,.ct-ratio-ops h3{color:var(--ro-text)}
-.ro-monitor-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
 .ro-monitor-toolbar .ro-primary{display:inline-flex;align-items:center;gap:5px}
 .ro-monitor-toolbar .ro-primary .ct-tool-icon path{stroke:currentColor}
 .ct-ratio-ops .ro-compare{display:flex;align-items:center;gap:6px;margin-top:24px;font-size:11px}

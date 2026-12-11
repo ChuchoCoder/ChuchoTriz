@@ -149,16 +149,21 @@ async page => {
     await page.setViewportSize({ width, height: 1000 }); await finishAnimations();
     const layout = await page.evaluate(() => {
       const panel = document.querySelector('.ct-ratio-ops').getBoundingClientRect();
-      const controlsFit = [...document.querySelectorAll('.ro-monitor-toolbar button')].every(e => {
+      const toolbar = document.querySelector('.ro-monitor-toolbar');
+      const add = toolbar.querySelector('.ro-primary').getBoundingClientRect();
+      const columns = toolbar.querySelector('summary').getBoundingClientRect();
+      const addBesideColumns = add.right <= columns.left && Math.abs((add.top + add.bottom) - (columns.top + columns.bottom)) < 2;
+      const controlsFit = [...toolbar.querySelectorAll(':scope > button, summary')].every(e => {
         const r = e.getBoundingClientRect();
         return r.left >= panel.left - 1 && r.right <= panel.right + 1;
       });
       const chartLinks = [...document.querySelectorAll('.ro-monitor-table .ct-ratio-chart-link')];
       const chartX = chartLinks.map(link => link.getBoundingClientRect().left);
       const chartsAligned = chartLinks.length === 10 && Math.max(...chartX) - Math.min(...chartX) < 1;
-      return { controlsFit, chartsAligned };
+      return { controlsFit, chartsAligned, addBesideColumns };
     });
     assert(layout.controlsFit, 'Monitor controls fit at ' + width);
+    assert(layout.addBesideColumns, 'Add ratio stays to the left of Columns on the same line at ' + width);
     assert(layout.chartsAligned, 'Chart links align in tradable and monitor-only rows at ' + width);
   }
   checks.push('Compact table, aligned chart links and toolbar controls at desktop, tablet and narrow widths');

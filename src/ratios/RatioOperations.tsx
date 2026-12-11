@@ -906,7 +906,15 @@ export default function RatioOperations({ active }: { active: boolean }) {
     {!ready && !market.issue && !session?.error && <p role="status">Cargando el registro de la cuenta activa…</p>}
     {notice && <div className="ro-notice" role="status">{notice}{deleted?.scope === scope && <button ref={undoRemovalButton} type="button" disabled={!available} onClick={() => void undo()}>Deshacer eliminación</button>}</div>}
     {view === "monitor" && <div className="ro-monitor">
-      <div className="ro-grid-tools"><GridColumnPicker label="Monitor" columns={monitorColumns} preferences={monitorPreferences} /><small>Arrastrá ⠿ para mover · con foco, usá ↑/↓</small><button type="button" className="ro-manual-order" disabled={!monitorSort} onClick={() => changeGridSort("watch")}>Orden manual</button></div>
+      <div className="ro-grid-tools ro-monitor-toolbar">
+        <button ref={addRatioButton} type="button" className="ro-primary" aria-haspopup="dialog" disabled={!available} onClick={() => {
+          setIssue(""); setWatchDialogScope(scope);
+        }}><ToolbarIcon name="plus" size={13} />Agregar ratio</button>
+        <GridColumnPicker label="Monitor" columns={monitorColumns} preferences={monitorPreferences} />
+        <small>Arrastrá ⠿ para mover · con foco, usá ↑/↓</small>
+        <button type="button" className="ro-manual-order" disabled={!monitorSort} onClick={() => changeGridSort("watch")}>Orden manual</button>
+        <button type="button" className="ro-defaults" disabled={!available} onClick={() => void loadDefaults(true)}>{loadingDefaults ? "Cargando pares…" : "Agregar pares predeterminados"}</button>
+      </div>
       <div className="ro-alert-controls" role="group" aria-label="Alertas dinámicas">
         <label><input ref={alertSwitch} type="checkbox" role="switch" checked={alertPreferences.enabled} disabled={alertPreferences.disabled}
           onChange={event => void alertPreferences.change("enabled", event.target.checked)} />Detectar saltos intradiarios</label>
@@ -929,12 +937,6 @@ export default function RatioOperations({ active }: { active: boolean }) {
           setAlertChart(undefined);
           requestAnimationFrame(() => (trigger.isConnected ? trigger : alertSwitch.current)?.focus());
         }} />}
-      <div className="ro-monitor-toolbar">
-        <button ref={addRatioButton} type="button" className="ro-primary" aria-haspopup="dialog" disabled={!available} onClick={() => {
-          setIssue(""); setWatchDialogScope(scope);
-        }}><ToolbarIcon name="plus" size={13} />Agregar ratio</button>
-        <button type="button" className="ro-defaults" disabled={!available} onClick={() => void loadDefaults(true)}>{loadingDefaults ? "Cargando pares…" : "Agregar pares predeterminados"}</button>
-      </div>
       <div className={historyPair ? "ro-monitor-content--history" : undefined}>
       <div>
       <div className="ro-table-wrap ro-grid-wrap ro-monitor-wrap"><table className="ro-monitor-table"><thead><tr>{monitorHeader("Par A/B", "pair")}{monitorColumns.map(([column, label]) => showMonitor(column) && (column !== "c" || hasReference) && <GridSortHeader key={column} label={label} column={column} sort={monitorSort} disabled={!ready} onSort={key => changeGridSort("watch", key)} />)}<th scope="col">Acciones</th></tr></thead><tbody>{ready && monitorRows.map(p => {

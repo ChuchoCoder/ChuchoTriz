@@ -177,14 +177,17 @@ async (page, group) => {
     }
     const addRatio = panel.getByRole('button', { name: 'Agregar ratio', exact: true });
     await panel.locator('.ro-monitor-toolbar button.ro-primary:enabled').waitFor();
-    await contrast('TH-31', 'Agregar ratio arriba de la grilla', addRatio);
+    await contrast('TH-31', 'Agregar ratio a la izquierda de Columnas', addRatio);
     await iconContrast('TH-31', 'Icono de Agregar ratio', addRatio.locator('svg'));
-    const aboveGrid = await addRatio.evaluate(button => {
+    const addPlacement = await addRatio.evaluate(button => {
+      const columns = button.parentElement.querySelector('summary').getBoundingClientRect();
       const grid = button.closest('.ro-monitor').querySelector('.ro-monitor-wrap');
+      const add = button.getBoundingClientRect();
       return !!grid && Boolean(button.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING)
-        && button.getBoundingClientRect().bottom <= grid.getBoundingClientRect().top;
+        && add.bottom <= grid.getBoundingClientRect().top && add.right <= columns.left
+        && Math.abs((add.top + add.bottom) - (columns.top + columns.bottom)) < 2;
     });
-    if (!aboveGrid) throw Error('Agregar ratio debe quedar arriba de la grilla y antes en el orden del DOM');
+    if (!addPlacement) throw Error('Agregar ratio debe quedar a la izquierda de Columnas en la misma fila, arriba de la grilla');
     await addRatio.click();
     const pairDialog = panel.getByRole('dialog', { name: 'Nuevo ratio', exact: true });
     await contrast('TH-31', 'Título del diálogo Nuevo ratio', pairDialog.getByRole('heading'));
