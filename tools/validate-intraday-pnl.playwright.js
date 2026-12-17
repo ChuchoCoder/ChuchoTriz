@@ -46,11 +46,13 @@ async page => {
     Object.getPrototypeOf(store.portfolioStore).getDetailedPositionReport = async function () {
       window.pnlPositionReads++;
       const ci = window.pnlUseCi ? 40 : 0;
+      const ciSold = window.pnlSellCi ? 5 : 0;
       return Object.assign(this.detailedPositionReport, {
         lastCalculation: new Date(),
-        types: [{ type: "STOCK", securitiesDetailed: [{ instrumentCurrentSize: ci - 50, instrumentInitialSize: ci + 50, instrumentFilledSize: -100,
+        types: [{ type: "STOCK", securitiesDetailed: [{ instrumentCurrentSize: ci - ciSold - 50, instrumentInitialSize: ci + 50, instrumentFilledSize: -100 - ciSold,
           detailedPositions: [
-            { tradingSymbol: "MERV - XMEV - BMA - 24hs", settlType: 0, totalCurrentSize: ci, totalInitialSize: ci, totalFilledSize: 0, buyFilledSize: 0, sellFilledSize: 0 },
+            { tradingSymbol: "MERV - XMEV - BMA - 24hs", settlType: 0, totalCurrentSize: ci - ciSold, totalInitialSize: ci,
+              totalFilledSize: -ciSold, buyFilledSize: 0, sellFilledSize: ciSold },
             { tradingSymbol: "MERV - XMEV - BMA - 24hs", totalCurrentSize: -50, totalInitialSize: 50, totalFilledSize: -100, buyFilledSize: 0, sellFilledSize: 100 },
           ] }, { instrumentCurrentSize: 10, instrumentInitialSize: 20, instrumentFilledSize: -10,
             detailedPositions: [{ tradingSymbol: "MERV - XMEV - CERR - 24hs", totalCurrentSize: 10, totalInitialSize: 20,
@@ -79,6 +81,7 @@ async page => {
         ...repos,
       ];
       fills.push({ ...fills[0], id: 10, ordStatus: "5" });
+      if (window.pnlSellCi) fills.push({ ...entry, id: 21, securityId: "bma-ci", lastQty: 5, lastPx: 1000 });
       if (window.pnlBadExecution) fills.push({ ...entry, id: 11, securityId: "cerr", lastQty: 1, lastPx: 0 });
       if (window.pnlFutureExecution) fills.push({ ...entry, id: 14, securityId: "cerr", lastQty: 1, lastPx: 20,
         transactTime: new Date(Date.now() + 15000).toISOString() });
@@ -554,6 +557,19 @@ async page => {
   check((await page.evaluate(() => [window.pnlReads, window.pnlPositionReads])).join() === readsBeforeQuote.join(),
     "The late quote revalues the pending P/L without reloading executions or holdings");
   checks.push("CI holdings appear separately, reduce the short at 24 h and the exact-line quote updates pending P/L");
+  await page.evaluate(() => { window.pnlSellCi = true; });
+  await refresh.click();
+  await balancesTab.click();
+  const ciOpening = balanceTable.getByRole("textbox", { name: "Saldo inicial de BMA · BYMA · CI · ARS" });
+  const regularOpening = balanceTable.getByRole("textbox", { name: "Saldo inicial de BMA · BYMA · 24 h · ARS" });
+  await ciOpening.waitFor();
+  check(await regularOpening.inputValue() === "85", "CI sales take priority over 24 h coverage");
+  await ciOpening.fill("20");
+  await balanceTable.getByRole("button", { name: "Confirmar saldo de BMA · BYMA · CI · ARS" }).click();
+  check(await regularOpening.inputValue() === "65" && await balanceTable.getByText(/65 cierran saldo anterior/).isVisible(),
+    "The 24 h adjustment resets its default when CI holdings change");
+  checks.push("CI sales reserve inventory and a CI balance adjustment updates the editable 24 h default");
+  await operationsTab.click();
   await page.evaluate(() => { window.pnlNoFills = true; });
   await refresh.press("Enter");
   await panel.getByRole("status").filter({ hasText: "No hay ejecuciones para P/L en esta rueda" }).waitFor();

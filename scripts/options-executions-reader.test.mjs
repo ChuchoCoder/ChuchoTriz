@@ -408,6 +408,11 @@ test('intraday reconciles native holdings and both fill directions without expos
   assert.equal(visible.types, undefined);
   assert.equal((await f.request('verifyExecutionContext', { day: result.day, contextId: result.contextId, readAt: nativeDay })).result, true);
 
+  clean.settlType = 99;
+  assert.equal((await f.request('intradayExecutions', { readAt: nativeDay })).result.groups[0].opening, undefined,
+    'A nonzero balance at an unknown settlement cannot be silently discarded');
+  clean.settlType = 0;
+
   traded.buyFilledSize = 10;
   traded.sellFilledSize = -90;
   const mismatch = await f.request('intradayExecutions', { readAt: nativeDay });
@@ -462,7 +467,8 @@ test('intraday subscribes only to the requested execution line and adds a late l
   f.rows.splice(0, f.rows.length, { ...event, securityId: regular.id });
   f.mainStore.securityStore.findSecurityFromId = id => [ci, regular].find(security => security.id === id);
   const subscriptions = [];
-  f.mainStore.dmaWebSocket = { addSubscription: (...args) => subscriptions.push(args) };
+  f.mainStore.dmaWebSocket = { socket: {}, addSubscription: (...args) => subscriptions.push(args) };
+  f.mainStore.webSocketConnectionStatus = true;
   const { result } = await f.request('intradayExecutions', { readAt });
   assert.equal(result.groups[0].instrument.last, undefined);
   const params = { readAt, day: result.day, contextId: result.contextId, markIds: [regular.id] };
@@ -471,6 +477,15 @@ test('intraday subscribes only to the requested execution line and adds a late l
   assert.deepEqual(JSON.parse(JSON.stringify((await f.request('verifyExecutionContext', params)).result)),
     [{ id: regular.id, last: 120, lastAt: Date.parse(event.transactTime) }]);
   assert.deepEqual(JSON.parse(JSON.stringify(subscriptions)), [['md', ['md.bma-24']]]);
+  f.mainStore.dmaWebSocket.socket = {};
+  await f.request('verifyExecutionContext', params);
+  assert.equal(subscriptions.length, 2, 'Reconnect with the same wrapper subscribes again');
+  f.mainStore.webSocketConnectionStatus = false;
+  await f.request('verifyExecutionContext', params);
+  assert.equal(subscriptions.length, 2, 'Disconnected feed does not subscribe');
+  f.mainStore.webSocketConnectionStatus = true;
+  await f.request('verifyExecutionContext', params);
+  assert.equal(subscriptions.length, 3, 'A new connected generation subscribes again');
   assert.equal(f.calls.length, 1);
   assert.match((await f.request('verifyExecutionContext', { ...params, markIds: [ci.id] })).error, /cotizaciones/);
 });

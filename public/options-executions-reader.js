@@ -9,7 +9,8 @@
 
   const channels = new Map([[channel, null]]);
   const intradaySnapshots = new Map();
-  let quoteSocket, subscribedQuotes = new Set();
+  let quoteConnection;
+  const subscribedQuotes = new Set();
   const contextChanged = "Cambió la cuenta o la sesión de Matriz. Volvé a cargar las operaciones.";
   let previousContext, contextId, pendingPositionReads = 0;
   class ExecutionReadError extends Error {}
@@ -167,7 +168,10 @@
       if (![c, i, f, b, s].every(quantity) || b < 0 || !sameQuantity(b - Math.abs(s), f) || !sameQuantity(i + f, c)) return;
       current += c; prior += i; net += f;
       const line = effectiveSymbol(row);
-      if (!line) continue;
+      if (!line) {
+        if ([c, i, f, b, s].some(value => value !== 0)) return;
+        continue;
+      }
       const position = positions.get(line) ?? { quantity: 0, current: 0, bought: 0, sold: 0, reportedAt };
       position.quantity += i; position.current += c; position.bought += b; position.sold += Math.abs(s);
       positions.set(line, position);
@@ -317,13 +321,15 @@
     check(snapshot?.contextId === current.contextId && snapshot.day === params.day &&
       Array.isArray(ids) && ids.length <= 200 && ids.every(id => snapshot.sources.has(id)),
     "El reporte de cotizaciones ya no está disponible.");
-    const socket = window.mainStore?.dmaWebSocket;
-    if (socket !== quoteSocket) {
-      quoteSocket = socket;
-      subscribedQuotes = new Set();
+    const ms = window.mainStore, socket = ms?.dmaWebSocket;
+    const connected = !!ms?.webSocketConnectionStatus;
+    const connection = [socket, socket?.socket, connected];
+    if (!quoteConnection || connection.some((value, index) => value !== quoteConnection[index])) {
+      quoteConnection = connection;
+      subscribedQuotes.clear();
     }
     const fresh = [...new Set(ids)].filter(id => !subscribedQuotes.has(id));
-    if (fresh.length && typeof socket?.addSubscription === "function") {
+    if (connected && fresh.length && typeof socket?.addSubscription === "function") {
       try {
         socket.addSubscription("md", fresh.map(id => "md." + id));
         fresh.forEach(id => subscribedQuotes.add(id));

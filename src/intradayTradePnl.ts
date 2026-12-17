@@ -153,7 +153,7 @@ export function effectiveOpeningQuantity(native: number | undefined, adjustment?
   return Number((native - adjustment.quantity).toFixed(8));
 }
 
-export function classifyIntradayTrades(group: IntradayGroup, initial: number | undefined, carryFromCi = 0): TradeClassification {
+export function classifyIntradayTrades(group: IntradayGroup, initial: number | undefined, availableCi = 0): TradeClassification {
   const empty = (issue?: string) => ({ trades: [], priorClosed: 0, issue });
   const { instrument, fills } = group;
   if (group.issue) return empty(group.issue);
@@ -166,7 +166,7 @@ export function classifyIntradayTrades(group: IntradayGroup, initial: number | u
 
   const ordered = [...fills].sort((a, b) => a.timestamp - b.timestamp ||
     (a.fifoSequence !== undefined && b.fifoSequence !== undefined ? a.fifoSequence - b.fifoSequence : a.id - b.id));
-  let places = Math.max(decimalPlaces(initial), decimalPlaces(carryFromCi));
+  let places = Math.max(decimalPlaces(initial), decimalPlaces(availableCi));
   for (const [index, fill] of ordered.entries()) {
     const before = ordered[index - 1];
     const verifiedOrder = before?.fifoSequence !== undefined && fill.fifoSequence !== undefined && before.fifoSequence + 1 === fill.fifoSequence;
@@ -177,14 +177,15 @@ export function classifyIntradayTrades(group: IntradayGroup, initial: number | u
     places = Math.max(places, decimalPlaces(fill.quantity));
   }
   const scale = 10 ** places;
-  if (places > 8 || !Number.isSafeInteger(Math.round((Math.abs(initial) + carryFromCi) * scale)) ||
+  if (places > 8 || !Number.isSafeInteger(Math.round((Math.abs(initial) + Math.abs(availableCi)) * scale)) ||
     ordered.some(fill => !Number.isSafeInteger(Math.round(Math.abs(fill.quantity) * scale)))) {
     return empty("La precisión de las cantidades excede la admitida en esta vista.");
   }
 
   const trades: ClassifiedTrade[] = [];
   // Signed units make the previous position a costless FIFO lot. All queue quantities are integer lots of 1/scale.
-  let prior = Math.round(initial * scale), ci = Math.round(carryFromCi * scale), priorClosed = 0, head = 0;
+  let prior = Math.round(initial * scale), ci = Math.round(availableCi * scale), priorClosed = 0, head = 0;
+  if (prior > 0 && ci < 0) prior = Math.max(0, prior + ci);
   for (const fill of ordered) {
     const side = Math.sign(fill.quantity);
     let quantity = Math.round(Math.abs(fill.quantity) * scale);
@@ -194,8 +195,9 @@ export function classifyIntradayTrades(group: IntradayGroup, initial: number | u
       prior += closed * side;
       priorClosed += closed / scale;
     }
-    if (side < 0 && ci > 0) {
-      const closed = Math.min(ci, quantity);
+    // A short still open at 24 h reserves CI inventory until a buy covers it.
+    if (side < 0 && ci + Math.min(0, prior) > 0) {
+      const closed = Math.min(ci + Math.min(0, prior), quantity);
       quantity -= closed;
       ci -= closed;
       priorClosed += closed / scale;
