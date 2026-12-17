@@ -132,13 +132,18 @@ Al activar **Autocompletar** para un instrumento, se usa el último preset
 elegido que reemplaza el total o, si todavía no elegiste uno, el primero de ese
 tipo en la lista.
 **Limpiar** olvida esa última elección para el instrumento durante la sesión.
+Apagar las cantidades rápidas olvida la última elección de todos los instrumentos.
 
 El formulario se expande automáticamente al aplicar un preset con cantidad
 visible fija o aleatoria, incluso mediante Autocompletar. **Mostrar todo**
 completa Cantidad y quita cualquier parcial anterior del borrador. El panel
 conserva su estado y, si está abierto, **Cantidad a mostrar** queda vacía.
 
-En **Configuración → Cantidades rápidas**, elegí **Sumar** en los presets que
+En **Configuración → General**, desmarcá **Habilitar cantidades rápidas**
+para quitar del ticket los botones y Autocompletar en todos los instrumentos.
+El ajuste se aplica sin recargar y conserva tus presets y preferencias por instrumento.
+
+En **Cantidades rápidas**, elegí **Sumar** en los presets que
 quieras agregar al total. Por ejemplo, pulsar **10k** y luego **+1k** deja 11k.
 El botón con `+` se aplica por clic y conserva la cantidad a mostrar que ya tenga el ticket.
 
@@ -150,6 +155,10 @@ proyecta los saldos si se ejecutara la compra o la venta. Una orden en CI afecta
 ambos saldos y una orden a 24 h afecta el saldo de 24 h. Las especies en pesos,
 dólar MEP y cable se suman cuando el catálogo permite asociarlas, como AL30,
 AL30D y AL30C.
+
+Desmarcá **Mostrar proyección de tenencia** en **Configuración → General** para
+ocultar las columnas **Si comprás** y **Si vendés**. La tenencia actual y el botón
+**Usar** siguen disponibles. La proyección viene activada por defecto.
 
 **Usar** muestra cuántos nominales cargaría en **Cantidad**, actualiza la consulta
 y completa el campo según el último cálculo de Matriz para ese plazo.
@@ -169,14 +178,14 @@ Abrí **Configuración** desde el icono de ChuchoTriz en la barra izquierda de
 Matriz. La extensión no agrega un popup de configuración a la barra superior
 de Chrome.
 
-En **Cantidades rápidas**, activá **Mostrar herramientas en la barra izquierda**
-para abrir **Ratios**, **Simulador de opciones** y **Operaciones de opciones**
-con sus propios botones. El icono de ChuchoTriz abre **Configuración** con la
-pestaña **Cantidades rápidas**, desde donde podés volver al menú agrupado. La preferencia
+En **General**, activá **Mostrar herramientas en la barra izquierda** para abrir
+**Ratios**, **Curva y tabla**, **Simulador de opciones** y **Operaciones de opciones**
+con sus propios botones. El icono de ChuchoTriz abre **Configuración** con las
+pestañas **Cantidades rápidas** y **General**, desde donde podés volver al menú agrupado. La preferencia
 se guarda automáticamente y se conserva al recargar Matriz.
 
 Podés copiar cada enlace de la barra izquierda o del menú agrupado y abrirlo en otra pestaña. La
-URL de Matriz conserva su pantalla y agrega `chuchotriz=configuracion`,
+URL de Matriz conserva su pantalla y agrega `chuchotriz=configuracion`, `chuchotriz=general`,
 `chuchotriz=ratios`, `chuchotriz=simulador` o `chuchotriz=operaciones`.
 También podés cambiar de herramienta con Atrás y Adelante del navegador.
 
@@ -218,6 +227,8 @@ En **Cantidades rápidas → Copia de preferencias en Chrome** podés guardar
 presets, Autocompletar por instrumento, la visibilidad de la franja de tenencia,
 los accesos de la barra izquierda y los formatos de números y fechas. Para
 trasladarlos, abrí esa sección en el otro equipo y elegí **Recuperar de Chrome**.
+El apagado general de Cantidades rápidas y la proyección de la franja son
+ajustes de cada instalación.
 Verificá en `chrome://extensions` que ambas instalaciones tengan el mismo ID y
 que Chrome esté sincronizando con la misma cuenta de Google. Confirmar el guardado
 crea la copia en el navegador de origen. La llegada al otro equipo puede demorar.
@@ -226,7 +237,7 @@ espacio en Chrome Sync. Si Recuperar avisa que hay copias distintas, guardá
 desde el equipo que tiene la configuración que querés conservar.
 
 En **Ratios → Monitor → Copia de pares del Monitor en Chrome**, las mismas
-acciones permiten trasladar los pares, las referencias y el orden de las filas
+acciones permiten trasladar los pares, las referencias y el orden manual de las filas
 entre instalaciones con el mismo sitio y cuenta activa de Matriz. Esta copia
 abarca la lista del Monitor. El registro de aperturas y cierres sigue disponible
 en el perfil que lo guardó.
@@ -297,8 +308,8 @@ npm test
 npm run package:free
 ```
 
-Esta rama genera la versión **0.0.45** y el paquete
-`releases/chuchotriz-free-0.0.45.zip`. Podés cargar `dist` directamente desde
+Esta rama genera la versión **0.0.46** y el paquete
+`releases/chuchotriz-free-0.0.46.zip`. Podés cargar `dist` directamente desde
 Chrome para probar la extensión.
 
 | Comando | Qué hace |

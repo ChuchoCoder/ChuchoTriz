@@ -354,6 +354,9 @@
 .ct-ticket-position .ct-sell { color: var(--ct-sell-text); background: rgb(249 7 1 / 9%); }
 .ct-ticket-position thead .ct-buy { border-bottom: 2px solid var(--ct-buy); }
 .ct-ticket-position thead .ct-sell { border-bottom: 2px solid var(--ct-sell); }
+html[data-ct-ticket-position-projection="false"] .ct-ticket-position :is(.ct-buy, .ct-sell, .ct-ticket-position-label span) {
+  display: none;
+}
 
 #MiniOrderForm .ct-ticket-position-fill {
   padding: 2px 7px;

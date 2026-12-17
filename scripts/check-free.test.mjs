@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assertAllowed, assertManifest, assertFreeText } from './check-free.mjs';
+import { assertAllowed, assertManifest, assertFreeText, checkFree } from './check-free.mjs';
 
 const manifest = () => ({ manifest_version: 3, permissions: ['storage'], content_scripts: [{
   matches: ['https://*.xoms.com.ar/*', 'https://remarkets.matriz.com.ar/*'], js: ['src/main.tsx'], run_at: 'document_end',
@@ -8,6 +8,10 @@ const manifest = () => ({ manifest_version: 3, permissions: ['storage'], content
 
 test('rejects an extra source file, including an unused module', () => {
   assert.throws(() => assertAllowed(['src/main.tsx', 'src/extra.ts'], ['src/main.tsx']), /Unreviewed/);
+});
+
+test('checks packaged paths before a QA archive can be extracted', () => {
+  assert.throws(() => checkFree({ built: true, archive: { '../unreviewed.txt': Buffer.from('fixture') } }), /Unexpected packaged file/);
 });
 test('accepts the minimal manifest and rejects extra capabilities', () => {
   assert.doesNotThrow(() => assertManifest(manifest()));
@@ -20,6 +24,27 @@ test('accepts the minimal manifest and rejects extra capabilities', () => {
     assert.throws(() => assertManifest({ ...manifest(), ...change }));
   }
 });
+test('permits only the BCRA optional origin and the reviewed worker without exposing it', () => {
+  const optional_host_permissions = ['https://api.bcra.gob.ar/*'];
+  const scoped = { ...manifest(), optional_host_permissions, background: { service_worker: 'src/bcraA3500Worker.ts', type: 'module' } };
+  assert.doesNotThrow(() => assertManifest(scoped));
+  for (const change of [
+    { optional_host_permissions: ['https://api.bcra.gob.ar/*', 'https://other.example/*'] },
+    { host_permissions: optional_host_permissions }, { optional_host_permissions: undefined },
+    { background: { service_worker: 'src/main.tsx', type: 'module' } },
+    { background: { service_worker: 'src/bcraA3500Worker.ts', type: 'module', scripts: [] } },
+  ]) assert.throws(() => assertManifest({ ...scoped, ...change }));
+  const built = { ...scoped, background: { service_worker: 'service-worker-loader.js', type: 'module' },
+    content_scripts: [{ ...scoped.content_scripts[0], js: ['assets/main.tsx-loader-test.js'] }] };
+  assert.doesNotThrow(() => assertManifest(built, true));
+  for (const path of ['service-worker-loader.js', 'assets/bcraA3500Worker.ts-test.js']) {
+    assert.throws(() => assertManifest({ ...built, web_accessible_resources: [{ resources: [path], matches: manifest().content_scripts[0].matches }] }, true));
+  }
+  assert.doesNotThrow(() => assertFreeText('fetch(fixedUrl, options)', 'worker', true));
+  assert.throws(() => assertFreeText('fetch(fixedUrl); fetch(other)', 'worker', true));
+  assert.throws(() => assertFreeText('fetch(fixedUrl); new XMLHttpRequest()', 'worker', true));
+});
+
 test('rejects page bridges, network code, secrets and source maps', () => {
   for (const text of ['matriz-bridge.js', 'CHUCHOTRIZ_BRIDGE', '__matriz',
     'new WebSocket(url)', 'new XMLHttpRequest()', 'fetch(url)', 'eval(code)',
@@ -33,7 +58,7 @@ test('allows only reviewed tool chunks on the Matriz hosts in production', () =>
   const built = manifest();
   const [script] = built.content_scripts;
   script.js = ['assets/main.tsx-loader-example.js'];
-  const resources = ['assets/OptionsSimulator-example.js', 'assets/OptionsOperations-example.js', 'assets/RatioOperations-example.js', 'assets/ChuchoTrizTools-example.css'];
+  const resources = ['assets/OptionsSimulator-example.js', 'assets/OptionsOperations-example.js', 'assets/RatioOperations-example.js', 'assets/calendar-example.js', 'assets/ChuchoTrizTools-example.css'];
   built.web_accessible_resources = [{ resources, matches: script.matches }];
   assert.doesNotThrow(() => assertManifest(built, true));
   for (const path of ['assets/unknown-example.js', 'assets/OptionsSimulator-example.css']) {

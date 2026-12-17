@@ -2,7 +2,7 @@
   "name": "ChuchoTriz",
   "short_name": "ChuchoTriz",
   "description": "Presets de cantidad y simulador de estrategias de opciones con cadena de Matriz y gráficos de resultados.",
-  "version": "0.0.45",
+  "version": "0.0.46",
   "author": "Chucho Trader",
   "homepage_url": "https://x.com/chuchotrader",
   "manifest_version": 3,
@@ -34,5 +34,7 @@
   }],
   "permissions": [
     "storage"
-  ]
+  ],
+  "optional_host_permissions": ["https://api.bcra.gob.ar/*"],
+  "background": { "service_worker": "src/bcraA3500Worker.ts", "type": "module" }
 }

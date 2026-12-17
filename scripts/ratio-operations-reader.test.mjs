@@ -18,8 +18,8 @@ test('ratio reads depend on capabilities, not a release number or a visible vers
   f.ms.securityStore.getSecurity = undefined;
   assert.match((await f.request('ratioContext', { storageSalt: 'a'.repeat(64) })).error, /Esperando el catálogo/);
 });
-test('observes only selected top-of-book frames without sending or opening a socket', async () => {
-  const f = fixture(), socket = Object.assign(new EventTarget(), { readyState: 1 });
+test('uses native market subscriptions and observes only selected frames without writing to the socket', async () => {
+  const f = fixture(), socket = Object.assign(new EventTarget(), { readyState: 1, send() { throw Error('Unexpected socket write'); } });
   f.ms.dmaWebSocket.socket = socket;
   const { contextId } = await f.context();
   assert.equal((await f.request('ratioWatchAlerts', { contextId, ids: ['BMA'] })).result, true);
@@ -44,12 +44,21 @@ test('observes only selected top-of-book frames without sending or opening a soc
   frame(tick('BMA', 14));
   assert.equal(quotes().length, 3);
   assert.equal(f.replies.at(-1).kind, 'ratioAlertEnded');
-  assert.deepEqual(f.subscriptions, []);
+  assert.deepEqual(structuredClone(f.subscriptions), [['md', ['md.BMA']], ['book', ['book.BMA']]]);
   const next = await f.context();
-  assert.equal((await f.request('ratioWatchAlerts', { contextId: next.contextId, ids: ['BMA'] })).result, true);
+  const reconnect = Object.assign(new EventTarget(), { readyState: 1 });
+  f.ms.dmaWebSocket.socket = reconnect;
+  const resumed = await f.context();
+  assert.notEqual(resumed.contextId, next.contextId);
+  assert.equal((await f.request('ratioWatchAlerts', { contextId: resumed.contextId, ids: ['BMA'] })).result, true);
+  assert.deepEqual(structuredClone(f.subscriptions.slice(2)), [['md', ['md.BMA']], ['book', ['book.BMA']]]);
+  assert.equal((await f.quotes(['BMA'])).result.instruments.BMA.last, 100);
+  assert.equal(f.subscriptions.length, 4);
+  reconnect.dispatchEvent(new MessageEvent('message', { data: tick('BMA', 1) }));
+  assert.equal(quotes().length, 4);
   await f.message({ kind: 'detach' });
-  frame(tick('BMA', 15));
-  assert.equal(quotes().length, 3);
+  reconnect.dispatchEvent(new MessageEvent('message', { data: tick('BMA', 2) }));
+  assert.equal(quotes().length, 4);
 });
 test('finds the dollar header spot by aliases with null settlement and subscribes only to its native price', async () => {
   const f = fixture(), c = await f.context();
@@ -65,6 +74,15 @@ test('finds the dollar header spot by aliases with null settlement and subscribe
   assert.deepEqual(f.subscriptions, [['md', ['md.rx_DDF_DLR_SPOT']]]);
   f.securities.at(-2).md.lst = 1573;
   assert.equal((await f.quotes(['rx_DDF_DLR_SPOT'])).result.instruments.rx_DDF_DLR_SPOT.last, 1573);
+});
+test('uses batches of at most 100 native topics when restoring a large alert watch', async () => {
+  const f = fixture(), ids = Array.from({ length: 101 }, (_, i) => `SYN${i}`);
+  f.securities.push(...ids.map(id => ({ ...f.securities[0], id })));
+  f.ms.dmaWebSocket.socket = Object.assign(new EventTarget(), { readyState: 1 });
+  const { contextId } = await f.context();
+  assert.equal((await f.request('ratioWatchAlerts', { contextId, ids })).result, true);
+  assert.deepEqual(f.subscriptions.map(([topic, names]) => [topic, names.length]),
+    [['md', 100], ['book', 100], ['md', 1], ['book', 1]]);
 });
 test('projects A3 future contract units without scaling the native quote', async () => {
   const f = fixture(), c = await f.context();
@@ -102,14 +120,15 @@ function fixture(version = '4.24.4', clock = Date) {
   for (const name of ['orderStore', 'positionStore', 'balanceStore', 'executionStore']) Object.defineProperty(ms, name, { get() { throw Error('Forbidden capability'); } });
   const window = { mainStore: ms, addEventListener: (_, fn) => { receive = fn; }, postMessage: data => replies.push(structuredClone(data)) };
   const document = { currentScript: { dataset: { channel: 'test' } }, body: { innerText: `Versión: ${version}` } };
-  const timers = new Set();
+  const timers = new Map();
   runInNewContext(source, { window, document, location: { origin: 'https://matriz.cocos.xoms.com.ar' }, crypto: webcrypto, TextEncoder, Date: clock,
-    setTimeout: fn => { timers.add(fn); return fn; }, clearTimeout: fn => timers.delete(fn) });
+    setTimeout: (fn, ms) => { timers.set(fn, ms); return fn; }, clearTimeout: fn => timers.delete(fn) });
   const message = data => receive({ source: window, data: { channel: 'test', ...data } });
   const request = async (method, params = {}) => { const key = 'r' + (++id); await message({ id: key, kind: 'request', method, params }); return replies.find(r => r.id === key); };
   const context = async () => (await request('ratioContext', { storageSalt: 'a'.repeat(64) })).result;
   const quotes = async ids => request('ratioQuotes', { contextId: (await context()).contextId, ids });
-  return { ms, document, securities, subscriptions, request, context, quotes, message, replies, expire: () => [...timers].forEach(fn => fn()) };
+  return { ms, document, securities, subscriptions, request, context, quotes, message, replies,
+    expire: (delay = Infinity) => [...timers].forEach(([fn, ms]) => { if (ms <= delay) fn(); }) };
 }
 test('reads saved C factors by exact catalog ID without subscribing to prices', async () => {
   const f = fixture(), { contextId } = await f.context();
@@ -136,6 +155,79 @@ test('reads saved C factors by exact catalog ID without subscribing to prices', 
   assert.equal(contract.priceFactor, 1);
   assert.equal(contract.amountFactor, 10);
 });
+test('reads negotiated DLR closes and joins daily or explicitly dated DLR/SPOT references', async () => {
+  class FixedDate extends Date { static now() { return Date.parse('2026-12-03T20:00:00Z'); } }
+  const f = fixture('4.24.5', FixedDate);
+  const dollar = { marketId: 'rx', currency: 'ARS', cfiCode: 'FXXXSX', refData: { maturityDateStr: '20261230' } };
+  f.securities.push({ ...dollar, id: 'rx_DDF_DLR_DIC26', symbolStr: 'DLR/DIC26' },
+    { ...dollar, id: 'rx_DDF_DLR_SPOT', refData: { factor: .01 },
+      md: { refp: 161500, refdStr: '2026-12-02', lst: 161800, lstdStr: '2026-12-03T17:00:00Z' } },
+    { ...dollar, id: 'rx_DDF_YUAN_DIC26' },
+    { ...dollar, id: 'rx_DDF_DLR_ENE27', symbolStr: 'DLR/ENE27', refData: { maturityDateStr: 20270129 } },
+    { ...dollar, id: 'rx_DDF_DLR_FEB27', symbolStr: 'DLR/FEB27', refData: { maturityDateStr: '20270331' } },
+    { ...dollar, id: 'rx_DDF_DLR_NOV26', refData: { maturityDateStr: '20261130' } });
+  const calls = [];
+  f.ms.seriesStore = { getDailySeries: async (id, from, to) => {
+    calls.push([id, from, to]);
+    if (id === 'rx_DDF_DLR_SPOT') return { series: [
+      { date: '2026-11-28', close: -1 }, { date: '2026-12-01', close: 161600, volume: 0 }, { date: '2026-12-03', close: 161800 },
+    ] };
+    return { series: [{ date: '2026-12-01', close: 1642.5, volume: 5 }, { date: '2026-12-02', close: 1640, volume: 0 },
+      { date: '2026-12-03', close: 1639, volume: 1 }] };
+  } };
+  const from = Date.parse('2026-11-27'), to = Date.parse('2026-12-02');
+  const { result } = await f.request('dollarFuturesHistory', { from, to });
+  assert.deepEqual(result, {
+    contracts: [{ ticker: 'DLR/DIC26', maturity: '2026-12-30', points: [{ day: Date.parse('2026-12-01'), value: 1642.5 }], issue: undefined }],
+    spot: [{ day: Date.parse('2026-12-01'), value: 1616 }, { day: Date.parse('2026-12-02'), value: 1615 }],
+  });
+  assert.deepEqual(calls, ['rx_DDF_DLR_SPOT', 'rx_DDF_DLR_DIC26'].map(id => [id, from / 1000, to / 1000 + 86399]));
+  await f.request('dollarFuturesHistory', { from, to });
+  assert.equal(calls.length, 2);
+  assert.match((await f.request('dollarFuturesHistory', { from, to: Date.parse('2026-12-03') })).error, /Período/);
+});
+
+test('preserves available futures closes when another contract misses the shared deadline', async () => {
+  class FixedDate extends Date { static now() { return Date.parse('2026-12-03T20:00:00Z'); } }
+  const f = fixture('4.24.5', FixedDate);
+  const dollar = { marketId: 'rx', currency: 'ARS', cfiCode: 'FXXXSX' };
+  f.securities.push({ ...dollar, id: 'rx_DDF_DLR_DIC26', symbolStr: 'DLR/DIC26', refData: { maturityDateStr: '20261230' } },
+    { ...dollar, id: 'rx_DDF_DLR_ENE27', symbolStr: 'DLR/ENE27', refData: { maturityDateStr: '20270129' } });
+  f.ms.seriesStore = { getDailySeries: id => id.endsWith('DIC26')
+    ? Promise.resolve({ series: [{ date: '2026-12-01', close: 1642.5, volume: 5 }] }) : new Promise(() => {}) };
+  const pending = f.request('dollarFuturesHistory', { from: Date.parse('2026-11-27'), to: Date.parse('2026-12-02') });
+  await new Promise(resolve => setImmediate(resolve));
+  f.expire();
+  const { result } = await pending;
+  assert.equal(result.contracts[0].points[0].value, 1642.5);
+  assert.match(result.contracts[1].issue, /no completó/);
+});
+
+test('keeps closes after a spot subscription error and accepts a delayed dated spot within its own deadline', async () => {
+  class FixedDate extends Date { static now() { return Date.parse('2026-12-03T20:00:00Z'); } }
+  const f = fixture('4.24.5', FixedDate);
+  const spot = { id: 'rx_DDF_DLR_SPOT', marketId: 'rx', currency: 'ARS', md: {} };
+  f.securities.push(spot, { id: 'rx_DDF_DLR_DIC26', symbolStr: 'DLR/DIC26', marketId: 'rx', currency: 'ARS', cfiCode: 'FXXXSX',
+    refData: { maturityDateStr: '20261230' } });
+  f.ms.seriesStore = { getDailySeries: id => id === spot.id ? new Promise(() => {}) :
+    Promise.resolve({ series: [{ date: '2026-12-02', close: 1640, volume: 5 }] }) };
+  f.ms.dmaWebSocket.addSubscription = () => { throw Error('Spot unavailable'); };
+  const query = () => f.request('dollarFuturesHistory', { from: Date.parse('2026-11-27'), to: Date.parse('2026-12-02') });
+  const first = query();
+  await new Promise(resolve => setImmediate(resolve));
+  f.expire(1800);
+  const { result } = await first;
+  assert.equal(result.contracts[0].points[0].value, 1640);
+  assert.deepEqual(result.spot, []);
+  f.ms.dmaWebSocket.addSubscription = () => {};
+  const second = query();
+  await new Promise(resolve => setImmediate(resolve));
+  f.expire(500);
+  spot.md = { refdStr: '2026-12-02', refp: 1615 };
+  f.expire(1800);
+  assert.deepEqual((await second).result.spot, [{ day: Date.parse('2026-12-02'), value: 1615 }]);
+});
+
 test('projects native CFI, verified monetary units and depth without private reports', async () => {
   const f = fixture(), c = await f.context();
   const result = (await f.request('ratioSearch', { contextId: c.contextId, query: 'AL30' })).result;
@@ -214,6 +306,20 @@ test('bounds a stalled lookup and recovers after retirement without publishing i
   assert.equal((await f.quotes(['BMA'])).result.instruments.BMA.last, 100);
 });
 
+test('retires a hidden quote read so a visible round can finish before the old native promise', async () => {
+  const f = fixture(), { contextId } = await f.context(), params = { contextId, ids: ['BMA'] };
+  let release;
+  f.ms.securityStore.getSecurity = () => new Promise(resolve => { release = resolve; });
+  const pending = f.message({ kind: 'request', method: 'ratioQuotes', id: 'hidden', params });
+  await f.message({ kind: 'retire', id: 'hidden' });
+  f.ms.securityStore.getSecurity = async () => f.securities[0];
+  const visible = await f.request('ratioQuotes', params);
+  assert.equal(visible.result.instruments.BMA.last, 100);
+  await pending;
+  release({ ...f.securities[0], md: { lst: 999 } });
+  assert.equal(f.replies.find(reply => reply.id === 'hidden'), undefined);
+});
+
 test('accepts the verified 4.24.5 catalog contract without inventing pre-open prices or weakening account checks', async () => {
   const f = fixture('4.24.5'), c = await f.context();
   assert.match(c.storageScope, /^[a-f0-9]{64}$/);
@@ -267,6 +373,24 @@ test('reads closed daily bars by exact catalog ID without a dashboard, follows n
   assert.deepEqual(requested.slice(6), ['AL30', 'AL30D'].map(id => ({
     id, start: (from - 365 * day) / 1000, end: (from - 90 * day) / 1000 - 1,
   })));
+});
+
+test('reads the dated spot reference without treating the live price as a close', async () => {
+  const day = 86400000, to = Date.UTC(2026, 11, 3);
+  const f = fixture('4.24.4', class extends Date { static now() { return to + day + 9 * 3600000; } });
+  const id = 'rx_DDF_DLR_SPOT';
+  const spot = { id, marketId: 'rx', currency: 'ARS', refData: { factor: 1 },
+    md: { refp: 1618, refdStr: '2026-12-03', lst: 1619, lstdStr: '2026-12-04T12:00:00Z' } };
+  f.securities.push(spot);
+  f.ms.seriesStore = { getDailySeries() { assert.fail('No daily request for the spot quote'); } };
+  const context = (await f.request('ratioHistoryContext')).result;
+  assert.deepEqual(Object.keys(context), ['contextId']);
+  const request = { ...context, ids: [id], from: to, to };
+  assert.deepEqual((await f.request('ratioDailyHistory', request)).result[id].points, [{ day: to, value: 1618 }]);
+  spot.md.refdStr = '2026-12-04';
+  assert.deepEqual((await f.request('ratioDailyHistory', request)).result[id].points, []);
+  delete spot.md.refdStr;
+  assert.deepEqual((await f.request('ratioDailyHistory', request)).result[id].points, []);
 });
 
 test('rejects a daily result across account changes and reloads after reconnecting', async () => {

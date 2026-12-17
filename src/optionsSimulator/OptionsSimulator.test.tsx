@@ -164,8 +164,12 @@ async function clickChartAt(fraction: number) {
 it("mirrors the Premium calls/strike/puts chain and copies ASK/BID into editable simulation legs", async () => {
   await mount();
   const groupHeaders = container.querySelectorAll('.ct-opt-chain thead tr:first-child th:not(.ct-opt-vi-heading)');
-  expect(Array.from(groupHeaders).map(node => node.textContent?.split(/\s/)[0])).toEqual(["CALLS", "⚙", "PUTS"]);
-  expect(byLabel("Configurar cadena de opciones").closest("th")).toBe(groupHeaders[1]);
+  expect(groupHeaders).toHaveLength(3);
+  expect(groupHeaders[0].textContent?.trim()).toBe("CALLS");
+  expect(groupHeaders[2].textContent?.trim()).toBe("PUTS");
+  const configure = byLabel("Configurar cadena de opciones");
+  expect(configure.closest("th")).toBe(groupHeaders[1]);
+  expect(configure.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
   await act(async () => byLabel<HTMLButtonElement>("Comprar CALL 100 en simulación").click());
   await act(async () => byLabel<HTMLButtonElement>("Vender PUT 90 en simulación").click());
   expect(byLabel<HTMLButtonElement>("Editar Prima pata 1").textContent).toBe("5");

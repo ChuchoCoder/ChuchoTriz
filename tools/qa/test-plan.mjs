@@ -5,19 +5,26 @@ const smoke = ['opening', 'presets', 'autocomplete', 'mini-layout', 'quotes', 'c
 const regression = ['oracle', 'editing', 'accounting', 'scope', 'roll', 'limits', 'reader-errors', 'layout'];
 const extra = [
   { group: 'theme-controls', file: 'qa/browser-theme-cases.js', fixture: 'preview' },
+  { group: 'a3500-options', file: 'qa/browser-theme-cases.js', fixture: 'preview' },
   { group: 'ticket-position', file: 'qa/browser-theme-cases.js', fixture: 'preview' },
   { group: 'theme-widgets', file: 'qa/browser-theme-cases.js', fixture: 'ratios' },
 ];
 const dedicated = [
   { group: 'capitalizables', file: 'validate-capitalizables.playwright.js', fixture: 'preview' },
   { group: 'options-grid', file: 'validate-options-grid.playwright.js', fixture: 'preview' },
+  { group: 'intraday-pnl', file: 'validate-intraday-pnl.playwright.js', fixture: 'preview' },
   { group: 'ratio-operations', file: 'validate-ratio-operations.playwright.js', fixture: 'preview' },
+  { group: 'ratio-loan', file: 'validate-ratio-loan.playwright.js', fixture: 'ratios' },
+  { group: 'ratio-register', file: 'validate-ratio-register.playwright.js', fixture: 'preview', peer: true },
   { group: 'ratios-widget', file: 'validate-ratios-widget.playwright.js', fixture: 'ratios', mcpTimeoutMs: 300000 },
+  { group: 'ratio-quantity', file: 'validate-ratio-quantity.playwright.js', fixture: 'ratios' },
   { group: 'ratio-history', file: 'validate-ratio-history.playwright.js', fixture: 'ratios' },
+  { group: 'ratio-a3500', file: 'validate-ratio-a3500.playwright.js', fixture: 'ratios' },
   { group: 'ratio-chart', file: 'validate-ratio-chart.playwright.js', fixture: 'ratios' },
   { group: 'ratio-futures', file: 'validate-ratio-futures.playwright.js', fixture: 'ratios' },
   { group: 'intraday', file: 'validate-intraday.playwright.js', fixture: 'ratios' },
   { group: 'monitor-startup', file: 'validate-monitor-startup.playwright.js', fixture: 'ratios' },
+  { group: 'monitor-visibility', file: 'validate-monitor-visibility.playwright.js', fixture: 'ratios', focusEmulation: false },
 ];
 const baseline = { group: 'baseline', file: 'validate-options-simulator.playwright.js', fixture: 'preview', expectedChecks: 34 };
 

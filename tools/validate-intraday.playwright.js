@@ -119,8 +119,11 @@ async (page, screenshots) => {
     [...cell.querySelectorAll(':scope > a, :scope > button, .ct-intraday-chart-button > svg')]
       .map(action => action.getBoundingClientRect().left));
   const [simpleActions, referenceActions] = await Promise.all([actionPositions(simpleRatioRow), actionPositions(referenceRatioRow)]);
-  assert(simpleActions.length === 6 && simpleActions.every((left, index) => Math.abs(left - referenceActions[index]) < 0.5),
-    'Widget actions and chart icons share columns across A/B and Referencia C rows');
+  // Six controls, including daily history, plus the icon inside the intraday control.
+  assert(simpleActions.length === 7 && referenceActions.length === 7 &&
+    simpleActions.every((left, index) => Math.abs(left - referenceActions[index]) < 0.5),
+    'Widget actions and chart icons share columns across A/B and Referencia C rows' +
+    ` (${simpleActions.join(', ')} / ${referenceActions.join(', ')})`);
 
   await simpleRatioButton.press('Enter');
   const simpleRatioDialog = page.getByRole('dialog', { name: 'BMA/GGAL', exact: true });
@@ -410,9 +413,6 @@ async (page, screenshots) => {
   });
   await page.getByRole('link', { name: 'Configuración (ChuchoTriz)', exact: true }).click();
   await button('Ratios').click();
-  const monitor = page.locator('.ro-monitor-controls');
-  await monitor.getByRole('checkbox', { name: 'Agregar referencia C', exact: true }).check();
-  assert(await monitor.getByRole('checkbox', { name: /dividir/i }).count() === 0, 'Monitor uses the instrument factor without a divisor control');
   const monitorTable = page.locator('.ro-monitor-table');
   const monitorRatio = monitorTable.getByRole('button', { name: 'Ver intradiario de BMA/GGAL', exact: true });
   const monitorReference = monitorTable.getByRole('button', { name: 'Comparar MEP AL30 con DLR/SPOT', exact: true });
@@ -437,19 +437,39 @@ async (page, screenshots) => {
   await page.keyboard.press('Escape');
   checks.push('Monitor opens the chart for its own row reference');
 
-  await monitor.getByRole('checkbox', { name: 'Agregar referencia C', exact: true }).uncheck();
+  await page.locator('.ro-monitor-toolbar').getByRole('button', { name: 'Agregar ratio', exact: true }).click();
+  const pairDialog = page.getByRole('dialog', { name: 'Nuevo ratio', exact: true });
+  const addReference = pairDialog.getByRole('checkbox', { name: 'Agregar referencia C', exact: true });
+  await addReference.check();
+  assert(await pairDialog.getByRole('checkbox', { name: /dividir/i }).count() === 0, 'Monitor uses the instrument factor without a divisor control');
+  await addReference.uncheck();
   for (const [leg, symbol] of [['A', 'BMA'], ['B', 'ALUA']]) {
-    const picker = monitor.getByRole('combobox', { name: `Instrumento ${leg}`, exact: true });
+    const picker = pairDialog.getByRole('combobox', { name: `Instrumento ${leg}`, exact: true });
     await picker.fill(symbol);
     await picker.locator('..').getByRole('option').filter({ has: page.getByText(symbol, { exact: true }) }).click();
   }
-  await monitor.getByRole('button', { name: 'Agregar par', exact: true }).click();
+  await pairDialog.getByRole('button', { name: 'Agregar ratio', exact: true }).click();
   await monitorTable.getByRole('button', { name: 'Ver intradiario de BMA/ALUA', exact: true }).waitFor();
   const detection = page.getByRole('switch', { name: 'Detectar saltos intradiarios', exact: true });
   const popups = page.getByRole('checkbox', { name: 'Mostrar aviso emergente', exact: true });
   const notice = page.getByRole('complementary', { name: 'Aviso de salto intradiario', exact: true });
   const marker = monitorTable.getByRole('button', { name: 'Ver alerta de BMA/GGAL', exact: true });
   assert(!await detection.isChecked() && await popups.isChecked(), 'The Monitor starts with global detection disabled');
+  const lastAlertStep = 537;
+  const testStart = await page.evaluate(lastStep => {
+    // Set the fixture clock before activation so the reference seed observes the same timeline.
+    // The profile is shared with Matriz. A Playwright Clock would change every tab.
+    const realDate = Date;
+    const sessionEnd = window.ratiosFixture.sessionStart + 86_400_000;
+    let now = Math.min(realDate.now(), sessionEnd - lastStep * 1_000 - 1);
+    window.ratiosFixture.setAlertTime = value => { now = value; };
+    window.Date = new Proxy(realDate, {
+      apply: date => new date(now).toString(),
+      construct: (date, args, target) => Reflect.construct(date, args.length ? args : [now], target),
+      get: (date, key, receiver) => key === 'now' ? () => now : Reflect.get(date, key, receiver),
+    });
+    return now;
+  }, lastAlertStep);
   const started = await page.evaluateHandle(() => ({ result: new Promise(resolve => {
     let requestId;
     const listen = ({ data }) => {
@@ -465,18 +485,6 @@ async (page, screenshots) => {
   await detection.press('Space');
   assert(await started.evaluate(handle => handle.result), 'Global activation attaches to the existing Matriz fixture socket');
   await started.dispose();
-  const testStart = await page.evaluate(() => {
-    // The profile is shared with Matriz. A Playwright Clock would change every tab.
-    const realDate = Date;
-    let now = realDate.now();
-    window.ratiosFixture.setAlertTime = value => { now = value; };
-    window.Date = new Proxy(realDate, {
-      apply: date => new date(now).toString(),
-      construct: (date, args, target) => Reflect.construct(date, args.length ? args : [now], target),
-      get: (date, key, receiver) => key === 'now' ? () => now : Reflect.get(date, key, receiver),
-    });
-    return now;
-  });
   const frame = async (seconds, books) => {
     await page.evaluate(({ levels, now }) => new Promise((resolve, reject) => {
       window.ratiosFixture.setAlertTime(now);
@@ -491,6 +499,10 @@ async (page, screenshots) => {
       window.ratiosFixture.bookTicks(levels);
     }), { levels: books, now: testStart + seconds * 1000 });
   };
+  const regainVisibilityAt = seconds => page.evaluate(now => {
+    window.ratiosFixture.setAlertTime(now);
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, testStart + seconds * 1000);
   const normalBooks = [['BMA-2', 11950, 12000, 100], ['GGAL-2', 10998, 11000, 100], ['ALUA-2', 775, 776, 100]];
   const jump = [['BMA-2', 11880, 11900, 3000]];
   for (let i = 0; i < 12; i++) await frame(i * 10, normalBooks);
@@ -498,9 +510,13 @@ async (page, screenshots) => {
   await frame(111, [['BMA-2', 11970, 11980, 100]]);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert(!await notice.count() && !await marker.count(), 'A tighter spread with a steady midpoint and ordinary size leaves no alert');
-  await frame(112, [...jump, ...normalBooks]);
+  await frame(112, [['BMA-2', 11880, 11900, 100]]);
+  await frame(113, normalBooks);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert(!await notice.count() && !await marker.count(), 'A brief large price move with ordinary size leaves no alert');
+  await frame(114, [...jump, ...normalBooks]);
   await notice.getByText('2 avisos pendientes', { exact: true }).waitFor();
-  assert(await marker.isVisible() && (await marker.getAttribute('title')).includes('Tamaño destacado'),
+  assert(await marker.isVisible() && (await marker.getAttribute('title')).includes('tamaño excepcional en BMA'),
     'A transient book change leaves a marker with the observed size after the price recovers');
   const first = (await notice.locator('strong').textContent()).trim();
   const pairs = ['BMA/GGAL', 'BMA/ALUA'];
@@ -522,10 +538,15 @@ async (page, screenshots) => {
     if (name === first) await notice.getByRole('button', { name: 'Cerrar aviso de salto intradiario' }).click();
   }
   checks.push('Both simultaneously affected pairs have a notice and a keyboard-accessible chart');
+  await regainVisibilityAt(205);
+  await notice.waitFor({ state: 'hidden' });
+  assert(await marker.isVisible() && await detection.evaluate(element => document.activeElement === element),
+    'The focused notice expires without another quote, keeps its row marker and returns focus to the switch');
   await popups.click();
   await notice.waitFor({ state: 'hidden' });
   await page.locator('.ro-alert-controls input[type="checkbox"]:not([role]):enabled:not(:checked)').waitFor();
-  await frame(113, [['BMA-2', 11950, 11960, 350000]]);
+  for (const seconds of [205, 215, 225, 235]) await frame(seconds, normalBooks);
+  await frame(236, [['BMA-2', 11950, 11960, 350000]]);
   await page.waitForFunction(() => document.querySelector('.ro-alert-marker')?.getAttribute('title')?.includes('350.000'));
   assert(!await notice.count() && await marker.isVisible(), 'Icon-only mode keeps detecting jumps and does not show an emergent notice');
   await marker.click();
@@ -535,6 +556,14 @@ async (page, screenshots) => {
   await page.keyboard.press('Escape');
   await monitorRatioDialog.waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.activeElement?.matches('.ro-alert-marker[aria-label="Ver alerta de BMA/GGAL"]'));
+  await marker.press('Enter');
+  await monitorRatioDialog.getByRole('img').waitFor();
+  await regainVisibilityAt(lastAlertStep);
+  await marker.waitFor({ state: 'hidden' });
+  assert(await monitorRatioDialog.isVisible(), 'The row marker expires while its already open chart remains usable');
+  await page.keyboard.press('Escape');
+  await monitorRatioDialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.matches('.ro-alert-controls input[role="switch"]'));
   await detection.press('Space');
   await marker.waitFor({ state: 'hidden' });
   await page.locator('.ro-alert-controls input[role="switch"]:enabled:not(:checked)').waitFor();

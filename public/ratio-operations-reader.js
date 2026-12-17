@@ -5,7 +5,8 @@
   if (window.__chuchotrizRatioOperations) { window.__chuchotrizRatioOperations.attach(channel); return; }
   const channels = new Set([channel]), retired = new Set(), subscribed = new Set(), sequences = new Map();
   const alertWatches = new Map();
-  let identity, contextId, reading = false;
+  let identity, contextId, reading;
+  const SPOT = "rx_DDF_DLR_SPOT";
   const DAY = 86400000, DAILY_LOOKBACK = 90 * DAY, DAILY_MAX_LOOKBACK = 365 * DAY, DAILY_MAX_RANGE = 366 * DAY;
   const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
   const dailyHistory = new Map(), curveSubscribed = new Set();
@@ -28,7 +29,7 @@
     const factor = positive(ref.factor) ? ref.factor : [ref.priceConvertionFactor, ref.PriceConvertionFactor].find(positive);
     const price = positive(factor) ? { priceFactor: factor } : {};
     // The Dólar USA header reads this spot security, not the product or a future.
-    if (s?.id === "rx_DDF_DLR_SPOT" && s.marketId === "rx" && !s.isProduct && !s.isPortfolio && s.currency === "ARS") {
+    if (s?.id === SPOT && s.marketId === "rx" && !s.isProduct && !s.isPortfolio && s.currency === "ARS") {
       return { id: s.id, symbol: "DLR/SPOT", market: "rx", currency: "ARS", settlement: "Referencia",
         cfi: "MRIXXX", quantityUnit: "unidades", monitorOnly: true, ...price };
     }
@@ -59,7 +60,7 @@
     const quantityStep = [ref.roundLot, ref.minLotSize].find(lot => Number.isSafeInteger(lot) && lot > 0);
     return { ...instrument, contractMultiplier, quantityStep, amountFactor: positive(amountFactor) ? amountFactor : undefined };
   }
-  const active = op => channels.has(op.channel) && !retired.has(op.id) && Date.now() <= op.deadline;
+  const active = op => !op.finished && channels.has(op.channel) && !retired.has(op.id) && Date.now() <= op.deadline;
   function current(op) {
     check(active(op) && context().contextId === op.contextId, "Cambió la cuenta, conexión o lectura de ratios. Volvé a intentarlo.");
   }
@@ -147,14 +148,97 @@
     const start = older ? Math.max(0, from - DAILY_MAX_LOOKBACK) : from - DAILY_LOOKBACK;
     const end = older ? from - DAILY_LOOKBACK - DAY : to;
     if (end < start) return Object.fromEntries(ids.map(id => [id, { points: [] }]));
-    const entries = await Promise.all(ids.map(id => c.ss.securities.some(s => s?.id === id && descriptor(s))
-      ? readDailySeries(market, id, start, end, params.refresh === true, op)
-      : { points: [], issue: "Instrumento no disponible en el catálogo" }));
+    const entries = await Promise.all(ids.map(async id => {
+      if (id === SPOT) return; // The spot reference is a dated quote, without daily bars.
+      return c.ss.securities.some(s => s?.id === id && descriptor(s))
+        ? readDailySeries(market, id, start, end, params.refresh === true, op)
+        : { points: [], issue: "Instrumento no disponible en el catálogo" };
+    }));
     current(op);
     if (dailyMarket(context()).scope !== scope) {
       throw new ReadError("Cambió el contexto de mercado. Volvé a cargar el histórico.");
     }
-    return Object.fromEntries(ids.map((id, index) => [id, entries[index]]));
+    return Object.fromEntries(ids.map((id, index) => {
+      if (id !== SPOT) return [id, entries[index]];
+      const security = c.ss.securities.find(s => s?.id === SPOT);
+      const instrument = descriptor(security), quote = security?.md;
+      const day = dailyDate(quote?.refdStr || quote?.refd);
+      const value = instrument?.settlement === "Referencia" && positive(quote?.refp) ? quote.refp * instrument.priceFactor : undefined;
+      const points = !older && c.connected && day >= start && day <= end && positive(value) ? [{ day, value }] : [];
+      return [id, { points }];
+    }));
+  }
+  async function dollarFuturesHistory(c, { from, to, refresh }, op) {
+    const market = dailyMarket(c);
+    check(!document.hidden && Number.isSafeInteger(from) && Number.isSafeInteger(to) && from % DAY === 0 && to % DAY === 0 &&
+      from >= market.today - DAILY_LOOKBACK && from <= to && to < market.today, "Período de futuros inválido o pausado.");
+    const catalog = new Map();
+    const months = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
+    for (const security of c.ss.securities) {
+      const series = /^rx_DDF_DLR_([A-Z]{3})(\d{2})$/.exec(security?.id);
+      if (!series || security.currency !== "ARS" || descriptor(security)?.settlement !== "Futuro" || catalog.has(security.id)) continue;
+      const ticker = "DLR/" + series[1] + series[2];
+      const raw = security.refData?.maturityDateStr;
+      if ((security.symbolStr || security.symbol) !== ticker || typeof raw !== "string" || !/^\d{8}$/.test(raw) ||
+        raw.slice(2, 4) !== series[2] || Number(raw.slice(4, 6)) !== months.indexOf(series[1]) + 1) continue;
+      const maturity = raw.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+      const stamp = Date.parse(maturity);
+      if (finite(stamp) && stamp > to && new Date(stamp).toISOString().slice(0, 10) === maturity) {
+        catalog.set(security.id, { id: security.id, ticker, maturity });
+      }
+    }
+    const contracts = [...catalog.values()].sort((a, b) => a.maturity.localeCompare(b.maturity)).slice(0, 24);
+    const rows = contracts.map(({ ticker, maturity }) => ({ ticker, maturity, points: [], issue: "Matriz no completó los cierres del contrato." }));
+    const spotId = "rx_DDF_DLR_SPOT";
+    const spot = c.ss.securities.find(security => security?.id === spotId && descriptor(security)?.settlement === "Referencia");
+    const spotFactor = descriptor(spot)?.priceFactor ?? 1;
+    const spotPoints = new Map();
+    let spotReady, quoteTimer, spotTimer;
+    if (spot && contracts.length && c.connected && !subscribed.has(spotId) && typeof c.ms.dmaWebSocket?.addSubscription === "function") {
+      try {
+        c.ms.dmaWebSocket.addSubscription("md", ["md." + spotId]);
+        subscribed.add(spotId);
+        // The optional spot snapshot can arrive after the contract history.
+        if (!positive(spot.md?.refp) || dailyDate(spot.md?.refdStr || spot.md?.refd) !== to) {
+          spotReady = new Promise(resolve => { quoteTimer = setTimeout(() => resolve(), 1500); });
+        }
+      } catch { /* The contract history and other reference sources remain available. */ }
+    }
+    let next = 0, timer;
+    const read = async () => {
+      while (next < contracts.length && active(op) && !document.hidden) {
+        const index = next++;
+        const { id, ticker, maturity } = contracts[index];
+        const { points, issue } = await readDailySeries(market, id, from, to, refresh === true, op, true);
+        if (active(op)) rows[index] = { ticker, maturity, points, issue };
+      }
+    };
+    try {
+      const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(), 17500); });
+      const spotHistory = spot && contracts.length ? Promise.race([
+        readDailySeries(market, spotId, from, to, refresh === true, op).then(({ points }) => {
+          if (!active(op)) return;
+          for (const { day, value } of points) {
+            const price = value * spotFactor;
+            if (positive(price)) spotPoints.set(day, price);
+          }
+        }),
+        new Promise(resolve => { spotTimer = setTimeout(() => resolve(), 1800); }),
+      ]) : undefined;
+      await Promise.race([Promise.all([spotReady, spotHistory, ...Array.from({ length: Math.min(4, contracts.length) }, read)]), deadline]);
+      current(op);
+      check(!document.hidden && dailyMarket(context()).scope === market.scope, "Cambió el contexto de futuros.");
+      const quote = spot?.md;
+      const day = dailyDate(quote?.refdStr || quote?.refd);
+      const spotPrice = positive(quote?.refp) ? quote.refp * spotFactor : undefined;
+      if (c.connected && day >= from && day <= to && positive(spotPrice) && !spotPoints.has(day)) spotPoints.set(day, spotPrice);
+      return { contracts: rows, spot: [...spotPoints].map(([day, value]) => ({ day, value })) };
+    } finally {
+      clearTimeout(timer);
+      clearTimeout(quoteTimer);
+      clearTimeout(spotTimer);
+      op.finished = true;
+    }
   }
   function curveInstrument(s) {
     if (!s || s.marketId !== "bm" || s.currency !== "ARS" || String(s.settlementType) !== "2" ||
@@ -311,6 +395,17 @@
       tradedAt: finite(at) && at <= Date.now() ? at : undefined,
       amountFactor: instrument.amountFactor, priceFactor: instrument.priceFactor };
   }
+  function subscribeQuotes(c, instruments) {
+    check(typeof c.ms.dmaWebSocket?.addSubscription === "function", "Las suscripciones de mercado todavía no están disponibles.");
+    const fresh = instruments.filter(instrument => instrument && !subscribed.has(instrument.id));
+    for (let start = 0; start < fresh.length; start += 100) {
+      const batch = fresh.slice(start, start + 100);
+      c.ms.dmaWebSocket.addSubscription("md", batch.map(({ id }) => "md." + id));
+      const priced = batch.filter(instrument => !instrument.monitorOnly);
+      if (priced.length) c.ms.dmaWebSocket.addSubscription("book", priced.map(({ id }) => "book." + id));
+      batch.forEach(({ id }) => subscribed.add(id));
+    }
+  }
   function watchAlertQuotes(c, channel, ids, references = []) {
     const socket = c.ms.dmaWebSocket?.socket;
     check(socket?.readyState === 1 && typeof socket.addEventListener === "function" &&
@@ -320,7 +415,16 @@
     const selected = new Set(ids);
     check(Array.isArray(references) && references.length <= 100 && new Set(references).size === references.length &&
       references.every(id => selected.has(id)), "Referencias inválidas para las alertas de ratios.");
-    const wanted = new Set(c.ss.securities.filter(s => selected.has(s?.id) && descriptor(s)).map(s => s.id));
+    const instruments = new Map();
+    for (const security of c.ss.securities) {
+      if (!selected.has(security?.id)) continue;
+      const instrument = descriptor(security);
+      if (instrument) instruments.set(instrument.id, instrument);
+    }
+    const wanted = new Set(instruments.keys());
+    // Alert watches share the native subscriptions used by the table. A new
+    // socket needs those topics even when the table's refresh is paused.
+    subscribeQuotes(c, [...instruments.values()]);
     const lastSequence = new Map();
     let day;
     const publish = (at, quotes) => window.postMessage({ channel, kind: "ratioAlertQuotes", contextId: c.contextId, at, quotes }, location.origin);
@@ -384,26 +488,42 @@
     });
     if (referenceQuotes.length) publish(at, referenceQuotes);
   }
-  async function lookup(ss, id) {
+  async function lookup(ss, id, op) {
     let timer;
     try {
       return await Promise.race([ss.getSecurity(id), new Promise((_, reject) => {
+        op.cancel = () => reject(new ReadError("Lectura de cotizaciones retirada."));
         timer = setTimeout(() => reject(new ReadError("La lectura de cotizaciones demoró demasiado. Volvé a intentarlo.")), 10000);
       })]);
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer); op.cancel = undefined; }
+  }
+  function retireQuoteRead(channel, id) {
+    if (reading?.channel !== channel || (id !== undefined && reading.id !== id)) return;
+    reading.cancel?.();
+    reading = undefined;
   }
   window.addEventListener("message", async event => {
     const m = event.data;
     if (event.source !== window || !channels.has(m?.channel)) return;
-    if (m.kind === "detach") { alertWatches.get(m.channel)?.(); channels.delete(m.channel); if (!channels.size) { subscribed.clear(); curveSubscribed.clear(); sequences.clear(); } return; }
-    if (m.kind === "retire") { if (text(m.id)) { retired.add(m.id); if (retired.size > 1000) retired.delete(retired.values().next().value); } return; }
+    if (m.kind === "detach") { alertWatches.get(m.channel)?.(); channels.delete(m.channel); retireQuoteRead(m.channel); if (!channels.size) { subscribed.clear(); curveSubscribed.clear(); sequences.clear(); } return; }
+    if (m.kind === "retire") {
+      if (text(m.id)) {
+        retired.add(m.id);
+        if (retired.size > 1000) retired.delete(retired.values().next().value);
+        retireQuoteRead(m.channel, m.id);
+      }
+      return;
+    }
     if (m.kind !== "request" || !text(m.id)) return;
     const reply = payload => { if (channels.has(m.channel) && !retired.has(m.id)) window.postMessage({ channel: m.channel, kind: "response", id: m.id, ...payload }, location.origin); };
-    let ownsRead = false;
+    let quoteRead;
     try {
-      const daily = ["ratioDailyHistory", "curveHistory"].includes(m.method);
-      check(daily || ["ratioContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "ratioWatchAlerts", "curveMarket", "bondCurveMarket"].includes(m.method), "Método no permitido por el lector de ratios.");
+      const daily = ["ratioDailyHistory", "curveHistory", "dollarFuturesHistory"].includes(m.method);
+      check(daily || ["ratioContext", "ratioHistoryContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "ratioWatchAlerts", "curveMarket", "bondCurveMarket"].includes(m.method), "Método no permitido por el lector de ratios.");
       const c = context(), p = m.params || {}, op = { channel: m.channel, id: m.id, contextId: c.contextId, deadline: Date.now() + (daily ? 20000 : 14000) };
+      if (m.method === "ratioHistoryContext") {
+        reply({ result: { contextId: c.contextId } }); return;
+      }
       if (m.method === "ratioContext") {
         check(typeof p.storageSalt === "string" && /^[a-f0-9]{64}$/.test(p.storageSalt), "Guardado local de ratios no disponible.");
         const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([p.storageSalt, location.origin, c.ms.profileStore.activeAccount])));
@@ -415,6 +535,10 @@
         const result = bondCurveMarket(c, p.species, p.reference);
         current(op);
         reply({ result });
+        return;
+      }
+      if (m.method === "dollarFuturesHistory") {
+        reply({ result: await dollarFuturesHistory(c, p, op) });
         return;
       }
       if (m.method === "curveMarket" || m.method === "curveHistory") {
@@ -470,30 +594,23 @@
       }
       check(!reading, "Hay una lectura de cotizaciones pendiente.");
       check(Array.isArray(p.ids) && p.ids.length > 0 && p.ids.length <= 100 && new Set(p.ids).size === p.ids.length && p.ids.every(id => text(id)), "Selección de cotizaciones inválida (hasta 100 por lote).");
-      reading = true; ownsRead = true;
+      quoteRead = reading = op;
       const instruments = {}, catalog = new Map(c.ss.securities.map(s => [s?.id, s]));
       if (!c.connected) {
         p.ids.forEach(id => { instruments[id] = { issue: "Mercado desconectado." }; });
       } else {
-        check(typeof c.ms.dmaWebSocket?.addSubscription === "function", "Las suscripciones de mercado todavía no están disponibles.");
-        const fresh = p.ids.filter(id => descriptor(catalog.get(id)) && !subscribed.has(id));
-        if (fresh.length) {
-          c.ms.dmaWebSocket.addSubscription("md", fresh.map(id => "md." + id));
-          const priced = fresh.filter(id => !descriptor(catalog.get(id)).monitorOnly);
-          if (priced.length) c.ms.dmaWebSocket.addSubscription("book", priced.map(id => "book." + id));
-          fresh.forEach(id => subscribed.add(id));
-        }
+        subscribeQuotes(c, p.ids.map(id => descriptor(catalog.get(id))));
         for (const id of p.ids) {
           current(op);
           if (!descriptor(catalog.get(id))) { instruments[id] = { issue: "Instrumento no disponible en el catálogo." }; continue; }
-          const s = await lookup(c.ss, id); current(op);
+          const s = await lookup(c.ss, id, op); current(op);
           const instrument = s?.id === id && descriptor(s);
           instruments[id] = instrument ? quote(s, instrument) : { issue: "Instrumento no disponible en el catálogo." };
         }
       }
       current(op); reply({ result: { contextId: c.contextId, instruments } });
     } catch (error) { reply({ error: error instanceof ReadError ? error.message : "No se pudo leer el mercado de ratios. Volvé a intentarlo." }); }
-    finally { if (ownsRead) reading = false; }
+    finally { if (reading === quoteRead) reading = undefined; }
   });
   window.__chuchotrizRatioOperations = { attach(next) { if (text(next) && channels.size < 8) channels.add(next); } };
 })();

@@ -26,18 +26,30 @@ function validBook(value: unknown): value is PresetBook {
     }));
 }
 
+function normalizeBook(book: PresetBook): PresetBook {
+  // The lookup uses the insertion order of tickers with an equally close match.
+  return Object.fromEntries(Object.entries(book).map(([ticker, presets]) => [ticker,
+    presets.map(({ cantidad, mostrar, sumar }) => sumar ? { cantidad, mostrar, sumar } : { cantidad, mostrar }),
+  ]));
+}
+
 function validate(value: unknown): Record<string, unknown> {
   if (!object(value)) throw Error("La copia de preferencias tiene un formato inválido.");
-  for (const [key, entry] of Object.entries(value)) {
+  const entries: [string, unknown][] = [];
+  for (const key of Object.keys(value).sort()) {
+    const entry = value[key];
     if (key === "InstrumentPresets") {
       if (!validBook(entry)) throw Error("Revisá las cantidades rápidas. Hay un preset con una cantidad, un divisor o un formato inválido.");
+      entries.push([key, normalizeBook(entry)]);
+      continue;
     } else if (key.startsWith("OptionsOperations") && applies(key)) {
       if (entry !== "auto" && entry !== "es-AR" && entry !== "en-US") throw Error("Revisá los formatos de fecha y números.");
     } else if (!applies(key) || typeof entry !== "boolean") {
       throw Error("La copia de preferencias tiene un interruptor o un campo inválido.");
     }
+    entries.push([key, entry]);
   }
-  return value;
+  return Object.fromEntries(entries);
 }
 
 export async function backupPreferences() {
@@ -58,7 +70,11 @@ export async function restorePreferences() {
       const update = { ...Object.fromEntries([...managed].map(key => [key, null])), ...restored };
       await chrome.storage.local.set(update);
       local = await getMatchingStorage(chrome.storage.local, applies);
-      const matches = Object.entries(restored).every(([key, entry]) => JSON.stringify(local[key]) === JSON.stringify(entry));
+      const matches = Object.entries(restored).every(([key, entry]) => {
+        const actual = local[key];
+        if (key !== "InstrumentPresets") return actual === entry;
+        return validBook(actual) && JSON.stringify(normalizeBook(actual)) === JSON.stringify(entry);
+      });
       if (!matches) break;
       if (!Object.keys(local).some(key => applies(key) && local[key] !== null && !Object.hasOwn(restored, key))) return;
     }
