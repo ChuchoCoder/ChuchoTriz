@@ -4,7 +4,7 @@ import { MarketReader } from "./optionsSimulator/market";
 import { marketRight, usesA3500, type MarketCharges } from "./intradayMarketFees";
 import { officialDollarApi, readDollarRate, readOfficialDollarDay } from "./ratios/officialDollar";
 import { classifyIntradayTrades, effectiveOpeningQuantity, pnlPercent, readIntradayReport, readOpeningQuantity, summarizeIntraday,
-  valueIntradayTrades, type IntradayGroup, type IntradayInstrument, type IntradayReport, type IntradayTrade,
+  valueIntradayTrades, type IntradayGroup, type IntradayInstrument, type IntradayMark, type IntradayPosition, type IntradayReport, type IntradayTrade,
   type OpeningBalanceAdjustment } from "./intradayTradePnl";
 import styles from "./IntradayPnl.css?inline";
 import argentinaFlag from "./assets/flag-argentina.png?inline";
@@ -20,12 +20,14 @@ const currencyFlags = { ARS: argentinaFlag, USD: usaFlag, EXT: usaFlag };
 const currencyLabel = (value?: string) => value === "EXT" ? "USD C" : value ?? "—";
 const dayLabel = (day: string) => day.split("-").reverse().join("/");
 const marketLabel = (market?: string) => market === "bm" ? "BYMA" : market === "rx" ? "A3" : market;
-const settlementLabel = (value?: string) => value === "1" ? "CI" : value === "2" ? "24 h" : value;
+const settlementLabel = (value?: string) => value === "1" ? "CI" : value === "2" ? "24 h" : value === "3" ? "48 h" : value;
 const instrumentLine = (instrument: IntradayInstrument) =>
   [marketLabel(instrument.market), settlementLabel(instrument.settlement)].filter(Boolean).join(" · ");
 const gridName = (instrument: IntradayInstrument) => [instrument.label, instrumentLine(instrument)].filter(Boolean).join(" · ");
 const nameOf = (instrument: IntradayInstrument) => [gridName(instrument), instrument.currency && currencyLabel(instrument.currency)]
   .filter(Boolean).join(" · ");
+const positionKey = (instrument: IntradayInstrument, settlement = instrument.settlement) =>
+  JSON.stringify([instrument.market, instrument.ticker ?? instrument.label, instrument.cfi, instrument.currency, settlement]);
 const sideOf = (quantity: number) => quantity > 0 ? "Compra" : "Venta";
 const contextIssue = "Cambió la cuenta, la rueda o la conexión. Volvé a cargar las ejecuciones.";
 const pageSize = 100;
@@ -41,22 +43,34 @@ function Metric({ value, unit }: { value?: number; unit: string }) {
   </span>;
 }
 
-function OpeningQuantity({ group, adjustment, confirm, issue, priorClosed }: {
+function PositionCells({ position }: { position?: IntradayPosition }) {
+  return <>
+    <td>{position ? numbers.format(position.quantity) : "—"}</td>
+    <td>{position ? signedNumbers.format(position.bought - position.sold) : "—"}</td>
+    <td>{position ? numbers.format(position.current) : "—"}</td>
+    <td>{position ? numbers.format(position.bought) : "—"}</td>
+    <td>{position ? numbers.format(position.sold) : "—"}</td>
+    <td>{position ? time.format(position.reportedAt) : "—"}</td>
+  </>;
+}
+
+function OpeningQuantity({ group, adjustment, confirm, issue, priorClosed, carryFromCi }: {
   group: IntradayGroup;
   adjustment?: OpeningBalanceAdjustment;
   confirm: (adjustment?: OpeningBalanceAdjustment) => void;
   issue?: string;
   priorClosed: number;
+  carryFromCi: number;
 }) {
   const opening = group.opening;
-  const initial = opening?.quantity;
+  const initial = opening && opening.quantity >= 0 ? Number((opening.quantity + carryFromCi).toFixed(8)) : opening?.quantity;
   const adjusted = adjustment?.quantity ?? initial;
   const effective = effectiveOpeningQuantity(initial, adjustment);
   const [kind, setKind] = useState(adjustment?.kind ?? "own");
   const [draft, setDraft] = useState(adjusted === undefined ? "" : editQuantity.format(adjusted));
   const [error, setError] = useState(false);
   const label = nameOf(group.instrument);
-  const canAdjustShort = Boolean(opening && opening.quantity > 0 && opening.sold > 0) || adjustment?.kind === "shortCapacity";
+  const canAdjustShort = Boolean(opening && (initial ?? 0) > 0 && opening.sold > 0) || adjustment?.kind === "shortCapacity";
   const adjustingShort = kind === "shortCapacity";
   const shortIssue = adjustment?.kind === "shortCapacity" && effective === undefined;
   const field = adjustingShort ? "Nominales habilitados para short" : "Saldo inicial";
@@ -66,15 +80,11 @@ function OpeningQuantity({ group, adjustment, confirm, issue, priorClosed }: {
       {adjustment?.kind === "shortCapacity" && <> · {numbers.format(adjustment.quantity)} habilitados para short
         {effective !== undefined && <> · Saldo propio inicial {numbers.format(effective)}</>}</>}
       {!adjustment && opening && <> · Conciliado con Matriz</>}
+      {!adjustment && carryFromCi > 0 && <> · {numbers.format(carryFromCi)} iniciales de CI para ventas a 24 h</>}
       {priorClosed > 0 && <> · {numbers.format(priorClosed)} cierran saldo anterior</>}
     </small></th>
     <td>{currencyLabel(group.instrument.currency)}</td>
-    <td>{opening ? numbers.format(opening.quantity) : "—"}</td>
-    <td>{opening ? signedNumbers.format(opening.bought - opening.sold) : "—"}</td>
-    <td>{opening ? numbers.format(opening.current) : "—"}</td>
-    <td>{opening ? numbers.format(opening.bought) : "—"}</td>
-    <td>{opening ? numbers.format(opening.sold) : "—"}</td>
-    <td>{opening ? time.format(opening.reportedAt) : "—"}</td>
+    <PositionCells position={opening} />
     <td className="ct-pnl-balance-adjustment">
       {!group.issue && <form onSubmit={event => {
         event.preventDefault();
@@ -352,6 +362,7 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
   const scope = useRef<Pick<IntradayReport, "contextId" | "day"> | null>(null);
   const detailTrigger = useRef<HTMLButtonElement>(null);
   const [report, setReport] = useState<IntradayReport>();
+  const [marks, setMarks] = useState(() => new Map<string, IntradayMark>());
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
   const [feeText, setFeeText] = useState("");
@@ -367,7 +378,7 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
 
   const refresh = useCallback(async () => {
     const currentRevision = ++revision.current;
-    setReport(undefined); setIssue(""); setBusy(true); clearSelection();
+    setReport(undefined); setMarks(new Map()); setIssue(""); setBusy(true); clearSelection();
     try {
       const client = reader.current ??= new MarketReader("options-executions-reader.js");
       const next = readIntradayReport(await client.call<IntradayReport>("intradayExecutions"));
@@ -397,34 +408,6 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
     };
   }, [embedded, refresh]);
 
-  useEffect(() => {
-    const client = reader.current;
-    if (!report || !client) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    let checking = false;
-    const verify = async () => {
-      if (checking || document.hidden || controller.signal.aborted) return;
-      clearTimeout(timer);
-      checking = true;
-      const valid = await client.call("verifyExecutionContext", { contextId: report.contextId, day: report.day },
-        { signal: controller.signal }).catch(() => false);
-      checking = false;
-      if (controller.signal.aborted) return;
-      if (valid !== true) {
-        scope.current = null;
-        setReport(undefined); setBalances(new Map()); setFeeText(""); setRateText(""); clearSelection(); setIssue(contextIssue);
-      } else if (!document.hidden) timer = setTimeout(() => void verify(), 2000);
-    };
-    timer = setTimeout(() => void verify(), 2000);
-    document.addEventListener("visibilitychange", verify);
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-      document.removeEventListener("visibilitychange", verify);
-    };
-  }, [report]);
-
   const a3500Day = report && !report.unmatched && report.groups.some(({ instrument, fills }) =>
     fills.length > 0 && usesA3500(instrument)) ? report.day : undefined;
   useEffect(() => {
@@ -439,12 +422,82 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
   const a3500 = publishedRate ?? readDollarRate(rateText);
   const fee = feeText.trim() ? readOpeningQuantity(feeText) : 0;
   const validFee = fee !== undefined && fee >= 0 && fee <= 100;
-  const classified = useMemo(() => (report?.groups ?? []).map(group => ({ group, classification: report?.unmatched ?
-    { trades: [], priorClosed: 0 } : classifyIntradayTrades(group, effectiveOpeningQuantity(group.opening?.quantity, balances.get(group.instrument.id))),
-  })), [report, balances]);
-  const results = useMemo(() => classified.map(({ group, classification }) => ({
-    group, ...valueIntradayTrades(classification, validFee ? fee / 100 : 0, a3500),
-  })), [classified, fee, validFee, a3500]);
+  const byPosition = useMemo(() => new Map(report?.groups.map(group => [positionKey(group.instrument), group])), [report]);
+  const classified = useMemo(() => (report?.groups ?? []).map(group => {
+    const { instrument, opening } = group;
+    const adjustment = balances.get(instrument.id);
+    const ci = opening?.otherPositions?.find(position => position.settlement === "1");
+    const ciGroup = ci && byPosition.get(positionKey(instrument, "1"));
+    const ciInitial = ci && (!ciGroup || ciGroup.opening && !ciGroup.issue)
+      ? effectiveOpeningQuantity(ci.quantity, ciGroup && balances.get(ciGroup.instrument.id)) : undefined;
+    const carryFromCi = instrument.settlement === "2" && opening && ci && ciInitial !== undefined
+      ? Number(Math.max(0, ciInitial - ci.sold + Math.min(0, opening.quantity)).toFixed(8)) : 0;
+    const nativeInitial = adjustment && opening && opening.quantity >= 0
+      ? Number((opening.quantity + carryFromCi).toFixed(8)) : opening?.quantity;
+    return { group, carryFromCi, classification: report?.unmatched ? { trades: [], priorClosed: 0 } :
+      classifyIntradayTrades(group, effectiveOpeningQuantity(nativeInitial, adjustment), adjustment ? 0 : carryFromCi) };
+  }), [report, byPosition, balances]);
+  const markIds = useMemo(() => classified.flatMap(({ group, classification }) =>
+    classification.trades.some(trade => trade.remaining > 0) ? [group.instrument.id] : []), [classified]);
+
+  useEffect(() => {
+    const client = reader.current;
+    if (!report || !client) return;
+    const controller = new AbortController();
+    const wanted = new Set(markIds);
+    let timer: ReturnType<typeof setTimeout>;
+    let checking = false;
+    const verify = async () => {
+      if (checking || document.hidden || controller.signal.aborted) return;
+      clearTimeout(timer);
+      checking = true;
+      const response = await client.call<true | IntradayMark[]>("verifyExecutionContext", {
+        contextId: report.contextId, day: report.day, ...(markIds.length ? { markIds } : {}),
+      }, { signal: controller.signal }).catch(() => false);
+      checking = false;
+      if (controller.signal.aborted) return;
+      if (response !== true && !Array.isArray(response)) {
+        scope.current = null;
+        setReport(undefined); setMarks(new Map()); setBalances(new Map()); setFeeText(""); setRateText(""); clearSelection(); setIssue(contextIssue);
+        return;
+      }
+      if (Array.isArray(response) && response.length) setMarks(previous => {
+        let next = previous;
+        for (const mark of response) {
+          if (!mark || !wanted.has(mark.id) || !Number.isFinite(mark.last) || mark.last <= 0 || !Number.isFinite(mark.lastAt)) continue;
+          const existing = next.get(mark.id);
+          if (existing && (mark.lastAt < existing.lastAt || mark.lastAt === existing.lastAt && mark.last === existing.last)) continue;
+          if (next === previous) next = new Map(previous);
+          next.set(mark.id, mark);
+        }
+        return next;
+      });
+      if (!document.hidden) timer = setTimeout(() => void verify(), 2000);
+    };
+    if (markIds.length) void verify();
+    else timer = setTimeout(() => void verify(), 2000);
+    document.addEventListener("visibilitychange", verify);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", verify);
+    };
+  }, [report, markIds]);
+
+  const results = useMemo(() => classified.map(({ group, classification, carryFromCi }) => ({
+    group, carryFromCi, ...valueIntradayTrades(classification, validFee ? fee / 100 : 0, a3500, marks.get(group.instrument.id)),
+  })), [classified, fee, validFee, a3500, marks]);
+  const positionOnlyRows = useMemo(() => {
+    const rows = new Map<string, { instrument: IntradayInstrument; position: IntradayPosition }>();
+    for (const { instrument, opening } of report?.groups ?? []) {
+      for (const position of opening?.otherPositions ?? []) {
+        const key = positionKey(instrument, position.settlement);
+        if (!byPosition.has(key)) rows.set(key, { position, instrument: { ...instrument, label: instrument.ticker ?? instrument.label,
+          settlement: position.settlement } });
+      }
+    }
+    return rows;
+  }, [report, byPosition]);
   const operations = useMemo(() => {
     const byTicker = new Map<string, OperationLine[]>();
     for (const line of results) {
@@ -591,8 +644,8 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
           id={`${sectionsId}-balances`} aria-labelledby={`${sectionsId}-balances-tab`}
           hidden={section !== "balances"} tabIndex={!showBalances ? 0 : undefined}>
           {showBalances ? <>
-            <p>Tomamos el Inicial de Posición en Matriz para cada plazo. Verificamos Inicial + Rueda = Total
-              y cotejamos compras y ventas con las ejecuciones del mismo plazo.</p>
+            <p>Mostramos la tenencia de las especies operadas por plazo. Las ventas a 24 h pueden cerrar tenencia
+              inicial de CI luego de descontar las ventas de CI de la rueda.</p>
             <p className="ct-pnl-note">Si la ALyC cargó nominales para habilitar ventas, elegí «Nominales habilitados para short».
               El P/L usa como saldo propio la diferencia.</p>
             {report.openingIssue && <p className="ct-pnl-warning">{report.openingIssue}</p>}
@@ -600,8 +653,12 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
               <table><thead><tr><th>Instrumento</th><th>Moneda</th><th>Inicial</th><th>Rueda</th><th>Total</th>
                 <th>Compras</th><th>Ventas</th><th>Hora de posición</th><th>Ajuste</th></tr></thead>
                 <tbody key={`${report.contextId}-${report.day}`}>{results.map(result => <OpeningQuantity key={result.group.instrument.id}
-                  group={result.group} adjustment={balances.get(result.group.instrument.id)}
-                  confirm={adjustment => confirmBalance(result.group.instrument.id, adjustment)} issue={result.issue} priorClosed={result.priorClosed} />)}</tbody>
+                  group={result.group} adjustment={balances.get(result.group.instrument.id)} carryFromCi={result.carryFromCi}
+                  confirm={adjustment => confirmBalance(result.group.instrument.id, adjustment)} issue={result.issue} priorClosed={result.priorClosed} />)}
+                {[...positionOnlyRows].map(([key, { position, instrument }]) => <tr className="ct-pnl-opening" key={key}>
+                  <th scope="row"><strong>{gridName(instrument)}</strong><small>Posición de Matriz</small></th>
+                  <td>{currencyLabel(instrument.currency)}</td><PositionCells position={position} /><td>—</td>
+                </tr>)}</tbody>
               </table>
             </div>
           </> : <p role="status">{report.unmatched > 0
