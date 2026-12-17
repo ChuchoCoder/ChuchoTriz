@@ -98,6 +98,24 @@ async page => {
     return { red: r > g && r > b, contrast: (lighter + .05) / (darker + .05) };
   });
   assert(costStyle.red && costStyle.contrast >= 4.5, 'The negative interest is legible in red: ' + JSON.stringify(costStyle));
+  const fullViewport = page.viewportSize();
+  try {
+    await page.setViewportSize({ width: 420, height: fullViewport?.height ?? 1000 });
+    const fits = await detail.evaluate(card => {
+      const loan = [...card.querySelectorAll('td small')].find(label => label.textContent.startsWith('Préstamo · '));
+      const interest = [...card.querySelectorAll('.ro-pnl-lines > div')].find(line => line.firstElementChild.textContent === 'Interés estimado del préstamo');
+      if (!loan || !interest) return false;
+      const { left, right } = card.getBoundingClientRect();
+      return [loan, interest].every(element => {
+        const text = document.createRange();
+        text.selectNodeContents(element);
+        return [...text.getClientRects()].every(rect => rect.left >= left && rect.right <= right + 1);
+      });
+    });
+    assert(fits, 'The loan days, interest label and amount fit inside the detail at 420 px');
+  } finally {
+    if (fullViewport) await page.setViewportSize(fullViewport);
+  }
   await editLoan.and(page.locator(':focus')).waitFor();
   assert((await data()).legs[1].securitiesLoan.basePrice === undefined, 'An empty base uses the entry price');
   await editLoan.press('Enter');
