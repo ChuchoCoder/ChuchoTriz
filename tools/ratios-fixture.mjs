@@ -10,6 +10,7 @@ checkFree({ built: true, distDirectory: dist });
 const theme = fixtureTheme();
 const files = filesIn(dist);
 const main = files.find(p => /^assets\/src-main\.tsx-[\w-]+\.js$/.test(p));
+const a3500Worker = files.find(p => /^assets\/bcraA3500Worker\.ts-[\w-]+\.js$/.test(p));
 const styles = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8')).content_scripts[0].css.map(p => `<link rel="stylesheet" href="/${p}">`).join('');
 function install() {
   const listeners = new Set(), readStorage = () => JSON.parse(localStorage.getItem('ct-ratios-fixture-settings') || '{}');
@@ -139,6 +140,43 @@ function install() {
   };
   render();
 }
+// The A 3500 Playwright case imports the packaged worker. Only the Chrome APIs and the remote endpoint are simulated.
+function installA3500() {
+  const state = { calls: [], syncs: 0, permission: false, options: 0, fail: false, hold: null, listener: null };
+  const extensionId = 'a3500-fixture';
+  chrome.permissions = { contains: async () => state.permission };
+  Object.assign(chrome.runtime, {
+    id: extensionId,
+    openOptionsPage: async () => { state.options++; },
+    onMessage: { addListener: callback => { state.listener = callback; } },
+    sendMessage: message => new Promise(resolve => {
+      if (message.type === 'a3500:sync') state.syncs++;
+      state.listener(message, { id: extensionId }, resolve);
+    }),
+  });
+  window.fetch = async (url, options) => {
+    const destination = new URL(url);
+    if (destination.origin !== 'https://api.bcra.gob.ar' ||
+      destination.pathname !== '/estadisticas/v4.0/monetarias/5' || options.credentials !== 'omit') {
+      throw Error('Unexpected A 3500 fixture request');
+    }
+    const from = destination.searchParams.get('desde'), to = destination.searchParams.get('hasta');
+    state.calls.push({ from, to });
+    if (state.hold) await state.hold;
+    if (state.fail) return new Response('', { status: 503 });
+    const rows = [];
+    for (let day = Date.parse(from); day <= Date.parse(to); day += 86400000) {
+      const date = new Date(day);
+      if (date.getUTCDay() > 0 && date.getUTCDay() < 6 && date.getUTCDate() !== 1) {
+        rows.push({ fecha: date.toISOString().slice(0, 10), valor: 1512.34 });
+      }
+    }
+    return new Response(JSON.stringify({ status: 200, metadata: { resultset: { count: rows.length } },
+      results: [{ idVariable: 5, detalle: rows }] }));
+  };
+  window.a3500Fixture = state;
+}
+
 // Exercises the production content bootstrap and chart reader without a broker.
 function installChart() {
   const id = decodeURIComponent(location.pathname.slice('/security/'.length));
@@ -181,11 +219,15 @@ function installChart() {
     studies: [...studies.values()].map(s => ({ name: s.name, inputs: s.inputs, scalePosition: s.scalePosition, overrides: s.overrides, pane: s.pane, scaleMode: s.scale?.getMode() })) }) };
 }
 const server = createServer((request, response) => {
-  const path = new URL(request.url, 'http://127.0.0.1').pathname.slice(1);
+  const url = new URL(request.url, 'http://127.0.0.1');
+  const path = url.pathname.slice(1), a3500 = url.searchParams.get('a3500') === '1';
+  const bootstrap = a3500 && a3500Worker
+    ? `<script>(${installA3500.toString()})();</script><script type="module">import '/${a3500Worker}'; await import('/${main}');</script>`
+    : `<script type="module" src="/${main}"></script>`;
   if (path === 'fixture' || path.startsWith('security/')) {
     response.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:");
     response.setHeader('Content-Type', 'text/html; charset=utf-8');
-    response.end(`<!doctype html><html lang="es" data-theme="${theme.attribute}"><meta charset="utf-8"><title>Ratios · DATOS SIMULADOS</title>${styles}${theme.style}<style>.DirectAccessBar{width:40px}.WidgetsComponentsPopoverList{width:280px}.WidgetsComponentsPopoverList .WidgetComponentCard{display:flex}</style><body style="font:14px Arial"><h1>Ratios · DATOS SIMULADOS · Sin conexión a broker</h1><p>Versión: 4.24.4</p><nav class="DirectAccessBar"></nav><div id="tv_chart_container"></div><div class="DashboardGridItem"><div class="SecurityCardWidget"><header class="NewWidgetHeader"><a href="/security/AL30-2">AL30</a><div class="SingleWidgetHeaderButtons"></div></header></div></div><div class="CustomDashboard"><div class="WidgetsComponentsPopoverList"></div><div class="GridLayout" style="position:relative;height:1200px"></div></div><script>(${install.toString()})();${path.startsWith('security/') ? `(${installChart.toString()})();` : ''}</script><script type="module" src="/${main}"></script></body></html>`); return;
+    response.end(`<!doctype html><html lang="es" data-theme="${theme.attribute}"><meta charset="utf-8"><title>Ratios · DATOS SIMULADOS</title>${styles}${theme.style}<style>.DirectAccessBar{width:40px}.WidgetsComponentsPopoverList{width:280px}.WidgetsComponentsPopoverList .WidgetComponentCard{display:flex}</style><body style="font:14px Arial"><h1>Ratios · DATOS SIMULADOS · Sin conexión a broker</h1><p>Versión: 4.24.4</p><nav class="DirectAccessBar"></nav><div id="tv_chart_container"></div><div class="DashboardGridItem"><div class="SecurityCardWidget"><header class="NewWidgetHeader"><a href="/security/AL30-2">AL30</a><div class="SingleWidgetHeaderButtons"></div></header></div></div><div class="CustomDashboard"><div class="WidgetsComponentsPopoverList"></div><div class="GridLayout" style="position:relative;height:1200px"></div></div><script>(${install.toString()})();${path.startsWith('security/') ? `(${installChart.toString()})();` : ''}</script>${bootstrap}</body></html>`); return;
   }
   if (!files.includes(path)) { response.writeHead(404); response.end(); return; }
   response.setHeader('Content-Type', path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : 'application/octet-stream');
