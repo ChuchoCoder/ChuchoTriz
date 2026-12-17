@@ -219,6 +219,8 @@ async (page, group) => {
       } });
       return { watchKey, rowIds: watch.map(pair => pair.id), group };
     }, saltKey);
+    const groupFilter = panel.getByRole('group', { name: 'Filtrar ratios por grupo' });
+    await groupFilter.getByRole('button', { name: 'Todos 2', exact: true }).waitFor();
     await monitorSync.getByRole('button', { name: 'Guardar en Chrome' }).click();
     await monitorSync.getByRole('button', { name: 'Confirmar guardado' }).click();
     await monitorSync.getByRole('status').filter({ hasText: 'Copia guardada' }).waitFor();
@@ -235,6 +237,7 @@ async (page, group) => {
       const values = await chrome.storage.local.get(key);
       await chrome.storage.local.set({ [key]: { ...values[key], revision: crypto.randomUUID(), watch: [], watchGroups: [] } });
     }, watchKey);
+    await groupFilter.getByRole('button', { name: 'Todos 0', exact: true }).waitFor();
     await monitorSync.getByRole('button', { name: 'Recuperar de Chrome' }).click();
     await monitorSync.getByRole('button', { name: 'Confirmar recuperación' }).click();
     await monitorSync.getByRole('status').filter({ hasText: 'Copia recuperada' }).waitFor();
@@ -250,7 +253,6 @@ async (page, group) => {
     if (JSON.stringify(restored.rowIds) !== JSON.stringify(storedWatch.rowIds)) throw Error('La recuperación debe respetar el orden de los pares');
     if (restored.group?.name !== storedWatch.group.name || restored.groupId !== storedWatch.group.id ||
         restored.group.id !== storedWatch.group.id) throw Error('La recuperación debe restablecer los grupos y la pertenencia de los pares');
-    const groupFilter = panel.getByRole('group', { name: 'Filtrar ratios por grupo' });
     await groupFilter.getByRole('button', { name: 'Bonos simulados 1', exact: true }).click();
     await groupFilter.getByRole('button', { name: 'Todos 2', exact: true }).click();
     cases.push({ id: 'TH-43', status: 'PASS', detail: 'Restauración del orden, grupos y pertenencia de los pares' });
