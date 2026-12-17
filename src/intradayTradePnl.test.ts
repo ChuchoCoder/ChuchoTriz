@@ -112,6 +112,19 @@ describe("P/L de aperturas de hoy", () => {
     expect(intradayTrades(bma, 50, 0.001).trades[0]).toMatchObject({ pending: -420, rightsIssue: "rule" });
   });
 
+  it("reserves CI for an outstanding 24 h short and releases it once a buy closes the short", () => {
+    const report = group([[1, -1, 100], [2, 10, 100], [3, -11, 100]]);
+    const result = classifyIntradayTrades(report, -10, 10);
+    expect(result.priorClosed).toBe(20);
+    expect(result.trades.map(trade => [trade.entry.timestamp, trade.opened])).toEqual([[1, 1], [3, 1]]);
+  });
+
+  it("reserves part of a positive 24 h balance for a deficit at CI", () => {
+    const result = classifyIntradayTrades(group([[1, -80, 100]]), 100, -40);
+    expect(result.priorClosed).toBe(60);
+    expect(result.trades[0].opened).toBe(20);
+  });
+
   it("preserves gross opening basis and matches previous and today's lots in order", () => {
     const bma = group([[4, -30, 120], [3, 30, 105], [1, 10, 100], [2, 30, 110]], { last: 111 });
     const result = intradayTrades(bma, 10, 0);
