@@ -413,9 +413,6 @@ async (page, screenshots) => {
   });
   await page.getByRole('link', { name: 'Configuración (ChuchoTriz)', exact: true }).click();
   await button('Ratios').click();
-  const monitor = page.locator('.ro-monitor-controls');
-  await monitor.getByRole('checkbox', { name: 'Agregar referencia C', exact: true }).check();
-  assert(await monitor.getByRole('checkbox', { name: /dividir/i }).count() === 0, 'Monitor uses the instrument factor without a divisor control');
   const monitorTable = page.locator('.ro-monitor-table');
   const monitorRatio = monitorTable.getByRole('button', { name: 'Ver intradiario de BMA/GGAL', exact: true });
   const monitorReference = monitorTable.getByRole('button', { name: 'Comparar MEP AL30 con DLR/SPOT', exact: true });
@@ -440,13 +437,18 @@ async (page, screenshots) => {
   await page.keyboard.press('Escape');
   checks.push('Monitor opens the chart for its own row reference');
 
-  await monitor.getByRole('checkbox', { name: 'Agregar referencia C', exact: true }).uncheck();
+  await page.locator('.ro-monitor-toolbar').getByRole('button', { name: 'Agregar ratio', exact: true }).click();
+  const pairDialog = page.getByRole('dialog', { name: 'Nuevo ratio', exact: true });
+  const addReference = pairDialog.getByRole('checkbox', { name: 'Agregar referencia C', exact: true });
+  await addReference.check();
+  assert(await pairDialog.getByRole('checkbox', { name: /dividir/i }).count() === 0, 'Monitor uses the instrument factor without a divisor control');
+  await addReference.uncheck();
   for (const [leg, symbol] of [['A', 'BMA'], ['B', 'ALUA']]) {
-    const picker = monitor.getByRole('combobox', { name: `Instrumento ${leg}`, exact: true });
+    const picker = pairDialog.getByRole('combobox', { name: `Instrumento ${leg}`, exact: true });
     await picker.fill(symbol);
     await picker.locator('..').getByRole('option').filter({ has: page.getByText(symbol, { exact: true }) }).click();
   }
-  await monitor.getByRole('button', { name: 'Agregar par', exact: true }).click();
+  await pairDialog.getByRole('button', { name: 'Agregar ratio', exact: true }).click();
   await monitorTable.getByRole('button', { name: 'Ver intradiario de BMA/ALUA', exact: true }).waitFor();
   const detection = page.getByRole('switch', { name: 'Detectar saltos intradiarios', exact: true });
   const popups = page.getByRole('checkbox', { name: 'Mostrar aviso emergente', exact: true });
