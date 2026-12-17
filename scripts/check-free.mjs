@@ -8,7 +8,11 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
 const hosts = ['https://*.xoms.com.ar/*', 'https://remarkets.matriz.com.ar/*'];
 const matrizResources = ['options-market-reader.js', 'options-position-reader.js', 'options-executions-reader.js', 'ratios-reader.js', 'ratio-operations-reader.js', 'ratio-chart-reader.js', 'ticket-position.js', 'mini-order-draft.js'];
-const builtToolScripts = /^assets\/(?:src-main\.tsx|InstrumentPresetsRepository|InstrumentPresetsOptions|ChuchoTrizTools|rolldown-runtime|OptionsOperations|IntradayPnl|OptionsSimulator|OptionQuoteValue|RatioOperations|RatioHistory|Capitalizables|calendar|officialDollar|toolStyles|positionStorage)-[\w-]+\.js$/;
+const bcraHost = 'https://api.bcra.gob.ar/*';
+const sourceWorker = 'src/bcraA3500Worker.ts';
+const builtWorkerLoader = 'service-worker-loader.js';
+const workerLoaderImport = /^import ['"]\.\/(assets\/bcraA3500Worker\.ts-[\w-]+\.js)['"];?\s*$/;
+const builtToolScripts = /^assets\/(?:src-main\.tsx|InstrumentPresetsRepository|InstrumentPresetsOptions|ChuchoTrizTools|rolldown-runtime|OptionsOperations|IntradayPnl|OptionsSimulator|OptionQuoteValue|RatioOperations|RatioHistory|Capitalizables|calendar|officialDollar|bcraA3500|toolStyles|positionStorage)-[\w-]+\.js$/;
 const builtSharedToolsStyles = /^assets\/ChuchoTrizTools-[\w-]+\.css$/;
 const builtEntryAssets = /^assets\/(?:main\.tsx-loader|src-main(?:\.tsx)?|InstrumentPresetsRepository|InstrumentPresetsOptions|ChuchoTrizTools|index(?:\.html)?|manifest)-[\w-]+\.(?:js|css|json)$/;
 const same = (actual, expected) => JSON.stringify(actual) === JSON.stringify(expected);
@@ -31,7 +35,13 @@ export function filesIn(directory, base = directory) {
 export function assertManifest(manifest, built = false) {
   assert(manifest.manifest_version === 3, 'Manifest V3 required');
   assert(same(manifest.permissions, ['storage']), 'Only the storage permission is allowed');
-  for (const key of ['action', 'background', 'host_permissions', 'optional_permissions', 'optional_host_permissions',
+  if ('background' in manifest || 'optional_host_permissions' in manifest) {
+    assert(same(manifest.optional_host_permissions, [bcraHost]), 'Only optional access to the BCRA API host is allowed');
+    const background = manifest.background;
+    assert(background && Object.keys(background).length === 2 && background.type === 'module' &&
+      background.service_worker === (built ? builtWorkerLoader : sourceWorker), 'Unexpected BCRA worker entry');
+  }
+  for (const key of ['action', 'host_permissions', 'optional_permissions',
     'externally_connectable', 'declarative_net_request', 'sandbox', 'devtools_page', 'side_panel', 'update_url', 'key']) {
     assert(!(key in manifest), `Unexpected manifest capability: ${key}`);
   }
@@ -67,8 +77,10 @@ export function assertManifest(manifest, built = false) {
   }
 }
 
-export function assertFreeText(text, path) {
-  const forbidden = /matriz-bridge|CHUCHOTRIZ_BRIDGE|__matriz|\b(?:WebSocket|XMLHttpRequest|fetch|eval)\s*\(/i;
+export function assertFreeText(text, path, bcraWorker = false) {
+  const forbidden = /matriz-bridge|CHUCHOTRIZ_BRIDGE|__matriz|\b(?:WebSocket|XMLHttpRequest|eval)\s*\(/i;
+  const fetches = (text.match(/\bfetch\s*\(/gi) ?? []).length;
+  assert(fetches === (bcraWorker ? 1 : 0), `Unexpected fetch in ${path}`);
   assert(!forbidden.test(text), `Unexpected page bridge or network code found in ${path}`);
   assert(!/\b(?:orderStore|orderEntryStore|positionStore|balanceStore)\b|\b(?:sendOrder|cancelOrder|replaceOrder|submitOrder)\s*\(/.test(text),
     `Unexpected account or execution capability found in ${path}`);
@@ -83,26 +95,39 @@ export function checkFree({ built = false, directory = root, distDirectory = joi
     { cwd: directory, encoding: 'utf8' }).split('\0').filter(Boolean);
   assertAllowed(paths, allowed);
   // Also inspect ignored files in build input directories: Git visibility is insufficient.
+  const input = readJson(join(directory, 'manifest.json'));
+  assertManifest(input);
   for (const folder of ['src', 'public']) {
     const inputs = filesIn(join(directory, folder)).map(path => `${folder}/${path}`);
     assertAllowed(inputs, allowed);
     for (const path of inputs.filter(path => /\.(?:tsx?|css|js|json|txt)$/.test(path))) {
-      assertFreeText(readFileSync(join(directory, path), 'utf8'), path);
+      assertFreeText(readFileSync(join(directory, path), 'utf8'), path, input.background?.service_worker === path);
     }
   }
-  assertManifest(readJson(join(directory, 'manifest.json')));
   if (built) {
     const staticFiles = ['manifest.json', 'index.html', ...allowed.filter(path => path.startsWith('public/')).map(path => path.slice(7))];
     const files = archive ? Object.keys(archive) : filesIn(distDirectory);
     const read = file => archive ? Buffer.from(archive[file]).toString('utf8') : readFileSync(join(distDirectory, file), 'utf8');
+    // Reject unexpected paths before reading an archive entry or a worker loader.
     for (const path of files) {
-      assert(staticFiles.includes(path) || builtEntryAssets.test(path) || builtToolScripts.test(path), `Unexpected packaged file: ${path}`);
-      if (/\.(?:js|css|json|html|txt)$/.test(path)) assertFreeText(read(path), path);
+      assert(staticFiles.includes(path) || builtEntryAssets.test(path) || builtToolScripts.test(path) ||
+        (input.background && (path === builtWorkerLoader || /^assets\/bcraA3500Worker\.ts-[\w-]+\.js$/.test(path))),
+        `Unexpected packaged file: ${path}`);
     }
     assert(files.includes('manifest.json'), 'Missing packaged manifest');
     const manifest = JSON.parse(read('manifest.json'));
     assertManifest(manifest, true);
-    const input = readJson(join(directory, 'manifest.json'));
+    assert(same(manifest.optional_host_permissions, input.optional_host_permissions), 'Stale or changed BCRA permission');
+    let workerPath;
+    if (input.background) {
+      assert(files.includes(builtWorkerLoader), 'Missing packaged BCRA worker loader');
+      workerPath = workerLoaderImport.exec(read(builtWorkerLoader))?.[1];
+      assert(workerPath && files.includes(workerPath), 'Unexpected packaged BCRA worker loader');
+      assert(files.filter(path => /^assets\/bcraA3500Worker\.ts-[\w-]+\.js$/.test(path)).length === 1, 'Expected exactly one BCRA worker chunk');
+    }
+    for (const path of files) {
+      if (/\.(?:js|css|json|html|txt)$/.test(path)) assertFreeText(read(path), path, path === workerPath);
+    }
     assert(manifest.version === input.version, 'Stale build version');
     const referenced = [manifest.options_page, ...Object.values(manifest.icons),
       ...manifest.content_scripts.flatMap(script => [...script.js, ...(script.css ?? [])]),
