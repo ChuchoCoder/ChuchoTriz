@@ -425,15 +425,16 @@ async page => {
   await page.evaluate(() => {
     const fixture = window.ctTicketFixture;
     fixture.rejectQuantity = false;
-    fixture.delays.BMA = 300;
+    fixture.delays.BMA = 850;
     fixture.started.length = 0;
     fixture.resolved.length = 0;
   });
   await click(button('Usar Compra nivel 1 de A'));
   await wait(() => window.ctTicketFixture.started.at(-1) === 'BMA');
   await ticket.locator('#rc_select_2').fill('GGAL');
-  await click(page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option[title="GGAL"]'));
-  await wait(() => window.ctTicketFixture.resolved.at(-1) === 'GGAL');
+  const manualOption = page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option[title="GGAL"]');
+  await manualOption.evaluate(option => option.click());
+  await wait(() => window.ctTicketFixture.resolved.includes('GGAL'));
   await click(button('Usar volumen de Compra nivel 1 de B'));
   await nativeTicket('GGAL', 49.9, 120);
   assert(JSON.stringify(await page.evaluate(() => window.ctTicketFixture.resolved)) === '["GGAL","BMA","GGAL"]',
@@ -459,10 +460,12 @@ async page => {
   await click(button('Usar Venta nivel 2 de A'));
   await wait(() => window.ctTicketFixture.pendingQuantities === 1);
   await page.evaluate(() => { window.ctTicketFixture.quantityDelay = 0; });
+  await click(ticket.getByRole('button', { name: 'Limpiar', exact: true }));
   await click(button('Usar volumen de Compra nivel 1 de B'));
   await status.filter({ hasText: 'todavía no confirmó la carga anterior' }).waitFor();
   assert(await ticket.locator('#rc_select_2').inputValue() === 'BMA', 'Clearing a timed-out quantity does not allow another instrument to overwrite it');
   await wait(() => window.ctTicketFixture.pendingQuantities === 0);
+  await wait(() => !document.querySelector('#MiniOrderForm #precio')?.value && !document.querySelector('#MiniOrderForm #cantidad')?.value);
   await click(button('Usar volumen de Compra nivel 1 de B'));
   await nativeTicket('GGAL', 49.9, 120);
   await click(button('Volver a automática'));
