@@ -54,16 +54,17 @@ function PositionCells({ position }: { position?: IntradayPosition }) {
   </>;
 }
 
-function OpeningQuantity({ group, adjustment, confirm, issue, priorClosed, carryFromCi }: {
+function OpeningQuantity({ group, adjustment, confirm, issue, priorClosed, availableCi, adjustmentBase }: {
   group: IntradayGroup;
   adjustment?: OpeningBalanceAdjustment;
   confirm: (adjustment?: OpeningBalanceAdjustment) => void;
   issue?: string;
   priorClosed: number;
-  carryFromCi: number;
+  availableCi: number;
+  adjustmentBase?: number;
 }) {
   const opening = group.opening;
-  const initial = opening && opening.quantity >= 0 ? Number((opening.quantity + carryFromCi).toFixed(8)) : opening?.quantity;
+  const initial = adjustmentBase;
   const adjusted = adjustment?.quantity ?? initial;
   const effective = effectiveOpeningQuantity(initial, adjustment);
   const [kind, setKind] = useState(adjustment?.kind ?? "own");
@@ -80,7 +81,8 @@ function OpeningQuantity({ group, adjustment, confirm, issue, priorClosed, carry
       {adjustment?.kind === "shortCapacity" && <> · {numbers.format(adjustment.quantity)} habilitados para short
         {effective !== undefined && <> · Saldo propio inicial {numbers.format(effective)}</>}</>}
       {!adjustment && opening && <> · Conciliado con Matriz</>}
-      {!adjustment && carryFromCi > 0 && <> · {numbers.format(carryFromCi)} iniciales de CI para ventas a 24 h</>}
+      {!adjustment && availableCi > 0 && <> · {numbers.format(availableCi)} iniciales de CI para ventas a 24 h</>}
+      {!adjustment && availableCi < 0 && <> · {numbers.format(-availableCi)} reservados para cubrir CI</>}
       {priorClosed > 0 && <> · {numbers.format(priorClosed)} cierran saldo anterior</>}
     </small></th>
     <td>{currencyLabel(group.instrument.currency)}</td>
@@ -430,12 +432,14 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
     const ciGroup = ci && byPosition.get(positionKey(instrument, "1"));
     const ciInitial = ci && (!ciGroup || ciGroup.opening && !ciGroup.issue)
       ? effectiveOpeningQuantity(ci.quantity, ciGroup && balances.get(ciGroup.instrument.id)) : undefined;
-    const carryFromCi = instrument.settlement === "2" && opening && ci && ciInitial !== undefined
-      ? Number(Math.max(0, ciInitial - ci.sold + Math.min(0, opening.quantity)).toFixed(8)) : 0;
-    const nativeInitial = adjustment && opening && opening.quantity >= 0
-      ? Number((opening.quantity + carryFromCi).toFixed(8)) : opening?.quantity;
-    return { group, carryFromCi, classification: report?.unmatched ? { trades: [], priorClosed: 0 } :
-      classifyIntradayTrades(group, effectiveOpeningQuantity(nativeInitial, adjustment), adjustment ? 0 : carryFromCi) };
+    // Reserve prior CI for CI sales. Any excess buys may cover a deficit, but are today's lots.
+    const availableCi = instrument.settlement === "2" && opening && ci && ciInitial !== undefined
+      ? Number((Math.max(0, ciInitial - ci.sold) + Math.min(0, ciInitial + ci.bought - ci.sold)).toFixed(8)) : 0;
+    const adjustmentBase = opening && opening.quantity >= 0
+      ? Number(Math.max(0, opening.quantity + availableCi).toFixed(8)) : opening?.quantity;
+    const initial = adjustment ? effectiveOpeningQuantity(adjustmentBase, adjustment) : opening?.quantity;
+    return { group, availableCi, adjustmentBase, classification: report?.unmatched ? { trades: [], priorClosed: 0 } :
+      classifyIntradayTrades(group, initial, adjustment ? 0 : availableCi) };
   }), [report, byPosition, balances]);
   const markIds = useMemo(() => classified.flatMap(({ group, classification }) =>
     classification.trades.some(trade => trade.remaining > 0) ? [group.instrument.id] : []), [classified]);
@@ -484,8 +488,8 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
     };
   }, [report, markIds]);
 
-  const results = useMemo(() => classified.map(({ group, classification, carryFromCi }) => ({
-    group, carryFromCi, ...valueIntradayTrades(classification, validFee ? fee / 100 : 0, a3500, marks.get(group.instrument.id)),
+  const results = useMemo(() => classified.map(({ group, classification, availableCi, adjustmentBase }) => ({
+    group, availableCi, adjustmentBase, ...valueIntradayTrades(classification, validFee ? fee / 100 : 0, a3500, marks.get(group.instrument.id)),
   })), [classified, fee, validFee, a3500, marks]);
   const positionOnlyRows = useMemo(() => {
     const rows = new Map<string, { instrument: IntradayInstrument; position: IntradayPosition }>();
@@ -652,8 +656,9 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
             <div className="ct-pnl-table ct-pnl-balances" role="region" tabIndex={0} aria-label="Saldos iniciales por instrumento y plazo">
               <table><thead><tr><th>Instrumento</th><th>Moneda</th><th>Inicial</th><th>Rueda</th><th>Total</th>
                 <th>Compras</th><th>Ventas</th><th>Hora de posición</th><th>Ajuste</th></tr></thead>
-                <tbody key={`${report.contextId}-${report.day}`}>{results.map(result => <OpeningQuantity key={result.group.instrument.id}
-                  group={result.group} adjustment={balances.get(result.group.instrument.id)} carryFromCi={result.carryFromCi}
+                <tbody key={`${report.contextId}-${report.day}`}>{results.map(result => <OpeningQuantity
+                  key={`${result.group.instrument.id}:${result.adjustmentBase}`}
+                  group={result.group} adjustment={balances.get(result.group.instrument.id)} availableCi={result.availableCi} adjustmentBase={result.adjustmentBase}
                   confirm={adjustment => confirmBalance(result.group.instrument.id, adjustment)} issue={result.issue} priorClosed={result.priorClosed} />)}
                 {[...positionOnlyRows].map(([key, { position, instrument }]) => <tr className="ct-pnl-opening" key={key}>
                   <th scope="row"><strong>{gridName(instrument)}</strong><small>Posición de Matriz</small></th>
