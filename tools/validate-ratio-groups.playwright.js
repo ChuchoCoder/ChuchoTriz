@@ -65,8 +65,17 @@ async page => {
   await button('Guardar cambios', dialog).click();
   await dialog.waitFor({ state: 'hidden' });
   const globalOrder = await ids();
+  const tableWrap = page.locator('.ro-monitor-wrap');
+  const scrolled = await tableWrap.evaluate(element => {
+    element.style.maxHeight = '85px';
+    element.scrollTop = element.scrollHeight;
+    return element.scrollTop > 0;
+  });
   await tab(/^Dólar 2$/).click();
   await waitForCount(2);
+  assert(scrolled && await tableWrap.evaluate(element => element.scrollTop === 0),
+    'Changing groups opens the next table at its first row');
+  await tableWrap.evaluate(element => element.style.removeProperty('max-height'));
   const beforeOrder = await ids();
   await rows.first().locator('.ro-row-handle').press('ArrowDown');
   await page.waitForFunction(id => document.querySelector('.ro-monitor-table tbody tr:nth-child(2)')?.dataset.rowId === id &&
@@ -104,6 +113,40 @@ async page => {
   await tab(/^Acciones 1$/).click();
   await button('Editar BBAR/GGAL').waitFor();
   assert(await rows.count() === 1 && await tab(/^Dólar 0$/).count() === 1, 'Group membership and empty groups survive reload');
+
+  const revision = () => page.evaluate(async () => Object.entries(await chrome.storage.local.get(null))
+    .find(([key]) => key.startsWith('RatioOperationsV1:'))?.[1].revision);
+  const beforeNoop = await revision();
+  await allVisible.check();
+  await button('Mover a grupo').click();
+  await group.selectOption({ label: 'Acciones' });
+  await button('Mover ratios', dialog).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.getByText('La selección ya está en el grupo elegido.', { exact: true }).waitFor();
+  assert(typeof beforeNoop === 'string' && await revision() === beforeNoop,
+    'Reassigning the same group leaves the saved revision intact');
+
+  await tab(/^Todos /).click();
+  await page.getByRole('checkbox', { name: 'Seleccionar BBAR/GGAL', exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Seleccionar BMA/GGAL', exact: true }).check();
+  await button('Mover a grupo').click();
+  await group.selectOption({ label: 'Acciones' });
+  await button('Mover ratios', dialog).click();
+  await dialog.waitFor({ state: 'hidden' });
+  const moveNotice = page.getByText('Ratio movido.', { exact: true });
+  await moveNotice.waitFor();
+  assert(await tab(/^Acciones 2$/).isVisible(),
+    'A mixed selection only counts the pairs that actually move');
+
+  await tab(/^Acciones 2$/).click();
+  await button('Quitar par BMA/GGAL').click();
+  await waitForCount(1);
+  await button('Agregar pares predeterminados').click();
+  await page.getByText('Se agregó un par predeterminado.', { exact: true }).waitFor();
+  await button('Ver Sin grupo').click();
+  await edit.waitFor();
+  assert(await tab(/^Sin grupo /).getAttribute('aria-pressed') === 'true',
+    'Restoring a default from a named group links to its row in Sin grupo');
 
   await page.setViewportSize({ width: 420, height: 900 });
   await create('Acciones internacionales');

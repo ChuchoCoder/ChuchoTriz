@@ -331,8 +331,10 @@ navegador aislado en CI.
 El grupo `ratio-groups` recorre el Monitor de Ratios en ambos temas. Valida
 **Todos** y **Sin grupo** con pares existentes, el grupo preseleccionado al
 agregar, la edición y cancelación, la asignación en lote, el orden manual
-filtrado y la persistencia. A 420 px comprueba el desplazamiento de las
-pestañas y el acceso a **Todos**.
+filtrado y la persistencia. También verifica el inicio de la tabla al cambiar
+de grupo, el conteo de movimientos efectivos y el destino de un predeterminado
+restaurado. A 420 px comprueba el desplazamiento de las pestañas y el acceso a
+**Todos**.
 
 Para la actualización del A 3500, `ratio-a3500` comprueba el histórico de Ratios
 con el BCRA simulado. Incluye carga bajo demanda, caché, reintento y las ruedas
