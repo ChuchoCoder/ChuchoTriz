@@ -70,6 +70,7 @@ async (page, group) => {
       ['Simulador de opciones', ['axis', 'red', 'green', 'red']],
       ['Operaciones de opciones', ['muted', 'blue', 'blue']],
       ['P/L de hoy', ['axis', 'green', 'red']],
+      ['Mapa de la rueda', ['green', 'red']],
     ];
     const menuIcons = [...shortcutIcons,
       ['Cantidades rápidas', ['gold']], ['General', ['violet']],
@@ -211,14 +212,17 @@ async (page, group) => {
       const watchKey = 'RatioOperationsV1:' + scope;
       const instrument = symbol => ({ id: symbol, symbol, market: 'bm', currency: 'ARS', settlement: '2', cfi: 'ESXXXX', quantityUnit: 'nominales' });
       const a = instrument('SYNTH-A'), b = instrument('SYNTH-B'), c = { ...instrument('SYNTH-C'), priceFactor: 100 };
-      const watch = [{ id: 'second', a, b, c }, { id: 'first', a: b, b: a }];
-      await chrome.storage.local.set({ [watchKey]: { schema: 2, revision: crypto.randomUUID(), watchDefaults: 1, watch, operations: [] } });
-      return [watchKey, watch.map(pair => pair.id)];
+      const group = { id: crypto.randomUUID(), name: 'Bonos simulados' };
+      const watch = [{ id: 'second', a, b, c, groupId: group.id }, { id: 'first', a: b, b: a }];
+      await chrome.storage.local.set({ [watchKey]: {
+        schema: 2, revision: crypto.randomUUID(), watchDefaults: 1, watch, watchGroups: [group], operations: [],
+      } });
+      return { watchKey, rowIds: watch.map(pair => pair.id), group };
     }, saltKey);
     await monitorSync.getByRole('button', { name: 'Guardar en Chrome' }).click();
     await monitorSync.getByRole('button', { name: 'Confirmar guardado' }).click();
     await monitorSync.getByRole('status').filter({ hasText: 'Copia guardada' }).waitFor();
-    const watchKey = storedWatch[0];
+    const { watchKey } = storedWatch;
     await page.evaluate(() => {
       window.ctMonitorCopySalts = [];
       window.addEventListener('message', event => {
@@ -229,7 +233,7 @@ async (page, group) => {
     });
     await page.evaluate(async key => {
       const values = await chrome.storage.local.get(key);
-      await chrome.storage.local.set({ [key]: { ...values[key], revision: crypto.randomUUID(), watch: [] } });
+      await chrome.storage.local.set({ [key]: { ...values[key], revision: crypto.randomUUID(), watch: [], watchGroups: [] } });
     }, watchKey);
     await monitorSync.getByRole('button', { name: 'Recuperar de Chrome' }).click();
     await monitorSync.getByRole('button', { name: 'Confirmar recuperación' }).click();
@@ -239,9 +243,17 @@ async (page, group) => {
       return !!seed && window.ctMonitorCopySalts.length > 0 && !window.ctMonitorCopySalts.includes(seed);
     });
     if (!hiddenSeed) throw Error('La recuperación no debe revelar la semilla de Chrome al lector de Matriz');
-    const restoredIds = await page.evaluate(async key =>
-      (await chrome.storage.local.get(key))[key].watch.map(pair => pair.id), watchKey);
-    if (JSON.stringify(restoredIds) !== JSON.stringify(storedWatch[1])) throw Error('La recuperación debe respetar el orden de los pares');
+    const restored = await page.evaluate(async key => {
+      const { watch, watchGroups } = (await chrome.storage.local.get(key))[key];
+      return { rowIds: watch.map(pair => pair.id), group: watchGroups[0], groupId: watch[0].groupId };
+    }, watchKey);
+    if (JSON.stringify(restored.rowIds) !== JSON.stringify(storedWatch.rowIds)) throw Error('La recuperación debe respetar el orden de los pares');
+    if (restored.group?.name !== storedWatch.group.name || restored.groupId !== storedWatch.group.id ||
+        restored.group.id !== storedWatch.group.id) throw Error('La recuperación debe restablecer los grupos y la pertenencia de los pares');
+    const groupFilter = panel.getByRole('group', { name: 'Filtrar ratios por grupo' });
+    await groupFilter.getByRole('button', { name: 'Bonos simulados 1', exact: true }).click();
+    await groupFilter.getByRole('button', { name: 'Todos 2', exact: true }).click();
+    cases.push({ id: 'TH-43', status: 'PASS', detail: 'Restauración del orden, grupos y pertenencia de los pares' });
     await monitorSync.locator('summary').click();
     const ratioSteps = panel.getByRole('navigation', { name: 'Pasos de ratios' });
     await contrast('TH-08', 'Pestaña Monitor seleccionada', ratioSteps.getByRole('button', { name: '1 · Monitor', exact: true, pressed: true }));
@@ -341,7 +353,7 @@ async (page, group) => {
     const controls = await presetsTab.getAttribute('aria-controls');
     if (await tabs.count() !== 2 || await shortcuts.count() !== shortcutIcons.length
         || !await panel.locator(`[id="${controls}"]`).isVisible()) {
-      throw Error('Configuración debe conservar Cantidades rápidas y General y mostrar los cinco accesos independientes');
+      throw Error('Configuración debe conservar Cantidades rápidas y General y mostrar todos los accesos independientes');
     }
     for (const [name, tones] of shortcutIcons) {
       await checkPalette(`${name} en la barra izquierda`, rail.getByRole('link', { name, exact: true }).locator('svg'), tones);
@@ -403,7 +415,7 @@ async (page, group) => {
     await preference.uncheck();
     await panel.getByRole('button', { name: 'General', pressed: true }).waitFor();
     if (await shortcuts.count() !== 0) throw Error('Desactivar debe devolver las herramientas al menú');
-    cases.push({ id: 'TH-29', status: 'PASS', detail: 'Cuatro accesos, foco, persistencia, pestaña General y regreso al menú agrupado' });
+    cases.push({ id: 'TH-29', status: 'PASS', detail: 'Seis accesos, foco, persistencia, pestaña General y regreso al menú agrupado' });
 
     const quickQuantities = panel.getByRole('checkbox', { name: 'Habilitar cantidades rápidas' });
     const quickPreference = panel.locator('.ct-general-preference').filter({

@@ -1,5 +1,8 @@
 import { readSyncSnapshot, writeSyncSnapshot } from "../chromeSyncSnapshot";
-import { emptyBook, tradingBookSchema, validateBook, type TradingBook, type TradingInstrument, type TradingPair } from "./trading";
+import { emptyBook, tradingBookSchema, validateBook, type TradingBook, type TradingInstrument, type TradingPair,
+  type WatchGroup } from "./trading";
+
+type MonitorSnapshot = { watch: TradingPair[]; watchGroups?: WatchGroup[] };
 
 function name(scope: string) {
   if (!/^[0-9a-f]{64}$/.test(scope)) throw Error("No se pudo vincular la cuenta de Matriz.");
@@ -11,21 +14,29 @@ function names(scopes: string[]) {
   throw Error("Todavía no hay una copia del Monitor para esta cuenta y sitio.");
 }
 
-export async function backupMonitor(scopes: string[], watch: TradingPair[]) {
+export async function backupMonitor(scopes: string[], book: MonitorSnapshot) {
   const [primary, ...aliases] = names(scopes);
   // The remote snapshot contains only the watchlist, never the trading book.
-  await writeSyncSnapshot(primary, cleanWatch(watch), aliases);
+  await writeSyncSnapshot(primary, cleanMonitor({ watch: book.watch, watchGroups: book.watchGroups ?? [] }), aliases);
 }
 
-export async function readMonitor(scopes: string[]): Promise<TradingPair[]> {
+export async function readMonitor(scopes: string[]): Promise<MonitorSnapshot> {
   const [primary, ...aliases] = names(scopes);
-  return cleanWatch(await readSyncSnapshot(primary, aliases));
+  return cleanMonitor(await readSyncSnapshot(primary, aliases));
 }
 
-function cleanWatch(watch: unknown): TradingPair[] {
-  if (!Array.isArray(watch)) throw Error("La copia del Monitor tiene un formato inválido.");
-  const book = validateBook({ ...emptyBook(), schema: 2, watch });
-  return book.watch.map(({ id, a, b, c }) => ({ id, a: instrument(a), b: instrument(b), ...(c && { c: instrument(c) }) }));
+function cleanMonitor(value: unknown): MonitorSnapshot {
+  const legacy = Array.isArray(value);
+  if (!legacy && (value === null || typeof value !== "object" ||
+      !("watch" in value) || !("watchGroups" in value) || !Array.isArray(value.watchGroups))) {
+    throw Error("La copia del Monitor tiene un formato inválido.");
+  }
+  const payload: MonitorSnapshot = legacy ? { watch: value } : value as MonitorSnapshot;
+  const book = validateBook({ ...emptyBook(), schema: 2, watch: payload.watch, watchGroups: payload.watchGroups });
+  const watch = book.watch.map(({ id, a, b, c, groupId }) => ({
+    id, a: instrument(a), b: instrument(b), ...(c && { c: instrument(c) }), ...(groupId && { groupId }),
+  }));
+  return { watch, ...(book.watchGroups && { watchGroups: book.watchGroups.map(({ id, name }) => ({ id, name })) }) };
 }
 
 function instrument({ id, symbol, market, currency, settlement, cfi, quantityUnit, monitorOnly, priceFactor,
@@ -34,6 +45,16 @@ function instrument({ id, symbol, market, currency, settlement, cfi, quantityUni
     amountFactor, contractMultiplier, quantityStep };
 }
 
-export function replaceMonitor(book: TradingBook, watch: TradingPair[]): TradingBook {
-  return { ...book, schema: tradingBookSchema(watch, book.operations), watch, watchDefaults: 1 };
+export function replaceMonitor(book: TradingBook, snapshot: MonitorSnapshot): TradingBook {
+  let watch = snapshot.watch;
+  if (snapshot.watchGroups === undefined && book.watchGroups?.length) {
+    // Older copies contain no memberships. Keep assignments for rows already present locally.
+    const groupsByPair = new Map(book.watch.map(({ id, groupId }) => [id, groupId]));
+    watch = watch.map(pair => {
+      const groupId = groupsByPair.get(pair.id);
+      return groupId ? { ...pair, groupId } : pair;
+    });
+  }
+  return { ...book, schema: tradingBookSchema(watch, book.operations), watch, watchDefaults: 1,
+    watchGroups: snapshot.watchGroups ?? book.watchGroups };
 }

@@ -237,8 +237,8 @@ espacio en Chrome Sync. Si Recuperar avisa que hay copias distintas, guardá
 desde el equipo que tiene la configuración que querés conservar.
 
 En **Ratios → Monitor → Copia de pares del Monitor en Chrome**, las mismas
-acciones permiten trasladar los pares, las referencias y el orden manual de las filas
-entre instalaciones con el mismo sitio y cuenta activa de Matriz. Esta copia
+acciones permiten trasladar pares, referencias, orden manual y grupos entre
+instalaciones con el mismo sitio y cuenta activa de Matriz. Esta copia
 abarca la lista del Monitor. El registro de aperturas y cierres sigue disponible
 en el perfil que lo guardó.
 
