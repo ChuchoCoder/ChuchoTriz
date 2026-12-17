@@ -62,12 +62,15 @@ export function useCapitalizableMarket(preferences: Preference[], requestedDay: 
         if (controller.signal.aborted) return;
         const at = Date.now();
         if (awaitingQuotes) {
-          // Matriz may publish the catalog before the first quotes. Stop showing initial loading
-          // after a valid price or up to two ordinary follow-up reads, without restarting on empty books.
+          // Matriz can publish the catalog and selected quotes across separate reads.
+          // Keep showing progress while prices arrive, through at most two ordinary follow-up reads.
           const session = currentSession(marketDay(at)) ?? "";
-          const quotes = Object.values(snapshot.quotes).filter(quote => !quote.issue);
-          awaitingQuotes = --initialReadsRemaining > 0 && quotes.length > 0 &&
-            !quotes.some(quote => positive(currentTrade(quote, session, at)?.value));
+          const quotes = Object.values(snapshot.quotes);
+          awaitingQuotes = --initialReadsRemaining > 0 && (quotes.length === 0 || quotes.some(quote => !quote.issue)) &&
+            !tickers.every(ticker => {
+              const quote = snapshot.quotes[ticker];
+              return !quote?.issue && positive(currentTrade(quote, session, at)?.value);
+            });
         }
         const loading = awaitingQuotes;
         setMarket(previous => ({ ...snapshot, at, selectionKey, awaitingQuotes: loading,

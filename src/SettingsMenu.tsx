@@ -365,7 +365,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
         if (popover) {
           event.preventDefault(); event.stopPropagation(); popover.hidePopover(); return;
         }
-        if (event.target instanceof Element && event.target.closest("[data-ct-inline-editor]")) return;
+        if (event.target instanceof Element && event.target.closest("[data-ct-inline-editor]:not(details), details[open][data-ct-inline-editor]")) return;
         if (event.target instanceof HTMLInputElement && event.target.getAttribute("role") === "searchbox" && event.target.value) return;
         event.preventDefault(); event.stopPropagation(); close();
       }}>

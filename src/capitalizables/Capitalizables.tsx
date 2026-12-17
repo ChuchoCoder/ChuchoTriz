@@ -155,7 +155,7 @@ function CapitalizableCurve({ active: marketActive }: { active: boolean }) {
             {loadingPrices && <p className="ct-curve-loading" role="status">
               <span aria-hidden="true" />Buscando precios actuales en Matriz…
             </p>}
-            {(!loadingPrices || historical.length > 0) && <CurveChart current={actual} historical={historical}
+            {(!loadingPrices || actual.length > 0 || historical.length > 0) && <CurveChart current={actual} historical={historical}
               comparisonName={comparing ? comparisonName : undefined} selected={active.ticker} onSelect={selectPoint} />}
           </section>
           <section className="ct-curve-card" aria-label="Tabla de rendimientos">

@@ -68,13 +68,18 @@ describe("histórico diario de Ratios", () => {
   it("lee sólo el A 3500 exacto de la rueda y valida el formato del ingreso manual", async () => {
     const date = "2026-12-03";
     const ratio = `Ratios:OfficialDollar:${date}`, curve = `DollarFutures:BCRA:${date}`;
-    const get = vi.fn(async () => ({ [ratio]: 1618.8, [curve]: 1618.9, "Ratios:OfficialDollar:2026-12-02": 1617 }));
+    const cache = "Ratios:A3500:Cache";
+    const bundled = { "Ratios:OfficialDollar:2026-12-02": 1617 };
+    const automatic = { rates: { [date]: 1618.7, "2026-12-04": -1 } };
+    const get = vi.fn(async () => ({ [ratio]: 1618.8, [curve]: 1618.9, [cache]: automatic, ...bundled }));
     vi.stubGlobal("chrome", { storage: { local: { get } } });
     try {
       expect(await readOfficialDollarDay(date)).toBe(1618.8);
-      expect(get).toHaveBeenLastCalledWith([ratio, curve]);
-      get.mockResolvedValueOnce({ [ratio]: -1, [curve]: 1618.9, "Ratios:OfficialDollar:2026-12-02": 1617 });
+      expect(get).toHaveBeenLastCalledWith([ratio, curve, cache]);
+      get.mockResolvedValueOnce({ [ratio]: -1, [curve]: 1618.9, [cache]: automatic, ...bundled });
       expect(await readOfficialDollarDay(date)).toBe(1618.9);
+      get.mockResolvedValueOnce({ [ratio]: -1, [curve]: -1, [cache]: automatic, ...bundled });
+      expect(await readOfficialDollarDay(date)).toBe(1618.7);
       expect(await readOfficialDollarDay("2026-12-02")).toBe(1617);
       expect(await readOfficialDollarDay("2026-12-04")).toBeUndefined();
       expect(await readOfficialDollarDay("2026-02-30")).toBeUndefined();
