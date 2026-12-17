@@ -8,6 +8,9 @@
   }
 
   const channels = new Map([[channel, null]]);
+  const intradaySnapshots = new Map();
+  let quoteConnection;
+  const subscribedQuotes = new Set();
   const contextChanged = "Cambió la cuenta o la sesión de Matriz. Volvé a cargar las operaciones.";
   let previousContext, contextId, pendingPositionReads = 0;
   class ExecutionReadError extends Error {}
@@ -153,29 +156,47 @@
     if (candidates.length !== 1) return;
     const item = candidates[0];
     let current = 0, prior = 0, net = 0;
-    let lineCurrent = 0, linePrior = 0, lineBuys = 0, lineSells = 0, lineFound = false;
+    const positions = new Map();
+    const effectiveSymbol = row => {
+      if (!root || row.settlType === undefined) return row.tradingSymbol;
+      const suffix = ["CI", "24hs", "48hs"][row.settlType];
+      return suffix && `${root} - ${suffix}`;
+    };
     for (const row of item.detailedPositions) {
       if (root ? spotLine(row.tradingSymbol) !== root : row.tradingSymbol !== symbol) return;
       const { totalCurrentSize: c, totalInitialSize: i, totalFilledSize: f, buyFilledSize: b, sellFilledSize: s } = row;
       if (![c, i, f, b, s].every(quantity) || b < 0 || !sameQuantity(b - Math.abs(s), f) || !sameQuantity(i + f, c)) return;
       current += c; prior += i; net += f;
-      if (row.tradingSymbol === symbol) {
-        lineFound = true;
-        lineCurrent += c; linePrior += i; lineBuys += b; lineSells += Math.abs(s);
+      const line = effectiveSymbol(row);
+      if (!line) {
+        if ([c, i, f, b, s].some(value => value !== 0)) return;
+        continue;
       }
+      const position = positions.get(line) ?? { quantity: 0, current: 0, bought: 0, sold: 0, reportedAt };
+      position.quantity += i; position.current += c; position.bought += b; position.sold += Math.abs(s);
+      positions.set(line, position);
     }
     let executedBuys = 0, executedSells = 0;
     for (const fill of fills) {
       if (fill.quantity > 0) executedBuys += fill.quantity;
       else executedSells -= fill.quantity;
     }
-    if (!lineFound || !sameQuantity(current, item.instrumentCurrentSize) || !sameQuantity(prior, item.instrumentInitialSize) ||
+    const opening = positions.get(symbol);
+    if (!opening || !sameQuantity(current, item.instrumentCurrentSize) || !sameQuantity(prior, item.instrumentInitialSize) ||
       !sameQuantity(net, item.instrumentFilledSize) || !sameQuantity(prior + net, current) ||
-      !sameQuantity(lineBuys, executedBuys) || !sameQuantity(lineSells, executedSells) ||
-      !sameQuantity(lineCurrent - executedBuys + executedSells, linePrior)) return;
-    const normalized = Number(linePrior.toFixed(8));
-    if (!sameQuantity(normalized, linePrior)) return;
-    return { quantity: normalized, current: lineCurrent, bought: lineBuys, sold: lineSells, reportedAt };
+      !sameQuantity(opening.bought, executedBuys) || !sameQuantity(opening.sold, executedSells) ||
+      !sameQuantity(opening.current - executedBuys + executedSells, opening.quantity)) return;
+    for (const position of positions.values()) {
+      if (![position.quantity, position.current, position.bought, position.sold].every(quantity)) return;
+      const normalized = Number(position.quantity.toFixed(8));
+      if (!sameQuantity(normalized, position.quantity)) return;
+      position.quantity = normalized;
+    }
+    const otherPositions = root ? [...positions].flatMap(([line, position]) => {
+      const settlement = { CI: "1", "24hs": "2", "48hs": "3" }[line.slice(root.length + 3)];
+      return line !== symbol && settlement ? [{ ...position, settlement }] : [];
+    }) : [];
+    return otherPositions.length ? { ...opening, otherPositions } : opening;
   }
 
   async function projectOpenings(groups, catalog, day, now, account, assertCurrent, remainingTime) {
@@ -292,6 +313,35 @@
       return { last: md.lst, lastAt: lastFillAt, lastSource: "execution" };
     }
     return {};
+  }
+
+  function intradayMarks(channel, params, current) {
+    const snapshot = intradaySnapshots.get(channel);
+    const ids = params.markIds;
+    check(snapshot?.contextId === current.contextId && snapshot.day === params.day &&
+      Array.isArray(ids) && ids.length <= 200 && ids.every(id => snapshot.sources.has(id)),
+    "El reporte de cotizaciones ya no está disponible.");
+    const ms = window.mainStore, socket = ms?.dmaWebSocket;
+    const connected = !!ms?.webSocketConnectionStatus;
+    const connection = [socket, socket?.socket, connected];
+    if (!quoteConnection || connection.some((value, index) => value !== quoteConnection[index])) {
+      quoteConnection = connection;
+      subscribedQuotes.clear();
+    }
+    const fresh = [...new Set(ids)].filter(id => !subscribedQuotes.has(id));
+    if (connected && fresh.length && typeof socket?.addSubscription === "function") {
+      try {
+        socket.addSubscription("md", fresh.map(id => "md." + id));
+        fresh.forEach(id => subscribedQuotes.add(id));
+      } catch { /* A disconnected feed can be retried on the next context check. */ }
+    }
+    const now = intradayClock(params.readAt)();
+    return ids.flatMap(id => {
+      const source = snapshot.sources.get(id);
+      const live = current.securities.findSecurityFromId?.(id);
+      const mark = intradayMark(live?.id === id ? live : source.nativeSecurity, snapshot.day, now, source.lastFillAt, source.latestFills);
+      return mark.last === undefined ? [] : [{ id, ...mark }];
+    });
   }
 
   function validCumulative({ cumulative, quantity }) {
@@ -533,7 +583,9 @@
       instrument: { ...group.instrument, ...intradayMark(nativeSecurity, day, capturedAt, lastFillAt, group.fills) },
       opening: typeof openings === "string" ? undefined : openings.get(group.instrument.id),
     }));
-    return { day, capturedAt, groups: projected, unmatched, openingIssue: typeof openings === "string" ? openings : undefined };
+    const sources = new Map(classified.flatMap(({ instrument, nativeSecurity, lastFillAt, fills }) =>
+      nativeSecurity && fills.length ? [[instrument.id, { nativeSecurity, lastFillAt, latestFills: fills.filter(fill => fill.timestamp === lastFillAt) }]] : []));
+    return { report: { day, capturedAt, groups: projected, unmatched, openingIssue: typeof openings === "string" ? openings : undefined }, sources };
   }
 
   async function projectExecutions(report, { account, securities }, assertCurrent) {
@@ -604,7 +656,7 @@
   window.addEventListener("message", async event => {
     const msg = event.data;
     if (event.source !== window || event.origin !== location.origin || !msg || !channels.has(msg.channel)) return;
-    if (msg.kind === "detach") { channels.delete(msg.channel); return; }
+    if (msg.kind === "detach") { channels.delete(msg.channel); intradaySnapshots.delete(msg.channel); return; }
     if (msg.kind === "retire") {
       if (channels.get(msg.channel)?.id === msg.id) channels.set(msg.channel, null);
       return;
@@ -616,9 +668,10 @@
     let operation;
     try {
       if (msg.method === "verifyExecutionContext") {
-        check(msg.params?.contextId === context().contextId, contextChanged);
+        const current = context();
+        check(msg.params?.contextId === current.contextId, contextChanged);
         if (msg.params.day !== undefined) check(msg.params.day === marketDate.format(intradayClock(msg.params.readAt)()), "Cambió la fecha de rueda. Volvé a cargar.");
-        reply({ result: true });
+        reply({ result: msg.params.markIds === undefined ? true : intradayMarks(msg.channel, msg.params, current) });
         return;
       }
       const intraday = msg.method === "intradayExecutions";
@@ -638,9 +691,10 @@
       const report = await current.events.getOrderEventsForAccountReport(current.account);
       assertCurrent();
       const result = intraday ? await projectIntraday(report, current, day, now, assertCurrent, () => 14000 - (now() - start))
-        : await projectExecutions(report, current, assertCurrent);
+        : { report: await projectExecutions(report, current, assertCurrent) };
       assertCurrent();
-      reply({ result: { contextId: current.contextId, ...result } });
+      if (intraday) intradaySnapshots.set(msg.channel, { contextId: current.contextId, day, sources: result.sources });
+      reply({ result: { contextId: current.contextId, ...result.report } });
     } catch (error) {
       if (operation && channels.get(msg.channel) !== operation) return;
       const status = error?.response?.status;

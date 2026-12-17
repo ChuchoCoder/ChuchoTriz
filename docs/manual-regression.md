@@ -19,6 +19,9 @@ Cuando falte el último precio de alguna apertura, verificar que la tarjeta de s
 moneda indique cuántas aperturas quedaron sin precio. Si hay otras pendientes
 valuadas, mostrar **Pendiente (subtotal)** con su suma. El **P/L %** total queda
 en **N/D** hasta contar con todos los precios.
+Simular una cotización a 24 h que llega tarde con una cotización de CI ya
+disponible para la misma especie. El pendiente debe actualizarse al recibir la
+de 24 h, sin volver a leer ejecuciones ni posiciones.
 En una fila ancha, verificar que moneda, porcentaje e importes compartan la
 misma línea de base y que las banderas queden centradas junto a ellos.
 Cada tarjeta debe ajustar su ancho a los importes que muestra y poder saltar
@@ -69,6 +72,9 @@ y P/L sin intervención si se reconcilian el detalle, los totales y las compras 
 En **Saldos iniciales**, comparar **Inicial**, **Rueda** y **Total**
 con el mismo instrumento y plazo de **Posición** en Matriz. Verificar que
 Inicial + Rueda = Total y que las compras y ventas coincidan por separado.
+Para una especie operada a 24 h, comprobar que se vea su tenencia en CI aunque
+ese plazo no haya operado. En el fixture, una venta de 100 a 24 h contra 50
+iniciales en 24 h y 40 en CI cierra 90 nominales previos y abre un short de 10.
 En la tabla, verificar los números alineados a la derecha y el desplazamiento
 horizontal dentro del panel al reducir el ancho.
 Comprobar que las filas de saldos alternen los mismos colores que las de
@@ -80,6 +86,11 @@ una venta a 24 h sin recompra. Validar también el rechazo de una cantidad
 superior al Inicial y recuperar el cálculo con **Usar Matriz**.
 Corregir manualmente sólo una cantidad que conozcas y comprobar que **Usar Matriz**
 restaura el saldo reconstruido. Revisar las filas que no se pudieron reconciliar.
+
+El 17 de diciembre de 2026, el grupo `intraday-pnl` pasó las 13 comprobaciones
+en tema claro y las 13 en tema oscuro con el paquete candidato y el fixture
+local en el perfil compartido. En Matriz autenticada, la suscripción de mercado
+devolvió último precio y hora para BOLT y NVDA a 24 h.
 
 Para el **gráfico nativo de ratios**, ejecutar
 `tools/validate-ratio-chart.playwright.js` sobre `/fixture` del servidor
@@ -368,6 +379,23 @@ El grupo `tool-loading` comprueba en los dos temas que el ticket y su acceso a C
 El grupo `widget-startup` mide cuándo aparecen los widgets guardados de Ratios y Dólar intradiario si el tablero tarda en iniciar o si su configuración llega después de su ID. También comprueba que el reintento rápido venza, que un espacio guardado recortado no mantenga la lectura activa y que las lecturas se detengan al ocultar los widgets o pasar a un tablero sin ellos.
 
 El grupo `intraday-quotes` cuenta las lecturas de cotización de cuatro gráficos idénticos. Comprueba que compartan una lectura por ronda y que mostrar un gráfico no adelante una ronda existente. Si se ocultan todos, el lector deja de consultar y la reapertura usa una cotización vigente aunque la respuesta anterior siga pendiente. También comprueba que todos los gráficos restaurados reciban la primera cotización de su grupo y que cambiar un par conserve los datos de los demás. En ambos temas reproduce un corte de MEP AL30 y verifica que el mismo gráfico recupere el intervalo con una lectura histórica acotada por pata. Las pruebas del componente cubren también el último intervalo cerrado con una sola pata visible, el histórico que llega tarde y las consultas espaciadas a huecos separados.
+
+### P/L de hoy
+
+Comparación contra `db51006` con CPU 4× y el mismo fixture de dos especies y
+35 ejecuciones, en tres corridas por build y una pestaña. La mediana desde el
+clic hasta la grilla fue de 210,1 a 176,0 ms, con rangos de 205,4 a 260,0 ms y
+de 163,3 a 210,3 ms respectivamente.
+
+Durante 2,2 s con P/L cerrado, ambos builds hicieron cero lecturas de
+ejecuciones o posiciones y cero suscripciones de P/L. Las medianas globales de
+JavaScript y del hilo principal fueron de 152,59 a 146,10 ms y de 279,79 a
+249,87 ms. Con P/L abierto y cotizaciones estables, durante 4,2 s, las medianas
+fueron de 8,25 a 19,58 ms de JavaScript y de 73,20 a 95,94 ms de hilo principal.
+Cada build leyó ejecuciones y posiciones una vez. El candidato suscribió dos
+líneas de mercado en un lote y agregó una verificación inicial para tomar las
+cotizaciones. Las siguientes lecturas de precios usan el ciclo de verificación
+de contexto existente.
 
 ### Préstamo de valores en Ratios
 

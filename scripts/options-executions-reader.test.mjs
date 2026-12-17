@@ -370,7 +370,7 @@ test('intraday reconciles native holdings and both fill directions without expos
   const nativeDay = Date.parse('2026-12-07T19:00:00Z');
   const fillTime = '2026-12-07T18:50:00Z';
   const clean = { totalInitialSize: 50, totalCurrentSize: 50, totalFilledSize: 0, buyFilledSize: 0, sellFilledSize: 0,
-    tradingSymbol: 'MERV - XMEV - BMA - CI', sellInitialCollateralPrice: 'PRIVATE_PPC' };
+    tradingSymbol: 'MERV - XMEV - BMA - 24hs', settlType: 0, sellInitialCollateralPrice: 'PRIVATE_PPC' };
   const traded = { totalInitialSize: 0, totalCurrentSize: -80, totalFilledSize: -80, buyFilledSize: 0, sellFilledSize: -80,
     tradingSymbol: 'MERV - XMEV - BMA - 24hs' };
   const nativeLine = { instrumentInitialSize: 50, instrumentCurrentSize: -30, instrumentFilledSize: -80, detailedPositions: [clean, traded] };
@@ -401,11 +401,17 @@ test('intraday reconciles native holdings and both fill directions without expos
   assert.equal(positionCalls, 1);
   assert.deepEqual(JSON.parse(JSON.stringify(result.groups[0].opening)), {
     quantity: 0, current: -80, bought: 0, sold: 80, reportedAt: nativeDay,
+    otherPositions: [{ settlement: '1', quantity: 50, current: 50, bought: 0, sold: 0, reportedAt: nativeDay }],
   });
   assert.equal(JSON.stringify(result).includes('PRIVATE'), false);
   assert.equal(portfolio.detailedPositionReport, visible);
   assert.equal(visible.types, undefined);
   assert.equal((await f.request('verifyExecutionContext', { day: result.day, contextId: result.contextId, readAt: nativeDay })).result, true);
+
+  clean.settlType = 99;
+  assert.equal((await f.request('intradayExecutions', { readAt: nativeDay })).result.groups[0].opening, undefined,
+    'A nonzero balance at an unknown settlement cannot be silently discarded');
+  clean.settlType = 0;
 
   traded.buyFilledSize = 10;
   traded.sellFilledSize = -90;
@@ -451,6 +457,37 @@ test('intraday reconciles native holdings and both fill directions without expos
   assert.match((await pending).error, /Cambió la cuenta/);
   assert.equal(portfolio.detailedPositionReport, visible);
   assert.equal(visible.types, undefined);
+});
+
+test('intraday subscribes only to the requested execution line and adds a late last trade without reloading the account', async () => {
+  const f = fixture();
+  const readAt = Date.parse('2026-11-06T13:01:00Z');
+  const regular = { ...call, id: 'bma-24', marketId: 'bm', cfiCode: 'ESXXXX' };
+  const ci = { ...regular, id: 'bma-ci', settlementType: '1', md: { lst: 999, lstdStr: event.transactTime } };
+  f.rows.splice(0, f.rows.length, { ...event, securityId: regular.id });
+  f.mainStore.securityStore.findSecurityFromId = id => [ci, regular].find(security => security.id === id);
+  const subscriptions = [];
+  f.mainStore.dmaWebSocket = { socket: {}, addSubscription: (...args) => subscriptions.push(args) };
+  f.mainStore.webSocketConnectionStatus = true;
+  const { result } = await f.request('intradayExecutions', { readAt });
+  assert.equal(result.groups[0].instrument.last, undefined);
+  const params = { readAt, day: result.day, contextId: result.contextId, markIds: [regular.id] };
+  assert.equal((await f.request('verifyExecutionContext', params)).result.length, 0);
+  regular.md = { lst: 120, lstdStr: event.transactTime };
+  assert.deepEqual(JSON.parse(JSON.stringify((await f.request('verifyExecutionContext', params)).result)),
+    [{ id: regular.id, last: 120, lastAt: Date.parse(event.transactTime) }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(subscriptions)), [['md', ['md.bma-24']]]);
+  f.mainStore.dmaWebSocket.socket = {};
+  await f.request('verifyExecutionContext', params);
+  assert.equal(subscriptions.length, 2, 'Reconnect with the same wrapper subscribes again');
+  f.mainStore.webSocketConnectionStatus = false;
+  await f.request('verifyExecutionContext', params);
+  assert.equal(subscriptions.length, 2, 'Disconnected feed does not subscribe');
+  f.mainStore.webSocketConnectionStatus = true;
+  await f.request('verifyExecutionContext', params);
+  assert.equal(subscriptions.length, 3, 'A new connected generation subscribes again');
+  assert.equal(f.calls.length, 1);
+  assert.match((await f.request('verifyExecutionContext', { ...params, markIds: [ci.id] })).error, /cotizaciones/);
 });
 
 test('intraday recovers same-order FIFO from cumulative fill quantities and corroborates a matching last price', async () => {
