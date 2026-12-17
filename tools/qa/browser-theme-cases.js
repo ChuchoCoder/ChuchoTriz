@@ -70,6 +70,7 @@ async (page, group) => {
       ['Simulador de opciones', ['axis', 'red', 'green', 'red']],
       ['Operaciones de opciones', ['muted', 'blue', 'blue']],
       ['P/L de hoy', ['axis', 'green', 'red']],
+      ['Mapa de la rueda', ['green', 'red']],
     ];
     const menuIcons = [...shortcutIcons,
       ['Cantidades rápidas', ['gold']], ['General', ['violet']],
@@ -268,7 +269,7 @@ async (page, group) => {
     const controls = await presetsTab.getAttribute('aria-controls');
     if (await tabs.count() !== 2 || await shortcuts.count() !== shortcutIcons.length
         || !await panel.locator(`[id="${controls}"]`).isVisible()) {
-      throw Error('Configuración debe conservar Cantidades rápidas y General y mostrar los cinco accesos independientes');
+      throw Error('Configuración debe conservar Cantidades rápidas y General y mostrar todos los accesos independientes');
     }
     for (const [name, tones] of shortcutIcons) {
       await checkPalette(`${name} en la barra izquierda`, rail.getByRole('link', { name, exact: true }).locator('svg'), tones);
@@ -330,7 +331,7 @@ async (page, group) => {
     await preference.uncheck();
     await panel.getByRole('button', { name: 'General', pressed: true }).waitFor();
     if (await shortcuts.count() !== 0) throw Error('Desactivar debe devolver las herramientas al menú');
-    cases.push({ id: 'TH-29', status: 'PASS', detail: 'Cuatro accesos, foco, persistencia, pestaña General y regreso al menú agrupado' });
+    cases.push({ id: 'TH-29', status: 'PASS', detail: 'Seis accesos, foco, persistencia, pestaña General y regreso al menú agrupado' });
 
     const quickQuantities = panel.getByRole('checkbox', { name: 'Habilitar cantidades rápidas' });
     const quickPreference = panel.locator('.ct-general-preference').filter({

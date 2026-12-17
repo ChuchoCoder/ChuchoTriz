@@ -167,6 +167,21 @@
 .ro-detail-position{max-width:100%;overflow-x:auto}
 .ct-ratio-ops{--ro-grid-head:#263f55;--ro-grid-head-text:#dfedf8;--ro-grid-alt:#1d2b38;--ro-grid-hover:#253e50;--ro-grid-selected:#203d55;--ro-grid-accent:#86c5ef;--ro-grid-border:#344b5e}
 .ct-free-settings-panel[data-color-scheme=light] .ct-ratio-ops{--ro-grid-head:#e2ecf5;--ro-grid-head-text:#25455f;--ro-grid-alt:#eef3f8;--ro-grid-hover:#e0edf7;--ro-grid-selected:#e1effb;--ro-grid-accent:#2a6e9f;--ro-grid-border:#c4d1dd}
+.ro-watch-tabs{display:flex;align-items:flex-start;gap:4px;max-width:100%;margin:0 0 5px}
+.ro-watch-group-scroll{display:flex;min-width:0;gap:4px;overflow-x:auto;padding:3px;scrollbar-width:thin}
+.ct-ratio-ops .ro-watch-tabs button{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:28px}
+.ro-watch-tabs>button{margin-block:3px}
+.ct-ratio-ops .ro-watch-tabs button[aria-pressed=true]{color:var(--ro-text);background:var(--ro-grid-selected);border-color:var(--ro-grid-accent);font-weight:700}
+.ct-ratio-ops .ro-watch-tabs button:focus-visible,.ct-ratio-ops .ro-watch-check:focus-visible{outline-color:var(--ro-grid-accent)}
+.ro-watch-tabs small{font-variant-numeric:tabular-nums}
+.ro-watch-bulk{display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+.ct-ratio-ops .ro-watch-check{width:14px;height:14px;flex:none;margin:0;vertical-align:middle;accent-color:var(--ro-grid-accent)}
+.ct-ratio-ops .ro-grid-wrap .ro-monitor-table th:first-child{padding-inline-start:56px}
+.ct-ratio-ops .ro-monitor-table th .ro-watch-check{position:absolute;inset-inline-start:10px;top:50%;transform:translateY(-50%)}
+.ct-ratio-ops .ro-monitor-table .ro-column-gear{inset-inline-start:29px}
+.ro-watch-group-name{color:var(--ro-muted)}
+.ct-ratio-ops .ro-watch-group-select{width:100%;padding:6px;font:inherit;color:var(--ro-text);background:var(--ro-input);border:1px solid var(--ro-line);border-radius:4px}
+.ct-ratio-ops .ro-watch-group-select:focus-visible{outline:2px solid var(--ro-grid-accent);outline-offset:1px}
 .ct-free-settings-panel[data-color-scheme=light] .ct-ratio-ops [aria-pressed=true]:not(.ro-book-price,[data-position]){background:#d9eee6;color:#184c3f;border-color:#399a7c}
 .ro-operations-grid>div{min-width:0}
 .ro-grid-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 6px;min-height:25px}
