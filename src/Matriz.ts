@@ -162,7 +162,7 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
         rollback = undefined;
         clear?.();
     };
-    function waitForNative<T>(read: () => T | undefined, reason: string, timeout: number, resolved: () => boolean) {
+    const waitForNative = <T>(read: () => T | undefined, reason: string, timeout: number, resolved: () => boolean) => {
         const pending = waitFor(read, reason, timeout, true);
         const state = {
             settled: pending.then(() => {
@@ -179,7 +179,7 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
             if (done && nativeChanges.get(form) === state) nativeChanges.delete(form);
         });
         return pending;
-    }
+    };
     try {
         const previous = nativeChanges.get(form);
         if (previous && !await previous.settled && !previous.resolved() && ratio) {
