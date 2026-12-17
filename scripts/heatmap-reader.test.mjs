@@ -58,6 +58,33 @@ test('keeps the watermark across categories and a catalogue replacement on the s
   f.location.pathname = '/byma/bonos';
   assert.equal((await f.read()).rows[0].legs[0].amount, undefined);
 });
+test('ordinary polls pick up replaced entries in the same catalogue array', async () => {
+  const initial = bond();
+  const added = { ...bond(), id: 'bm_MERV_GD30_24hs', symbolStr: 'GD30' };
+  const catalog = [initial, { ...added, cfiCode: 'ESXXXX' }];
+  const f = setup(catalog);
+  assert.equal((await f.read()).rows[0].legs[0].amount, 4000);
+  catalog[0] = { ...initial, md: { ...initial.md, seq: 11, voe: 99 } };
+  catalog[1] = added;
+  const { rows } = await f.read('ARS', { hasRows: true });
+  assert.equal(rows[0].legs[0].amount, 99);
+  assert.equal(rows[1].name, 'GD30');
+  catalog[0] = initial;
+  assert.equal((await f.read('ARS', { hasRows: true })).rows[0].legs[0].amount, undefined);
+});
+test('ordinary polls reclassify series when native currency or venue links change', async () => {
+  const ars = bond();
+  const usd = { ...bond(), id: 'bm_MERV_AL30D_24hs', symbolStr: 'AL30D', currency: 'USD' };
+  const f = setup([ars, usd]);
+  assert.equal((await f.read('UNKNOWN')).venue, 'UNKNOWN');
+  ars.securityMepId = usd.id;
+  assert.equal((await f.read('MEP')).rows[0].legs[0].amount, 4000);
+  usd.currency = 'EXT';
+  delete ars.securityMepId;
+  const snapshot = await f.read('MEP', { hasRows: true });
+  assert.equal(snapshot.venues.join(), 'ARS,EXT');
+  assert.equal(snapshot.rows[0].name, 'AL30');
+});
 test('accepts a current trade that arrives during a yield and retries a future timestamp when it becomes valid', async () => {
   let now = Date.parse('2026-12-08T15:00:00Z');
   class Clock extends Date { static now() { return now; } }

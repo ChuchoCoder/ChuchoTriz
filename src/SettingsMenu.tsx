@@ -115,11 +115,15 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
   function navigateToTool(tool: MenuRoute) {
     const href = toolUrl(location.href, tool);
     if (tool === "heatmap" && new URL(href).pathname !== location.pathname) navigateMarketPanel(new URL(href).pathname);
-    else updateUrl(href, "pushState");
+    else {
+      pendingMarketPath.current = "";
+      updateUrl(href, "pushState");
+    }
   }
 
   function navigateMarketPanel(path: string) {
     if (!marketPanel(path)) return;
+    pendingMarketPath.current = "";
     const href = toolUrl(new URL(path, location.origin).href, "heatmap");
     if (location.pathname === path) { updateUrl(href, "replaceState"); return true; }
     // A native click lets Matriz own its subscription changes and its history.
@@ -346,6 +350,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
   }
 
   function hidePanel() {
+    pendingMarketPath.current = "";
     setOpen(false);
     const href = matrizUrl(location.href).href;
     updateUrl(href, "pushState");
