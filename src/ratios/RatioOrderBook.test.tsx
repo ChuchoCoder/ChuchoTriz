@@ -18,7 +18,7 @@ const quote: TradingQuote = { depth: [
   { bid: { price: 98, size: 200 } },
 ] };
 async function render(data = quote, selectedPrice = 100, selectedSide: "bid" | "ask" = "bid", disabled = false) {
-  await act(async () => root.render(<form onSubmit={submit}><RatioOrderBook leg="A" quote={data} selectedPrice={selectedPrice} selectedSide={selectedSide} disabled={disabled} onChoose={choose} /></form>));
+  await act(async () => root.render(<form onSubmit={submit}><RatioOrderBook leg="A" quote={data} selectedPrice={selectedPrice} selectedSide={selectedSide} disabled={disabled} includeVolume onChoose={choose} /></form>));
 }
 const button = (name: string) => node.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!;
 it("shows five separate levels with sizes and does not repeat missing depth", async () => {
@@ -28,13 +28,15 @@ it("shows five separate levels with sizes and does not repeat missing depth", as
   expect(button("Usar Venta nivel 3 de A").disabled).toBe(true);
   expect(button("Usar Compra nivel 5 de A").textContent).toBe("—");
 });
-it("chooses a price and side from depth without submitting the entry form or copying volume", async () => {
+it("chooses the same level from price or volume without submitting the entry form", async () => {
   await render(); await act(async () => button("Usar Venta nivel 2 de A").click());
   expect(choose).toHaveBeenCalledExactlyOnceWith("ask", { price: 102, size: 300 }); expect(submit).not.toHaveBeenCalled();
-  await act(async () => node.querySelector<HTMLTableCellElement>(".ro-book-bid-size")!.click()); expect(choose).toHaveBeenCalledTimes(1);
+  await act(async () => button("Usar volumen de Venta nivel 2 de A").click());
+  expect(choose.mock.calls).toEqual([["ask", { price: 102, size: 300 }], ["ask", { price: 102, size: 300 }]]);
+  expect(submit).not.toHaveBeenCalled();
 });
 it("marks only one selected price and suppresses all depth on invalid market data", async () => {
-  await render({ depth: [quote.depth![0], quote.depth![0]] }); expect(node.querySelectorAll('[aria-pressed="true"]')).toHaveLength(1);
+  await render({ depth: [quote.depth![0], quote.depth![0]] }); expect(node.querySelectorAll('[aria-pressed="true"]')).toHaveLength(2);
   await render({ ...quote, issue: "Mercado desconectado" });
   expect([...node.querySelectorAll("button")].every(b => b.disabled)).toBe(true);
   expect(node.querySelectorAll('[aria-pressed="true"]')).toHaveLength(0);
