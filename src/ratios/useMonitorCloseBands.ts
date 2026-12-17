@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { dailyRatioPoints, dayMilliseconds, latestCloseBand, type CloseBand, type DailyHistory, type HistoryPair, type ReadDailyHistory } from "./dailyRatioHistory";
+import { dailyRatioPoints, dayMilliseconds, latestCloseBand, type CloseBand, type DailyClose, type DailyHistory, type HistoryPair, type ReadDailyHistory } from "./dailyRatioHistory";
+import { spotId, type OfficialDollar } from "./officialDollar";
 
 interface MonitorPair extends HistoryPair { id: string }
 interface Snapshot { key: string; recent: DailyHistory; older: DailyHistory; recentReadAt: Map<string, number> }
@@ -11,23 +12,26 @@ const retryDelayMs = 31_000; // The reader caches empty results and failures for
 const pairIds = ({ a, b, c }: HistoryPair) => c === undefined ? [a, b] : [a, b, c];
 const hasSeries = (history: DailyHistory, id: string) => Object.hasOwn(history, id);
 
-function closeBand(pair: HistoryPair, recent: DailyHistory, today: number, older?: DailyHistory) {
+function closeBand(pair: HistoryPair, recent: DailyHistory, today: number, official?: OfficialDollar, spotQuote?: DailyClose, older?: DailyHistory) {
   const ids = pairIds(pair);
   if (!ids.every(id => hasSeries(recent, id) && (!older || hasSeries(older, id)))) return;
   const history = older ? Object.fromEntries(ids.map(id => [id, { points: [...older[id].points, ...recent[id].points] }])) : recent;
-  return latestCloseBand(dailyRatioPoints(pair, history), today);
+  return latestCloseBand(dailyRatioPoints(pair, history, official, spotQuote), today, pair.c === spotId);
 }
 
-export function useMonitorCloseBands(contextId: string | undefined, today: number, pairs: MonitorPair[], read: ReadDailyHistory) {
+export function useMonitorCloseBands(contextId: string | undefined, today: number, pairs: MonitorPair[], read: ReadDailyHistory,
+  official?: OfficialDollar, spotQuote?: DailyClose) {
   // Live quotes recreate the watch rows. Only changes to the historical formula change this selection.
   const pairKey = JSON.stringify(pairs);
   const selection = useMemo<MonitorPair[]>(() => JSON.parse(pairKey), [pairKey]);
   const key = contextId && `${contextId}:${today}`;
   const cache = useRef<Snapshot>(undefined);
   const [result, setResult] = useState<MonitorBands>();
+  const spotDay = spotQuote?.day, spotValue = spotQuote?.value;
 
   useEffect(() => {
     if (!key || !contextId || !selection.length) return;
+    const reference = spotDay !== undefined && spotValue !== undefined ? { day: spotDay, value: spotValue } : undefined;
     const byInstrument = new Map<string, MonitorPair[]>();
     for (const pair of selection) {
       for (const id of new Set(pairIds(pair))) {
@@ -62,7 +66,7 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
       };
       const bands = new Map<string, CloseBand>();
       const updateBand = (pair: MonitorPair) => {
-        const band = closeBand(pair, data.recent, today) ?? closeBand(pair, data.recent, today, data.older);
+        const band = closeBand(pair, data.recent, today, official, reference) ?? closeBand(pair, data.recent, today, official, reference, data.older);
         if (band) bands.set(pair.id, band);
         else bands.delete(pair.id);
       };
@@ -73,7 +77,7 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
       const load = async (wanted: string[], range: "recent" | "older") => {
         // Recheck recent closes after a long pause, since Matriz may have since finalized a close.
         const now = Date.now();
-        const missing = wanted.filter(id => !hasSeries(data[range], id) || !data[range][id].points.length ||
+        const missing = wanted.filter(id => !hasSeries(data[range], id) || id !== spotId && !data[range][id].points.length ||
           (range === "recent" && now - (data.recentReadAt.get(id) ?? 0) >= recentCacheMs));
         let needsRetry = false;
         // The historical reader accepts at most three legs. Finish each batch before starting the next.
@@ -84,7 +88,7 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
               older: range === "older" ? true : undefined }, signal);
             if (signal.aborted) return false;
             const fetched = batch.filter(id => hasSeries(history, id) && !history[id].issue);
-            needsRetry ||= fetched.length < batch.length || fetched.some(id => !history[id].points.length);
+            needsRetry ||= fetched.length < batch.length || fetched.some(id => id !== spotId && !history[id].points.length);
             if (fetched.length) {
               data[range] = { ...data[range], ...Object.fromEntries(fetched.map(id => [id, history[id]])) };
               if (range === "recent") fetched.forEach(id => data.recentReadAt.set(id, Date.now()));
@@ -112,7 +116,7 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
     document.addEventListener("visibilitychange", syncVisibility);
     start();
     return () => { document.removeEventListener("visibilitychange", syncVisibility); pause(); };
-  }, [contextId, key, today, selection, read]);
+  }, [contextId, key, today, selection, read, official, spotDay, spotValue]);
 
   return result?.key === key && result?.selection === selection ? result.bands : noBands;
 }

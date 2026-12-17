@@ -5,9 +5,11 @@ import { containsChangedElements, observePageStructure } from "../pageStructure"
 import ToolbarIcon from "../ToolbarIcon";
 import { IntradayChart, IntradayChartButton } from "./IntradayChart";
 import { RatioChartLink } from "./RatioChart";
-import { calculateRatio, defaultRatioColumns, defaultRatioFormat, emptyState, exactTickerMatches, instrumentDetail, numberLabel, pairKey, pairLabel, ratioLabel, referenceCFormula, referenceCQuote, tickerKey, tradeLabel, type DollarWidgetState, type RatioColumns, type RatioFormat, type RatioInstrument, type RatioPair, type RatioReference, type RatiosState, type RatioWidgetState } from "./model";
+import { calculateRatio, defaultRatioColumns, defaultRatioFormat, emptyState, exactTickerMatches, instrumentDetail, numberLabel, pairKey, pairLabel, ratioLabel, referenceCFormula, referenceCQuote, tickerKey, tradeLabel, validPriceFactor, type DollarWidgetState, type RatioColumns, type RatioFormat, type RatioInstrument, type RatioPair, type RatioQuantityWidgetState, type RatioReference, type RatiosState, type RatioWidgetState } from "./model";
+import { counterpart, maxRatioQuantity, sameCurrency, validRatioQuantity } from "./quantity";
 
-type Mutation = "ratiosAdd" | "ratiosEdit" | "ratiosRemove" | "ratiosResize" | "ratiosColumns" | "dollarAdd" | "dollarEdit";
+type AddWidget = "ratiosAdd" | "dollarAdd" | "quantityAdd";
+type Mutation = AddWidget | "ratiosEdit" | "ratiosRemove" | "ratiosResize" | "ratiosColumns" | "dollarEdit" | "quantityEdit";
 type Command = (method: Mutation, params?: Record<string, unknown>) => Promise<void>;
 type Search = (query: string) => Promise<RatioInstrument[]>;
 const dashboardSelector = ".CustomDashboard";
@@ -15,11 +17,37 @@ const menuSelector = ".WidgetsComponentsPopoverList";
 const drawerSelector = "#ToolPanel .ToolContent";
 const drawerHeaderSelector = ".ToolContentHeaderText";
 const widgetSelector = "[data-ct-ratios-slot]";
-const savedWidgetSelector = '[class*="DashboardGridItem-ChuchoTrizRatiosWidget"], [class*="DashboardGridItem-ChuchoTrizIntradayDollarWidget"]';
+const savedWidgetSelector = '[class*="DashboardGridItem-ChuchoTrizRatiosWidget"], [class*="DashboardGridItem-ChuchoTrizIntradayDollarWidget"], [class*="DashboardGridItem-ChuchoTrizRatioQuantityWidget"]';
 const nativeStructure = [dashboardSelector, ".GridLayout", ".DashboardGridItem", menuSelector, "#ToolPanel", ".ToolContent", drawerHeaderSelector].join(", ");
 const discoveryDelays = [250, 750, 2000];
 const savedWidgetRetryInterval = 250;
 const savedWidgetRetryWindow = 8000;
+function DailyHistoryButton({ pair, snapshot }: { pair: RatioPair; snapshot: RatiosState }) {
+  const [open, setOpen] = useState(false);
+  const [history, setHistory] = useState<typeof import("./RatioHistory") | null>();
+  const statusId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const label = `Ver histórico diario de ${pairLabel(pair)}`;
+  const loading = open && history === undefined;
+  useEffect(() => {
+    if (!open || history !== undefined) return;
+    let cancelled = false;
+    void import("./RatioHistory").then(
+      module => { if (!cancelled) setHistory(module); },
+      () => { if (!cancelled) setHistory(null); },
+    );
+    return () => { cancelled = true; };
+  }, [open, history]);
+  return <>
+    <button type="button" ref={trigger} className="ct-ratio-daily-button" aria-haspopup="dialog" aria-label={label} title={label}
+      aria-busy={loading} aria-disabled={history === null} aria-describedby={loading || history === null ? statusId : undefined}
+      onMouseDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); if (history !== null) setOpen(true); }}>1D</button>
+    {loading && <span className="ct-ratios-sr" id={statusId} role="status">Cargando histórico diario…</span>}
+    {history === null && <span className="ct-ratio-daily-error" id={statusId} role="alert">No se pudo cargar el histórico. Recargá Matriz.</span>}
+    {open && history && <history.RatioHistoryDialog pair={pair} quotes={snapshot.connected ? snapshot.quotes : undefined}
+      close={() => { setOpen(false); requestAnimationFrame(() => trigger.current?.focus()); }} />}
+  </>;
+}
 
 type WidgetSize = { width: number; height: number };
 type ResizeSpace = { right: number; neighbors: { left: number; top: number; right: number; bottom: number }[] };
@@ -111,13 +139,14 @@ function WidgetResizeHandle({ root, width, height, label, busy, fitDashboard = f
       const space = fitDashboard ? resizeSpace(element, element.getBoundingClientRect()) : undefined;
       const size = clampWidgetSize({ width: width + dx, height: height + dy }, { width, height }, space);
       if (size.width !== width || size.height !== height) void onResize(size);
-    }}>◢</button>;
+    }}><span className="ct-tool-icon" aria-hidden="true">◢</span></button>;
 }
 
-export function InstrumentPicker({ label, value, onChange, search, disabled, autoFocus = false, onAutoFocus, acceptSuggestionOnTab = false, describe = instrumentDetail }: {
+export function InstrumentPicker({ label, value, onChange, search, disabled, autoFocus = false, onAutoFocus, acceptSuggestionOnTab = false, escapeClosesParent = false, describe = instrumentDetail }: {
   label: string; value?: RatioInstrument; onChange(value?: RatioInstrument): void; search: Search; disabled: boolean; autoFocus?: boolean;
   onAutoFocus?(): void;
   acceptSuggestionOnTab?: boolean;
+  escapeClosesParent?: boolean;
   describe?(instrument: RatioInstrument): string;
 }) {
   const id = useId(), [query, setQuery] = useState(value?.symbol || ""), [options, setOptions] = useState<RatioInstrument[]>([]);
@@ -174,7 +203,9 @@ export function InstrumentPicker({ label, value, onChange, search, disabled, aut
       onFocus={() => { generation.current++; setResolving(false); setOpen(!value || tickerKey(value.symbol) !== tickerKey(query)); }} onBlur={() => void resolveOnBlur()}
       onKeyDown={event => {
         tabbingForward.current = acceptSuggestionOnTab && event.key === "Tab" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && !event.nativeEvent.isComposing;
-        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOpen(false); }
+        if (event.key === "Escape" && (!escapeClosesParent || (open && query.trim()))) {
+          event.preventDefault(); event.stopPropagation(); setOpen(false);
+        }
         if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setOpen(true); setActive(n => Math.max(0, Math.min(options.length - 1, n + (event.key === "ArrowDown" ? 1 : -1)))); }
         if (event.key === "Enter" && open && options[active]) { event.preventDefault(); choose(options[active]); }
       }} />
@@ -253,8 +284,8 @@ function RatiosWidget({ widget, snapshot, command, search, busy }: {
   });
   return <section className="ct-ratios ct-ratios-widget" ref={root} aria-label="Ratios de instrumentos">
     <header className="ct-ratios-title"><strong>Ratios</strong><span className="ct-ratios-header-actions NoDraggable">
-      <button type="button" aria-label="Agregar ratio" title="Agregar ratio" disabled={busy || cfg.pairs.length >= 50} onClick={() => begin()}>＋</button>
-      <button type="button" aria-label="Cerrar widget de ratios" title="Quitar este widget del dashboard" disabled={busy} onClick={() => void run("ratiosRemove", {})}>×</button>
+      <button type="button" aria-label="Agregar ratio" title="Agregar ratio" disabled={busy || cfg.pairs.length >= 50} onClick={() => begin()}><ToolbarIcon name="plus" /></button>
+      <button type="button" aria-label="Cerrar widget de ratios" title="Quitar este widget del dashboard" disabled={busy} onClick={() => void run("ratiosRemove", {})}><ToolbarIcon name="close" /></button>
     </span></header>
     <div className="ct-ratios-content NoDraggable">
       {editing && <form className="ct-ratios-editor" onSubmit={event => {
@@ -294,7 +325,7 @@ function RatiosWidget({ widget, snapshot, command, search, busy }: {
           const clock = `A: ${tradeLabel(qa?.tradedAt)} · B: ${tradeLabel(qb?.tradedAt)}${pair.c ? ` · C: ${tradeLabel(qc?.tradedAt)}` : ""}`;
           return <tr key={pair.id}>
             <td className="ct-ratios-pair" title={`A: ${pair.a.symbol} · ${instrumentDetail(pair.a)} · B: ${pair.b.symbol} · ${instrumentDetail(pair.b)}\n${clock}`}><strong>{label}</strong>
-              {age > 15 * 60 * 1000 && <span className="ct-ratios-old" role="img" aria-label="Última operación antigua" title={clock}>◷</span>}
+              {age > 15 * 60 * 1000 && <span className="ct-ratios-old ct-tool-icon" role="img" aria-label="Última operación antigua" title={clock}>◷</span>}
             </td>
             {columns.lastA && <td className={qa?.last === undefined ? undefined : "ct-ratios-quote"} title={`Última operación A: ${tradeLabel(qa?.tradedAt)}`}>{numberLabel(qa?.last)}</td>}
             {columns.lastB && <td className={qb?.last === undefined ? undefined : "ct-ratios-quote"} title={`Última operación B: ${tradeLabel(qb?.tradedAt)}`}>{numberLabel(qb?.last)}</td>}
@@ -306,9 +337,10 @@ function RatiosWidget({ widget, snapshot, command, search, busy }: {
             <td className="ct-ratios-actions">
               <RatioChartLink pair={pair} />
               <IntradayChartButton pair={pair} />
-              <button type="button" aria-label={`Editar ${label}`} title="Editar par" disabled={busy} onClick={() => begin(pair)}>✎</button>
-              <button type="button" aria-label={`Invertir ${label}`} title={pair.c ? "Comparación (A/B)/C; editá la fórmula para cambiar el sentido" : "Invertir A/B"} disabled={busy || !!pair.c} onClick={() => void savePairs(cfg.pairs.map(p => p.id === pair.id ? { ...p, a: p.b, b: p.a } : p))}>⇄</button>
-              <button type="button" aria-label={`Eliminar ${label}`} title="Eliminar ratio" disabled={busy} onClick={() => void savePairs(cfg.pairs.filter(p => p.id !== pair.id))}>×</button>
+              <DailyHistoryButton key={snapshot.context} pair={pair} snapshot={snapshot} />
+              <button type="button" aria-label={`Editar ${label}`} title="Editar par" disabled={busy} onClick={() => begin(pair)}><ToolbarIcon name="edit" size={15} /></button>
+              <button type="button" aria-label={`Invertir ${label}`} title={pair.c ? "Comparación (A/B)/C; editá la fórmula para cambiar el sentido" : "Invertir A/B"} disabled={busy || !!pair.c} onClick={() => void savePairs(cfg.pairs.map(p => p.id === pair.id ? { ...p, a: p.b, b: p.a } : p))}><ToolbarIcon name="exchange" size={15} /></button>
+              <button type="button" aria-label={`Eliminar ${label}`} title="Eliminar ratio" disabled={busy} onClick={() => void savePairs(cfg.pairs.filter(p => p.id !== pair.id))}><ToolbarIcon name="close" /></button>
             </td>
           </tr>;
         })}</tbody>
@@ -349,7 +381,7 @@ function DollarWidget({ widget, command, search, busy, visible }: { widget: Doll
   return <section className="ct-ratios ct-intraday-widget" ref={root} aria-label={label ? `Dólar intradiario · ${label}` : "Dólar intradiario"}>
     <header className="ct-ratios-title"><strong title={label}>{label ?? "Dólar intradiario"}</strong><div className="ct-ratios-header-actions NoDraggable">
       <button type="button" aria-label="Cerrar widget de dólar intradiario" disabled={busy} onMouseDown={event => event.stopPropagation()}
-        onClick={() => void run("ratiosRemove")}>×</button>
+        onClick={() => void run("ratiosRemove")}><ToolbarIcon name="close" /></button>
     </div></header>
     <div className="ct-intraday-controls NoDraggable" onMouseDown={event => event.stopPropagation()}>
       <button type="button" className="ct-intraday-config" aria-expanded={!!legs} aria-label="Configurar instrumentos A y B" disabled={busy}
@@ -412,6 +444,133 @@ function DollarWidget({ widget, command, search, busy, visible }: { widget: Doll
   </section>;
 }
 
+const quantityPriceSources = { last: "Último", bid: "Bid", ask: "Ask" } as const;
+type PriceSource = keyof typeof quantityPriceSources;
+type SizingLeg = "a" | "b";
+const sizingLegs: SizingLeg[] = ["a", "b"];
+
+function QuantityCalculation({ pair, snapshot }: { pair: Pick<RatioPair, "a" | "b">; snapshot: RatiosState }) {
+  const [from, setFrom] = useState<SizingLeg>("a");
+  const [quantity, setQuantity] = useState("");
+  const [sources, setSources] = useState<Record<SizingLeg, PriceSource>>({ a: "last", b: "last" });
+  const quantityId = useId(), to = from === "a" ? "b" : "a";
+  const readLeg = (leg: SizingLeg) => {
+    const saved = pair[leg], source = sources[leg];
+    const quote = snapshot.connected ? snapshot.quotes[saved.id] : undefined;
+    const instrument = quote?.sizing ? { ...saved, currency: quote.sizing.currency } : saved;
+    const price = quote?.issue ? undefined : source === "last" ? quote?.last : quote?.sizing?.[source];
+    return { instrument, source, quote, price: validPriceFactor(price) ? price : undefined };
+  };
+  const legs = { a: readLeg("a"), b: readLeg("b") };
+  const input = legs[from], output = legs[to];
+  const amount = /^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(quantity.trim()) ? Number(quantity.replaceAll(".", "")) : NaN;
+  const inputUnits = input.quote?.sizing, outputUnits = output.quote?.sizing;
+  const inputLabel = input.instrument.symbol + (inputUnits?.quantityUnit ? ` (${inputUnits.quantityUnit})` : "");
+  const outputLabel = output.instrument.symbol + (outputUnits?.quantityUnit ? ` (${outputUnits.quantityUnit})` : "");
+  let result: number | undefined, issue: string | undefined;
+  if (!sameCurrency(input.instrument, output.instrument)) issue = "Elegí instrumentos en la misma moneda para igualar los montos.";
+  else if (!snapshot.connected) issue = "Mercado desconectado.";
+  else if (!input.price || !output.price) {
+    const unavailable = !input.price ? input : output;
+    issue = unavailable.source !== "last" && unavailable.quote?.sizing?.awaitingBook
+      ? `Esperando puntas actualizadas de ${unavailable.instrument.symbol}.`
+      : `Sin precio ${quantityPriceSources[unavailable.source]} para ${unavailable.instrument.symbol}.`;
+  } else if (!inputUnits?.amountFactor || !inputUnits.quantityStep || !outputUnits?.amountFactor || !outputUnits.quantityStep) {
+    const unavailable = !inputUnits?.amountFactor || !inputUnits.quantityStep ? input : output;
+    issue = `Matriz no informó el factor o lote de ${unavailable.instrument.symbol}.`;
+  } else if (quantity.trim()) {
+    if (!validRatioQuantity(amount)) issue = `Ingresá una cantidad entera positiva de hasta ${maxRatioQuantity.toLocaleString("es-AR")}.`;
+    else if (amount % inputUnits.quantityStep !== 0) issue = `La cantidad de ${input.instrument.symbol} debe ser múltiplo de ${inputUnits.quantityStep.toLocaleString("es-AR")}.`;
+    else {
+      const estimate = counterpart(amount, input.price, output.price, inputUnits.amountFactor, outputUnits.amountFactor,
+        outputUnits.quantityStep, input.instrument, output.instrument);
+      if (Number.isFinite(estimate)) result = estimate;
+      else issue = "La cantidad equivalente es menor a medio lote o queda fuera de rango.";
+    }
+  }
+  return <div className="ct-quantity-calculation">
+    <div className="ct-quantity-prices">
+      {sizingLegs.map(leg => <label key={leg}>
+        <span title={intradayInstrumentDetail(pair[leg])}>{leg.toUpperCase()} · {pair[leg].symbol}</span>
+        <select aria-label={`Precio de ${leg.toUpperCase()} · ${pair[leg].symbol}`} value={sources[leg]}
+          onChange={event => setSources({ ...sources, [leg]: event.target.value as PriceSource })}>
+          {Object.entries(quantityPriceSources).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        <strong title={sources[leg] === "last" ? tradeLabel(legs[leg].quote?.tradedAt) : undefined}>{numberLabel(legs[leg].price)}</strong>
+      </label>)}
+    </div>
+    <div className="ct-quantity-amounts">
+      <label>Calcular desde<select aria-label="Calcular desde" value={from} onChange={event => setFrom(event.target.value as SizingLeg)}>
+        {sizingLegs.map(leg => <option key={leg} value={leg}>{leg.toUpperCase()} · {pair[leg].symbol}</option>)}
+      </select></label>
+      <label>Cantidad de {inputLabel}<input id={quantityId} type="text" inputMode="numeric" autoComplete="off"
+        maxLength={24} placeholder="0" value={quantity} onChange={event => setQuantity(event.target.value)} /></label>
+      <div><span>Comprar {outputLabel}</span>
+        <output htmlFor={quantityId} aria-label={`Cantidad estimada de ${outputLabel}`}>{result?.toLocaleString("es-AR") ?? "—"}</output>
+      </div>
+    </div>
+    {issue && <p role="status">{issue}</p>}
+  </div>;
+}
+
+function QuantityWidget({ widget, snapshot, command, search, busy }: {
+  widget: RatioQuantityWidgetState; snapshot: RatiosState; command: Command; search: Search; busy: boolean;
+}) {
+  const { config } = widget, { pair } = config;
+  const root = useRef<HTMLElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const [draft, setDraft] = useState<Partial<Pick<RatioPair, "a" | "b">> & { revision: number }>();
+  const [issue, setIssue] = useState("");
+  const editing = draft ?? (!pair ? { revision: config.revision } : undefined);
+  const duplicate = !!editing?.a && editing.a.id === editing.b?.id;
+  const run = async (method: "quantityEdit" | "ratiosResize" | "ratiosRemove", params: Record<string, unknown> = {}) => {
+    setIssue("");
+    try {
+      await command(method, { widgetId: config.id, revision: config.revision, ...params });
+      return true;
+    } catch (error) {
+      setIssue(error instanceof Error ? error.message : "No se pudo guardar el widget.");
+      return false;
+    }
+  };
+  return <section className="ct-ratios ct-ratios-widget ct-quantity-widget" ref={root} aria-label="Calculadora de ratios">
+    <header className="ct-ratios-title"><strong>Calculadora de ratios</strong><div className="ct-ratios-header-actions NoDraggable">
+      {pair && <button ref={editButton} type="button" aria-label="Editar instrumentos" title="Editar instrumentos" aria-expanded={!!editing} disabled={busy}
+        onClick={() => { setIssue(""); setDraft(editing ? undefined : { ...pair, revision: config.revision }); }}><ToolbarIcon name="edit" /></button>}
+      <button type="button" aria-label="Cerrar calculadora de ratios" title="Quitar del dashboard" disabled={busy}
+        onClick={() => void run("ratiosRemove")}><ToolbarIcon name="close" /></button>
+    </div></header>
+    <div className="ct-ratios-content NoDraggable">
+      {editing ? <form className="ct-ratios-editor" aria-label="Instrumentos de la calculadora" onSubmit={event => {
+        event.preventDefault();
+        if (editing.a && editing.b && !duplicate) void run("quantityEdit", { a: editing.a.id, b: editing.b.id, revision: editing.revision })
+          .then(saved => {
+            if (!saved) return;
+            setDraft(undefined);
+            requestAnimationFrame(() => root.current?.querySelector<HTMLInputElement>(".ct-quantity-amounts input")?.focus());
+          });
+      }}>
+        <div className="ct-ratios-pickers">
+          <InstrumentPicker label="Instrumento A" value={editing.a} onChange={a => setDraft(previous => ({ revision: editing.revision, ...previous, a }))}
+            search={search} disabled={busy} describe={intradayInstrumentDetail} autoFocus />
+          <span className="ct-ratios-division" aria-hidden="true">/</span>
+          <InstrumentPicker label="Instrumento B" value={editing.b} onChange={b => setDraft(previous => ({ revision: editing.revision, ...previous, b }))}
+            search={search} disabled={busy} describe={intradayInstrumentDetail} />
+        </div>
+        <div className="ct-ratios-editor-actions">
+          {duplicate && <span role="status">Elegí dos instrumentos diferentes.</span>}
+          {pair && <button type="button" disabled={busy} onClick={() => { setDraft(undefined); setIssue(""); editButton.current?.focus(); }}>Cancelar</button>}
+          <button type="submit" disabled={busy || !editing.a || !editing.b || duplicate}>Guardar par</button>
+        </div>
+      </form> : null}
+      {pair && <div hidden={!!editing} className="ct-quantity-body"><QuantityCalculation key={pairKey(pair)} pair={pair} snapshot={snapshot} /></div>}
+      {issue && <p className="ct-quantity-save-error" role="alert">{issue}</p>}
+    </div>
+    <WidgetResizeHandle root={root} width={widget.width} height={widget.height} label="Redimensionar calculadora de ratios" busy={busy} fitDashboard
+      onResize={size => run("ratiosResize", size)} />
+  </section>;
+}
+
 export default function RatiosDashboard() {
   const [snapshot, setSnapshot] = useState<RatiosState>(emptyState), [busy, setBusy] = useState(false), [menuIssue, setMenuIssue] = useState("");
   const [notice, setNotice] = useState("");
@@ -443,7 +602,8 @@ export default function RatiosDashboard() {
     };
     const shouldPoll = () => current.current.widgets.some(({ config }) => config.pairs.length > 0 && isVisible(config.id)) ||
       // A visible legacy dollar widget can resolve its legs after the security list arrives.
-      current.current.dollarWidgets?.some(({ config }) => isVisible(config.id));
+      current.current.dollarWidgets?.some(({ config }) => isVisible(config.id)) ||
+      current.current.quantityWidgets?.some(({ config }) => !!config.pair && isVisible(config.id));
     const isPendingWidget = (host: HTMLElement) => host.isConnected && !host.dataset.ctRatiosSlot;
     const hasPendingVisibleWidget = () => [...savedWidgets].some(host =>
       widgetVisibility.get(host) === true && isPendingWidget(host));
@@ -636,7 +796,9 @@ export default function RatiosDashboard() {
     pending.current = true; commandVersion.current++; setBusy(true);
     const source = current.current;
     try {
-      const next = await reader.current.call<RatiosState>(method, { context: source.context, dashboardId: source.dashboardId, ...params });
+      const next = await reader.current.call<RatiosState>(method, {
+        context: source.context, dashboardId: source.dashboardId, visibleWidgetIds: [...locations.visible], ...params,
+      });
       publish(next);
     } catch (error) {
       // A stale context or a failed save verification can leave native state ahead of this snapshot.
@@ -645,7 +807,7 @@ export default function RatiosDashboard() {
       if (method === "ratiosRemove") setNotice(error instanceof Error ? error.message : "No se pudo confirmar la eliminación del widget. Recargá Matriz para comprobarlo.");
       throw error;
     } finally { pending.current = false; setBusy(false); resume.current(); }
-  }, [publish]);
+  }, [publish, locations.visible]);
   const search: Search = useCallback(async query => {
     const source = current.current;
     try {
@@ -655,7 +817,7 @@ export default function RatiosDashboard() {
       throw error;
     }
   }, []);
-  function addWidget(method: "ratiosAdd" | "dollarAdd", slot: HTMLElement) {
+  function addWidget(method: AddWidget, slot: HTMLElement) {
     setMenuIssue("");
     void command(method).then(() => {
       // Native popovers can overlap the new panel. Close the add menu once the saved panel is ready.
@@ -666,12 +828,14 @@ export default function RatiosDashboard() {
     }).catch(error => setMenuIssue(error.message));
   }
   return <>
-    {notice && <div className="ct-ratios-notice" role="alert"><span>{notice}</span><button type="button" aria-label="Cerrar aviso de Ratios" onClick={() => setNotice("")}>×</button></div>}
+    {notice && <div className="ct-ratios-notice" role="alert"><span>{notice}</span><button type="button" aria-label="Cerrar aviso de Ratios" onClick={() => setNotice("")}><ToolbarIcon name="close" /></button></div>}
     {locations.menus.map((slot, index) => createPortal(<>
       <button type="button" className="ant-btn ant-btn-default WidgetComponentCardContent ct-ratios-add" disabled={busy || !snapshot.canAdd}
         title={snapshot.issue || "Tabla de ratios de instrumentos"} onClick={() => addWidget("ratiosAdd", slot)}>{busy ? "Guardando…" : "Panel de ratios - ChuchoTriz"}</button>
       <button type="button" className="ant-btn ant-btn-default WidgetComponentCardContent ct-ratios-add" disabled={busy || !snapshot.canAdd}
         title={snapshot.issue || "Gráfico intradiario de un par de instrumentos"} onClick={() => addWidget("dollarAdd", slot)}>Grafico intradiario de ratio - ChuchoTriz</button>
+      <button type="button" className="ant-btn ant-btn-default WidgetComponentCardContent ct-ratios-add" disabled={busy || !snapshot.canAdd}
+        title={snapshot.issue || "Calcular la cantidad equivalente de un ratio"} onClick={() => addWidget("quantityAdd", slot)}>Calculadora de ratios - ChuchoTriz</button>
       {menuIssue && <p className="ct-ratios-menu-error" role="status">{menuIssue}</p>}
     </>, slot, `menu-${index}`))}
     {snapshot.widgets.map(widget => {
@@ -681,6 +845,10 @@ export default function RatiosDashboard() {
     {snapshot.dollarWidgets?.map(widget => {
       const slot = locations.widgets.get(widget.config.id);
       return slot ? createPortal(<DollarWidget widget={widget} command={command} search={search} busy={busy} visible={locations.visible.has(widget.config.id)} />, slot, widget.config.id) : null;
+    })}
+    {snapshot.quantityWidgets?.map(widget => {
+      const slot = locations.widgets.get(widget.config.id);
+      return slot ? createPortal(<QuantityWidget widget={widget} snapshot={snapshot} command={command} search={search} busy={busy} />, slot, widget.config.id) : null;
     })}
   </>;
 }

@@ -71,7 +71,7 @@ describe("InstrumentPresetsRepository.watch", () => {
     const get = vi.fn().mockResolvedValue({});
     vi.stubGlobal("chrome", { storage: { local: { get } } });
     expect(await instrumentPresetsRepository.readSettings()).toEqual({
-      book: defaultBook, autocompleteByInstrument: {},
+      book: defaultBook, quickQuantitiesEnabled: true, autocompleteByInstrument: {},
     });
     get.mockResolvedValue({ Autocomplete: true, "AutocompleteInstrument:AL30": false,
       "AutocompleteInstrument:GD30": true, "AutocompleteInstrument:GGAL": "invalid" });
@@ -84,14 +84,16 @@ describe("InstrumentPresetsRepository.watch", () => {
     expect(settings).not.toHaveProperty("autocompletar");
   });
 
-  it("reads only preset and Autocompletar values when the browser can enumerate keys", async () => {
+  it("reads only the ticket preferences when the browser can enumerate keys", async () => {
     const book = { AL30: [{ cantidad: 1000, mostrar: 100 }] };
-    const getKeys = vi.fn().mockResolvedValue(["InstrumentPresets", "AutocompleteInstrument:AL30",
+    const getKeys = vi.fn().mockResolvedValue(["InstrumentPresets", "QuickQuantitiesEnabled", "AutocompleteInstrument:AL30",
       "RatioOperationsV1:otro-registro", "OptionsPositionAccountingV1:cuenta"]);
-    const get = vi.fn().mockResolvedValue({ InstrumentPresets: book, "AutocompleteInstrument:AL30": true });
+    const get = vi.fn().mockResolvedValue({ InstrumentPresets: book, QuickQuantitiesEnabled: false, "AutocompleteInstrument:AL30": true });
     vi.stubGlobal("chrome", { storage: { local: { get, getKeys } } });
-    await expect(instrumentPresetsRepository.readSettings()).resolves.toEqual({ book, autocompleteByInstrument: { AL30: true } });
-    expect(get).toHaveBeenCalledExactlyOnceWith(["InstrumentPresets", "AutocompleteInstrument:AL30"]);
+    await expect(instrumentPresetsRepository.readSettings()).resolves.toEqual({
+      book, quickQuantitiesEnabled: false, autocompleteByInstrument: { AL30: true },
+    });
+    expect(get).toHaveBeenCalledExactlyOnceWith(["InstrumentPresets", "QuickQuantitiesEnabled", "AutocompleteInstrument:AL30"]);
   });
 
   it("writes only the selected ticker, and reports external changes and removals", async () => {

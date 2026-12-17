@@ -24,25 +24,35 @@ export function observeMiniOrderForm(update: (form: HTMLElement | null, buttons:
         update(form, form?.querySelector<HTMLElement>(`:scope > ${buttonsSelector}`) ?? null);
     };
     const body = document.body;
-    observePageStructure(({ targets, elements }) => {
+    const stopObservingStructure = observePageStructure(({ targets, elements }) => {
         const ticket = form;
         const insideTicket = ticket && targets.some(target => ticket.contains(target) &&
             target instanceof Element && !target.closest("#root-chuchotriz"));
         if (insideTicket || containsChangedElements(elements, "#MiniOrderForm")) reconcile();
     });
     // Matriz puede enfocar el formulario nuevo antes de que se ejecute el observador.
-    body.addEventListener("focusin", ({ target }) => {
+    const onFocus = ({ target }: FocusEvent) => {
         if (target instanceof Element && target.matches(ticketInputSelector) && target.closest("#MiniOrderForm")) {
             reconcile();
         }
-    }, true);
-    body.addEventListener("click", ({ target }) => {
+    };
+    const onClick = ({ target }: MouseEvent) => {
         if (target instanceof Element && target.closest(limpiarButtonSelector)) reconcile();
-    }, true);
-    body.addEventListener("input", ({ target }) => {
+    };
+    const onInput = ({ target }: Event) => {
         if (target instanceof Element && target.matches(instrumentoSelector) && target.closest("#MiniOrderForm")) reconcile();
-    }, true);
+    };
+    body.addEventListener("focusin", onFocus, true);
+    body.addEventListener("click", onClick, true);
+    body.addEventListener("input", onInput, true);
     reconcile();
+    const dispose = () => {
+        stopObservingStructure();
+        body.removeEventListener("focusin", onFocus, true);
+        body.removeEventListener("click", onClick, true);
+        body.removeEventListener("input", onInput, true);
+    };
+    return { reconcile, dispose };
 }
 
 function setInputValue(input: HTMLInputElement, value: string, eventType = "change") {

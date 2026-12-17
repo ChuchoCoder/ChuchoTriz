@@ -1,11 +1,13 @@
 import { defaultBook, PresetBook } from "./PresetBook";
 import { getMatchingStorage } from "./storageSelection";
+import { quickQuantitiesKey } from "./GeneralPreferences";
 
 const Key = "InstrumentPresets";
 const InstrumentAutocompletePrefix = "AutocompleteInstrument:";
 
 export interface StoredSettings {
   book: PresetBook;
+  quickQuantitiesEnabled: boolean;
   autocompleteByInstrument: Record<string, boolean | undefined>;
 }
 
@@ -34,9 +36,11 @@ const save = async (presets: PresetBook): Promise<void> => {
 };
 
 const readSettings = async (): Promise<StoredSettings> => {
-  const storageValue = await getMatchingStorage(chrome.storage.local, key => key === Key || key.startsWith(InstrumentAutocompletePrefix));
+  const storageValue = await getMatchingStorage(chrome.storage.local,
+    key => key === Key || key === quickQuantitiesKey || key.startsWith(InstrumentAutocompletePrefix));
   return {
     book: bookFrom(storageValue?.[Key]),
+    quickQuantitiesEnabled: storageValue?.[quickQuantitiesKey] !== false,
     autocompleteByInstrument: Object.fromEntries(Object.entries(storageValue).flatMap(([key, value]) =>
       key.startsWith(InstrumentAutocompletePrefix) && typeof value === "boolean"
         ? [[key.slice(InstrumentAutocompletePrefix.length), value]] : [])),
@@ -52,6 +56,9 @@ const watch = (listener: (change: Partial<StoredSettings>) => void): (() => void
     const change: Partial<StoredSettings> = {};
     if (Key in changes) {
       change.book = bookFrom(changes[Key].newValue);
+    }
+    if (quickQuantitiesKey in changes) {
+      change.quickQuantitiesEnabled = changes[quickQuantitiesKey].newValue !== false;
     }
     for (const [key, value] of Object.entries(changes)) {
       if (key.startsWith(InstrumentAutocompletePrefix)) {

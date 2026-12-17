@@ -66,6 +66,13 @@ intradiarios de las filas de Ratios consultan precios recientes y series
 históricas de esos instrumentos en Matriz. ChuchoTriz mantiene las series
 en memoria en la pestaña abierta.
 
+El histórico de Ratios con DLR/SPOT puede consultar la serie pública A 3500
+directamente al BCRA si se activa la actualización automática en Chrome.
+La consulta contiene únicamente la serie y el rango de fechas, sin
+credenciales ni datos de instrumentos, cuentas u operaciones. La respuesta
+queda en `chrome.storage.local` dentro del perfil. Si se retira el permiso,
+la extensión deja de consultar al BCRA y conserva la serie guardada.
+
 La extensión no incorpora analítica, servidores propios, cuentas de usuario ni
 pagos. No lee contraseñas, cookies ni tokens de autenticación. Las comunicaciones
 de Matriz con su broker son independientes de esta extensión.
@@ -74,7 +81,7 @@ Las acciones **Guardar en Chrome** y **Recuperar de Chrome** son voluntarias.
 La copia de preferencias incluye presets, Autocompletar por instrumento,
 visibilidad de la franja de tenencia, accesos de la barra izquierda y formatos
 de números y fechas. La copia del Monitor incluye pares, referencias y orden
-de filas. Chrome almacena estas copias mediante Chrome Sync. Si está habilitado,
+manual de filas. Chrome almacena estas copias mediante Chrome Sync. Si está habilitado,
 Google puede sincronizarlas entre instalaciones con la misma cuenta de Chrome
 y el mismo ID de extensión. La copia del Monitor usa una semilla específica de
 Chrome Sync para reconocer el sitio y la cuenta activa mediante una clave opaca.

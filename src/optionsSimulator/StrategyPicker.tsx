@@ -88,7 +88,7 @@ export default function StrategyPicker({ active, contracts, quotes, spot, curren
     <button ref={trigger} className="ct-sim-strategy-trigger" type="button" aria-label="Elegir estrategia" aria-haspopup="dialog" aria-controls={panelId} aria-expanded={open}
       onClick={() => open ? close(true) : setOpen(true)}>
       <ToolbarIcon name="strategy" />Estrategia
-      <svg className="ct-sim-strategy-chevron" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      <ToolbarIcon name="chevronDown" className="ct-sim-strategy-chevron" />
     </button>
     {open && <div ref={panel} id={panelId} popover="manual" role="dialog" aria-label="Selector visual de estrategias" data-ct-inline-editor className="ct-sim-strategy-picker"
       onKeyDown={event => {
@@ -99,7 +99,7 @@ export default function StrategyPicker({ active, contracts, quotes, spot, curren
         const next = event.key === "Home" ? 0 : event.key === "End" ? strategyFamilies.length - 1 : (index + (event.key === "ArrowDown" ? 1 : -1) + strategyFamilies.length) % strategyFamilies.length;
         setSelected(strategyFamilies[next].id); panel.current?.querySelector<HTMLButtonElement>(`[data-family-name="${strategyFamilies[next].id}"]`)?.focus();
       }}>
-      <header><div><strong>Elegir estructura</strong><small>{context} · Un vencimiento</small></div><button type="button" aria-label="Cerrar selector de estrategias" onClick={() => close(true)}>×</button></header>
+      <header><div><strong>Elegir estructura</strong><small>{context} · Un vencimiento</small></div><button type="button" aria-label="Cerrar selector de estrategias" onClick={() => close(true)}><ToolbarIcon name="close" /></button></header>
       <div className="ct-sim-strategy-rows" role="group" aria-label="Familias de opciones">
         {rows.map(row => <div key={row.id} className={`ct-sim-strategy-row${selected === row.id ? " selected" : ""}`} onMouseEnter={() => setSelected(row.id)}>
           {row.payoff.ok ? <PayoffGraphic payoff={row.payoff} compact currency={currency} /> : <svg viewBox="0 0 40 28" aria-hidden="true"><path d={row.glyph} /></svg>}

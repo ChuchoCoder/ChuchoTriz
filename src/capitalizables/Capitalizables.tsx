@@ -5,6 +5,7 @@ import BondCurve from "./BondCurve";
 import { calendarStart, settlementDate, type ComparisonMode, type HistoricalSession } from "./calendar";
 import Configuration, { formatDate } from "./Configuration";
 import CurveChart from "./CurveChart";
+import DollarFuturesCurve from "./DollarFuturesCurve";
 import { useCapitalizableMarket } from "./market";
 import { currentTrade, evaluate, evaluateAverage, type Evaluation, type Point, type Preference } from "./model";
 import { useCapitalizablesPreferences } from "./preferences";
@@ -29,18 +30,22 @@ function readings(value: Evaluation, priceName: string, average = false) {
 }
 
 export default function Capitalizables() {
-  const [showBonds, setShowBonds] = useState(false);
-  return <div className="ct-curve">
-    <nav className="ct-curve-families" aria-label="Familia de renta fija">
-      <button type="button" className="ct-tool-icon-button" aria-pressed={!showBonds} onClick={() => setShowBonds(false)}>
+  const [section, setSection] = useState<"capitalizables" | "bonds" | "futures">("capitalizables");
+  return <div className="ct-curve" data-family={section}>
+    <nav className="ct-curve-families" aria-label="Familia de instrumentos">
+      <button type="button" className="ct-tool-icon-button" aria-pressed={section === "capitalizables"} onClick={() => setSection("capitalizables")}>
         <ToolbarIcon name="curve" />Letras y capitalizables
       </button>
-      <button type="button" className="ct-tool-icon-button" aria-pressed={showBonds} onClick={() => setShowBonds(true)}>
+      <button type="button" className="ct-tool-icon-button" aria-pressed={section === "bonds"} onClick={() => setSection("bonds")}>
         <ToolbarIcon name="banknote" />Bonos USD
       </button>
+      <button type="button" className="ct-tool-icon-button" aria-pressed={section === "futures"} onClick={() => setSection("futures")}>
+        <ToolbarIcon name="exchange" />Futuros de dólar
+      </button>
     </nav>
-    <div hidden={showBonds}><CapitalizableCurve active={!showBonds} /></div>
-    {showBonds && <BondCurve />}
+    <div className="ct-curve-letters" hidden={section !== "capitalizables"}><CapitalizableCurve active={section === "capitalizables"} /></div>
+    {section === "bonds" && <BondCurve />}
+    {section === "futures" && <DollarFuturesCurve />}
   </div>;
 }
 
@@ -89,6 +94,7 @@ function CapitalizableCurve({ active: marketActive }: { active: boolean }) {
     return value?.tem === undefined || value.days === undefined ? [] : [{ ticker: row.ticker, tem: value.tem, days: value.days }];
   });
   const actual = points("actual"), historical = points("historical");
+  const loadingPrices = view.loadingQuotes;
   const active = rows.find(row => row.ticker === selected) ?? rows[0];
   const invalidDate = comparing && view.comparison && !view.period;
   const paired = rows.filter(row => row.actual.tem !== undefined && row.historical?.tem !== undefined).length;
@@ -134,7 +140,7 @@ function CapitalizableCurve({ active: marketActive }: { active: boolean }) {
           <ToolbarIcon name="refresh" />{average ? "Actualizar promedio" : "Actualizar cierre"}
         </button>}
       </div>
-      {view.loading && <p role="status">Esperando el catálogo de Matriz…</p>}
+      {view.loading && !rows.length && <p role="status">Esperando el catálogo de Matriz…</p>}
       {view.issue && <p role="status">{view.issue}</p>}
       {!currentSettlement && <p role="status">El calendario BYMA disponible cubre 2026. Liquidación actual sin confirmar.</p>}
       {invalidDate && <p role="status">{average ? "Elegí un período anterior cubierto por el calendario BYMA." : "Elegí una rueda anterior con liquidación T+1 confirmada en el calendario BYMA."}</p>}
@@ -144,9 +150,13 @@ function CapitalizableCurve({ active: marketActive }: { active: boolean }) {
       {!!rows.length && <>
         <p className="ct-curve-coverage">Cobertura TEM · Actual {actual.length}/{rows.length}{comparing && <> · {average ? "Promedio" : "Histórica"} {historical.length}/{rows.length} · Comparables {paired}/{rows.length}</>}</p>
         <div className="ct-curve-grid">
-          <section className="ct-curve-card" aria-label="Curva de rendimientos">
+          <section className="ct-curve-card ct-letters-chart" aria-label="Curva de rendimientos">
             <h3>Curva de rendimientos</h3>
-            <CurveChart current={actual} historical={historical} comparisonName={comparing ? comparisonName : undefined} selected={active.ticker} onSelect={selectPoint} />
+            {loadingPrices && <p className="ct-curve-loading" role="status">
+              <span aria-hidden="true" />Buscando precios actuales en Matriz…
+            </p>}
+            {(!loadingPrices || actual.length > 0 || historical.length > 0) && <CurveChart current={actual} historical={historical}
+              comparisonName={comparing ? comparisonName : undefined} selected={active.ticker} onSelect={selectPoint} />}
           </section>
           <section className="ct-curve-card" aria-label="Tabla de rendimientos">
             <h3>Comparación por especie</h3>

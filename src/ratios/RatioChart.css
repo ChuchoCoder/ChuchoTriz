@@ -5,3 +5,4 @@
 .ct-ratio-chart-status small { display:block; color:#ffdf9e; }
 .ct-ratio-chart-status button { flex-shrink:0; border:1px solid #8190a5; border-radius:3px; background:transparent; color:inherit; cursor:pointer; padding:2px 6px; }
 .ct-ratio-chart-status button:focus-visible { outline:2px solid #4bb9ec; outline-offset:2px; }
+.ct-ratio-chart-status .ct-tool-icon { color-scheme:dark; }

@@ -8,6 +8,7 @@ import { createPresetSession } from "./PresetSession";
 import instrumentPresetsRepository, { autocompleteFor, StoredSettings } from "./InstrumentPresetsRepository";
 import { presetTickerFor, presetsFor } from "./PresetBook";
 import { SettingsMenu, type PresetSettingsRequest } from "./SettingsMenu";
+import { positionProjectionKey } from "./GeneralPreferences";
 import RatiosDashboard from "./ratios/RatiosDashboard";
 import RatioChart from "./ratios/RatioChart";
 import BookIntraday from "./BookIntraday";
@@ -28,18 +29,25 @@ if (typeof chrome.runtime?.getURL === "function") {
   const key = "TicketPositionVisible";
   const root = document.documentElement;
   let revision = 0;
+  let projectionUpdated = false;
   const publish = (value: unknown) => {
     revision++;
     root.dataset.ctTicketPositionVisible = String(value !== false);
   };
+  const publishProjection = (value: unknown) => {
+    projectionUpdated = true;
+    root.dataset.ctTicketPositionProjection = String(value !== false);
+  };
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && changes[key]) publish(changes[key].newValue);
+    if (area !== "local") return;
+    if (changes[key]) publish(changes[key].newValue);
+    if (changes[positionProjectionKey]) publishProjection(changes[positionProjectionKey].newValue);
   });
-  const initial = revision;
-  void chrome.storage.local.get(key).then(
-    values => { if (revision === initial) publish(values[key]); },
-    () => { if (revision === initial) publish(true); },
-  ).then(() => {
+  const publishInitial = (values: Record<string, unknown> = {}) => {
+    if (revision === 0) publish(values[key]);
+    if (!projectionUpdated) publishProjection(values[positionProjectionKey]);
+  };
+  void chrome.storage.local.get([key, positionProjectionKey]).then(publishInitial, () => publishInitial()).then(() => {
     const position = document.createElement("script");
     position.src = chrome.runtime.getURL("ticket-position.js");
     position.onload = position.onerror = () => position.remove();
@@ -79,13 +87,24 @@ function openPresets(ticker: string, returnFocus: PresetSettingsRequest["returnF
 // Read once. Publish presets after the draft adapter has had a chance to register.
 let storedSettings = Promise.all([instrumentPresetsRepository.readSettings(), draftReady]).then(([settings]) => settings);
 let snapshot: StoredSettings | undefined;
+let ticketObservation: ReturnType<typeof observeMiniOrderForm> | undefined;
 const settingsListeners = new Set<() => void>();
 const publishSettings = (settings: StoredSettings) => {
   const session = active?.session;
   const previous = snapshot;
   snapshot = settings;
   const ticker = session?.ticker();
-  if (previous && previous.book !== settings.book) {
+  if (previous?.quickQuantitiesEnabled !== settings.quickQuantitiesEnabled) {
+    if (settings.quickQuantitiesEnabled) {
+      if (ticketObservation) ticketObservation.reconcile();
+      else ticketObservation = observeMiniOrderForm(renderTicket);
+    } else {
+      ticketObservation?.dispose();
+      ticketObservation = undefined;
+      renderTicket(null, null);
+      lastUsedPresets.clear();
+    }
+  } else if (previous && previous.book !== settings.book) {
     void session?.reloadPresets(settings.book);
   } else if (previous && ticker && autocompleteFor(previous, ticker) !== autocompleteFor(settings, ticker)) {
     session?.invalidateAutocomplete();
@@ -106,8 +125,14 @@ const autocomplete: InstrumentAutocompleteSettings = {
 };
 
 const presetSettings = {
-  presetsFor: async (ticker: string) => presetsFor((await storedSettings).book, ticker),
-  autocompletar: async (ticker: string) => autocompleteFor(await storedSettings, ticker),
+  presetsFor: async (ticker: string) => {
+    const settings = await storedSettings;
+    return settings.quickQuantitiesEnabled ? presetsFor(settings.book, ticker) : [];
+  },
+  autocompletar: async (ticker: string) => {
+    const settings = await storedSettings;
+    return settings.quickQuantitiesEnabled && autocompleteFor(settings, ticker);
+  },
 };
 const lastUsedPresets = new Map<string, IInstrumentPreset>();
 let active: {
@@ -117,7 +142,7 @@ let active: {
 } | undefined;
 let panel: { buttons: HTMLElement; container: HTMLElement; root: Root } | undefined;
 
-observeMiniOrderForm((form, buttons) => {
+function renderTicket(form: HTMLElement | null, buttons: HTMLElement | null) {
   if (active && active.form !== form) {
     active.session.dispose();
     active.adapter.dispose();
@@ -137,7 +162,7 @@ observeMiniOrderForm((form, buttons) => {
     active = { form, adapter, session };
   }
   void active.session.refresh();
-  if (!buttons || panel) return;
+  if (!snapshot?.quickQuantitiesEnabled || !buttons || panel) return;
 
   const container = document.createElement("div");
   container.id = "root-chuchotriz";
@@ -149,4 +174,7 @@ observeMiniOrderForm((form, buttons) => {
   root.render(
     <React.StrictMode><App session={active.session} autocomplete={autocomplete} openPresets={openPresets} /></React.StrictMode>
   );
-});
+}
+
+// Capture native focus during startup while preset actions wait for saved settings.
+ticketObservation = observeMiniOrderForm(renderTicket);

@@ -35,21 +35,37 @@ it("recovers the selected preferences across local profiles and leaves other dat
   };
   Object.assign(local.values, wanted, {
     "OptionsPositionAccountingV1:private": "POSITION", "RatioOperationsV1:private": "SOURCE", Autocomplete: true,
+    QuickQuantitiesEnabled: true, TicketPositionProjectionEnabled: true,
   });
   await backupPreferences();
   expect(await readSyncSnapshot("preferences")).toEqual(wanted);
 
   const destination = storage({ "RatioOperationsV1:private": "DESTINATION", "AutocompleteInstrument:GGAL": true,
-    OptionsOperationsNumberLocale: "es-AR" });
+    OptionsOperationsNumberLocale: "es-AR", QuickQuantitiesEnabled: false, TicketPositionProjectionEnabled: false });
   vi.stubGlobal("chrome", { storage: { local: destination, sync } });
   await restorePreferences();
   expect(destination.values).toEqual({ ...wanted, "RatioOperationsV1:private": "DESTINATION",
-    "AutocompleteInstrument:GGAL": null, OptionsOperationsNumberLocale: null });
+    "AutocompleteInstrument:GGAL": null, OptionsOperationsNumberLocale: null,
+    QuickQuantitiesEnabled: false, TicketPositionProjectionEnabled: false });
   expect(destination.set).toHaveBeenCalledTimes(1);
   expect(local.get.mock.calls.flat(2)).not.toContain("RatioOperationsV1:private");
   expect(destination.get.mock.calls.flat(2)).not.toContain("RatioOperationsV1:private");
   expect(local.get.mock.calls.flat(2)).not.toContain(null);
   expect(JSON.stringify(sync.values)).not.toContain("POSITION");
+});
+
+it("accepts reordered preset fields while requiring the matching priority of tickers", async () => {
+  const book = { AL30D: [{ cantidad: 25, mostrar: 0 }], AL30C: [{ cantidad: 20, mostrar: 5 }] };
+  await writeSyncSnapshot("preferences", { InstrumentPresets: book });
+  const reverseFields = (ticker: keyof typeof book) => book[ticker].map(({ mostrar, cantidad }) => ({ mostrar, cantidad }));
+  local.set.mockImplementationOnce(async () => {
+    local.values.InstrumentPresets = { AL30D: reverseFields("AL30D"), AL30C: reverseFields("AL30C") };
+  });
+  await expect(restorePreferences()).resolves.toBeUndefined();
+  local.set.mockImplementationOnce(async () => {
+    local.values.InstrumentPresets = { AL30C: reverseFields("AL30C"), AL30D: reverseFields("AL30D") };
+  });
+  await expect(restorePreferences()).rejects.toThrow("Otra edición");
 });
 
 it("reconciles an unseen Autocomplete key written from another origin before reporting success", async () => {
