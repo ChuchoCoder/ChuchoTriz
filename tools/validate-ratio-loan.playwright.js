@@ -20,8 +20,9 @@ async page => {
     await chrome.storage.local.set({ [key]: { ...book, revision: crypto.randomUUID(),
       operations: book.operations.map(candidate => candidate.id === operation.id ? operation : candidate) } });
   }, operation);
-  const showInterest = async value => {
-    await interest.getByText(`ARS ${value}`, { exact: true }).waitFor();
+  const showInterest = async (value, days) => {
+    await interest.getByText(`ARS -${value}`, { exact: true }).waitFor();
+    await detail.getByText(new RegExp(`^Préstamo · .+% TNA · ${days} ${days === 1 ? 'día' : 'días'}$`)).waitFor();
   };
 
   await page.addInitScript(({ origin, fixedTime }) => {
@@ -84,24 +85,54 @@ async page => {
   assert(layout.fits && layout.focus && layout.focusContrast >= 3 && layout.textContrast >= 4.5,
     'Loan inputs fit and show legible text and keyboard focus: ' + JSON.stringify(layout));
   await button('Guardar estimación').click();
-  await showInterest('1,64');
+  await showInterest('1,64', 3);
+  const costStyle = await interest.locator('strong > span').evaluate(amount => {
+    const { color } = getComputedStyle(amount);
+    const background = getComputedStyle(amount.closest('.ct-ratio-ops')).backgroundColor;
+    const channels = color => color.match(/\d+/g).slice(0, 3).map(Number);
+    const luminance = color => channels(color).map(value => value / 255)
+      .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+      .reduce((sum, value, index) => sum + [.2126, .7152, .0722][index] * value, 0);
+    const [r, g, b] = channels(color);
+    const [lighter, darker] = [luminance(color), luminance(background)].sort((a, b) => b - a);
+    return { red: r > g && r > b, contrast: (lighter + .05) / (darker + .05) };
+  });
+  assert(costStyle.red && costStyle.contrast >= 4.5, 'The negative interest is legible in red: ' + JSON.stringify(costStyle));
+  const fullViewport = page.viewportSize();
+  try {
+    await page.setViewportSize({ width: 420, height: fullViewport?.height ?? 1000 });
+    const fits = await detail.evaluate(card => {
+      const loan = [...card.querySelectorAll('td small')].find(label => label.textContent.startsWith('Préstamo · '));
+      const interest = [...card.querySelectorAll('.ro-pnl-lines > div')].find(line => line.firstElementChild.textContent === 'Interés estimado del préstamo');
+      if (!loan || !interest) return false;
+      const { left, right } = card.getBoundingClientRect();
+      return [loan, interest].every(element => {
+        const text = document.createRange();
+        text.selectNodeContents(element);
+        return [...text.getClientRects()].every(rect => rect.left >= left && rect.right <= right + 1);
+      });
+    });
+    assert(fits, 'The loan days, interest label and amount fit inside the detail at 420 px');
+  } finally {
+    if (fullViewport) await page.setViewportSize(fullViewport);
+  }
   await editLoan.and(page.locator(':focus')).waitFor();
   assert((await data()).legs[1].securitiesLoan.basePrice === undefined, 'An empty base uses the entry price');
   await editLoan.press('Enter');
   await button('Cancelar').press('Enter');
   await editLoan.and(page.locator(':focus')).waitFor();
-  checks.push('Loan appears only on the short leg, accepts keyboard input, validates a 24 h start and uses the entry price by default');
+  checks.push('Loan appears only on the short leg, shows elapsed days and a red negative interest, and validates a 24 h start');
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('link', { name: 'Configuración' }).click();
   await button('Ratios').click();
   await button('3 · Operaciones abiertas (1)').click();
-  await showInterest('1,64');
+  await showInterest('1,64', 3);
   await editLoan.click();
   await rate.fill('4');
   await base.fill('100');
   await button('Guardar estimación').click();
-  await showInterest('6,58');
+  await showInterest('6,58', 3);
   assert((await data()).legs[1].securitiesLoan.annualRate === 4, 'A revised average is persisted');
   checks.push('Persisted settings reload and the new TNA and base price recalculate earlier days');
 
@@ -109,13 +140,13 @@ async page => {
   const earlierDate = structuredClone(confirmedOperation);
   earlierDate.legs[1].securitiesLoan.startDate = '2026-01-03';
   await replaceOperation(earlierDate);
-  await showInterest('10,96');
+  await showInterest('10,96', 5);
   await editLoan.click();
   assert(await start.inputValue() === '2026-01-03' && await start.evaluate(input => input.validity.valid),
     'An already saved effective date remains valid in the editor');
   await rate.fill('2');
   await button('Guardar estimación').click();
-  await showInterest('5,48');
+  await showInterest('5,48', 5);
   assert((await data()).legs[1].securitiesLoan.startDate === '2026-01-03', 'Repricing preserves the confirmed effective date');
   checks.push('A saved effective date can still be repriced after a calendar change');
 
@@ -129,19 +160,19 @@ async page => {
   await button('Estimar préstamo · BMA').waitFor();
   await rate.waitFor({ state: 'detached' });
   await replaceOperation(confirmedOperation);
-  await showInterest('6,58');
+  await showInterest('6,58', 3);
   assert(await rate.count() === 0, 'The stale draft stays closed when the original leg returns');
   checks.push('A revised short direction dismisses an obsolete loan draft');
 
-  for (const [date, action, cost] of [['2026-01-06', 'Cerrar 25%', '5,48'], ['2026-01-07', 'Cerrar todo', '3,84']]) {
+  for (const [date, action, cost, days] of [['2026-01-06', 'Cerrar 25%', '5,48', 3], ['2026-01-07', 'Cerrar todo', '3,84', 2]]) {
     await field('Fecha/hora del cierre · Argentina').fill(date + 'T11:00');
     await field('Precio cierre A').fill('100');
     await field('Precio cierre B').fill('50');
     await button(action).click();
-    await showInterest(cost);
+    await showInterest(cost, days);
   }
   assert((await data()).legs[1].exits.map(exit => exit.quantity).join(',') === '50,150', 'Only the recorded remaining quantity accrues after a partial close');
   assert(await editLoan.count() === 0, 'A fully closed operation keeps its cost and leaves the settings read-only');
   checks.push('Backdated partial and total closures freeze the respective short quantities');
-  return { checks, count: checks.length, productionBundle: true, syntheticOnly: true };
+  return { checks, count: checks.length, costStyle, productionBundle: true, syntheticOnly: true };
 }
