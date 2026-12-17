@@ -1,5 +1,18 @@
 # Ratios de instrumentos
 
+## Calculadora de ratios
+
+En un dashboard de Matriz, elegí **Nuevo widget → Calculadora de ratios - ChuchoTriz**.
+Seleccioná los instrumentos A y B y guardá el par. Elegí desde qué pata calcular,
+escribí la cantidad y seleccioná **Bid**, **Ask** o **Último** para cada instrumento.
+El resultado estima la cantidad equivalente de la otra pata para igualar los
+montos brutos en la misma moneda. Usa los factores monetarios de Matriz y redondea
+al lote más cercano de la pata calculada. Requiere cotizaciones y lotes de ambas
+patas. El par se guarda con el dashboard. El cálculo se actualiza con las
+cotizaciones. Después de una desconexión, Bid y Ask esperan datos nuevos de
+Matriz. Las opciones con factor y lote de catálogo muestran su cantidad en
+contratos. Las tasas y las referencias de monitor quedan fuera del cálculo.
+
 ## Abrir el gráfico nativo
 
 Cada fila del widget Ratios, del Monitor y de Operaciones abiertas ofrece un
@@ -82,14 +95,18 @@ por sitio y cuenta. Cada par calibra ambos sentidos por separado con las puntas
 de la rueda, en una ventana móvil de 20 minutos. El indicador de calibración
 cuenta los pares con suficientes observaciones. La detección espera puntas
 recientes con cantidad visible en ambas patas y una referencia C vigente cuando
-la fila la usa. El salto de las puntas debe venir acompañado por un movimiento
-del punto medio o por un tamaño excepcional en la pata que mejora. Si falta la
-punta opuesta, se exige un movimiento mayor. Un salto breve puede dejar una marca
-aunque el precio se recupere antes de la siguiente lectura de la grilla.
+la fila la usa. Una señal de precio tiene un piso relativo de aproximadamente
+0,30 % y debe superar la banda de ruido del par, venir acompañada por el punto
+medio y seguir presente al menos tres segundos. Si pasan más de quince segundos
+entre actualizaciones que confirman el salto, la confirmación empieza de nuevo.
+Sin un punto medio comparable, el piso sube a aproximadamente 0,60 %. En un
+mismo sentido, las señales de precio se espacian dos minutos. Una mejora de
+aproximadamente 0,20 % con un tamaño excepcional puede avisar en el acto, aunque
+el precio se recupere antes de la siguiente lectura de la grilla.
 
-El icono de alerta de la fila guarda el último salto de la sesión de monitoreo.
+El icono de alerta de la fila guarda el último salto durante cinco minutos.
 Al pasar el puntero muestra la hora, el movimiento y las puntas observadas. El
-aviso emergente muestra esos datos y el botón **Ver intradiario**. Si hay más
+aviso emergente muestra esos datos y el botón **Ver intradiario** durante 90 segundos. Si hay más
 de un par con aviso pendiente, al cerrar el actual aparece el siguiente. Tanto el aviso
 como el icono abren el mismo gráfico del par. Con **Mostrar aviso emergente**
 desactivado, el icono sigue disponible para abrirlo. El aviso se muestra dentro
@@ -230,9 +247,9 @@ elegir otra comparación, editá el widget o quitá y agregá la fila del Monito
 Cada operación guarda su referencia aunque después quites la fila.
 
 Los guardados con una operación que incluye C usan el esquema 4. Si incluyen
-una operación cuya brecha usa B/A, usan el esquema 5. La extensión lee los
-esquemas anteriores. Para abrir un registro que usa el esquema 5 hace falta
-una versión de la extensión compatible con ese esquema.
+una operación cuya brecha usa B/A, usan el esquema 5. Al guardar un préstamo
+de valores, el registro pasa al esquema 6 para que las versiones que lo abran
+puedan descontar ese interés del neto. La extensión lee los esquemas anteriores.
 Después de actualizar la extensión, recargá las pestañas de Matriz.
 
 ## Pares del monitor
@@ -270,8 +287,10 @@ opciones: verde al subir, rojo al bajar, con limpieza a los 500 ms. No se resalt
 la carga inicial, un dato faltante ni el cambio de identidad al invertir. Con
 movimiento reducido se usa una marca estática breve.
 
-- Agregá los pares al monitor; un ticker exacto y único se resuelve al salir del
-  campo. El par sigue en el monitor después de registrar una apertura.
+- Elegí **Agregar ratio** arriba de la grilla y seleccioná A y B en el diálogo.
+  Si necesitás comparar con C, activá **Agregar referencia C**. Un ticker exacto
+  y único se resuelve al salir del campo. El par sigue en el Monitor después de
+  registrar una apertura.
 - Elegí los instrumentos y precios de entrada desde el book, último o
   escribiéndolos, y luego ingresá la cantidad A. Con la misma moneda, B se dimensiona al lote más cercano para
   igualar montos brutos, usando factores nativos (bonos por 100 nominales: 0,01).
@@ -314,7 +333,20 @@ movimiento reducido se usa una marca estática breve.
   con distinta cantidad B se conserva esa cantidad hasta cambiar A o los
   instrumentos, sin modificar cantidades históricas al corregir otro campo.
 - Cada operación conserva entradas, cantidades, factores y tasas. Su neto incluye
-  los gastos de apertura y el cierre estimado al último precio. En **Registrar
+  los gastos de apertura y el cierre estimado al último precio. Para una pata
+  short de contado, **Estimar préstamo** permite guardar la fecha efectiva de
+  inicio en Argentina, una TNA promedio y un precio base opcional en la moneda
+  y unidad de cotización de la pata. Si el precio queda vacío se usa la entrada.
+  Para una pata 24 h, indicá el día en que liquidó. El formulario usa el
+  calendario de BYMA incluido para excluir fines de semana y jornadas sin
+  liquidación al elegir una fecha nueva. Podés corregir la TNA o el precio
+  conservando la fecha efectiva guardada. Fuera de la cobertura del calendario,
+  comprobá los feriados al elegir la fecha.
+  El interés simple se calcula sobre días corridos con divisor 365 y se muestra por separado. El
+  realizado descuenta el interés hasta la fecha de cada cierre, y el pendiente
+  descuenta el interés del saldo hasta la fecha actual. Cambiar la TNA o el
+  precio recalcula el período completo. Los cargos del boleto quedan fuera de
+  la estimación. En **Registrar
   cierre**, ingresá la cantidad de cualquiera de las patas. Las demás se calculan
   con la proporción que queda abierta, al lote más cercano. Debajo de cada campo
   se ve la cantidad abierta y la que quedaría después. Los precios de cierre no
@@ -348,8 +380,9 @@ movimiento reducido se usa una marca estática breve.
 
 ### Columnas y hora del último valor
 
-En Monitor y Operaciones abiertas, **Columnas** permite mostrar u ocultar los
-campos opcionales y **Restablecer columnas** recupera la configuración inicial.
+En el Monitor, abrí el engranaje a la izquierda del encabezado **Par A/B** para
+mostrar u ocultar campos opcionales. En Operaciones abiertas, usá **Columnas**.
+**Restablecer columnas** recupera la configuración inicial de cada grilla.
 Par y Acciones permanecen visibles; en Operaciones también permanece Estado,
 separado de los chips Long/Short para mantenerlos centrados en la fila. Las preferencias se guardan por cuenta/sitio
 y por grilla, independientemente del registro de operaciones. Ocultar una columna
@@ -369,9 +402,11 @@ encabezados permanecen visibles al desplazarse dentro de una lista larga;
 en pantallas angostas la grilla tiene desplazamiento horizontal propio.
 
 - Clic en un encabezado: ascendente → descendente → orden manual. Se ordenan
-  los valores numéricos publicados, no los textos formateados; los valores
-  ausentes siempre quedan al final. Ratio/brecha usa el valor mostrado y la
-  columna de cantidad ordena por la cantidad abierta de A.
+  los valores numéricos publicados. Los valores ausentes siempre quedan al
+  final. Ratio/brecha usa el valor mostrado y la columna de cantidad ordena por
+  la cantidad abierta de A.
+- En **Var. diaria**, el tercer clic activa **|%|** y muestra los mayores
+  movimientos arriba, conservando los signos. El cuarto vuelve al orden manual.
 - Arrastrá el agarre ⠿ hasta otra fila para guardar su posición. También podés
   enfocarlo y usar ↑/↓ varias veces seguidas. Si partís de una vista ordenada,
   ese orden visible, con el movimiento aplicado, pasa a ser el nuevo orden manual.

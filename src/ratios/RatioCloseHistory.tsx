@@ -35,7 +35,7 @@ export default function RatioCloseHistory({ operation, resolvedOperation, availa
 
   if (!closes.length) return null;
   return <section className="ro-close-form" aria-labelledby="ro-history-title">
-    <h4 id="ro-history-title">Historial de cierres</h4>
+    <h3 id="ro-history-title">Historial de cierres</h3>
     {stale && <p className="ro-close-issue" role="status">La operación cambió. Volvé a seleccionar el cierre para revisar los datos.</p>}
     <ul className="ro-ledger">
       {closes.map(close => {

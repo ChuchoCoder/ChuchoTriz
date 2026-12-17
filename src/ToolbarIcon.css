@@ -48,3 +48,23 @@
   --ct-icon-axis: light-dark(#5d697b, #b0bacc);
   --ct-icon-muted: light-dark(#4468a8, #8ab7ff);
 }
+
+.ct-matriz-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 3px 8px;
+  border: 1px solid light-dark(#7b8494, #64748b);
+  border-radius: 4px;
+  color: light-dark(#202837, #e8edf6);
+  background: light-dark(#fff, #202b3d);
+  color-scheme: dark;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.ct-free-settings-panel[data-color-scheme="light"] .ct-matriz-refresh { color-scheme: light; }
+.ct-matriz-refresh:not(:disabled) { cursor: pointer; }
+.ct-matriz-refresh:disabled { opacity: .55; }
+.ct-matriz-refresh:focus-visible { outline: 2px solid light-dark(#643792, #c8a9ff); outline-offset: 2px; }

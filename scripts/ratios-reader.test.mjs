@@ -517,6 +517,54 @@ test('projects quotes and subscribes only for visible widgets without losing hid
   assert.equal(f.calls.length, 2, 'revealing a previously subscribed widget does not resubscribe');
 });
 
+test('quantity subscriptions and metadata stay scoped to visible calculators across dashboard writes', async () => {
+  const f = fixture();
+  const args = { ...await f.args(), visibleWidgetIds: [] };
+  const first = (await f.request('quantityAdd', args)).result.quantityWidgets[0].config;
+  Object.assign(f.securities[0], { cfiCode: 'DBXXXX', refData: { totalAmountFactor: .01, contractMultiplier: 1, roundLot: 5 } });
+  Object.assign(f.securities[0].md, { bid: 119, ask: 121, bsz: 100, asz: 0 });
+  Object.assign(f.securities.find(s => s.id === 'ci'), { cfiCode: 'OCASPS', refData: { totalAmountFactor: 1, contractMultiplier: 1, roundLot: 100 } });
+  const saved = await f.request('quantityEdit', { ...args, widgetId: first.id, revision: 0, a: 'a', b: 'ci' });
+  assert.equal(saved.result.quantityWidgets[0].config.pair.a.id, 'a');
+  assert.deepEqual(saved.result.quotes, {});
+  assert.deepEqual((await f.request('quantityAdd', args)).result.quotes, {});
+  assert.equal(f.calls.filter(Array.isArray).length, 0);
+  const visible = await f.request('ratiosState', { visibleWidgetIds: [first.id] });
+  assert.deepEqual(visible.result.quotes.a.sizing, { bid: 119, awaitingBook: false, currency: 'ARS', amountFactor: .01, quantityStep: 5 });
+  assert.deepEqual(visible.result.quotes.ci.sizing, { awaitingBook: false, currency: 'ARS', amountFactor: 100, quantityStep: 1, quantityUnit: 'contratos' });
+  assert.deepEqual(clone(f.calls.filter(Array.isArray)), [['md', ['md.a', 'md.ci']]]);
+});
+
+for (const freshBeforePoll of [false, true]) test(`quantity books accept a restarted sequence ${freshBeforePoll ? 'before' : 'after'} the first poll on reconnect`, async () => {
+  const f = fixture();
+  const args = { ...await f.args(), visibleWidgetIds: [] };
+  const first = (await f.request('quantityAdd', args)).result.quantityWidgets[0].config;
+  const visible = { visibleWidgetIds: [first.id] };
+  const read = async () => (await f.request('ratiosState', visible)).result.quotes.a;
+  await f.request('quantityEdit', { ...args, widgetId: first.id, revision: 0, a: 'a', b: 'ci' });
+  const { md } = f.securities[0];
+  Object.assign(md, { seq: 100, bid: 119, bsz: 100 });
+  assert.equal((await read()).sizing.bid, 119);
+  Object.assign(md, { seq: 101, bid: 117 });
+  f.ms.webSocketConnectionStatus = false;
+  assert.equal(await read(), undefined);
+  const otherDashboard = { ...f.d, id: 'other' };
+  f.ds.dashboards.push(otherDashboard);
+  f.ds.currentDashboard = otherDashboard;
+  assert.equal(await read(), undefined);
+  f.ms.webSocketConnectionStatus = true;
+  if (!freshBeforePoll) {
+    const cached = await read();
+    assert.equal(cached.last, 120);
+    assert.equal(cached.sizing.bid, undefined);
+    assert.equal(cached.sizing.awaitingBook, true);
+  }
+  Object.assign(md, { seq: 1, bid: 118 });
+  const fresh = await read();
+  assert.equal(fresh.sizing.bid, 118);
+  assert.equal(fresh.sizing.awaitingBook, false);
+});
+
 test('search separates market/currency/settlement, excludes portfolios, exposes no account data', async () => {
   const f = fixture(); const result = await f.request('ratiosSearch', { ...await f.args(), query: 'AL30' });
   assert.equal(result.result.length, 4);

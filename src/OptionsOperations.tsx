@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import ToolbarIcon from "./ToolbarIcon";
+import ToolbarIcon, { MatrizRefreshButton } from "./ToolbarIcon";
 import { MarketReader } from "./optionsSimulator/market";
 import { executionClipboard, executionFormatters, groupExecutions, normalizeExecutionLocale, type ExecutionGroup, type ExecutionLocale, type OptionExecution, type OptionKind } from "./optionExecutions";
 import styles from "./OptionsOperations.css?inline";
@@ -248,9 +248,7 @@ export default function OptionsOperations({ embedded }: { embedded: boolean }) {
 
   return <section className="ct-operations" aria-label="Operaciones de opciones">
     <div className="ct-operations-toolbar">
-      <button type="button" disabled={busy} onClick={() => void refresh()}>
-        <ToolbarIcon name="refresh" />{busy && !report ? "Leyendo…" : "Actualizar desde Matriz"}
-      </button>
+      <MatrizRefreshButton busy={busy} hasReport={!!report} onRefresh={() => void refresh()} />
       <label>Formato de números <select value={locales.numbers} disabled={busy || localePending}
         onChange={event => { setCopyNotice(undefined); void saveLocale("numbers", event.target.value); }}>
         {localeOptions.map(option => <option key={option.value} value={option.value}>{option.numberLabel}</option>)}

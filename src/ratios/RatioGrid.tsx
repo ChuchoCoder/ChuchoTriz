@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 import ToolbarIcon from "../ToolbarIcon";
 
 export const monitorColumns = [ ["a", "Último A"], ["b", "Último B"], ["c", "Referencia C"], ["ratio", "Ratio / brecha"], ["daily", "Var. diaria"], ["updated", "Últ. valor"] ] as const;
@@ -31,48 +31,103 @@ export function useGridColumns(scope: string | undefined, kind: string, columns:
     const apply = (visible: string[]) => column ? include ? storedGridColumns([...visible, column], columns) : visible.filter(id => id !== column) : storedGridColumns(undefined, columns);
     const before = state.visible;
     setState({ key, visible: apply(before), busy: true });
+    let result: typeof state | undefined = undefined;
     const save = async () => {
       const values = await chrome.storage.local.get(key);
       const previous = storedGridColumns(values[key], columns);
       const visible = apply(previous);
       if (currentKey.current !== key) return;
       await chrome.storage.local.set({ [key]: visible });
-      if (currentKey.current === key && writing.current.get(key) === request) setState({ key, visible });
+      result = { key, visible };
     };
     try { if (navigator.locks) await navigator.locks.request(key, save); else await save(); }
     catch {
       let visible = before;
       try { visible = storedGridColumns((await chrome.storage.local.get(key))[key], columns); } catch { /* Keep the last confirmed layout. */ }
-      if (currentKey.current === key && writing.current.get(key) === request) setState({ key, visible, error: "No se pudieron guardar las columnas. Volvé a intentar." });
+      result = { key, visible, error: "No se pudieron guardar las columnas. Volvé a intentar." };
     }
-    finally { if (writing.current.get(key) === request) writing.current.delete(key); }
+    finally {
+      if (writing.current.get(key) === request) {
+        writing.current.delete(key);
+        if (result && currentKey.current === key) setState(result);
+      }
+    }
   }
   const loaded = !!key && state?.key === key;
   return { has: (column: string) => (loaded ? state.visible : columns.map(([id]) => id)).includes(column), change, disabled: !loaded || !!state?.busy || !!key && writing.current.has(key), error: loaded ? state.error : undefined };
 }
 
-export function GridColumnPicker({ label, columns, preferences }: { label: string; columns: Columns; preferences: ReturnType<typeof useGridColumns> }) {
-  return <details className="ro-columns"><summary>Columnas<span className="ct-ratios-sr"> de {label}</span></summary><div className="ro-column-options" aria-label={`Columnas de ${label}`}>
-    {columns.map(([id, name]) => <label key={id}><input type="checkbox" checked={preferences.has(id)} disabled={preferences.disabled} onChange={event => void preferences.change(id, event.target.checked)} />{name}</label>)}
-    <button type="button" disabled={preferences.disabled} onClick={() => void preferences.change()}>Restablecer columnas</button>
+export function GridColumnPicker({ label, columns, preferences, iconOnly = false }: {
+  label: string; columns: Columns; preferences: ReturnType<typeof useGridColumns>; iconOnly?: boolean;
+}) {
+  const id = useId();
+  const name = `Columnas de ${label}`;
+  const nativePopover = typeof HTMLElement.prototype.showPopover === "function";
+  const focusedControl = useRef<HTMLInputElement | HTMLButtonElement>(null);
+  useEffect(() => {
+    if (preferences.disabled || !focusedControl.current) return;
+    const control = focusedControl.current;
+    focusedControl.current = null;
+    const menuOpen = nativePopover ? control.closest(":popover-open") : control.closest(".ro-column-fallback[open]");
+    if (menuOpen && control.ownerDocument.activeElement === control.ownerDocument.body) control.focus();
+  }, [nativePopover, preferences.disabled]);
+  function change(control: HTMLInputElement | HTMLButtonElement, column?: string, checked?: boolean) {
+    if (iconOnly && control === control.ownerDocument.activeElement) focusedControl.current = control;
+    void preferences.change(column, checked);
+  }
+  const options = <>
+    {columns.map(([id, name]) => <label key={id}><input type="checkbox" checked={preferences.has(id)} disabled={preferences.disabled}
+      onChange={event => change(event.currentTarget, id, event.currentTarget.checked)} />{name}</label>)}
+    <button type="button" disabled={preferences.disabled} onClick={event => change(event.currentTarget)}>Restablecer columnas</button>
     {preferences.error && <small role="alert">{preferences.error}</small>}
-  </div></details>;
+  </>;
+  if (iconOnly && nativePopover) return <>
+    <button type="button" className="ro-column-gear" aria-label={name} title="Mostrar u ocultar columnas"
+      aria-haspopup="dialog" aria-controls={id} popoverTarget={id}><ToolbarIcon name="settings" size={15} /></button>
+    <div id={id} popover="auto" className="ro-column-options ro-column-popover" role="dialog" aria-label={name}
+      onToggle={event => { if (event.newState === "closed") focusedControl.current = null; }}>{options}</div>
+  </>;
+  if (iconOnly) return <details className="ro-column-fallback" data-ct-inline-editor onKeyDown={event => {
+    const details = event.currentTarget;
+    if (event.key !== "Escape" || !details.open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    focusedControl.current = null;
+    details.open = false;
+    details.querySelector("summary")?.focus();
+  }}>
+    <summary className="ro-column-gear" aria-label={name} title="Mostrar u ocultar columnas"><ToolbarIcon name="settings" size={15} /></summary>
+    <div className="ro-column-options ro-column-menu" aria-label={name}>{options}</div>
+  </details>;
+  return <details className="ro-columns">
+    <summary>Columnas<span className="ct-ratios-sr"> de {label}</span></summary>
+    <div className="ro-column-options" aria-label={name}>{options}</div>
+  </details>;
 }
 
-export interface GridSort { column: string; direction: "asc" | "desc" }
+export interface GridSort { column: string; direction: "asc" | "desc" | "absolute" }
 export type GridValue = string | number | undefined;
 const collator = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
 const usable = (value: GridValue) => typeof value === "number" && !Number.isFinite(value) ? undefined : value;
+const sortArrows = { asc: "↑", desc: "↓", absolute: "|%|" };
+const ariaSort = { asc: "ascending", desc: "descending", absolute: "other" } as const;
 
 export function nextGridSort(previous: GridSort | undefined, column: string): GridSort | undefined {
-  return previous?.column !== column ? { column, direction: "asc" } : previous.direction === "asc" ? { column, direction: "desc" } : undefined;
+  if (previous?.column !== column) return { column, direction: "asc" };
+  if (previous.direction === "asc") return { column, direction: "desc" };
+  if (previous.direction === "desc" && column === "daily") return { column, direction: "absolute" };
 }
 export function sortGridRows<T>(rows: readonly T[], sort: GridSort | undefined, value: (row: T, column: string) => GridValue): T[] {
   if (!sort) return [...rows];
-  return rows.map((row, index) => ({ row, index, value: usable(value(row, sort.column)) })).sort((a, b) => {
+  const absolute = sort.direction === "absolute";
+  const order = sort.direction === "asc" ? 1 : -1;
+  return rows.map((row, index) => {
+    const raw = usable(value(row, sort.column));
+    return { row, index, value: absolute && typeof raw === "number" ? Math.abs(raw) : raw };
+  }).sort((a, b) => {
     if (a.value === undefined || b.value === undefined) return a.value === b.value ? a.index - b.index : a.value === undefined ? 1 : -1;
     const comparison = typeof a.value === "number" && typeof b.value === "number" ? a.value - b.value : collator.compare(String(a.value), String(b.value));
-    return comparison ? comparison * (sort.direction === "asc" ? 1 : -1) : a.index - b.index;
+    return comparison ? comparison * order : a.index - b.index;
   }).map(item => item.row);
 }
 
@@ -86,13 +141,17 @@ export function reorderGridRows<T extends { id: string }>(rows: readonly T[], di
   return rows.map(row => visible.has(row.id) ? byId.get(ids[index++])! : row);
 }
 
-export function GridSortHeader({ label, column, sort, onSort, disabled, description }: {
-  label: string; column: string; sort?: GridSort; onSort(column: string): void; disabled: boolean; description?: string;
+export function GridSortHeader({ label, column, sort, onSort, disabled, description, leading }: {
+  label: string; column: string; sort?: GridSort; onSort(column: string): void; disabled: boolean; description?: string; leading?: ReactNode;
 }) {
-  const active = sort?.column === column;
-  return <th scope="col" aria-sort={active ? sort.direction === "asc" ? "ascending" : "descending" : "none"}>
-    <button type="button" className="ro-sort-button" disabled={disabled} onClick={() => onSort(column)} aria-label={`Ordenar por ${label}`} title={description || "Ascendente → descendente → orden manual"}>
-      <span className="ro-sort-label">{label}</span><span aria-hidden="true" className={`ct-tool-icon ro-sort-arrow${active ? "" : " ro-sort-idle"}`}>{active ? sort.direction === "asc" ? "↑" : "↓" : "↕"}</span>
+  const direction = sort?.column === column ? sort.direction : undefined;
+  const absoluteDescription = direction === "absolute" ? "Orden actual por valor absoluto, de mayor a menor" : undefined;
+  const cycle = column === "daily" ? "Ascendente → descendente → valor absoluto → orden manual" : "Ascendente → descendente → orden manual";
+  return <th scope="col" aria-sort={direction ? ariaSort[direction] : "none"}>
+    {leading}
+    <button type="button" className="ro-sort-button" disabled={disabled} onClick={() => onSort(column)} aria-label={`Ordenar por ${label}`}
+      aria-description={absoluteDescription} title={absoluteDescription ? `${absoluteDescription} · Siguiente: orden manual` : description || cycle}>
+      <span className="ro-sort-label">{label}</span><span aria-hidden="true" className={`ct-tool-icon ro-sort-arrow${direction ? "" : " ro-sort-idle"}`}>{direction ? sortArrows[direction] : "↕"}</span>
     </button>
   </th>;
 }

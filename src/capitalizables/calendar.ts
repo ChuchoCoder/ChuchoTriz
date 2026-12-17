@@ -40,6 +40,13 @@ export function tradingDay(date: string) {
   return weekday > 0 && weekday < 6;
 }
 
+export function possibleSettlementDay(date: string) {
+  if (covered(date)) return tradingDay(date) && !withoutSettlement.has(date);
+  // Outside calendar coverage the effective date must be confirmed manually.
+  const weekday = new Date(date).getUTCDay();
+  return validDate(date) && weekday > 0 && weekday < 6;
+}
+
 export function previousSession(date: string): string | undefined {
   if (!covered(date)) return;
   for (let day = shift(date, -1); covered(day); day = shift(day, -1)) {
@@ -47,8 +54,12 @@ export function previousSession(date: string): string | undefined {
   }
 }
 
+export function currentSession(today: string) {
+  return tradingDay(today) ? today : previousSession(today);
+}
+
 export function comparisonDates(today: string, mode: ComparisonMode, requestedDay?: string) {
-  const session = tradingDay(today) ? today : previousSession(today);
+  const session = currentSession(today);
   const cutoff = mode === "average" ? today : session ?? today;
   const lastSession = previousSession(cutoff);
   const defaultStart = lastSession && shift(lastSession, -(averageDays - 1));
@@ -74,6 +85,6 @@ export function comparisonWindow(from: string, end: string) {
 export function settlementDate(date: string): string | undefined {
   if (!tradingDay(date)) return;
   for (let day = shift(date, 1); covered(day); day = shift(day, 1)) {
-    if (tradingDay(day) && !withoutSettlement.has(day)) return day;
+    if (possibleSettlementDay(day)) return day;
   }
 }

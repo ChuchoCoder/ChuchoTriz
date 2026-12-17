@@ -56,6 +56,21 @@
 .ct-ratios-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 .ct-ratios-menu-slot { flex-direction:column; }
 .ct-ratios-menu-slot .ct-ratios-add { width:100%; text-align:left; text-transform:none; }
+.ct-quantity-body { min-height:0; overflow:auto; }
+.ct-quantity-calculation { display:grid; gap:12px; padding:12px 12px 20px; }
+.ct-quantity-prices,.ct-quantity-amounts { display:grid; gap:8px; }
+.ct-quantity-prices { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.ct-quantity-amounts { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.ct-quantity-calculation :is(label,.ct-quantity-amounts > div) { display:grid; align-content:start; gap:4px; min-width:0; overflow-wrap:anywhere; }
+.ct-quantity-prices > label { grid-template-columns:minmax(0,1fr) auto; align-items:center; }
+.ct-quantity-prices strong { grid-column:1/-1; font-size:15px; }
+.ct-quantity-calculation :is(select,input) { min-width:0; width:100%; height:30px; padding:4px 6px; border:1px solid #8190a5; border-radius:4px; background:var(--ratio-bg); color:inherit; font:inherit; }
+.ct-quantity-widget :is(button,input,select):focus-visible { outline:2px solid currentColor; outline-offset:1px; }
+.ct-quantity-calculation output { min-height:30px; padding:2px 7px; border:1px solid #8190a5; border-radius:4px; background:var(--ant-header-background,var(--ratio-bg)); color:var(--ratio-text); font-size:17px; font-weight:700; font-variant-numeric:tabular-nums; }
+.ct-quantity-calculation p,.ct-quantity-save-error { margin:0; }
+.ct-quantity-save-error { padding:6px 12px; }
+.ct-quantity-widget .ct-ratios-editor-actions button[type=submit] { background:var(--ratio-bg); color:inherit; }
+.ct-quantity-widget .ct-ratios-pickers > :last-child ul { left:auto; right:0; }
 .ct-ratios-menu-slot .ct-ratios-add + .ct-ratios-add { border-top:1px solid var(--widget-list-item-border,#8190a566); }
 .ct-ratios-menu-error { padding:4px 12px; color:#d3910c; font-size:11px; }
 .ct-ratios-notice { position:fixed; z-index:105; bottom:150px; left:50px; max-width:min(520px,calc(100vw - 70px)); display:flex; gap:12px; align-items:center; padding:10px 14px; border:1px solid #d3910c; border-radius:5px; background:#222c3b; color:#fff; font:13px/1.4 Arial,sans-serif; }

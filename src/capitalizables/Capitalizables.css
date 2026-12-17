@@ -202,17 +202,24 @@
   }
 }
 .ct-bond-curve .ct-bond-method { margin-top: 5px; }
-.ct-bond-curve .ct-bond-loading {
-  display: flex; align-items: center; gap: 8px; padding: 7px 9px; background: var(--curve-panel);
+.ct-curve-loading {
+  display: flex; align-items: center; gap: 8px;
+}
+.ct-bond-curve .ct-curve-loading {
+  padding: 7px 9px; background: var(--curve-panel);
   border: 1px solid var(--curve-gridline); border-radius: 4px;
 }
-.ct-bond-loading span {
+.ct-letters-chart .ct-curve-loading { padding: 0 8px; }
+.ct-letters-chart .ct-curve-loading:last-child {
+  flex: 1; justify-content: center; min-height: calc(clamp(155px, 28vh, 260px) + 45px);
+}
+.ct-curve-loading > span {
   width: 13px; height: 13px; flex: none; box-sizing: border-box; border: 2px solid var(--curve-gridline);
   border-top-color: var(--curve-current); border-radius: 50%;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .ct-bond-loading span { animation: ct-bond-spin .8s linear infinite; }
-  @keyframes ct-bond-spin { to { transform: rotate(1turn); } }
+  .ct-curve-loading > span { animation: ct-curve-spin .8s linear infinite; }
+  @keyframes ct-curve-spin { to { transform: rotate(1turn); } }
 }
 .ct-bond-curve .ct-bond-controls { column-gap: 9px; }
 .ct-bond-curve .ct-bond-controls > .ct-bond-types { gap: 4px; }

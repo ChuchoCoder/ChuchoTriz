@@ -9,6 +9,7 @@ import "./ratios/IntradayChart.css";
 import "./ratios/RatioChart.css";
 
 const loadOptionsOperations = () => import("./OptionsOperations");
+const loadIntradayPnl = () => import("./IntradayPnl");
 const loadOptionsSimulator = () => import("./optionsSimulator/OptionsSimulator");
 const loadHeatmap = () => import("./heatmap/Heatmap");
 const loadCapitalizables = () => import("./capitalizables/Capitalizables");
@@ -59,6 +60,7 @@ export const toolTabs = [
   { id: "capitalizables", label: "Curva y tabla", icon: "curve" },
   { id: "simulator", label: "Simulador de opciones", icon: "simulator" },
   { id: "executions", label: "Operaciones de opciones", icon: "copy" },
+  { id: "pnl", label: "P/L de hoy", icon: "pnl" },
   { id: "heatmap", label: "Mapa de la rueda", icon: "heatmap" },
   presetsTab,
   generalTab,
@@ -105,6 +107,7 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
   return <div className={`ct-tools${embedded ? " ct-tools-embedded" : ""}`}>
     {embedded ? <header className="ct-free-settings-header"><h1>{title}</h1>{navigation}{headerAction}</header> : navigation}
     <div id={`${id}-ratios`} className="ct-tools-content" hidden={tab !== "ratios"}>
+      {!embedded && tab === "ratios" && <h1 className="ct-options-ratios-heading">Ratios</h1>}
       <DeferredTool active={active && tab === "ratios"} keepMounted load={loadRatioOperations}
         toolProps={{ active: active && tab === "ratios" }} />
     </div>
@@ -120,6 +123,9 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
     </div>
     <div id={`${id}-executions`} className="ct-tools-content" hidden={tab !== "executions"}>
       <DeferredTool active={active && tab === "executions"} load={loadOptionsOperations} toolProps={{ embedded }} />
+    </div>
+    <div id={`${id}-pnl`} className="ct-tools-content" hidden={tab !== "pnl"}>
+      <DeferredTool active={active && tab === "pnl"} load={loadIntradayPnl} toolProps={{ embedded }} />
     </div>
     <div id={`${id}-presets`} className="ct-tools-content" hidden={tab !== "presets"}>
       <DeferredTool active={active && tab === "presets"} keepMounted load={loadInstrumentPresets}
