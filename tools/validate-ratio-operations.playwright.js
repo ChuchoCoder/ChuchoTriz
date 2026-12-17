@@ -16,7 +16,7 @@ async page => {
   const click = async locator => { await finishAnimations(); await locator.click({ force: true }); };
   const wait = async (fn, arg = null) => page.waitForFunction(fn, arg, { polling: 100, timeout: 10000 });
   const book = () => page.evaluate(async () => Object.values(await chrome.storage.local.get(null)).find(v => [1, 2, 3, 4, 5, 6].includes(v?.schema) && Array.isArray(v.operations)));
-  async function checkButtonColor(control, tone, focusSurface = 'dialog') {
+  async function checkControlColor(control, tone, focusSurface = 'dialog') {
     const matches = await control.evaluate((element, { expected, focusSurface }) => {
       const style = getComputedStyle(element);
       const rgb = value => value.match(/\d+/g).slice(0, 3).map(Number);
@@ -34,7 +34,7 @@ async page => {
       return contrast(style.backgroundColor, style.color) >= 4.5 &&
         (!expected || element.getAttribute('aria-pressed') === 'true' && hue(background) && hue(border));
     }, { expected: tone, focusSurface });
-    assert(matches, `The ${await control.innerText()} button has the expected ${tone || 'text'} color and contrast`);
+    assert(matches, `The ${await control.innerText()} control has the expected ${tone || 'text'} color and contrast`);
   }
   async function checkEntryActionsLayout(width, previousControl, sizingPlacement) {
     const layout = await entryActions.evaluate((actions, previousControl) => {
@@ -93,27 +93,21 @@ async page => {
   await page.evaluate(() => localStorage.removeItem('ct-demo-regression'));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('link', { name: 'Configuración' }).click(); await click(button('Ratios'));
-  await page.waitForFunction(() => { const e = document.querySelector('.ro-monitor-controls input'); return e && !e.disabled; }, null, { polling: 100 });
+  const addRatio = page.locator('.ro-monitor-toolbar').getByRole('button', { name: 'Agregar ratio', exact: true });
+  const pairDialog = page.getByRole('dialog', { name: 'Nuevo ratio', exact: true });
+  const savePair = pairDialog.getByRole('button', { name: 'Agregar ratio', exact: true });
+  const openPair = () => addRatio.click();
+  const cancelPair = pairDialog.getByRole('button', { name: 'Cancelar', exact: true });
   await wait(() => document.querySelectorAll('.ro-table-wrap tbody tr').length === 10);
   assert(JSON.stringify(await page.locator('.ro-table-wrap tbody tr td:first-child strong').allTextContents()) === JSON.stringify(['MEP AL30', 'CCL AL30', 'CANJE AL30', 'GD30/AL30', 'BMA/GGAL', 'ALUA/TXAR', 'TGSU2/TGNO4', 'PESOS - 7D/PESOS - 1D', 'MEP AL30 vs DLR/SPOT', 'CCL AL30 vs DLR/SPOT']), 'Default order');
   const compareToggle = label('Agregar referencia C');
   const reference = label('Referencia C · ej. DLR/SPOT');
-  const focusIs = control => control.evaluate(element => document.activeElement === element);
-  await compareToggle.press('Space');
-  assert(await focusIs(reference), 'Keyboard activation focuses the new reference');
-  await button('3 · Operaciones abiertas (0)').press('Enter');
-  const monitor = button('1 · Monitor');
-  await monitor.press('Enter');
-  await reference.waitFor();
-  assert(await focusIs(monitor), 'Returning to Monitor with a blank reference keeps focus on the navigation button');
-  const referenceRow = await page.locator('.ro-monitor-controls').evaluate(toolbar => {
-    const center = control => { const box = control.getBoundingClientRect(); return box.y + box.height / 2; };
-    const [a, b, c] = toolbar.querySelectorAll('[role=combobox]');
-    const [add, defaults] = toolbar.querySelectorAll('button');
-    return [a, b, c, add, defaults].map(center);
-  });
-  assert(Math.max(...referenceRow) - Math.min(...referenceRow) < 3, 'Both add actions stay aligned with A, B and optional C on desktop');
   const numerator = label('Instrumento A'), denominator = label('Instrumento B');
+  const focusIs = control => control.evaluate(element => document.activeElement === element);
+  assert(await numerator.count() === 0, 'Monitor only mounts the pickers when adding a ratio');
+  await addRatio.press('Enter');
+  await pairDialog.waitFor();
+  assert(await focusIs(numerator) && await savePair.isDisabled(), 'The dialog starts on A and requires both instruments');
   await numerator.fill('al3');
   await numerator.locator('..').locator('[role=option][aria-selected=true]').filter({ has: page.getByText('AL30', { exact: true }) }).waitFor();
   await page.keyboard.press('Tab');
@@ -121,36 +115,57 @@ async page => {
   assert(await focusIs(denominator), 'Tab confirms the first suggestion for al3 and moves from A to B');
   await denominator.fill('30d'); await page.keyboard.press('Tab');
   await denominator.locator('..').locator('small[title="AL30D"]').waitFor();
-  assert(await focusIs(reference), 'Tab resolves a partial B ticker and moves directly from B to C');
-  await page.keyboard.press('Shift+Tab');
-  assert(await focusIs(denominator), 'Monitor Shift+Tab returns from C to B');
-  await compareToggle.uncheck();
-  checks.push('Monitor accepts the highlighted partial ticker with Tab and preserves keyboard focus while entering A, B and C or switching views');
+  assert(await focusIs(compareToggle), 'Tab resolves a partial B ticker and reaches the optional reference toggle');
+  await compareToggle.press('Space');
+  assert(await focusIs(reference) && await savePair.isDisabled(), 'Enabling C focuses its picker and makes it required');
+  await reference.fill('DLR');
+  await page.keyboard.press('Escape');
+  assert(await pairDialog.isVisible() && !(await pairDialog.getByRole('listbox').count()), 'Escape closes the suggestions first');
+  await page.keyboard.press('Escape');
+  await pairDialog.waitFor({ state: 'hidden' });
+  await wait(() => document.activeElement === document.querySelector('.ro-monitor-toolbar .ro-primary'));
+  await openPair();
+  assert(await numerator.inputValue() === '' && await denominator.inputValue() === '' && !await compareToggle.isChecked(), 'Escape discards the draft');
+  await choose('Instrumento A', 'BMA'); await choose('Instrumento B', 'GGAL');
+  await savePair.press('Enter');
+  const duplicateIssue = pairDialog.getByRole('alert').filter({ hasText: 'El par ya está en el monitor.' });
+  await duplicateIssue.and(page.locator(':focus')).waitFor();
+  await checkControlColor(duplicateIssue);
+  assert(await numerator.inputValue() === 'BMA' && await denominator.inputValue() === 'GGAL', 'A duplicate keeps the draft visible for correction');
+  await click(cancelPair);
+  await pairDialog.waitFor({ state: 'hidden' });
+  await wait(() => document.activeElement === document.querySelector('.ro-monitor-toolbar .ro-primary'));
+  checks.push('Add ratio dialog supports keyboard selection, optional C, duplicate errors, cancellation and return focus');
   const rates = page.locator('.ro-table-wrap tr').filter({ hasText: 'PESOS - 7D/PESOS - 1D' });
   assert(!await rates.getByRole('button', { name: 'Sólo monitor' }).isEnabled(), 'Rates cannot open price operations');
   await wait(() => [...document.querySelectorAll('.ro-table-wrap tr')].find(r => r.textContent.includes('PESOS - 7D/PESOS - 1D'))?.textContent.includes('20,50% TNA'));
   checks.push('Ten initial pairs including both dollar spreads in requested order, live TNA ratio and monitor-only cauciones');
   const bounds = await page.evaluate(() => {
     const rect = selector => document.querySelector(selector).getBoundingClientRect();
-    const center = selector => { const box = rect(selector); return box.y + box.height / 2; };
-    return { table: rect('.ro-monitor-table').width, panel: rect('.ct-ratio-ops').width, row: rect('.ro-monitor-table tbody tr').height, a: center('.ro-monitor-controls input'), add: center('.ro-monitor-controls button'), defaults: center('.ro-defaults') };
+    return { table: rect('.ro-monitor-table').width, panel: rect('.ct-ratio-ops').width, row: rect('.ro-monitor-table tbody tr').height,
+      above: rect('.ro-monitor-toolbar').bottom <= rect('.ro-monitor-wrap').top };
   });
   assert(bounds.table < bounds.panel && bounds.row < 48, 'Compact content-sized columns and rows');
-  assert(Math.abs(bounds.a - bounds.add) < 2 && Math.abs(bounds.a - bounds.defaults) < 2, 'Inputs and actions share one row');
+  assert(bounds.above, 'The add actions are above the grid');
   for (const width of [1024, 420, 1440]) {
     await page.setViewportSize({ width, height: 1000 }); await finishAnimations();
     const layout = await page.evaluate(() => {
       const panel = document.querySelector('.ct-ratio-ops').getBoundingClientRect();
-      const controlsFit = [...document.querySelectorAll('.ro-monitor-controls input,.ro-monitor-controls button')].every(e => {
+      const toolbar = document.querySelector('.ro-monitor-toolbar');
+      const controlsFit = [...toolbar.querySelectorAll(':scope > button')].every(e => {
         const r = e.getBoundingClientRect();
         return r.left >= panel.left - 1 && r.right <= panel.right + 1;
       });
       const chartLinks = [...document.querySelectorAll('.ro-monitor-table .ct-ratio-chart-link')];
       const chartX = chartLinks.map(link => link.getBoundingClientRect().left);
       const chartsAligned = chartLinks.length === 10 && Math.max(...chartX) - Math.min(...chartX) < 1;
-      return { controlsFit, chartsAligned };
+      const header = document.querySelector('.ro-monitor-table thead th');
+      const gear = header.querySelector('.ro-column-gear').getBoundingClientRect();
+      const sort = header.querySelector('.ro-sort-button').getBoundingClientRect();
+      return { controlsFit, chartsAligned, gearFits: gear.left >= panel.left && gear.right <= sort.left };
     });
     assert(layout.controlsFit, 'Monitor controls fit at ' + width);
+    assert(layout.gearFits, 'Columns gear fits to the left of the pair heading at ' + width);
     assert(layout.chartsAligned, 'Chart links align in tradable and monitor-only rows at ' + width);
   }
   checks.push('Compact table, aligned chart links and toolbar controls at desktop, tablet and narrow widths');
@@ -187,6 +202,52 @@ async page => {
   await page.evaluate(() => { const s = mainStore.securityStore.securities.find(s => s.id === 'BMA'); s.md.refdStr = mainStore.securityStore.securities.find(s => s.id === 'GGAL').md.refdStr; });
   await wait(() => [...document.querySelectorAll('.ro-monitor-table tr')].find(r => r.textContent.includes('BMA/GGAL'))?.querySelector('.ro-daily').textContent === '0,00%');
   checks.push('Missing or mismatched daily references show a dash while retaining the current ratio');
+  const dailyHeader = button('Ordenar por Var. diaria');
+  const monitorRows = page.locator('.ro-monitor-table tbody tr');
+  const dailyTop = () => monitorRows.first().locator('.ro-daily').innerText();
+  const alua = monitorRows.filter({ hasText: 'ALUA/TXAR' }).locator('.ro-daily');
+  const gd30 = monitorRows.filter({ hasText: 'GD30/AL30' }).locator('.ro-daily');
+  const savedDailyBook = await book();
+  const dailyBackup = await page.evaluate(() => {
+    const updates = { BMA: { lst: 88 }, ALUA: { lst: 108 }, GD30: { refp: undefined } };
+    return Object.entries(updates).map(([id, change]) => {
+      const { md } = mainStore.securityStore.securities.find(security => security.id === id);
+      const previous = { lst: md.lst, refp: md.refp };
+      Object.assign(md, change, { seq: md.seq + 1 });
+      return { id, previous };
+    });
+  });
+  await bma.getByText('-12,00%', { exact: true }).first().waitFor();
+  await alua.getByText('+8,00%', { exact: true }).waitFor();
+  await gd30.getByText('—', { exact: true }).waitFor();
+  await dailyHeader.press('Enter');
+  assert(await dailyHeader.locator('..').getAttribute('aria-sort') === 'ascending' && await dailyTop() === '-12,00%', 'Daily sort starts with signed ascending order');
+  await dailyHeader.press('Enter');
+  assert(await dailyHeader.locator('..').getAttribute('aria-sort') === 'descending' && await dailyTop() === '+8,00%', 'Daily sort keeps signed descending order');
+  await dailyHeader.press('Enter');
+  assert(await dailyHeader.locator('..').getAttribute('aria-sort') === 'other' &&
+    (await dailyHeader.getAttribute('aria-description')).includes('valor absoluto') &&
+    (await dailyHeader.innerText()).includes('|%|'), 'Absolute order has a distinct visible and accessible indicator');
+  const dailyOrder = await monitorRows.locator('.ro-daily').allTextContents();
+  assert(dailyOrder[0] === '-12,00%' && dailyOrder[1] === '+8,00%' && dailyOrder.at(-1) === '—',
+    'Absolute daily order ranks both signs by magnitude and puts missing values last');
+  await page.evaluate(() => {
+    const { md } = mainStore.securityStore.securities.find(security => security.id === 'ALUA');
+    md.lst = 120; md.seq++;
+  });
+  await monitorRows.first().locator('.ro-daily').getByText('+20,00%', { exact: true }).waitFor();
+  await dailyHeader.press('Enter');
+  assert(await dailyHeader.locator('..').getAttribute('aria-sort') === 'none' &&
+    JSON.stringify(await monitorRows.evaluateAll(rows => rows.map(row => row.dataset.rowId))) === JSON.stringify(savedDailyBook.watch.map(pair => pair.id)) &&
+    (await book()).revision === savedDailyBook.revision, 'Fourth click restores manual order and leaves the saved register intact');
+  await page.evaluate(backup => {
+    for (const { id, previous } of backup) {
+      const { md } = mainStore.securityStore.securities.find(security => security.id === id);
+      Object.assign(md, previous, { seq: md.seq + 1 });
+    }
+  }, dailyBackup);
+  await alua.getByText('0,00%', { exact: true }).waitFor();
+  checks.push('Daily variation cycles signed ascending, signed descending, absolute and manual; live updates keep both signs, missing values last and the saved register intact');
   await click(button('Quitar par MEP AL30'));
   await wait(() => document.querySelectorAll('.ro-table-wrap tbody tr').length === 9);
   await page.reload({ waitUntil: 'domcontentloaded' }); await page.getByRole('link', { name: 'Configuración' }).click(); await click(button('Ratios'));
@@ -195,8 +256,8 @@ async page => {
   await click(button('Agregar pares predeterminados'));
   await wait(() => document.querySelectorAll('.ro-table-wrap tbody tr').length === 10);
   checks.push('Removed defaults stay removed after reload; explicit restoration adds only missing pairs');
+  await openPair();
   await choose('Instrumento A', 'SPY'); await choose('Instrumento B', 'GGAL');
-  await page.waitForFunction(() => [...document.querySelectorAll('.ro-monitor-controls button')].some(b => b.textContent === 'Agregar par' && !b.disabled), null, { polling: 100 });
   await page.evaluate(() => {
     const store = mainStore.securityStore;
     const original = store.getSecurity;
@@ -208,7 +269,9 @@ async page => {
       return original.call(store, id);
     };
   });
-  await click(button('Agregar par')); await wait(() => document.querySelectorAll('.ro-table-wrap tbody tr').length === 11);
+  await click(savePair); await wait(() => document.querySelectorAll('.ro-table-wrap tbody tr').length === 11);
+  await pairDialog.waitFor({ state: 'hidden' });
+  await wait(() => document.activeElement === document.querySelector('.ro-monitor-toolbar .ro-primary'));
   const spy = page.locator('.ro-monitor-table tr').filter({ has: button('Invertir SPY/GGAL') });
   await click(spy.getByRole('button', { name: 'Abrir operación', exact: true }));
   assert(await label('Precio de entrada A').inputValue() === '', 'New pair waits for its first snapshot');
@@ -226,13 +289,13 @@ async page => {
   await label('DDMM B %').press('Tab');
   const submitEntry = openingActions.getByRole('button', { name: 'Abrir operación', exact: true });
   assert(await focusIs(submitEntry), 'Tab from the final DDMM field focuses the opening action');
-  await checkButtonColor(submitEntry, 'focus', '.ct-ratio-ops');
-  await checkButtonColor(submitEntry);
+  await checkControlColor(submitEntry, 'focus', '.ct-ratio-ops');
+  await checkControlColor(submitEntry);
   const backToMonitor = openingActions.getByRole('button', { name: 'Volver al monitor', exact: true });
   await page.keyboard.press('Tab');
   assert(await focusIs(backToMonitor), 'Tab from the submit action focuses the return action');
-  await checkButtonColor(backToMonitor, 'focus', '.ct-ratio-ops');
-  await checkButtonColor(backToMonitor);
+  await checkControlColor(backToMonitor, 'focus', '.ct-ratio-ops');
+  await checkControlColor(backToMonitor);
   checks.push('Opening without C keeps both actions below the grid, with keyboard focus and contrast');
   const longA = button('Long BMA / Short GGAL'), longB = button('Long GGAL / Short BMA');
   assert(await longA.getAttribute('aria-pressed') === 'true', 'Long A uses its actual ticker');
@@ -360,15 +423,15 @@ async page => {
     await page.setViewportSize({ width, height: 1000 });
     await checkEntryActionsLayout(width, 'Ratio ≥ objetivo', width === 1440 ? 'right' : 'stacked');
   }
-  await checkButtonColor(saveEdit);
-  await checkButtonColor(cancelEdit);
+  await checkControlColor(saveEdit);
+  await checkControlColor(cancelEdit);
   await label('Comisión %').fill('0.75');
   await label('Ratio objetivo').press('Tab');
   assert(await focusIs(saveEdit), 'Tab from the ratio goal focuses Save in edit mode');
-  await checkButtonColor(saveEdit, 'focus', '.ct-ratio-ops');
+  await checkControlColor(saveEdit, 'focus', '.ct-ratio-ops');
   await page.keyboard.press('Tab');
   assert(await focusIs(cancelEdit), 'Tab from Save focuses Cancel in edit mode');
-  await checkButtonColor(cancelEdit, 'focus', '.ct-ratio-ops');
+  await checkControlColor(cancelEdit, 'focus', '.ct-ratio-ops');
   await page.keyboard.press('Enter');
   await button('Editar').waitFor();
   assert(JSON.stringify((await book()).operations) === JSON.stringify(saved.operations), 'Cancel leaves the stored operation unchanged');
@@ -386,8 +449,8 @@ async page => {
   assert(await removeDialog.getByRole('heading', { level: 2 }).isVisible(), 'Removal dialog has a level-two heading');
   assert(await focusIs(cancelRemove) && JSON.stringify(await book()) === JSON.stringify(saved), 'Open operation waits for confirmation with focus on Cancelar');
   assert(await removeDialog.locator('time').getAttribute('datetime') === saved.operations[0].openedAt, 'Confirmation identifies the opening time of the selected record');
-  await checkButtonColor(cancelRemove, 'focus');
-  await checkButtonColor(confirmRemove);
+  await checkControlColor(cancelRemove, 'focus');
+  await checkControlColor(confirmRemove);
   await page.keyboard.press('Escape');
   await removeDialog.waitFor({ state: 'hidden' });
   assert(await focusIs(removeOpen) && JSON.stringify(await book()) === JSON.stringify(saved), 'Escape keeps the record and restores focus to Eliminar');
@@ -491,10 +554,11 @@ async page => {
   checks.push('Operation pairs use green Long and red Short chips in both directions without changing A/B order; state is separate and chips centered');
   await click(button('1 · Monitor'));
   await click(button('Quitar par MEP AL30 vs DLR/SPOT'));
+  await openPair();
   await choose('Instrumento A', 'AL30'); await choose('Instrumento B', 'AL30D');
   await page.getByLabel('Agregar referencia C', { exact: true }).check();
   await choose('Referencia C · ej. DLR/SPOT', 'Dólar oficial');
-  await click(button('Agregar par'));
+  await click(savePair);
   const comparison = page.locator('.ro-monitor-table tr').filter({ hasText: 'MEP AL30 vs DLR/SPOT' });
   await comparison.waitFor();
   await wait(() => [...document.querySelectorAll('.ro-monitor-table .ro-ratio .ct-opt-quote-value')].some(e => e.textContent === '1,75% (27,50)'));
@@ -552,7 +616,7 @@ async page => {
   checks.push('Numeric ascending/descending sorting, accessible headers, missing values last and manual reset do not mutate saved records');
   await click(button('Ordenar por Par A/B'));
   await page.setViewportSize({width:1440,height:1400});
-  await page.waitForFunction(()=>document.querySelector('.ro-monitor-table th[aria-sort=ascending] button')?.textContent.includes('Par A/B'));
+  await page.waitForFunction(()=>document.querySelector('.ro-monitor-table th[aria-sort=ascending] .ro-sort-button')?.textContent.includes('Par A/B'));
   const sortedMonitor = await rowIds('.ro-monitor-table'), expectedMonitor = [...sortedMonitor.slice(1), sortedMonitor[0]];
   await page.locator('.ro-monitor-table tbody tr').first().locator('.ro-row-handle').dragTo(
     page.locator('.ro-monitor-table tbody tr').last().locator('td').first(), { timeout: 12000 });
@@ -634,14 +698,34 @@ async page => {
 
   await click(page.getByRole('button',{name:/^1 · Monitor/}));
   const columnsLedger = JSON.stringify(await book());
-  const monitorPicker=page.locator('.ro-columns');
-  await click(monitorPicker.locator('summary'));
+  const monitorColumnsButton = button('Columnas de Monitor');
+  const monitorPicker = page.getByRole('dialog', { name: 'Columnas de Monitor', exact: true });
   await click(button('Ordenar por Último A'));
-  await monitorPicker.getByLabel('Último A',{exact:true}).uncheck();
+  await monitorColumnsButton.press('Enter');
+  await page.evaluate(() => {
+    const write = chrome.storage.local.set;
+    chrome.storage.local.set = async values => {
+      if (Object.keys(values).some(key => key.startsWith('RatioGridColumnsV1:') && key.endsWith(':monitor'))) {
+        chrome.storage.local.set = write;
+        await new Promise(resolve => { window.finishMonitorColumnsSave = resolve; });
+      }
+      return write(values);
+    };
+  });
+  const lastAColumn = monitorPicker.getByLabel('Último A', { exact: true });
+  await lastAColumn.press('Space');
+  await wait(() => typeof window.finishMonitorColumnsSave === 'function');
+  assert(await lastAColumn.isDisabled(), 'Column controls wait for the pending save');
+  await page.evaluate(() => { window.finishMonitorColumnsSave(); delete window.finishMonitorColumnsSave; });
+  await wait(() => {
+    const input = document.querySelector('.ro-column-popover input');
+    return input === document.activeElement && !input.disabled && !input.checked;
+  });
   await wait(()=>!document.querySelector('.ro-monitor-table [aria-label="Ordenar por Último A"]'));
   await wait(()=>document.querySelector('.ro-manual-order')?.disabled);
   assert(await button('Orden manual').isDisabled(),'Hiding the sorted column clears its invisible sort');
-  await click(monitorPicker.locator('summary'));
+  await page.keyboard.press('Escape');
+  await monitorPicker.waitFor({state:'hidden'});
   await click(page.getByRole('button',{name:/^3 · Operaciones abiertas/}));
   const operationPicker=page.locator('.ro-columns');
   await click(operationPicker.locator('summary'));
@@ -659,10 +743,12 @@ async page => {
   await click(page.locator('.ro-columns summary'));await click(button('Restablecer columnas'));await click(page.locator('.ro-columns summary'));
   await click(page.getByRole('button',{name:/^1 · Monitor/}));
   assert(await button('Ordenar por Último A').count()===0,'Restoring operations does not change monitor preferences');
-  await click(page.locator('.ro-columns summary'));await click(button('Restablecer columnas'));await click(page.locator('.ro-columns summary'));
+  await monitorColumnsButton.click();
+  await monitorPicker.getByRole('button',{name:'Restablecer columnas'}).click();
+  await monitorColumnsButton.click();
   await wait(()=>!!document.querySelector('.ro-monitor-table [aria-label="Ordenar por Último A"]'));
   assert(JSON.stringify(await book())===columnsLedger,'Column preferences do not write the financial ledger');
-  checks.push('Independent column preferences persist across reload, reset separately and clear hidden sorts without ledger changes');
+  checks.push('Independent column preferences preserve keyboard focus on save, persist across reload, reset separately and clear hidden sorts without ledger changes');
   const timed=await page.evaluate(async()=>{
     const v=await chrome.storage.local.get(null),b=Object.entries(v).find(([k])=>k.startsWith('RatioOperationsV1:'))[1],p=b.watch.find(p=>p.c),at=Date.now()-600000;
     const ids=[p.a.id,p.b.id,p.c.id];
@@ -844,6 +930,29 @@ async page => {
   }finally{await reviewReleaseLock();}
   await page.evaluate(()=>{mainStore.profileStore.activeAccount='DEMO-NO-BROKER';});
   await wait(()=>document.querySelectorAll('.ro-monitor-table tbody tr').length===11&&document.querySelector('.ro-row-handle')?.getAttribute('aria-disabled')==='false');
+  const watchRegisters = () => page.evaluate(async () => Object.entries(await chrome.storage.local.get(null))
+    .filter(([key]) => key.startsWith('RatioOperationsV1:')).map(([key, value]) => [key, value.revision, value.watch]));
+  const watchBefore = await watchRegisters();
+  await openPair();
+  await choose('Instrumento A', 'ON'); await choose('Instrumento B', 'GGAL');
+  const watchLock = await reviewHoldLock(accountCloseId);
+  try {
+    await savePair.press('Enter');
+    await reviewWaitLock(watchLock, true);
+    await page.evaluate(() => { mainStore.profileStore.activeAccount = 'OTHER-DEMO'; });
+    await pairDialog.waitFor({ state: 'hidden' });
+    await wait(() => document.querySelectorAll('.ro-monitor-table tbody tr').length === 10);
+    await reviewReleaseLock();
+    await reviewWaitLock(watchLock, false);
+    await wait(() => document.querySelector('.ro-monitor-toolbar .ro-primary')?.disabled === false);
+    assert(JSON.stringify(await watchRegisters()) === JSON.stringify(watchBefore), 'A queued pair save cannot cross accounts or change either saved watch list');
+  } finally { await reviewReleaseLock(); }
+  await page.evaluate(() => { mainStore.profileStore.activeAccount = 'DEMO-NO-BROKER'; });
+  await wait(() => document.querySelectorAll('.ro-monitor-table tbody tr').length === 11);
+  await openPair();
+  assert(await numerator.inputValue() === '' && await denominator.inputValue() === '', 'Reopening after an account switch starts without the previous draft');
+  await click(cancelPair);
+  checks.push('Account switching during a locked pair save closes the dialog, discards its draft and leaves both watch lists intact');
   await click(page.getByRole('button',{name:/^3 · Operaciones abiertas/}));await click(button('Todas'));
   await click(page.locator('.ro-operations-table tr[data-row-id="'+accountCloseId+'"]').getByRole('button',{name:'Detalle',exact:true}));
   assert(await label('Cantidad cierre A').inputValue()===''&&await label('Cantidad cierre B').inputValue()==='','Returning to the original account never restores a pending close draft');
@@ -1133,10 +1242,11 @@ async page => {
   checks.push('Both spread goal directions are derived at opening, legacy conditions persist until the goal changes, and live and closing spread metrics remain consistent');
 
   await click(button('1 · Monitor'));
+  await openPair();
   await choose('Instrumento A', 'AL30'); await choose('Instrumento B', 'AL30D');
   await label('Agregar referencia C').check();
   await choose('Referencia C · ej. DLR/SPOT', 'DLR/DIC26');
-  await click(button('Agregar par'));
+  await click(savePair);
   const futureComparison = page.locator('.ro-monitor-table tr').filter({ hasText: 'MEP AL30 vs DLR/DIC26' });
   await futureComparison.waitFor();
   await page.evaluate(async () => {
@@ -1155,19 +1265,19 @@ async page => {
   const referenceDirection = page.getByRole('group', { name: 'Posición de la pata C' });
   const cDirection = name => referenceDirection.getByRole('button', { name, exact: true });
   const selectedC = name => cDirection(name).getAttribute('aria-pressed');
-  await checkButtonColor(button('Long AL30 / Short AL30D'), 'green');
-  await checkButtonColor(cDirection('Sin pata C'), 'neutral');
+  await checkControlColor(button('Long AL30 / Short AL30D'), 'green');
+  await checkControlColor(cDirection('Sin pata C'), 'neutral');
   assert(await selectedC('Sin pata C') === 'true' && await label('Contratos C').count() === 0 &&
     (await referenceDirection.boundingBox()).y < (await referencePanel.boundingBox()).y,
     'C is initially a reference and its three position buttons are above the price');
   await click(cDirection('Long C'));
-  await checkButtonColor(cDirection('Long C'), 'green');
+  await checkControlColor(cDirection('Long C'), 'green');
   assert(await selectedC('Long C') === 'true' && await selectedC('Sin pata C') === 'false', 'Long C selects the position in one action');
   await click(cDirection('Sin pata C'));
   assert(await selectedC('Sin pata C') === 'true' && await label('Contratos C').count() === 0 &&
     await label('Precio C al abrir').inputValue() === '1600', 'Returning to reference-only keeps its price');
   await click(cDirection('Short C'));
-  await checkButtonColor(cDirection('Short C'), 'red');
+  await checkControlColor(cDirection('Short C'), 'red');
   assert(await selectedC('Short C') === 'true' && await selectedC('Long C') === 'false', 'Short C selects the opposite position');
   checks.push('Three exclusive C position buttons sit above the price and keep the reference quote when deselected');
   await referencePanel.getByText(/Factor monetario 1000 · Lote mínimo 1 · Multiplicador/).waitFor();
@@ -1216,7 +1326,7 @@ async page => {
   const futureEdit = futureRow.getByRole('button', { name: 'Editar', exact: true });
   await click(futureEdit);
   await click(button('Long AL30D / Short AL30'));
-  await checkButtonColor(button('Long AL30D / Short AL30'), 'red');
+  await checkControlColor(button('Long AL30D / Short AL30'), 'red');
   checks.push('Selected A/B and C buttons use green for long, red for short and neutral gray for benchmark-only, with readable text');
   assert(await selectedC('Short C') === 'true', 'Reversing A/B keeps the saved C direction selected');
   await click(cDirection('Long C'));
@@ -1293,10 +1403,11 @@ async page => {
   checks.push('A historical future preserves its selected C direction, conversion factor and partial exits during unrelated edits');
 
   await click(button('1 · Monitor'));
+  await openPair();
   await choose('Instrumento A', 'AL30D'); await choose('Instrumento B', 'AL30');
   await label('Agregar referencia C').check();
   await choose('Referencia C · ej. DLR/SPOT', 'DLR/DIC26');
-  await click(button('Agregar par'));
+  await click(savePair);
   const reversedMonitor = page.locator('.ro-monitor-table tr').filter({ hasText: 'AL30D/AL30 vs DLR/DIC26' });
   await reversedMonitor.getByText(/brecha \(B\/A/).waitFor();
   await click(reversedMonitor.getByRole('button', { name: 'Abrir operación', exact: true }));
@@ -1330,11 +1441,12 @@ async page => {
     ['D15E7', 'Short', '-1', 'sell', '350', '157550'],
   ]) {
     await click(button('1 · Monitor'));
+    await openPair();
     await choose('Instrumento A', 'AL30'); await choose('Instrumento B', 'AL30D');
     await label('Agregar referencia C').check();
     await choose('Referencia C · ej. DLR/SPOT', ticker);
     assert(await page.getByRole('checkbox', { name: /dividir/i }).count() === 0, 'The C conversion requires no checkbox');
-    await click(button('Agregar par'));
+    await click(savePair);
     const monitor = page.locator('.ro-monitor-table tr').filter({ hasText: `MEP AL30 vs ${ticker}` });
     const setFactor = factor => page.evaluate(({ ticker, factor }) => {
       window.mainStore.securityStore.securities.find(security => security.id === ticker).refData.factor = factor;
@@ -1458,6 +1570,28 @@ async page => {
   assert((await book()).operations.find(o => o.id === referenceOnly.id)?.commission === .1,
     'Confirmation cannot delete an open record changed after the dialog appeared');
   checks.push('Confirmation rejects changes to a record made in another tab before deletion');
+
+  const popoverSupport = await page.evaluateHandle(() => {
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'showPopover');
+    Object.defineProperty(HTMLElement.prototype, 'showPopover', { value: undefined, configurable: true, writable: true });
+    return original;
+  });
+  try {
+    await click(button('1 · Monitor'));
+    const fallback = page.locator('details.ro-column-fallback');
+    const gear = fallback.locator('summary');
+    await gear.press('Enter');
+    const option = fallback.getByRole('checkbox', { name: 'Último A', exact: true });
+    await option.waitFor();
+    await option.press('Escape');
+    await option.waitFor({ state: 'hidden' });
+    assert(await gear.evaluate(control => document.activeElement === control) && await monitorRows.first().isVisible(),
+      'Escape from the fallback menu returns focus to the gear and keeps the Monitor open');
+  } finally {
+    await page.evaluate(original => Object.defineProperty(HTMLElement.prototype, 'showPopover', original), popoverSupport);
+    await popoverSupport.dispose();
+  }
+  checks.push('The columns gear uses a keyboard-accessible disclosure when Popover API is unavailable');
 
   return { checks, count: checks.length, productionBundle: true, syntheticOnly: true };
 }
