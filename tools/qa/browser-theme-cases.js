@@ -386,6 +386,56 @@ async (page, group) => {
     const { alpha } = await contrast('TH-09', 'Título Ratios en la página de Opciones', ratiosTitle);
     if (alpha !== 0) throw Error('El título de Ratios en Opciones debe quedar sobre el fondo de la herramienta');
     await page.getByRole('navigation', { name: 'Pasos de ratios' }).waitFor();
+  } else if (group === 'a3500-options') {
+    await page.addInitScript(() => {
+      const permission = { result: 'error', granted: false, origins: [], storage: {} };
+      window.a3500OptionsFixture = permission;
+      window.chrome = {
+        runtime: { getURL: path => new URL(`/${path}`, location.origin).href },
+        storage: {
+          local: { get: async () => permission.storage, set: async data => Object.assign(permission.storage, data) },
+          onChanged: { addListener() {}, removeListener() {} },
+        },
+        permissions: {
+          contains: async () => permission.granted,
+          request: async ({ origins }) => {
+            permission.origins.push(origins);
+            if (permission.result === 'error') throw Error('Simulated permission error');
+            return permission.granted = permission.result === 'grant';
+          },
+          onAdded: { addListener() {}, removeListener() {} },
+          onRemoved: { addListener() {}, removeListener() {} },
+        },
+      };
+    });
+    await page.goto(new URL('/index.html', page.url()).href, { waitUntil: 'domcontentloaded' });
+    const a3500Options = page.getByRole('region', { name: 'Actualización de A 3500' });
+    const activateA3500 = a3500Options.getByRole('button', { name: 'Activar actualización automática de A 3500' });
+    await contrast('TH-39', 'Descripción del permiso de A 3500', a3500Options.locator('p').first());
+    await contrast('TH-39', 'Botón de permiso de A 3500', activateA3500);
+    await a3500Options.locator('button:enabled').waitFor();
+    await activateA3500.focus();
+    if (!await activateA3500.evaluate(button => document.activeElement === button && button.matches(':focus-visible') &&
+      getComputedStyle(button).outlineStyle === 'solid')) {
+      throw Error('El botón de permiso de A 3500 debe mostrar el foco de teclado');
+    }
+    await activateA3500.click();
+    await contrast('TH-39', 'Error al pedir permiso para A 3500', a3500Options.getByRole('alert'));
+    await page.evaluate(() => { window.a3500OptionsFixture.result = 'deny'; });
+    await activateA3500.click();
+    await a3500Options.getByRole('alert').waitFor({ state: 'hidden' });
+    if (!await activateA3500.isEnabled() || await page.evaluate(() => 'Ratios:A3500:Enabled' in window.a3500OptionsFixture.storage)) {
+      throw Error('Denegar el permiso debe permitir reintentar y dejar el histórico con el respaldo manual');
+    }
+    await page.evaluate(() => { window.a3500OptionsFixture.result = 'grant'; });
+    await activateA3500.click();
+    await contrast('TH-39', 'Actualización de A 3500 activada', a3500Options.getByRole('status'));
+    if (!await page.evaluate(() => {
+      const { origins, storage } = window.a3500OptionsFixture;
+      return origins.length === 3 && origins.every(value => value.length === 1 && value[0] === 'https://api.bcra.gob.ar/*') &&
+        typeof storage['Ratios:A3500:Enabled'] === 'number';
+    })) throw Error('Aceptar el permiso debe activar el histórico para el único origen del BCRA');
+    cases.push({ id: 'TH-39', status: 'PASS', detail: 'Foco visible, error, denegación y activación del permiso' });
   } else if (group === 'ticket-position') {
     // Simulate the broker timestamp inside the fixture. The Playwright clock affects the shared browser context.
     const olderReport = await page.evaluate(() => {
