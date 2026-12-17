@@ -27,7 +27,22 @@ export interface IntradayGroup {
   instrument: IntradayInstrument;
   fills: IntradayFill[];
   issue?: string;
-  opening?: { quantity: number; current: number; bought: number; sold: number; reportedAt: number };
+  opening?: IntradayPosition & { otherPositions?: (IntradayPosition & { settlement: string })[] };
+}
+
+export interface IntradayPosition {
+  quantity: number;
+  current: number;
+  bought: number;
+  sold: number;
+  reportedAt: number;
+}
+
+export interface IntradayMark {
+  id: string;
+  last: number;
+  lastAt: number;
+  lastSource?: "execution";
 }
 
 export interface IntradayReport {
@@ -67,6 +82,9 @@ interface TradeClassification {
 }
 
 const positive = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
+const validPosition = (position: IntradayPosition, capturedAt: number) => position &&
+  [position.quantity, position.current, position.bought, position.sold].every(n => Number.isFinite(n) && Math.abs(n) <= 1e12) &&
+  position.bought >= 0 && position.sold >= 0 && positive(position.reportedAt) && position.reportedAt <= capturedAt + 2000;
 
 export function readIntradayReport(value: IntradayReport): IntradayReport {
   if (!value || typeof value.contextId !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value.day) ||
@@ -85,9 +103,11 @@ export function readIntradayReport(value: IntradayReport): IntradayReport {
       (group.issue !== undefined && typeof group.issue !== "string")) throw Error("El reporte contiene un instrumento inválido.");
     instruments.add(instrument.id);
     const opening = group.opening;
-    if (opening !== undefined && (!opening ||
-      ![opening.quantity, opening.current, opening.bought, opening.sold].every(n => Number.isFinite(n) && Math.abs(n) <= 1e12) ||
-      opening.bought < 0 || opening.sold < 0 || !positive(opening.reportedAt) || opening.reportedAt > value.capturedAt + 2000)) {
+    if (opening !== undefined && (!validPosition(opening, value.capturedAt) ||
+      opening.otherPositions !== undefined && (!Array.isArray(opening.otherPositions) || opening.otherPositions.length > 2 ||
+        new Set(opening.otherPositions.map(row => row?.settlement)).size !== opening.otherPositions.length ||
+        opening.otherPositions.some(row => !validPosition(row, value.capturedAt) || row.reportedAt !== opening.reportedAt ||
+          !["1", "2", "3"].includes(row.settlement) || row.settlement === instrument.settlement)))) {
       throw Error("El reporte contiene un saldo reconstruido inválido.");
     }
     let bought = 0, sold = 0, lastFill = 0;
@@ -133,7 +153,7 @@ export function effectiveOpeningQuantity(native: number | undefined, adjustment?
   return Number((native - adjustment.quantity).toFixed(8));
 }
 
-export function classifyIntradayTrades(group: IntradayGroup, initial: number | undefined): TradeClassification {
+export function classifyIntradayTrades(group: IntradayGroup, initial: number | undefined, availableCi = 0): TradeClassification {
   const empty = (issue?: string) => ({ trades: [], priorClosed: 0, issue });
   const { instrument, fills } = group;
   if (group.issue) return empty(group.issue);
@@ -146,7 +166,7 @@ export function classifyIntradayTrades(group: IntradayGroup, initial: number | u
 
   const ordered = [...fills].sort((a, b) => a.timestamp - b.timestamp ||
     (a.fifoSequence !== undefined && b.fifoSequence !== undefined ? a.fifoSequence - b.fifoSequence : a.id - b.id));
-  let places = decimalPlaces(initial);
+  let places = Math.max(decimalPlaces(initial), decimalPlaces(availableCi));
   for (const [index, fill] of ordered.entries()) {
     const before = ordered[index - 1];
     const verifiedOrder = before?.fifoSequence !== undefined && fill.fifoSequence !== undefined && before.fifoSequence + 1 === fill.fifoSequence;
@@ -157,14 +177,15 @@ export function classifyIntradayTrades(group: IntradayGroup, initial: number | u
     places = Math.max(places, decimalPlaces(fill.quantity));
   }
   const scale = 10 ** places;
-  if (places > 8 || !Number.isSafeInteger(Math.round(Math.abs(initial) * scale)) ||
+  if (places > 8 || !Number.isSafeInteger(Math.round((Math.abs(initial) + Math.abs(availableCi)) * scale)) ||
     ordered.some(fill => !Number.isSafeInteger(Math.round(Math.abs(fill.quantity) * scale)))) {
     return empty("La precisión de las cantidades excede la admitida en esta vista.");
   }
 
   const trades: ClassifiedTrade[] = [];
   // Signed units make the previous position a costless FIFO lot. All queue quantities are integer lots of 1/scale.
-  let prior = Math.round(initial * scale), priorClosed = 0, head = 0;
+  let prior = Math.round(initial * scale), ci = Math.round(availableCi * scale), priorClosed = 0, head = 0;
+  if (prior > 0 && ci < 0) prior = Math.max(0, prior + ci);
   for (const fill of ordered) {
     const side = Math.sign(fill.quantity);
     let quantity = Math.round(Math.abs(fill.quantity) * scale);
@@ -172,6 +193,13 @@ export function classifyIntradayTrades(group: IntradayGroup, initial: number | u
       const closed = Math.min(Math.abs(prior), quantity);
       quantity -= closed;
       prior += closed * side;
+      priorClosed += closed / scale;
+    }
+    // A short still open at 24 h reserves CI inventory until a buy covers it.
+    if (side < 0 && ci + Math.min(0, prior) > 0) {
+      const closed = Math.min(ci + Math.min(0, prior), quantity);
+      quantity -= closed;
+      ci -= closed;
       priorClosed += closed / scale;
     }
     while (quantity && head < trades.length && Math.sign(trades[head].entry.quantity) !== side) {
@@ -192,13 +220,15 @@ export function classifyIntradayTrades(group: IntradayGroup, initial: number | u
   return { trades, priorClosed };
 }
 
-export function valueIntradayTrades(classification: TradeClassification, commissionRate: number, a3500?: number) {
+export function valueIntradayTrades(classification: TradeClassification, commissionRate: number, a3500?: number, mark?: IntradayMark) {
   const trades: IntradayTrade[] = [];
   const instrument = classification.trades[0]?.instrument;
   if (!instrument) return { ...classification, trades };
   const factor = intradayAmountFactor(instrument)!;
   const rule = marketRight(instrument);
   const rightsIssue = !rule ? "rule" : usesA3500(instrument) && !positive(a3500) ? "a3500" : undefined;
+  const price = mark && mark.lastAt >= (instrument.lastAt ?? 0) ? mark.last :
+    positive(instrument.last) ? instrument.last : undefined;
   for (const trade of classification.trades) {
     const { remaining } = trade;
     const side = Math.sign(trade.entry.quantity), entry = trade.entry.price;
@@ -206,7 +236,6 @@ export function valueIntradayTrades(classification: TradeClassification, commiss
     const exitAmount = trade.exits.reduce((sum, exit) => sum + exit.closed * factor * exit.price, 0);
     const closedEntryAmount = closed * factor * entry;
     const grossRealized = side > 0 ? exitAmount - closedEntryAmount : closedEntryAmount - exitAmount;
-    const price = positive(instrument.last) ? instrument.last : undefined;
     const grossPending = remaining === 0 ? 0 : price === undefined ? undefined : remaining * factor * (price - entry) * side;
     const charges = rule && !rightsIssue ? {
       realized: calculateMarketCharges(rule, 2 * closed, closedEntryAmount + exitAmount, commissionRate, a3500),
