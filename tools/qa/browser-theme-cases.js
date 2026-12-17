@@ -95,6 +95,17 @@ async (page, group) => {
     await panel.getByRole('button', { name: 'Simulador de opciones' }).click();
     await iconContrast('TH-36', 'Butterfly seleccionado', panel.getByRole('button', { name: 'Simulador de opciones' }).locator('svg.ct-tool-icon'));
     await contrast('TH-05', 'Un encabezado de la cadena de opciones', panel.locator('.ct-sim th').first());
+    await panel.getByRole('button', { name: 'Configurar cadena de opciones' }).click();
+    const greekSource = panel.getByLabel('Fuente de Gamma, Theta y Vega', { exact: true });
+    await page.keyboard.press('Tab');
+    await greekSource.focus();
+    if (!await greekSource.evaluate(el => el === document.activeElement && el.matches(':focus-visible'))) {
+      throw Error('El selector de fuente de griegas debe conservar el foco visible del teclado.');
+    }
+    await contrast('TH-05-greeks', 'Selector de fuente de griegas', greekSource);
+    await greekSource.selectOption('matriz');
+    await panel.getByRole('button', { name: 'Listo', exact: true }).press('Enter');
+    await contrast('TH-05-greeks', 'Celda sin griega de Matriz', panel.locator('td[aria-label^="Theta de Matriz DEMO"]').first());
     const quotes = panel.getByRole('button', { name: 'Cotizaciones', exact: true });
     const position = panel.getByRole('button', { name: 'Posición actual', exact: true });
     await iconContrast('TH-37', 'Cotizaciones seleccionada', quotes.locator('svg'));

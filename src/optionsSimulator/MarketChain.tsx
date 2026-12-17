@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Catalog, Contract, lastTradedPremium, optionTicketRestriction, Quote, useOptionMarket } from "./market";
 import { deriveOptionMetrics, marketDeviationLevels } from "./marketMetrics";
 import { caucionReferenceLabel, type CaucionReference } from "./caucionRate";
-import { extraMetricLabels, OptionMetricCell, type OptionMetricField } from "./OptionsMetrics";
+import { extraMetricLabels, isChainGreek, nativeGreekLabels, OptionMetricCell, type OptionMetricField } from "./OptionsMetrics";
 import { OptionQuoteValue } from "./OptionQuoteValue";
 import { formatExpiryDays, formatOptionAmount, formatOptionExpiry, formatOptionInput, formatOptionNumber as fmt, formatOptionVolatility } from "./format";
 import { daysToExpiry, Leg, localDate, MAX_LEGS, newLeg, numeric, parseSignedQuantity, simulationLegs, Simulation, validOptionTicketValues, type standardDeviationLevels } from "./model";
@@ -11,6 +11,7 @@ import { importPosition, readPositionSnapshot, setPositionQuantity, startPositio
 import { premiumNeedsReview, signedPositionQuantity, validHistoricalPremium } from "./positionStorage";
 import StrategyPicker from "./StrategyPicker";
 import ToolbarIcon from "../ToolbarIcon";
+import { useBooleanPreference } from "../GeneralPreferences";
 import { preferredOptionMarket, quotePrice, recipeDraftPrices, strategyRecipe, type StrategyChoice } from "./strategyTemplates";
 import { moveQuoteLeg, type StrikeMarket } from "./strategyAdjustments";
 import RollPicker from "./RollPicker";
@@ -51,6 +52,7 @@ const chainColumns: Record<ChainColumn, { heading: string; compactHeading?: stri
 const optionalColumns: OptionalColumn[] = ["volume", "change", "lastTradeAt", "delta", "theta", "extrinsic", "extrinsicBid", "extrinsicAsk", "spreadPercent", "mid", "last",
   "referencePrice", "intrinsic", "gamma", "vega"];
 const defaultColumns: OptionalColumn[] = ["volume", "change", "delta", "theta", "extrinsic", "last"];
+const nativeGreekHeadings = { gamma: "Γ Matriz", theta: "Θ Matriz", vega: "V Matriz" };
 const columnLabel = (column: OptionalColumn) => chainColumns[column].label ?? chainColumns[column].heading;
 const storedColumnOrder = (saved: unknown) => Array.isArray(saved)
   ? [...new Set(saved.filter((item): item is OptionalColumn => optionalColumns.includes(item)))]
@@ -229,6 +231,12 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
   const [market, setMarket] = useState("");
   const [selectionReady, setSelectionReady] = useState(false);
   const { savedColumns, saveColumns, resetColumns } = useChainColumnPreferences();
+  const greekSource = useBooleanPreference(`OptionsSimulatorNativeGreeks:${location.origin}`, false);
+  const useNativeGreeks = greekSource.enabled === true;
+  const greekSourceId = useId();
+  const chainColumnLabel = (column: OptionalColumn) => useNativeGreeks && isChainGreek(column) ? nativeGreekLabels[column] : columnLabel(column);
+  const chainColumnTitle = (column: ChainColumn) => useNativeGreeks && column !== "bid" && column !== "ask" && isChainGreek(column)
+    ? nativeGreekLabels[column] : chainColumns[column].title;
   const chainConfigId = useId();
   const configDialog = useRef<HTMLDialogElement>(null);
   const nativePopover = typeof HTMLElement.prototype.showPopover === "function";
@@ -288,7 +296,7 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
   }, [selectionKey]);
   const availableContracts = catalogCache?.contracts.filter(contract => contract.underlyingId === underlyingId && contract.expiration === expiration && marketKey(contract) === market) ?? [];
   const ids = useMemo(() => underlyingId ? [underlyingId, ...availableContracts.map(contract => contract.id)].sort() : [], [underlyingId, availableContracts.map(contract => contract.id).join("|")]);
-  const reading = useOptionMarket(active && selectionReady, underlyingId, ids);
+  const reading = useOptionMarket(active && selectionReady, underlyingId, ids, useNativeGreeks);
   const catalog = reading.catalog;
   useEffect(() => { if (catalog) setCatalogCache(catalog); }, [catalog]);
   const underlyings = catalog?.underlyings ?? [];
@@ -655,20 +663,25 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
   const chainCells = (columns: ChainColumn[], contract: Contract | undefined, kind: "call" | "put", highlighted: boolean) =>
     columns.map(column => column === "bid" || column === "ask"
       ? <Fragment key={column}>{quoteCell(contract, column === "bid" ? "sell" : "buy", highlighted)}</Fragment>
-      : <OptionMetricCell key={column} contract={contract} field={column} cell={contract ? metrics.byId[contract.id] : undefined} scale={metrics.scales[kind]} />);
+      : <OptionMetricCell key={column} contract={contract} field={column} cell={contract ? metrics.byId[contract.id] : undefined}
+          scale={metrics.scales[kind]} useNativeGreeks={useNativeGreeks} />);
   const columnWidths = (columns: ChainColumn[]) => columns.map(column => <col key={column} style={{ width: columnWidth(column, compactChain) }} />);
   const columnHeadings = (columns: ChainColumn[], side: "Calls" | "Puts") => columns.map((column, index) => {
-    const { heading, compactHeading, title, className } = chainColumns[column];
+    const { heading, compactHeading, className } = chainColumns[column];
+    const title = chainColumnTitle(column);
     if (column === "bid" || column === "ask" || column === "iv") {
       return <th key={column} scope="col" title={title} className={className}>{heading}</th>;
     }
+    const displayedHeading = useNativeGreeks && isChainGreek(column)
+      ? (compactChain && column === "theta" ? "Θ Mtz." : nativeGreekHeadings[column])
+      : (compactChain && compactHeading ? compactHeading : heading);
     return <th key={`optional-${index}`} scope="col" className="ct-opt-configurable-heading">
-      <select data-ct-inline-editor aria-label={`Cambiar columna ${columnLabel(column)} de ${side}`} disabled={!savedColumns} value={column}
-        title={title ? `${title} · Elegir columna` : `${columnLabel(column)} · Elegir columna`}
+      <select data-ct-inline-editor aria-label={`Cambiar columna ${chainColumnLabel(column)} de ${side}`} disabled={!savedColumns} value={column}
+        title={`${title ?? chainColumnLabel(column)} · Elegir columna`}
         onChange={event => replaceColumn(column, event.target.value as OptionalColumn)}>
         {optionalColumns.map(item => <option key={item} value={item}>
-          {item === column ? (compactChain && compactHeading ? compactHeading : heading)
-            : columnLabel(item) + (visibleColumns.includes(item) ? " (intercambiar)" : "")}
+          {item === column ? displayedHeading
+            : chainColumnLabel(item) + (visibleColumns.includes(item) ? " (intercambiar)" : "")}
         </option>)}
       </select>
     </th>;
@@ -700,23 +713,32 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
       {viEnabled && !metrics.windowValid && <div className="ct-opt-metrics-note" role="status">Ingresá minutos enteros mayores que cero.</div>}
       <div className="ct-opt-config-columns" role="group" aria-label="Columnas de cotizaciones">
         <strong>Columnas de cotizaciones</strong>
+        <div className="ct-opt-greek-source">
+          <label htmlFor={greekSourceId}>Fuente de Gamma, Theta y Vega</label>
+          <select id={greekSourceId} value={useNativeGreeks ? "matriz" : "theoretical"} disabled={greekSource.enabled === null || greekSource.saving}
+            onChange={event => void greekSource.save(event.target.value === "matriz")}>
+            <option value="theoretical">Teórico BSM</option>
+            <option value="matriz">Matriz</option>
+          </select>
+        </div>
+        {greekSource.error && <p className="ct-opt-metrics-note" role="status">{greekSource.error}</p>}
         <ol className="ct-opt-column-options">
           {[...visibleColumns, ...hiddenColumns].map((column, index) => {
             const shown = index < visibleColumns.length;
             return <li key={column}>
-              <label title={chainColumns[column].title}>
+              <label title={chainColumnTitle(column)}>
                 <input type="checkbox" checked={shown} onChange={event => {
                   const checked = event.target.checked;
                   saveColumns(columns => checked
                     ? columns.includes(column) ? columns : [...columns, column]
                     : columns.filter(item => item !== column));
                 }} />
-                {columnLabel(column)}
+                {chainColumnLabel(column)}
               </label>
               {shown && <>
-                <button type="button" disabled={index === 0} aria-label={`Mover ${columnLabel(column)} hacia el borde`}
+                <button type="button" disabled={index === 0} aria-label={`Mover ${chainColumnLabel(column)} hacia el borde`}
                   title="Mover hacia el borde" onClick={() => moveColumn(column, -1)}><ToolbarIcon name="chevronUp" size={12} /></button>
-                <button type="button" disabled={index === visibleColumns.length - 1} aria-label={`Mover ${columnLabel(column)} hacia el centro`}
+                <button type="button" disabled={index === visibleColumns.length - 1} aria-label={`Mover ${chainColumnLabel(column)} hacia el centro`}
                   title="Mover hacia el centro" onClick={() => moveColumn(column, 1)}><ToolbarIcon name="chevronDown" size={12} /></button>
               </>}
             </li>;
