@@ -136,12 +136,12 @@ it("retains both initial Monitor seeds when two replicas publish independently",
   vi.stubGlobal("chrome", { storage: { local, sync: second } });
   const [secondSeed] = await monitorSyncSeeds(true);
   expect(secondSeed).not.toBe(firstSeed);
-  await backupMonitor([secondSeed], []);
+  await backupMonitor([secondSeed], { watch: [] });
   const delivered = storage({ ...first.values, ...second.values });
   vi.stubGlobal("chrome", { storage: { local, sync: delivered } });
   const seeds = await monitorSyncSeeds(false);
   expect(seeds).toEqual([firstSeed, secondSeed].sort());
-  expect(await readMonitor(seeds)).toEqual([]);
+  expect(await readMonitor(seeds)).toEqual({ watch: [], watchGroups: [] });
 });
 
 it("retires all parts declared by a previous index even when some have not arrived", async () => {
@@ -160,11 +160,11 @@ it("resolves competing Monitor backups for one account across initialized seeds"
   const instrument: TradingInstrument =
     { id: "AL30", symbol: "AL30", market: "bm", currency: "ARS", settlement: "2", cfi: "ESXXXX", quantityUnit: "nominales" };
   const watch = [{ id: "selected", a: instrument, b: { ...instrument, id: "GD30" } }];
-  await backupMonitor([first], []);
-  await backupMonitor([second], watch);
+  await backupMonitor([first], { watch: [] });
+  await backupMonitor([second], { watch });
   await expect(readMonitor([first, second])).rejects.toThrow("Hay copias de distintos equipos");
-  await backupMonitor([first, second], watch);
-  expect((await readMonitor([second, first]))[0].id).toBe("selected");
+  await backupMonitor([first, second], { watch });
+  expect((await readMonitor([second, first])).watch[0].id).toBe("selected");
 });
 
 it("recovers an identical complete copy when another generation of it arrives incomplete", async () => {
@@ -185,8 +185,9 @@ it("applies only the ordered watchlist of the requested opaque account", async (
     ({ id: ticker, symbol: ticker, market: "bm", currency: "ARS", settlement: "2", cfi: "ESXXXX", quantityUnit: "nominales" });
   const a = instrument("AL30"), b = instrument("GD30"), c = { ...instrument("REF"), priceFactor: 100 };
   const scope = "a".repeat(64);
-  const watch = [{ id: "second", a, b, c }, { id: "first", a: b, b: a }];
-  await backupMonitor([scope], watch);
+  const group = { id: crypto.randomUUID(), name: "Bonos" };
+  const watch = [{ id: "second", a, b, c, groupId: group.id }, { id: "first", a: b, b: a }];
+  await backupMonitor([scope], { watch, watchGroups: [group] });
   await expect(readMonitor(["b".repeat(64)])).rejects.toThrow("Todavía no hay una copia");
   const operations: TradingBook["operations"] = [{
     id: "manual", openedAt: "2026-01-01T13:00:00.000Z", direction: 1, commission: 0, fx: 1,
@@ -195,9 +196,27 @@ it("applies only the ordered watchlist of the requested opaque account", async (
       { instrument: b, side: -1, quantity: 10, entry: 100, factor: 1, step: 1, ddmm: 0, exits: [] },
     ],
   }];
-  const next = replaceMonitor({ ...emptyBook(), operations }, await readMonitor([scope]));
+  const next = replaceMonitor({ ...emptyBook(), watchGroups: [{ id: crypto.randomUUID(), name: "Anterior" }],
+    operations }, await readMonitor([scope]));
   expect(next.watch).toEqual(watch);
+  expect(next.watchGroups).toEqual([group]);
   expect(next.operations).toBe(operations);
   expect(next.watchDefaults).toBe(1);
   expect(JSON.stringify(sync.values)).not.toContain("manual");
+
+  await writeSyncSnapshot("monitor-" + scope, watch.map(({ groupId: _, ...pair }) => pair));
+  const legacy = replaceMonitor(next, await readMonitor([scope]));
+  expect(legacy.watchGroups).toBe(next.watchGroups);
+  expect(legacy.watch).toEqual(watch);
+  expect(legacy.operations).toBe(operations);
+});
+
+it("rejects a Monitor snapshot when a row references an absent group", async () => {
+  const a: TradingInstrument =
+    { id: "AL30", symbol: "AL30", market: "bm", currency: "ARS", settlement: "2", cfi: "ESXXXX", quantityUnit: "nominales" };
+  await expect(backupMonitor(["a".repeat(64)], {
+    watch: [{ id: "pair", a, b: { ...a, id: "GD30" }, groupId: crypto.randomUUID() }],
+    watchGroups: [],
+  })).rejects.toThrow("grupo inexistente");
+  expect(sync.set).not.toHaveBeenCalled();
 });

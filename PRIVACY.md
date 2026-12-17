@@ -80,8 +80,9 @@ de Matriz con su broker son independientes de esta extensión.
 Las acciones **Guardar en Chrome** y **Recuperar de Chrome** son voluntarias.
 La copia de preferencias incluye presets, Autocompletar por instrumento,
 visibilidad de la franja de tenencia, accesos de la barra izquierda y formatos
-de números y fechas. La copia del Monitor incluye pares, referencias y orden
-manual de filas. Chrome almacena estas copias mediante Chrome Sync. Si está habilitado,
+de números y fechas. La copia del Monitor incluye pares, referencias,
+el orden manual y los nombres y asignaciones de los grupos. Chrome almacena
+estas copias mediante Chrome Sync. Si está habilitado,
 Google puede sincronizarlas entre instalaciones con la misma cuenta de Chrome
 y el mismo ID de extensión. La copia del Monitor usa una semilla específica de
 Chrome Sync para reconocer el sitio y la cuenta activa mediante una clave opaca.
