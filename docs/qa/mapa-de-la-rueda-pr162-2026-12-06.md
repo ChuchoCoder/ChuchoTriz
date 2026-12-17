@@ -74,3 +74,31 @@ Medianas en ms con intervalo mínimo–máximo entre paréntesis. Lector en Node
 | Reinicios de lienzo por 7 selecciones con el detalle abierto | 7 | 0 |
 
 Los intervalos de la primera pintura se superponen. Cada secuencia de 7 selecciones pasó de 17.500 rellenos de celdas a cero, con el contenido del detalle verificado en cada cambio. La prueba de reposo registró cero lecturas tras cerrar el mapa.
+
+## Integración con main y revisión del 17 de diciembre
+
+La rama incorpora `main` en `314b275` (Free 0.0.46). El menú y la barra independiente incluyen el Mapa de la rueda y P/L de hoy. Cantidades rápidas y General siguen agrupadas en Configuración.
+
+- El lector reindexa si Matriz reemplaza una entrada del catálogo o modifica su moneda o vínculo de plaza. Las secuencias máximas por serie se conservan durante la misma conexión y rueda.
+- Cerrar el mapa o cambiar de herramienta limpia el destino pendiente del mapa. El fixture simula una confirmación de Matriz posterior a ambas acciones.
+
+| Regresión con datos simulados | Código del paquete | Claro | Oscuro |
+| --- | --- | ---: | ---: |
+| Mapa, acceso independiente y navegación tardía | `d860cd3` | 48/48 | 48/48 |
+| P/L de hoy | `d860cd3` | 12/12 | 12/12 |
+| Controles de tema y paleta de los seis accesos | `24352cf` | 105/105 | 105/105 |
+| Carga diferida, errores y foco por teclado | `24352cf` | 28/28 | 28/28 |
+
+Playwright MCP del perfil Free compartido. La primera preparación de pestaña del mapa agotó el tiempo. La reanudación con el mismo ZIP completó los dos temas. El mapa pasó la comprobación de cero solicitudes del módulo y el lector al arrancar y cero lecturas tras el cierre. En el código corregido pasaron 838 pruebas de Vitest, 175 pruebas Node de lectores y del runner, seguridad y empaquetado Free. La prueba del lector incluye 15 casos.
+
+### Coste del sondeo con el catálogo validado
+
+Comparación en Node de `24352cf` y `d860cd3` con el mismo catálogo sintético ya indexado. Medianas en ms con mínimo y máximo entre paréntesis. Se intercalaron 24 pares por escenario tras seis de calentamiento y se compararon las respuestas.
+
+| Escenario | Integración | Corrección |
+| --- | ---: | ---: |
+| 2.500 ON sin cambios | 4,72 (3,29–11,14) | 4,45 (3,16–8,50) |
+| 2.500 ON con cambios de cotización en 5 % | 4,07 (3,15–10,12) | 4,70 (3,59–9,56) |
+| 10.000 ON sin cambios | 24,75 (15,81–33,83) | 22,51 (16,06–36,43) |
+
+Los rangos se superponen en los tres escenarios.
