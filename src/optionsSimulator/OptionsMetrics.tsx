@@ -94,9 +94,10 @@ export function OptionMetricCell({ contract, field, cell, scale, useNativeGreeks
   if (useNativeGreeks && isChainGreek(field)) {
     const value = cell?.nativeGreeks?.[field];
     const format = field === "theta" ? formatOptionAmount : formatSensitivity;
+    const text = finiteMetric(value) ? format(value === 0 ? 0 : value) : undefined;
     return <td className="ct-opt-metric" aria-label={`${nativeGreekLabels[field]} ${symbol}`}
-      title={finiteMetric(value) ? nativeGreekLabels[field] : `${nativeGreekLabels[field]} sin dato`}>
-      {finiteMetric(value) ? format(value) : "—"}
+      title={text === undefined ? `${nativeGreekLabels[field]} sin dato` : nativeGreekLabels[field]}>
+      {text ?? "—"}
     </td>;
   }
   if (field === "referencePrice" || field === "intrinsic" || field === "gamma" || field === "vega") {

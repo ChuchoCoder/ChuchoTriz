@@ -59,10 +59,25 @@ test('projects only opted-in finite raw Gamma, Theta and Vega for options', asyn
   const enabled = await snapshot({ includeNativeGreeks: true });
   assert.equal(enabled.GGAL.nativeGreeks, undefined);
   assert.deepEqual({ ...enabled['option-0'].nativeGreeks }, { gamma: 0, theta: -.125, vega: .002345 });
-  assert.deepEqual({ ...enabled['option-1'].nativeGreeks }, { gamma: undefined, theta: undefined, vega: undefined });
+  assert.equal(enabled['option-1'].nativeGreeks, undefined);
   f.contracts[0].greeks.ggt = -.25;
   assert.equal((await snapshot({ includeNativeGreeks: true }))['option-0'].nativeGreeks.theta, -.25);
   assert.deepEqual(f.subscriptions.map(s => s.topic), ['md', 'book']);
+});
+test('isolates unavailable native getters from other greeks and quotes', async () => {
+  const f = fixture();
+  const unavailable = () => { throw Error('Native value unavailable'); };
+  f.contracts[0].greeks = { ggd: .5, ggg: .002, get ggt() { return unavailable(); }, ggv: .33 };
+  f.contracts[1].greeks = { get ggd() { return unavailable(); }, ggg: .001, ggt: -.25, ggv: .2 };
+  Object.defineProperty(f.contracts[1], 'impliedVolatility', { get: unavailable });
+  const { result } = await f.call('snapshot', { underlyingId: 'GGAL', ids: ['option-0', 'option-1'], includeNativeGreeks: true });
+  const [call, put] = ['option-0', 'option-1'].map(id => result.instruments[id]);
+  assert.equal(call.delta, .5);
+  assert.deepEqual({ ...call.nativeGreeks }, { gamma: .002, theta: undefined, vega: .33 });
+  assert.equal(put.delta, undefined);
+  assert.equal(put.impliedVolatility, undefined);
+  assert.equal(put.bid.price, 5);
+  assert.deepEqual({ ...put.nativeGreeks }, { gamma: .001, theta: -.25, vega: .2 });
 });
 test('never exposes execution or arbitrary store methods', async () => {
   const f = fixture();

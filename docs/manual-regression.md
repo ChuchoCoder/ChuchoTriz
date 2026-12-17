@@ -364,6 +364,8 @@ en Matriz cuando el cambio afecte su aspecto.
 La validación del 17 de diciembre de 2026 pasó el foco de teclado y el contraste
 de la fuente de griegas en los dos temas. En claro, el selector midió 13,28:1 y
 la celda sin dato, 14,24:1. En oscuro, midieron 14,55:1 y 12,12:1 respectivamente.
+La repetición de la revisión pasó `columns` y `theme-controls` en ambos temas
+y confirmó el foco durante un guardado demorado y después de confirmar Matriz.
 
 ## Rendimiento
 
@@ -454,7 +456,7 @@ Con CPU limitada a 4×, alternar el detalle de dos operaciones sintéticas con p
 | SM-04 | `quotes` | Calls/puts, selección y deselección, último operado como respaldo, prima ausente y bloqueo de precarga sin punta. |
 | SM-04-drag | `quotes` | Arrastre nativo en ambos sentidos, nueva prima y VI, origen cruzado, Escape y rechazo de destinos ocupados, sin punta o de otro tipo o lado. |
 | SM-05 | `columns` | Ocultar/mostrar/reordenar, persistencia, encabezados simétricos y columnas fijas. Extrínseco Bid/Ask: selección e intercambio, calls/puts ATM/ITM/OTM, puntas independientes, ceros/negativos, VI ausente, precio/tamaño inválidos y desconexión/recuperación. |
-| SM-05-greeks | `columns`, `theme-controls` | Fuente teórica predeterminada, activación por teclado, persistencia, actualización nativa, cero y faltantes por campo. Comprueba el resultado de Análisis, el foco visible y el contraste del selector y de la celda sin dato. |
+| SM-05-greeks | `columns`, `theme-controls` | Fuente teórica predeterminada, activación por teclado, persistencia, actualización nativa, cero con signo y faltantes por campo. Comprueba el resultado de Análisis, el foco antes, durante y después del guardado y el contraste del selector y de la celda sin dato. |
 | SM-06 | `tooltip` | VI y griegas, ausencia de VI, Escape y clic exterior. |
 | SM-07, RG-08 | `analysis` | Vistas compartidas, 25 escenarios, vencimiento, zoom/Ajustar y cambio entre tasa automática/manual. Los tests de caución también cubren vencimiento y ausencia de referencia. |
 | SM-08 | `position` | Importación, primas desconocidas y conservación de ajustes al alternar vistas. |

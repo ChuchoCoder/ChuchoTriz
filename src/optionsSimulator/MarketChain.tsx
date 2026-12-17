@@ -241,6 +241,8 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
   const configDialog = useRef<HTMLDialogElement>(null);
   const nativePopover = typeof HTMLElement.prototype.showPopover === "function";
   const visibleColumns = savedColumns ?? defaultColumns;
+  const editingPosition = positionMode && !!input.position;
+  const requestNativeGreeks = useNativeGreeks && !editingPosition && visibleColumns.some(isChainGreek);
   const hiddenColumns = optionalColumns.filter(column => !visibleColumns.includes(column));
   const callColumns: ChainColumn[] = [...visibleColumns, "bid", "ask", "iv"];
   const putColumns: ChainColumn[] = ["iv", "bid", "ask", ...visibleColumns.slice().reverse()];
@@ -296,7 +298,7 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
   }, [selectionKey]);
   const availableContracts = catalogCache?.contracts.filter(contract => contract.underlyingId === underlyingId && contract.expiration === expiration && marketKey(contract) === market) ?? [];
   const ids = useMemo(() => underlyingId ? [underlyingId, ...availableContracts.map(contract => contract.id)].sort() : [], [underlyingId, availableContracts.map(contract => contract.id).join("|")]);
-  const reading = useOptionMarket(active && selectionReady, underlyingId, ids, useNativeGreeks);
+  const reading = useOptionMarket(active && selectionReady, underlyingId, ids, requestNativeGreeks);
   const catalog = reading.catalog;
   useEffect(() => { if (catalog) setCatalogCache(catalog); }, [catalog]);
   const underlyings = catalog?.underlyings ?? [];
@@ -316,7 +318,6 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
     if (market !== preferred) setMarket(preferred);
   }, [selectionReady, expiration, market, expirations.join(), catalog, underlyingId, !!input.position]);
   const selected = contracts.filter(contract => contract.expiration === expiration && marketKey(contract) === market);
-  const editingPosition = positionMode && !!input.position;
   useLayoutEffect(() => {
     if (!active || editingPosition || !focusQuotes.current) return;
     focusQuotes.current = false;
@@ -715,8 +716,11 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
         <strong>Columnas de cotizaciones</strong>
         <div className="ct-opt-greek-source">
           <label htmlFor={greekSourceId}>Fuente de Gamma, Theta y Vega</label>
-          <select id={greekSourceId} value={useNativeGreeks ? "matriz" : "theoretical"} disabled={greekSource.enabled === null || greekSource.saving}
-            onChange={event => void greekSource.save(event.target.value === "matriz")}>
+          <select id={greekSourceId} value={useNativeGreeks ? "matriz" : "theoretical"} disabled={greekSource.enabled === null}
+            aria-disabled={greekSource.saving || undefined}
+            onChange={event => {
+              if (!greekSource.saving) void greekSource.save(event.currentTarget.value === "matriz");
+            }}>
             <option value="theoretical">Teórico BSM</option>
             <option value="matriz">Matriz</option>
           </select>
