@@ -1,0 +1,107 @@
+import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
+import { officialDollarCache, officialDollarImport, type A3500Request, type A3500Status } from "./bcraA3500";
+
+const today = "2026-12-10", early = "2026-12-03", later = "2026-12-09";
+const response = (rows: Array<[string, number]>, count = rows.length) => new Response(JSON.stringify({
+  status: 200, metadata: { resultset: { count } },
+  results: [{ idVariable: 5, detalle: rows.map(([fecha, valor]) => ({ fecha, valor })) }],
+}));
+type Listener = (request: unknown, sender: { id: string }, reply: (status: A3500Status) => void) => boolean | undefined;
+let listener: Listener;
+let items: Record<string, unknown>, fetcher: ReturnType<typeof vi.fn>, permission: ReturnType<typeof vi.fn>;
+let openOptions: ReturnType<typeof vi.fn>;
+const send = (request: A3500Request) => new Promise<A3500Status>(resolve => listener(request, { id: "extension" }, resolve));
+const sync = (dates: string[], retry?: boolean) => send({ type: "a3500:sync", dates, retry });
+
+beforeEach(async () => {
+  vi.resetModules();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(today + "T19:00:00Z"));
+  items = {};
+  permission = vi.fn().mockResolvedValue(true);
+  openOptions = vi.fn().mockResolvedValue(undefined);
+  fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  vi.stubGlobal("chrome", {
+    permissions: { contains: permission },
+    runtime: { id: "extension", openOptionsPage: openOptions, onMessage: {
+      addListener: (callback: Listener) => { listener = callback; },
+    } },
+    storage: { local: {
+      get: vi.fn(async (keys: string[]) => Object.fromEntries(keys.map(key => [key, items[key]]))),
+      set: vi.fn(async (changes: Record<string, unknown>) => { Object.assign(items, changes); }),
+    } },
+  });
+  await import("./bcraA3500Worker");
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("A 3500 worker", () => {
+  it("requiere autorización antes de conectarse y abre la configuración de la extensión", async () => {
+    permission.mockResolvedValue(false);
+    expect(await sync([early])).toBe("permission");
+    expect(permission).toHaveBeenCalledWith({ origins: ["https://api.bcra.gob.ar/*"] });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(await send({ type: "a3500:options" })).toBe("ready");
+    expect(openOptions).toHaveBeenCalledOnce();
+  });
+
+  it("consulta un rango fijo, solo fechas, y comparte los datos entre solicitudes simultáneas", async () => {
+    fetcher.mockImplementation(async () => response([[early, 1618], [later, 1624]]));
+    expect(await Promise.all([sync([later, early]), sync([later])])).toEqual(["ready", "ready"]);
+    expect(fetcher).toHaveBeenCalledOnce();
+    const [url, init] = fetcher.mock.calls[0];
+    expect(String(url)).toBe("https://api.bcra.gob.ar/estadisticas/v4.0/monetarias/5?desde=2026-12-03&hasta=2026-12-09&limit=367");
+    expect(init).toMatchObject({ credentials: "omit", redirect: "error", cache: "no-store" });
+    expect(items[officialDollarCache]).toEqual({ rates: { [early]: 1618, [later]: 1624 }, checked: {} });
+    permission.mockResolvedValue(false);
+    expect(await sync([early])).toBe("ready");
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it("preserva importaciones manuales y no reconsulta vacíos recientes hasta que caduquen", async () => {
+    items[officialDollarImport + early] = 1618;
+    fetcher.mockImplementationOnce(async () => response([])).mockImplementationOnce(async () => response([[later, 1624]]));
+    expect(await sync([early])).toBe("ready");
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(await sync([early, later])).toBe("ready");
+    expect(await sync([later])).toBe("ready");
+    expect(fetcher).toHaveBeenCalledOnce();
+    vi.setSystemTime(Date.now() + 4 * 60 * 60 * 1000);
+    expect(await sync([later])).toBe("ready");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(items[officialDollarCache]).toEqual({ rates: { [later]: 1624 }, checked: {} });
+    expect(items[officialDollarImport + early]).toBe(1618);
+  });
+
+  it("permite forzar el reintento de un vacío y no borra la caché por fallos o respuestas inválidas", async () => {
+    fetcher.mockImplementationOnce(async () => response([[early, 1618]])).mockImplementationOnce(async () => response([]))
+      .mockImplementationOnce(async () => response([[later, 1624]], 2))
+      .mockImplementationOnce(async () => response([[early, 1600]]))
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockImplementationOnce(async () => response([[later, 1624]]));
+    expect(await sync([early])).toBe("ready");
+    expect(await sync([later])).toBe("ready");
+    const cache = items[officialDollarCache];
+    expect(await sync([later], true)).toBe("unavailable");
+    expect(await sync([later], true)).toBe("unavailable");
+    expect(await sync([later], true)).toBe("unavailable");
+    expect(items[officialDollarCache]).toEqual(cache);
+    expect(await sync([later], true)).toBe("ready");
+    expect(items[officialDollarCache]).toEqual({ rates: { [early]: 1618, [later]: 1624 }, checked: {} });
+  });
+
+  it("ignora otros emisores y no consulta fechas de hoy, inválidas o rangos excesivos", async () => {
+    const reply = vi.fn();
+    expect(listener({ type: "a3500:sync", dates: [early] }, { id: "external" }, reply)).toBeUndefined();
+    expect(reply).not.toHaveBeenCalled();
+    expect(await sync([today])).toBe("unavailable");
+    expect(await sync(["2026-02-30"])).toBe("unavailable");
+    expect(await sync(["2025-01-01", later])).toBe("unavailable");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});

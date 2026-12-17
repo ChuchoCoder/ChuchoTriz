@@ -8,6 +8,7 @@
 .ct-free-settings-header .ct-tools-tabs .ct-tool-icon-button[aria-pressed="true"] { color: #211033; }
 .ct-free-settings-panel[data-color-scheme="light"] .ct-tools-tabs .ct-tool-icon-button[aria-pressed="true"] { background: #e5d9f8; border-color: #7149a9; color: #361766; }
 .ct-tools-content { min-width: 0; }
+.ct-options-ratios-heading { margin: 0; padding: 10px 10px 0; font-size: 16px; }
 .ct-tools-embedded > .ct-tools-content { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .ct-tools-content[hidden], .ct-tools-embedded > .ct-tools-content[hidden] { display: none; }
 .ct-tools button:focus-visible, .ct-tools-tabs a:focus-visible, .ct-tools input:focus-visible, .ct-tools select:focus-visible, .ct-tools summary:focus-visible { outline: 2px solid #c8a9ff; outline-offset: 2px; }
