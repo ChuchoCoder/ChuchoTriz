@@ -101,7 +101,6 @@
 }
 
 #root-chuchotriz .preset-overflow {
-  anchor-name: --chuchotriz-preset-overflow;
   inline-size: 28px;
   block-size: var(--chuchotriz-preset-height);
   border: 1px solid currentColor;
@@ -119,12 +118,7 @@
   position: fixed;
   inset: auto 8px 64px;
   inset-block-end: anchor(--chuchotriz-mini-form top, 64px);
-  inset-inline: anchor(--chuchotriz-preset-overflow start, 8px) auto;
-  position-try-fallbacks: flip-inline;
   margin: 0;
-  box-sizing: border-box;
-  inline-size: max-content;
-  max-inline-size: min(24rem, 50%);
   max-block-size: 65dvh;
   overflow-x: hidden;
   overflow-y: auto;
@@ -134,6 +128,20 @@
   border-radius: 4px;
   background: var(--base-miniorder, #253140);
   color: var(--icons, #edf3fb);
+}
+
+@supports (inset-inline-start: anchor(--chuchotriz-preset-overflow start)) and (position-try-fallbacks: flip-inline) {
+  #root-chuchotriz .preset-overflow {
+    anchor-name: --chuchotriz-preset-overflow;
+  }
+
+  #root-chuchotriz .preset-panel:popover-open {
+    inset-inline: anchor(--chuchotriz-preset-overflow start, 8px) auto;
+    position-try-fallbacks: flip-inline;
+    box-sizing: border-box;
+    inline-size: max-content;
+    max-inline-size: min(24rem, 50%);
+  }
 }
 
 #root-chuchotriz .preset-panel-actions {
