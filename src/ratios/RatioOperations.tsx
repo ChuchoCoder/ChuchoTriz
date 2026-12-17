@@ -185,6 +185,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const watchDialogIssue = useRef<HTMLParagraphElement>(null);
   const watchGroupSelect = useRef<HTMLSelectElement>(null);
   const watchTabs = useRef<HTMLDivElement>(null);
+  const watchTable = useRef<HTMLDivElement>(null);
   const watchFocus = useRef<HTMLButtonElement | "filter" | undefined>(undefined);
   const watchDialogTitle = useId();
   const [watchFilter, setWatchFilter] = useState<string>();
@@ -429,6 +430,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   }
   function changeWatchFilter(groupId?: string, focus = false) {
     if (focus) watchFocus.current = "filter";
+    if (watchTable.current) watchTable.current.scrollTop = 0;
     setWatchFilter(groupId); setWatchSelection(new Set()); setWatchNotice(undefined);
     clearGridDrag(); setHistorySelection(undefined);
   }
@@ -453,23 +455,34 @@ export default function RatioOperations({ active }: { active: boolean }) {
   async function saveWatchEditor() {
     if (!available || !watchEditor) return;
     const edit = watchEditor;
+    const staleMessage = "El registro cambió. Cerrá el formulario y volvé a abrirlo.";
+    if (book.revision !== edit.revision) {
+      setIssue(staleMessage);
+      return;
+    }
     const pair = edit.kind === "pair" && watchA && watchB && (!compare || watchC) ?
       { id: edit.pairId ?? crypto.randomUUID(), a: watchA, b: watchB, ...(compare && watchC ? { c: watchC } : {}) } : undefined;
     if (edit.kind === "pair" && !pair) return;
+    const moved = edit.kind === "move" ? new Set(book.watch.filter(p => edit.ids.has(p.id) && (p.groupId ?? "") !== watchGroup).map(p => p.id)) : undefined;
+    if (moved?.size === 0) {
+      setWatchNotice({ message: "La selección ya está en el grupo elegido." });
+      dismissWatchDialog();
+      return;
+    }
     let destination = "";
     const saved = await commit(base => {
-      if (base.revision !== edit.revision) throw Error("El registro cambió. Cerrá el formulario y volvé a abrirlo.");
+      if (base.revision !== edit.revision) throw Error(staleMessage);
       const groups = base.watchGroups ?? [];
       const group = edit.kind === "group" || watchGroup === newWatchGroup ? createWatchGroup(groups, watchGroupName) : undefined;
       destination = group?.id ?? watchGroup;
       const next = group ? { ...base, watchGroups: [...groups, group] } : base;
       if (edit.kind === "group") return next;
-      if (edit.kind === "move") return { ...next, watch: base.watch.map(p => {
-        if (!edit.ids.has(p.id) || (p.groupId ?? "") === destination) return p;
+      if (moved) return { ...next, watch: base.watch.map(p => {
+        if (!moved.has(p.id)) return p;
         const { groupId: _, ...rest } = p;
         return destination ? { ...rest, groupId: destination } : rest;
       }) };
-      if (!pair) return next;
+      if (edit.kind !== "pair" || !pair) return next;
       if (pair.a.id === pair.b.id) throw Error("Elegí instrumentos diferentes.");
       if (!edit.pairId && base.watch.length >= MAX_WATCH) throw Error(`Podés observar hasta ${MAX_WATCH} pares.`);
       const previous = base.watch.find(p => p.id === edit.pairId);
@@ -482,22 +495,34 @@ export default function RatioOperations({ active }: { active: boolean }) {
     if (!saved) return;
     if (edit.kind === "group") changeWatchFilter(destination);
     setWatchSelection(new Set());
-    const message = edit.kind === "group" ? "Grupo creado." : edit.kind === "move" ?
-      (edit.ids.size === 1 ? "Ratio movido." : `${edit.ids.size} ratios movidos.`) : edit.pairId ? "Ratio actualizado." : "Ratio agregado.";
-    setWatchNotice({ message, destination: edit.kind !== "group" && monitorFilter !== undefined && monitorFilter !== destination ? destination : undefined });
+    const message = edit.kind === "group" ? "Grupo creado." : moved ?
+      (moved.size === 1 ? "Ratio movido." : `${moved.size} ratios movidos.`) : edit.kind === "pair" && edit.pairId ? "Ratio actualizado." : "Ratio agregado.";
+    setWatchNotice({ message, destination: edit.kind === "group" ? undefined : destination });
     dismissWatchDialog(edit.kind === "group");
   }
   async function loadDefaults(restore: boolean) {
     const context = marketRef.current.context, generation = defaultsGeneration.current;
     if (!context || loadingDefaults) return;
     setLoadingDefaults(true);
+    if (restore) setWatchNotice(undefined);
     try {
       const defaults = await resolveDefaultWatch(marketRef.current.search);
       await marketRef.current.verify(context);
       if (generation !== defaultsGeneration.current || !current.current.active || current.current.session?.scope !== context.storageScope) return;
       if (!defaults.watch.length) throw Error("Los pares predeterminados no están disponibles en este catálogo. Volvé a intentar cuando se complete la carga.");
-      const ok = await commit(base => applyDefaultWatch(base, defaults.watch, restore));
-      if (ok && generation === defaultsGeneration.current && defaults.missing.length) setNotice(`Pares no disponibles o ambiguos en este catálogo: ${defaults.missing.join(", ")}. Podés reintentar con Agregar pares predeterminados.`);
+      let restored = 0;
+      const ok = await commit(base => {
+        const next = applyDefaultWatch(base, defaults.watch, restore);
+        restored = next.watch.length - base.watch.length;
+        return next;
+      });
+      if (!ok || generation !== defaultsGeneration.current) return;
+      if (defaults.missing.length) setNotice(`Pares no disponibles o ambiguos en este catálogo: ${defaults.missing.join(", ")}. Podés reintentar con Agregar pares predeterminados.`);
+      if (restore) {
+        const message = restored === 0 ? "Los pares predeterminados disponibles ya están en el Monitor." :
+          restored === 1 ? "Se agregó un par predeterminado." : `Se agregaron ${restored} pares predeterminados.`;
+        setWatchNotice({ message, destination: restored ? "" : undefined });
+      }
     } catch (error) {
       if (generation === defaultsGeneration.current) setIssue(error instanceof Error ? error.message : "No se pudieron cargar los pares predeterminados.");
     } finally { if (generation === defaultsGeneration.current) setLoadingDefaults(false); }
@@ -1042,12 +1067,12 @@ export default function RatioOperations({ active }: { active: boolean }) {
       </div>}
       {ready && watchNotice && <div className="ro-watch-bulk">
         <span role="status">{watchNotice.message}</span>
-        {watchNotice.destination !== undefined && <button type="button"
+        {watchNotice.destination !== undefined && monitorFilter !== undefined && monitorFilter !== watchNotice.destination && <button type="button"
           onClick={() => changeWatchFilter(watchNotice.destination, true)}>Ver {watchGroupLabel(watchNotice.destination)}</button>}
       </div>}
       <div className={historyPair ? "ro-monitor-content--history" : undefined}>
       <div>
-      <div className="ro-table-wrap ro-grid-wrap ro-monitor-wrap"><table className="ro-monitor-table"><thead><tr>
+      <div ref={watchTable} className="ro-table-wrap ro-grid-wrap ro-monitor-wrap"><table className="ro-monitor-table"><thead><tr>
         <GridSortHeader label="Par A/B" column="pair" sort={monitorSort} disabled={!ready} onSort={key => changeGridSort("watch", key)}
           leading={<><GridColumnPicker label="Monitor" columns={monitorColumns} preferences={monitorPreferences} iconOnly />
             <input type="checkbox" className="ro-watch-check" aria-label="Seleccionar filas visibles" disabled={!available || !monitorRows.length}
