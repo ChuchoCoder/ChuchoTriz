@@ -1600,25 +1600,30 @@ async page => {
       'The letter starts with native nominal units and an explicit side selection');
     assert(await label('Nominales C').inputValue() === '50', 'USD 50 of the dollar leg suggests 50 USD-linked nominals');
     const nominalControl = label('Nominales C'), priceControl = label('Precio ejecutado C');
-    const quantityBelowPrice = async () => {
-      const [priceBox, nominalBox] = await Promise.all([priceControl.boundingBox(), nominalControl.boundingBox()]);
-      return nominalBox.y >= priceBox.y + priceBox.height && Math.abs(nominalBox.x - priceBox.x) < 1;
-    };
-    assert(await quantityBelowPrice(), 'Nominal quantity is directly under the price at desktop width');
+    // Read the related boxes together. Keyboard focus can scroll the panel after a resize.
+    const referenceLayout = () => referencePanel.evaluate(panel => {
+      const card = panel.getBoundingClientRect();
+      const direction = panel.parentElement.querySelector('.ro-reference-direction').getBoundingClientRect();
+      const costs = panel.parentElement.querySelector('.ro-entry-costs').getBoundingClientRect();
+      const [price, nominal] = [...panel.querySelectorAll('.ro-close-fields input')].map(input => input.getBoundingClientRect());
+      return {
+        directionAbove: direction.bottom <= card.top && Math.abs(direction.left - card.left) < 1,
+        costsAligned: Math.abs(costs.top - card.top) < 1,
+        quantityBelow: nominal.top >= price.bottom && Math.abs(nominal.left - price.left) < 1,
+      };
+    });
+    assert((await referenceLayout()).quantityBelow, 'Nominal quantity is directly under the price at desktop width');
     await nominalControl.fill(nominal);
     if (ticker === 'D29E7') {
       await page.setViewportSize({ width: 1024, height: 950 });
-      const [directionBox, cardBox, costsBox] = await Promise.all([
-        referenceDirection.boundingBox(), referencePanel.boundingBox(), page.locator('.ro-entry-costs').boundingBox(),
-      ]);
-      assert(directionBox.y + directionBox.height <= cardBox.y && Math.abs(directionBox.x - cardBox.x) < 1 &&
-        Math.abs(costsBox.y - cardBox.y) < 1 && await quantityBelowPrice(),
+      const mediumLayout = await referenceLayout();
+      assert(mediumLayout.directionAbove && mediumLayout.costsAligned && mediumLayout.quantityBelow,
         'The button group stays above the reference and the cards align at 1024 px');
       await page.setViewportSize({ width: 420, height: 950 });
       await page.keyboard.press('Tab');
-      assert((await referenceDirection.boundingBox()).y < (await referencePanel.boundingBox()).y,
-        'The position buttons stay above the C card at 420 px');
-      assert(await quantityBelowPrice(), 'Nominal quantity is directly under the price at 420 px');
+      const narrowLayout = await referenceLayout();
+      assert(narrowLayout.directionAbove, 'The position buttons stay above the C card at 420 px');
+      assert(narrowLayout.quantityBelow, 'Nominal quantity is directly under the price at 420 px');
       const fields = [cDirection('Long C'), cDirection('Sin pata C'), cDirection('Short C'), priceControl, nominalControl, button('Usar cantidad sugerida')];
       for (const field of fields) {
         await field.focus();
