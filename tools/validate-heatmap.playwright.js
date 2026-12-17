@@ -234,6 +234,43 @@ async page => {
     });
     await page.waitForTimeout(10200);
     check(count === await page.evaluate(() => window.heatmapRequests), 'Sin lecturas posteriores al cierre');
+
+    await page.getByRole('link', { name: 'Configuración (ChuchoTriz)' }).click();
+    await panel.getByRole('button', { name: 'General', exact: true }).click();
+    await panel.getByRole('checkbox', { name: 'Mostrar herramientas en la barra izquierda' }).check();
+    const rail = page.locator('.DirectAccessBar');
+    const mapShortcut = rail.getByRole('link', { name: 'Mapa de la rueda', exact: true });
+    await mapShortcut.click();
+    await canvas.waitFor();
+    check(await mapShortcut.getAttribute('aria-current') === 'page' &&
+      await rail.getByRole('link', { name: 'P/L de hoy', exact: true }).isVisible(),
+      'El acceso de la barra abre el mapa junto al acceso de P/L de hoy');
+
+    async function delayNativeNavigation(path) {
+      await page.locator(`.HeaderDMA a[href="${path}"]`).first().evaluate(link => {
+        link.onclick = event => {
+          event.preventDefault();
+          window.finishHeatmapNavigation = () => history.pushState(history.state, '', link.pathname);
+        };
+      });
+      await type.selectOption(path);
+    }
+    async function completeNativeNavigation(path) {
+      await page.evaluate(() => window.finishHeatmapNavigation());
+      await page.waitForURL(url => url.pathname === path && !url.search);
+    }
+    await delayNativeNavigation('/byma/bonos');
+    await panel.getByRole('button', { name: 'Volver a Matriz', exact: true }).click();
+    await completeNativeNavigation('/byma/bonos');
+    check(await map.isHidden(), 'La navegación tardía de Matriz no reabre el mapa cerrado');
+
+    await mapShortcut.click();
+    await type.waitFor();
+    await delayNativeNavigation('/byma/lider');
+    await rail.getByRole('link', { name: 'P/L de hoy', exact: true }).click();
+    await panel.locator('.ct-pnl').waitFor();
+    await completeNativeNavigation('/byma/lider');
+    check(await map.isHidden(), 'La navegación tardía de Matriz no vuelve al mapa después de cambiar a P/L de hoy');
     return { checks };
   } finally { page.off('request', track); }
 }

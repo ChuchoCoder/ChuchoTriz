@@ -39,28 +39,35 @@
   }
   async function catalogIndex(store, catalog, op) {
     const socket = store.dmaWebSocket?.socket;
-    if (index && index.catalog === catalog && index.length === catalog.length && index.socket === socket &&
-        index.path === op.path && !op.refresh && Date.now() - index.at < 60000) return index;
+    const entries = catalog.slice();
+    if (index && index.catalog === catalog && index.entries.length === entries.length && index.socket === socket &&
+        index.path === op.path && !op.refresh && Date.now() - index.at < 60000) {
+      // Matriz can replace catalog slots while keeping the same array.
+      let i = 0;
+      while (i < entries.length && entries[i] === index.entries[i]) i++;
+      if (i === entries.length && index.candidates.every(({ security, currency, mepId, cableId }) =>
+        currency === security.currency && mepId === security.securityMepId && cableId === security.securityCableId)) return index;
+    }
     const candidates = [], pesoIds = new Set(), mep = new Set(), cable = new Set();
-    const length = catalog.length;
-    for (let i = 0; i < length; i++) {
+    for (let i = 0; i < entries.length; i++) {
       if (i && i % 450 === 0) { await yieldTask(); if (!current(store, catalog, op)) throw Error("Lectura interrumpida."); }
-      const s = catalog[i];
+      const s = entries[i];
       if (!s || !belongs(s, op.path) || typeof s.id !== "string" || typeof s.symbolStr !== "string" ||
           !s.id.length || s.id.length > 180 || !s.symbolStr.trim() || s.symbolStr.length > 120) continue;
-      if (s.currency === "ARS" && s.marketId === "bm") {
+      const { currency, securityMepId: mepId, securityCableId: cableId } = s;
+      if (currency === "ARS" && s.marketId === "bm") {
         pesoIds.add(s.id);
-        if (typeof s.securityMepId === "string") mep.add(s.securityMepId);
-        if (typeof s.securityCableId === "string") cable.add(s.securityCableId);
+        if (typeof mepId === "string") mep.add(mepId);
+        if (typeof cableId === "string") cable.add(cableId);
       }
-      candidates.push(s);
+      candidates.push({ security: s, currency, mepId, cableId });
     }
     const byVenue = new Map();
-    for (const s of candidates) {
-      let venue = s.currency;
+    for (const { security: s, currency, mepId, cableId } of candidates) {
+      let venue = currency;
       if (s.marketId === "bm" && s.cfiCode !== "RPXXXX" && ["USD","EXT"].includes(venue)) {
-        const local = mep.has(s.id) || pesoIds.has(s.securityMepId);
-        const abroad = cable.has(s.id) || pesoIds.has(s.securityCableId);
+        const local = mep.has(s.id) || pesoIds.has(mepId);
+        const abroad = cable.has(s.id) || pesoIds.has(cableId);
         if (local && !abroad && venue === "USD") venue = "MEP";
         else if (!local && (abroad || venue === "EXT")) venue = "EXT";
         else venue = "UNKNOWN";
@@ -69,8 +76,8 @@
       if (!byVenue.has(venue)) byVenue.set(venue, []);
       byVenue.get(venue).push(s);
     }
-    if (!current(store, catalog, op) || length !== catalog.length) throw Error("El catálogo cambió. Volvé a actualizar.");
-    return index = { catalog, length, path: op.path, socket, at: Date.now(), byVenue };
+    if (!current(store, catalog, op) || entries.length !== catalog.length) throw Error("El catálogo cambió. Volvé a actualizar.");
+    return index = { catalog, entries, candidates, path: op.path, socket, at: Date.now(), byVenue };
   }
   const emptyQuote = {};
 
