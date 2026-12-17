@@ -1060,7 +1060,7 @@ async (page, group) => {
     await page.evaluate(() => {
       const options = window.mainStore.securityStore.options;
       Object.assign(options.find(c => c.id === 'call-100').greeks, { ggg: .00123, ggt: -.42, ggv: 1.25 });
-      Object.assign(options.find(c => c.id === 'put-100').greeks, { ggt: 0, ggv: '1,25' });
+      Object.assign(options.find(c => c.id === 'put-100').greeks, { ggt: -0, ggv: '1,25' });
     });
     await openSimulator();
     await b('Configurar cadena de opciones').click();

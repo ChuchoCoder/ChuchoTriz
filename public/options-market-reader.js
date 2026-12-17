@@ -8,6 +8,9 @@
   const latestCaucionTrade = new Map();
   let previousContext, revision = 0, signature, catalogRevision = 0, active;
   const finite = value => typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  function computedNumber(source, field) {
+    try { return finite(source?.[field]); } catch { /* Native computed value unavailable. */ }
+  }
   const positive = value => finite(value) !== undefined && value > 0;
   const marketVersion = () => document.body?.innerText.match(/Versi[oó]n:\s*(\S+)/)?.[1] || "";
   function context() {
@@ -62,17 +65,20 @@
       return { price: md[side], size: md[size],
         ...(price !== undefined || quantity !== undefined ? { depthUnverified: true } : {}) };
     };
-    let impliedVolatility, delta, nativeGreeks;
-    try { impliedVolatility = finite(sec.impliedVolatility); } catch { /* Native computed value unavailable. */ }
-    try {
-      const greeks = sec.greeks;
-      delta = finite(greeks?.ggd);
-      if (includeNativeGreeks && greeks) {
-        nativeGreeks = { gamma: finite(greeks.ggg), theta: finite(greeks.ggt), vega: finite(greeks.ggv) };
+    const impliedVolatility = computedNumber(sec, "impliedVolatility");
+    let greeks, nativeGreeks;
+    try { greeks = sec.greeks; } catch { /* Native computed values unavailable. */ }
+    if (includeNativeGreeks && greeks) {
+      const gamma = computedNumber(greeks, "ggg");
+      const theta = computedNumber(greeks, "ggt");
+      const vega = computedNumber(greeks, "ggv");
+      if (gamma !== undefined || theta !== undefined || vega !== undefined) {
+        nativeGreeks = { gamma, theta, vega };
       }
-    } catch { /* Native computed value unavailable. */ }
+    }
     return { bid: level("bid", "bsz"), ask: level("ask", "asz"), last: finite(md.lst), referencePrice: finite(md.refp),
-      seq: finite(md.seq), impliedVolatility, delta, ...(nativeGreeks && { nativeGreeks }),
+      seq: finite(md.seq), impliedVolatility, delta: computedNumber(greeks, "ggd"),
+      ...(nativeGreeks && { nativeGreeks }),
       nominalVolume: finite(md.von), changePercent: finite(sec.change), lastTradeAt: tradeTimestamp(md.lstdStr) };
   }
   function tradeTimestamp(raw) {
