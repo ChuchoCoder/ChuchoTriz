@@ -20,7 +20,7 @@ import { spotId, useOfficialDollar } from "./officialDollar";
 import { observeTradingRegister, registerQuantityClose, updateReviewedClose, updateReviewedSecuritiesLoan, updateTradingRegister, type TradingRegisterSession, type TradingRegisterSnapshot } from "./tradingRegister";
 import { applyDefaultWatch, bestBookPrice, closeOperation, needsCloseReference, partialCloseQuantities, validateIndependentClose, closedQuantity, correctOperation, counterpart, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, invertWatchPair, isMonitorOnly, isRateInstrument, resolveDefaultWatch, resolveOperationFactor, resolveReferenceFactor,
   canEstimateSecuritiesLoan, canTradeReference, closeMetrics, currentSpread, dollarFuturePesoLeg, earliestSecuritiesLoanDate, goalComparison, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, sameCurrency,
-  parseSpreadGoal, recordedCloses, reviseRecordedClose, spreadAt, spreadGoalInput, spreadGoalReached, suggestedReferenceQuantity, tradingLegNames, validateOperation, type CloseCorrection, type OperationReference, type SecuritiesLoan, type TradingLegIndex, type RatioOperation, type TradingBook, type TradingInstrument, type TradingLeg, type TradingPair, type TradingQuote } from "./trading";
+  parseSpreadGoal, recordedCloses, reviseRecordedClose, securitiesLoanDays, spreadAt, spreadGoalInput, spreadGoalReached, suggestedReferenceQuantity, tradingLegNames, validateOperation, type CloseCorrection, type OperationReference, type SecuritiesLoan, type TradingLegIndex, type RatioOperation, type TradingBook, type TradingInstrument, type TradingLeg, type TradingPair, type TradingQuote } from "./trading";
 import styles from "./RatioOperations.css?inline";
 import { installToolStyles } from "../toolStyles";
 
@@ -788,9 +788,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const pnlLines = (o: RatioOperation, field: "realized" | "pending" | "net" | "gross" | "commission" | "ddmm" | "loanInterest") => pnlFor(o)
     .filter(p => field !== "loanInterest" || p.loanInterest !== undefined)
     .map(p => {
-      const cost = field === "commission" || field === "ddmm" || field === "loanInterest";
+      const cost = field === "commission" || field === "ddmm";
+      const value = p[field];
+      const amount = field === "loanInterest" && value ? -value : value;
       const estimated = p.loanInterest !== undefined && (field === "realized" || field === "pending" || field === "net");
-      return <span key={p.currency} className={cost ? "" : signed(p[field])} title={(field === "loanInterest" ? undefined : p.issue) ?? (estimated ? "Incluye interés estimado del préstamo de valores" : undefined)}>{money(p[field], p.currency)}</span>;
+      return <span key={p.currency} className={cost ? "" : signed(amount)} title={(field === "loanInterest" ? undefined : p.issue) ?? (estimated ? "Incluye interés estimado del préstamo de valores" : undefined)}>{money(amount, p.currency)}</span>;
     });
   function operationValue(o: RatioOperation, closed = isClosed(o)) {
     if (closed) {
@@ -1104,9 +1106,10 @@ export default function RatioOperations({ active }: { active: boolean }) {
           </div>
           <table><thead><tr><th>Pata</th><th>Entrada</th><th>Abierta / total</th></tr></thead><tbody>{op.legs.map((leg, index) => {
             const loanAction = leg.securitiesLoan ? "Editar préstamo" : "Estimar préstamo";
+            const loanDays = securitiesLoanDays(leg, pnlNow);
             return <tr key={leg.instrument.id}>
               <td>{sideLabel(leg.side)} {leg.instrument.symbol}<small>DDMM {input(leg.ddmm)}%</small>
-                {leg.securitiesLoan && <small>Préstamo · {numberLabel(leg.securitiesLoan.annualRate)}% TNA</small>}
+                {leg.securitiesLoan && <small>Préstamo · {numberLabel(leg.securitiesLoan.annualRate)}% TNA · {loanDays} {loanDays === 1 ? "día" : "días"}</small>}
                 {!isClosed(op) && canEstimateSecuritiesLoan(leg) && <button type="button" className="ro-loan-edit"
                   aria-label={`${loanAction} · ${leg.instrument.symbol}`} aria-expanded={loanInput?.leg === index}
                   disabled={!available} onClick={event => editSecuritiesLoan(op, leg, index as TradingLegIndex, event.currentTarget)}>{loanAction}</button>}

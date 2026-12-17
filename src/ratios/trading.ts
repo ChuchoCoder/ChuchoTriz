@@ -433,6 +433,13 @@ export function quoteUnitChanged(quote: TradingQuote | undefined, savedFactor: n
   return positive(factor) && factor !== savedFactor && formatOptionInput(factor) !== formatOptionInput(savedFactor);
 }
 const elapsedLoanDays = (start: number, end: number) => Math.max(0, (end - start) / dayMilliseconds);
+export function securitiesLoanDays(leg: TradingLeg, now: number) {
+  if (!leg.securitiesLoan) return;
+  const lastExit = leg.exits.at(-1);
+  const end = lastExit && remaining(leg) === 0 ? Date.parse(lastExit.at) : now;
+  return elapsedLoanDays(Date.parse(leg.securitiesLoan.startDate), Date.parse(marketDay(end)));
+}
+
 const loanExitDays = new WeakMap<readonly RatioExit[], { start: number; quantityDays: number }>();
 function closedLoanQuantityDays(exits: readonly RatioExit[], start: number) {
   // Close registration and corrections replace the exit array.
