@@ -130,6 +130,20 @@
   color: var(--icons, #edf3fb);
 }
 
+@supports (inset-inline-start: anchor(--chuchotriz-preset-overflow start)) and (position-try-fallbacks: flip-inline) {
+  #root-chuchotriz .preset-overflow {
+    anchor-name: --chuchotriz-preset-overflow;
+  }
+
+  #root-chuchotriz .preset-panel:popover-open {
+    inset-inline: anchor(--chuchotriz-preset-overflow start, 8px) auto;
+    position-try-fallbacks: flip-inline;
+    box-sizing: border-box;
+    inline-size: max-content;
+    max-inline-size: min(24rem, 50%);
+  }
+}
+
 #root-chuchotriz .preset-panel-actions {
   grid-column: span 2;
   display: flex;
