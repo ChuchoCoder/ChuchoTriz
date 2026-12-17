@@ -293,6 +293,7 @@
   "scripts/ratio-operations-reader.test.mjs",
   "tools/validate-ratio-loan.playwright.js",
   "tools/validate-ratio-operations.playwright.js",
+  "tools/validate-ratio-groups.playwright.js",
   "tools/validate-ratio-register.playwright.js",
   "src/ratios/tradingMarket.test.ts",
   "docs/qa/ratio-operations-2026-11-17.md",
