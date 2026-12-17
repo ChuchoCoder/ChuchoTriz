@@ -112,9 +112,15 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
     const matchesSearch = () => current() && instrument.value === symbol;
     const inputEvents = ["pointerdown", "keydown", "input", "change"];
     let nativeInteraction = false;
+    let nativeEdited = false;
+    const noteNativeInteraction = (event: Event) => {
+        if (!event.isTrusted || !(event.target instanceof Node) || !form.contains(event.target)) return;
+        nativeInteraction = true;
+        nativeEdited ||= !(event.target instanceof Element && event.target.closest(limpiarButtonSelector));
+    };
     const userInteracted = (event: Event) => {
         if (!event.isTrusted) return;
-        nativeInteraction ||= event.target instanceof Node && form.contains(event.target);
+        noteNativeInteraction(event);
         cancel();
     };
     const requireCurrent = () => {
@@ -162,19 +168,29 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
         rollback = undefined;
         clear?.();
     };
-    const waitForNative = <T>(read: () => T | undefined, reason: string, timeout: number, rejected?: () => boolean) => {
+    const waitForNative = <T>(read: () => T | undefined, reason: string, timeout: number,
+        recovery?: { rejected(): boolean; clearLate(): void }) => {
         const pending = waitFor(read, reason, timeout, true);
+        let confirmedLate = false;
         const state = {
             settled: pending.then(() => {
                 if (!current()) rollbackInterrupted();
                 return true;
             }, () => {
                 // The blank left by our own rollback is not native confirmation.
-                const rejectedByMatriz = rejected?.() === true;
+                const rejectedByMatriz = !nativeInteraction && recovery?.rejected() === true;
                 rollbackInterrupted();
+                if (recovery && !rejectedByMatriz && sameForm()) {
+                    const watching = new AbortController();
+                    for (const type of inputEvents) form.addEventListener(type, noteNativeInteraction, { capture: true, signal: watching.signal });
+                    void waitFor(read, reason, 2500, true).then(() => {
+                        confirmedLate = true;
+                        if (!nativeEdited) recovery.clearLate();
+                    }, () => {}).finally(() => watching.abort());
+                }
                 return rejectedByMatriz;
             }),
-            resolved: () => read() !== undefined,
+            resolved: () => confirmedLate || read() !== undefined,
         };
         nativeChanges.set(form, state);
         void state.settled.then(done => {
@@ -184,7 +200,7 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
     };
     try {
         const previous = nativeChanges.get(form);
-        if (previous && !await previous.settled && !previous.resolved() && ratio) {
+        if (previous && !await previous.settled && !previous.resolved()) {
             throw Error("Matriz todavía no confirmó la carga anterior. Revisá el mini formulario.");
         }
         if (!current()) throw Error(interrupted);
@@ -230,11 +246,12 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
         const priceText = price.toLocaleString("es-AR", { useGrouping: false, maximumSignificantDigits: 21 });
         const quantityText = String(quantity);
         let writingQuantity = false;
-        const clearOwnedDraft = (partial: boolean) => {
+        const clearOwnedDraft = (phase: "complete" | "partial" | "late") => {
             if (!sameForm() || instrument.value !== symbol || !selected() ||
                 findInput(precioSelector) !== priceInput || findInput(cantidadSelector) !== quantityInput) return;
-            const ownPrice = accepts(priceInput, precioSelector, price) || (partial && priceInput.value === priceText);
-            const ownQuantity = accepts(quantityInput, cantidadSelector, quantity) || (partial &&
+            const ownPrice = accepts(priceInput, precioSelector, price) ||
+                (phase !== "complete" && priceInput.value === priceText) || (phase === "late" && !priceInput.value);
+            const ownQuantity = accepts(quantityInput, cantidadSelector, quantity) || (phase !== "complete" &&
                 (!quantityInput.value || (writingQuantity && quantityInput.value === quantityText)));
             if (!ownPrice || !ownQuantity) return;
             const focused = document.activeElement;
@@ -246,11 +263,13 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
             }
             if (focused instanceof HTMLElement && !form.contains(focused)) focused.focus();
         };
-        if (ratio) rollback = () => { if (!nativeInteraction) clearOwnedDraft(true); };
+        if (ratio) rollback = () => { if (!nativeEdited) clearOwnedDraft("partial"); };
         const priceReady = () => selected() && accepts(priceInput, precioSelector, price) ? true : undefined;
         const priceConfirmation = ratio
-            ? waitForNative(priceReady, "Matriz no aceptó el precio indicado.", 1000,
-                () => sameForm() && selected() && findInput(precioSelector) === priceInput && !priceInput.value)
+            ? waitForNative(priceReady, "Matriz no aceptó el precio indicado.", 1000, {
+                rejected: () => sameForm() && selected() && findInput(precioSelector) === priceInput && !priceInput.value,
+                clearLate: () => clearOwnedDraft("late"),
+            })
             : waitFor(priceReady, "Matriz no aceptó el precio indicado.");
         setInputValue(priceInput, priceText, "input");
         await priceConfirmation;
@@ -263,8 +282,10 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
         writingQuantity = true;
         const quantityReady = () => selected() && accepts(quantityInput, cantidadSelector, quantity) ? true : undefined;
         const quantityConfirmation = ratio
-            ? waitForNative(quantityReady, "Matriz no aceptó la cantidad indicada.", 1000,
-                () => sameForm() && selected() && findInput(cantidadSelector) === quantityInput && !quantityInput.value)
+            ? waitForNative(quantityReady, "Matriz no aceptó la cantidad indicada.", 1000, {
+                rejected: () => sameForm() && selected() && findInput(cantidadSelector) === quantityInput && !quantityInput.value,
+                clearLate: () => clearOwnedDraft("late"),
+            })
             : waitFor(quantityReady, "Matriz no aceptó la cantidad indicada.");
         setInputValue(quantityInput, quantityText, "input");
         await quantityConfirmation;
@@ -293,7 +314,7 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
                 discard() {
                     const owned = !ownership.signal.aborted;
                     ownership.abort();
-                    if (owned) clearOwnedDraft(false);
+                    if (owned) clearOwnedDraft("complete");
                 },
             };
         }
