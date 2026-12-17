@@ -162,17 +162,19 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
         rollback = undefined;
         clear?.();
     };
-    const waitForNative = <T>(read: () => T | undefined, reason: string, timeout: number, resolved: () => boolean) => {
+    const waitForNative = <T>(read: () => T | undefined, reason: string, timeout: number, rejected?: () => boolean) => {
         const pending = waitFor(read, reason, timeout, true);
         const state = {
             settled: pending.then(() => {
                 if (!current()) rollbackInterrupted();
                 return true;
             }, () => {
+                // The blank left by our own rollback is not native confirmation.
+                const rejectedByMatriz = rejected?.() === true;
                 rollbackInterrupted();
-                return false;
+                return rejectedByMatriz;
             }),
-            resolved,
+            resolved: () => read() !== undefined,
         };
         nativeChanges.set(form, state);
         void state.settled.then(done => {
@@ -216,9 +218,7 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
                 return { priceInput, quantityInput };
             }
         };
-        const selection = ratio
-            ? waitForNative(selectedFields, `Matriz no confirmó ${symbol} para cargar la orden.`, 2500, () => Boolean(selectedFields()))
-            : waitFor(selectedFields, `Matriz no confirmó ${symbol} para cargar la orden.`, 2500);
+        const selection = waitForNative(selectedFields, `Matriz no confirmó ${symbol} para cargar la orden.`, 2500);
         option.click();
         const { priceInput, quantityInput } = await selection;
         requireCurrent();
@@ -230,9 +230,6 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
         const priceText = price.toLocaleString("es-AR", { useGrouping: false, maximumSignificantDigits: 21 });
         const quantityText = String(quantity);
         let writingQuantity = false;
-        const fieldsEmpty = () => sameForm() && selected() &&
-            findInput(precioSelector) === priceInput && findInput(cantidadSelector) === quantityInput &&
-            !priceInput.value && !quantityInput.value;
         const clearOwnedDraft = (partial: boolean) => {
             if (!sameForm() || instrument.value !== symbol || !selected() ||
                 findInput(precioSelector) !== priceInput || findInput(cantidadSelector) !== quantityInput) return;
@@ -252,7 +249,8 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
         if (ratio) rollback = () => { if (!nativeInteraction) clearOwnedDraft(true); };
         const priceReady = () => selected() && accepts(priceInput, precioSelector, price) ? true : undefined;
         const priceConfirmation = ratio
-            ? waitForNative(priceReady, "Matriz no aceptó el precio indicado.", 1000, fieldsEmpty)
+            ? waitForNative(priceReady, "Matriz no aceptó el precio indicado.", 1000,
+                () => sameForm() && selected() && findInput(precioSelector) === priceInput && !priceInput.value)
             : waitFor(priceReady, "Matriz no aceptó el precio indicado.");
         setInputValue(priceInput, priceText, "input");
         await priceConfirmation;
@@ -265,7 +263,8 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
         writingQuantity = true;
         const quantityReady = () => selected() && accepts(quantityInput, cantidadSelector, quantity) ? true : undefined;
         const quantityConfirmation = ratio
-            ? waitForNative(quantityReady, "Matriz no aceptó la cantidad indicada.", 1000, fieldsEmpty)
+            ? waitForNative(quantityReady, "Matriz no aceptó la cantidad indicada.", 1000,
+                () => sameForm() && selected() && findInput(cantidadSelector) === quantityInput && !quantityInput.value)
             : waitFor(quantityReady, "Matriz no aceptó la cantidad indicada.");
         setInputValue(quantityInput, quantityText, "input");
         await quantityConfirmation;
@@ -274,6 +273,7 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
         if (findInput(cantidadSelector) !== quantityInput) throw Error(interrupted);
         selectCantidad(quantityInput);
         await Promise.resolve();
+        if (ratio) await ratio.verifyContext(request.signal);
         requireCurrent();
         if (!selected() || !accepts(priceInput, precioSelector, price) || !accepts(quantityInput, cantidadSelector, quantity)) {
             throw Error("Matriz cambió los datos del ticket durante la carga.");

@@ -447,14 +447,24 @@ async page => {
   await page.evaluate(() => {
     delete window.ctTicketFixture.delays.BMA;
     window.ctTicketFixture.quantityDelay = 250;
+    window.ctTicketFixture.quantityCommits.length = 0;
   });
-  await click(button('Usar Compra nivel 1 de A'));
+  await click(button('Usar Venta nivel 2 de A'));
   await wait(() => window.ctTicketFixture.pendingQuantities === 1);
   await click(button('Usar volumen de Compra nivel 1 de B'));
   await nativeTicket('GGAL', 49.9, 120);
-  assert(await page.evaluate(() => window.ctTicketFixture.pendingQuantities) === 0,
-    'A delayed quantity settles before the replacement ticket confirms');
+  assert(JSON.stringify(await page.evaluate(() => window.ctTicketFixture.quantityCommits)) === '["BMA","GGAL"]',
+    'Each delayed quantity commits against its own instrument');
+  await page.evaluate(() => { window.ctTicketFixture.quantityDelay = 1800; });
+  await click(button('Usar Venta nivel 2 de A'));
+  await wait(() => window.ctTicketFixture.pendingQuantities === 1);
   await page.evaluate(() => { window.ctTicketFixture.quantityDelay = 0; });
+  await click(button('Usar volumen de Compra nivel 1 de B'));
+  await status.filter({ hasText: 'todavía no confirmó la carga anterior' }).waitFor();
+  assert(await ticket.locator('#rc_select_2').inputValue() === 'BMA', 'Clearing a timed-out quantity does not allow another instrument to overwrite it');
+  await wait(() => window.ctTicketFixture.pendingQuantities === 0);
+  await click(button('Usar volumen de Compra nivel 1 de B'));
+  await nativeTicket('GGAL', 49.9, 120);
   await click(button('Volver a automática'));
   await click(button('Usar último de B'));
   await click(button('Usar Venta nivel 2 de A'));

@@ -88,7 +88,7 @@ function installMarketFixture(regression) {
   const instrument = document.getElementById('rc_select_2');
   const list = document.getElementById('demo-ticket-list');
   const dropdown = list.parentElement;
-  const ticketFixture = { delays: {}, started: [], resolved: [], reportedId: null, rejectQuantity: false, quantityDelay: 0, pendingQuantities: 0 };
+  const ticketFixture = { delays: {}, started: [], resolved: [], reportedId: null, rejectQuantity: false, quantityDelay: 0, pendingQuantities: 0, quantityCommits: [] };
   window.ctTicketFixture = ticketFixture;
   instrument.addEventListener('input', () => {
     const symbol = instrument.value;
@@ -140,6 +140,7 @@ function installMarketFixture(regression) {
         ticketFixture.pendingQuantities++;
         setTimeout(() => {
           ticketFixture.pendingQuantities--;
+          ticketFixture.quantityCommits.push(draft.security.id);
           input.value = value;
           input.setAttribute('aria-valuenow', value.replace(',', '.'));
           draft.quantity = Number(value.replace(',', '.'));
