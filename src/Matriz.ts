@@ -96,7 +96,7 @@ interface RatioTicketPreload {
     onNativeEdit(): void;
 }
 
-const nativeSelections = new WeakMap<HTMLElement, { settled: Promise<boolean>; resolved(): boolean }>();
+const nativeChanges = new WeakMap<HTMLElement, { settled: Promise<boolean>; resolved(): boolean }>();
 
 export async function preloadOrderTicket(symbol: string, price: number, quantity: number, signal: AbortSignal, ratio?: RatioTicketPreload) {
     const form = currentMiniOrderForm();
@@ -114,20 +114,21 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
     let nativeInteraction = false;
     const userInteracted = (event: Event) => {
         if (!event.isTrusted) return;
-        nativeInteraction = event.target instanceof Node && form.contains(event.target);
+        nativeInteraction ||= event.target instanceof Node && form.contains(event.target);
         cancel();
     };
     const requireCurrent = () => {
         if (!matchesSearch()) throw Error(interrupted);
     };
-    const selected = () => instrument.getAttribute("aria-expanded") === "false" &&
-        (!ratio || !form.dispatchEvent(new CustomEvent("ct-matches-draft-security", { detail: ratio.securityId, cancelable: true })));
+    const matchesSecurity = () => !ratio ||
+        !form.dispatchEvent(new CustomEvent("ct-matches-draft-security", { detail: ratio.securityId, cancelable: true }));
+    const selected = () => instrument.getAttribute("aria-expanded") === "false" && matchesSecurity();
     const findInput = (selector: string) => form.querySelector<HTMLInputElement>(selector);
     const accepts = (input: HTMLInputElement, selector: string, value: number) =>
         findInput(selector) === input && !input.disabled && Number(input.getAttribute("aria-valuenow")) === value;
 
     // Native React controls can commit selection and numeric edits after dispatch returns.
-    function waitFor<T>(read: () => T | undefined, reason: string, timeoutMs = 1000, settleNativeSelection = false) {
+    function waitFor<T>(read: () => T | undefined, reason: string, timeoutMs = 1000, settleNativeChange = false) {
         return new Promise<T>((resolve, reject) => {
             const stop = () => {
                 observer.disconnect();
@@ -138,13 +139,13 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
             const fail = (message: string) => { stop(); reject(Error(message)); };
             const abort = () => fail(interrupted);
             const check = () => {
-                if (settleNativeSelection ? !sameForm() : !matchesSearch()) { abort(); return; }
+                if (settleNativeChange ? !sameForm() : !matchesSearch()) { abort(); return; }
                 const result = read();
                 if (result !== undefined) { stop(); resolve(result); }
             };
             const observer = new MutationObserver(check);
             const timeout = setTimeout(() => fail(reason), timeoutMs);
-            if (!settleNativeSelection) request.signal.addEventListener("abort", abort);
+            if (!settleNativeChange) request.signal.addEventListener("abort", abort);
             document.addEventListener("focusin", check, true);
             observer.observe(document.body, { childList: true, subtree: true, attributes: true,
                 attributeFilter: ["aria-expanded", "aria-valuenow", "class", "title", "disabled", "value"] });
@@ -156,12 +157,33 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
     signal.addEventListener("abort", cancel);
     for (const type of inputEvents) document.addEventListener(type, userInteracted, true);
     let rollback: (() => void) | undefined;
-    const rollbackInterrupted = () => rollback?.();
-    request.signal.addEventListener("abort", rollbackInterrupted);
+    const rollbackInterrupted = () => {
+        const clear = rollback;
+        rollback = undefined;
+        clear?.();
+    };
+    function waitForNative<T>(read: () => T | undefined, reason: string, timeout: number, resolved: () => boolean) {
+        const pending = waitFor(read, reason, timeout, true);
+        const state = {
+            settled: pending.then(() => {
+                if (!current()) rollbackInterrupted();
+                return true;
+            }, () => {
+                rollbackInterrupted();
+                return false;
+            }),
+            resolved,
+        };
+        nativeChanges.set(form, state);
+        void state.settled.then(done => {
+            if (done && nativeChanges.get(form) === state) nativeChanges.delete(form);
+        });
+        return pending;
+    }
     try {
-        const previousSelection = nativeSelections.get(form);
-        if (previousSelection && !await previousSelection.settled && !previousSelection.resolved()) {
-            throw Error("Matriz todavía no confirmó la selección anterior. Revisá el instrumento del mini formulario.");
+        const previous = nativeChanges.get(form);
+        if (previous && !await previous.settled && !previous.resolved() && ratio) {
+            throw Error("Matriz todavía no confirmó la carga anterior. Revisá el mini formulario.");
         }
         if (!current()) throw Error(interrupted);
         if (ratio) await ratio.verifyContext(request.signal);
@@ -188,17 +210,15 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
             const priceInput = findInput(precioSelector), quantityInput = findInput(cantidadSelector);
             // Matriz clears the draft and focuses Precio after resolving the selected security.
             // Closing the dropdown alone can happen before that lookup completes.
-            if (instrument.getAttribute("aria-expanded") === "false" && priceInput && document.activeElement === priceInput && !priceInput.disabled &&
+            const expectedSelection = nativeInteraction && ratio ? matchesSecurity() : instrument.value === symbol;
+            if (expectedSelection && instrument.getAttribute("aria-expanded") === "false" && priceInput && document.activeElement === priceInput && !priceInput.disabled &&
                 !priceInput.value && quantityInput && !quantityInput.disabled && !quantityInput.value) {
                 return { priceInput, quantityInput };
             }
         };
-        const selection = waitFor(selectedFields, `Matriz no confirmó ${symbol} para cargar la orden.`, 2500, true);
-        const pendingSelection = { settled: selection.then(() => true, () => false), resolved: () => Boolean(selectedFields()) };
-        nativeSelections.set(form, pendingSelection);
-        void pendingSelection.settled.then(resolved => {
-            if (resolved && nativeSelections.get(form) === pendingSelection) nativeSelections.delete(form);
-        });
+        const selection = ratio
+            ? waitForNative(selectedFields, `Matriz no confirmó ${symbol} para cargar la orden.`, 2500, () => Boolean(selectedFields()))
+            : waitFor(selectedFields, `Matriz no confirmó ${symbol} para cargar la orden.`, 2500);
         option.click();
         const { priceInput, quantityInput } = await selection;
         requireCurrent();
@@ -210,6 +230,9 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
         const priceText = price.toLocaleString("es-AR", { useGrouping: false, maximumSignificantDigits: 21 });
         const quantityText = String(quantity);
         let writingQuantity = false;
+        const fieldsEmpty = () => sameForm() && selected() &&
+            findInput(precioSelector) === priceInput && findInput(cantidadSelector) === quantityInput &&
+            !priceInput.value && !quantityInput.value;
         const clearOwnedDraft = (partial: boolean) => {
             if (!sameForm() || instrument.value !== symbol || !selected() ||
                 findInput(precioSelector) !== priceInput || findInput(cantidadSelector) !== quantityInput) return;
@@ -227,17 +250,25 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
             if (focused instanceof HTMLElement && !form.contains(focused)) focused.focus();
         };
         if (ratio) rollback = () => { if (!nativeInteraction) clearOwnedDraft(true); };
+        const priceReady = () => selected() && accepts(priceInput, precioSelector, price) ? true : undefined;
+        const priceConfirmation = ratio
+            ? waitForNative(priceReady, "Matriz no aceptó el precio indicado.", 1000, fieldsEmpty)
+            : waitFor(priceReady, "Matriz no aceptó el precio indicado.");
         setInputValue(priceInput, priceText, "input");
-        await waitFor(() => selected() && accepts(priceInput, precioSelector, price) ? true : undefined,
-            "Matriz no aceptó el precio indicado.");
+        await priceConfirmation;
 
+        requireCurrent();
+        if (ratio) await ratio.verifyContext(request.signal);
         requireCurrent();
         if (!selected() || !accepts(priceInput, precioSelector, price) ||
             findInput(cantidadSelector) !== quantityInput || quantityInput.disabled) throw Error(interrupted);
         writingQuantity = true;
+        const quantityReady = () => selected() && accepts(quantityInput, cantidadSelector, quantity) ? true : undefined;
+        const quantityConfirmation = ratio
+            ? waitForNative(quantityReady, "Matriz no aceptó la cantidad indicada.", 1000, fieldsEmpty)
+            : waitFor(quantityReady, "Matriz no aceptó la cantidad indicada.");
         setInputValue(quantityInput, quantityText, "input");
-        await waitFor(() => selected() && accepts(quantityInput, cantidadSelector, quantity) ? true : undefined,
-            "Matriz no aceptó la cantidad indicada.");
+        await quantityConfirmation;
 
         requireCurrent();
         if (findInput(cantidadSelector) !== quantityInput) throw Error(interrupted);
@@ -270,7 +301,6 @@ export async function preloadOrderTicket(symbol: string, price: number, quantity
         rollbackInterrupted();
         throw error;
     } finally {
-        request.signal.removeEventListener("abort", rollbackInterrupted);
         signal.removeEventListener("abort", cancel);
         for (const type of inputEvents) document.removeEventListener(type, userInteracted, true);
     }

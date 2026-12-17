@@ -431,16 +431,30 @@ async page => {
   });
   await click(button('Usar Compra nivel 1 de A'));
   await wait(() => window.ctTicketFixture.started.at(-1) === 'BMA');
+  await ticket.locator('#rc_select_2').fill('GGAL');
+  await click(page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option[title="GGAL"]'));
+  await wait(() => window.ctTicketFixture.resolved.at(-1) === 'GGAL');
   await click(button('Usar volumen de Compra nivel 1 de B'));
   await nativeTicket('GGAL', 49.9, 120);
-  assert(JSON.stringify(await page.evaluate(() => window.ctTicketFixture.resolved)) === '["BMA","GGAL"]', 'The slow first native selection settles before the next leg takes ownership');
+  assert(JSON.stringify(await page.evaluate(() => window.ctTicketFixture.resolved)) === '["GGAL","BMA","GGAL"]',
+    'An intervening manual selection does not release a delayed selection for another instrument');
   await ticket.locator('#cantidad').fill('321');
   await status.waitFor({ state: 'hidden' });
   await click(invert);
   assert(await ticket.locator('#cantidad').inputValue() === '321', 'The ratio leaves a manually edited native draft in place on inversion');
   await click(invert);
   await click(ticket.getByRole('button', { name: 'Limpiar', exact: true }));
-  await page.evaluate(() => { delete window.ctTicketFixture.delays.BMA; });
+  await page.evaluate(() => {
+    delete window.ctTicketFixture.delays.BMA;
+    window.ctTicketFixture.quantityDelay = 250;
+  });
+  await click(button('Usar Compra nivel 1 de A'));
+  await wait(() => window.ctTicketFixture.pendingQuantities === 1);
+  await click(button('Usar volumen de Compra nivel 1 de B'));
+  await nativeTicket('GGAL', 49.9, 120);
+  assert(await page.evaluate(() => window.ctTicketFixture.pendingQuantities) === 0,
+    'A delayed quantity settles before the replacement ticket confirms');
+  await page.evaluate(() => { window.ctTicketFixture.quantityDelay = 0; });
   await click(button('Volver a automática'));
   await click(button('Usar último de B'));
   await click(button('Usar Venta nivel 2 de A'));

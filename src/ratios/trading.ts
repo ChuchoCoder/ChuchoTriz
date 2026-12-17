@@ -18,7 +18,8 @@ export interface TradingQuote extends RatioQuote {
   depth?: { bid?: TradingDepthLevel; ask?: TradingDepthLevel }[];
   amountFactor?: number;
 }
-export interface TradingPair extends RatioReference { id: string; a: TradingInstrument; b: TradingInstrument; c?: TradingInstrument }
+export interface TradingPair extends RatioReference { id: string; a: TradingInstrument; b: TradingInstrument; c?: TradingInstrument; groupId?: string }
+export interface WatchGroup { id: string; name: string }
 export interface RatioExit { quantity: number; price: number; at: string; closeId?: string; referencePrice?: number }
 export type TradingLegIndex = 0 | 1 | 2;
 export const tradingLegNames = ["A", "B", "C"] as const;
@@ -44,7 +45,7 @@ export interface RatioOperation {
   fx: number; // Retained for compatibility with historical records; sizing no longer converts currencies.
   targetRatio: number | null; legs: TradingLegs; reference?: OperationReference;
 }
-export interface TradingBook { schema: 1 | 2 | 3 | 4 | 5 | 6; revision: string; watchDefaults?: 1; watch: TradingPair[]; operations: RatioOperation[] }
+export interface TradingBook { schema: 1 | 2 | 3 | 4 | 5 | 6; revision: string; watchDefaults?: 1; watch: TradingPair[]; watchGroups?: WatchGroup[]; operations: RatioOperation[] }
 
 export function resolveReferenceFactor<T extends TradingInstrument | undefined>(instrument: T, factors: Record<string, number>, quote?: TradingQuote): T {
   if (!instrument) return instrument;
@@ -75,6 +76,35 @@ export function invertWatchPair(book: TradingBook, id: string): TradingBook {
 }
 export const emptyBook = (): TradingBook => ({ schema: 1, revision: "", watch: [], operations: [] });
 export const MAX_OPERATIONS = 500, MAX_WATCH = 100;
+export const MAX_WATCH_GROUP_NAME = 24;
+const reservedGroupNames = ["todos", "sin grupo"];
+const watchGroupNameKey = (name: string) => name.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-AR").replace(/\s+/g, " ");
+const validWatchGroupName = (name: unknown): name is string =>
+  text(name) && name.length <= MAX_WATCH_GROUP_NAME && name === name.trim();
+const validWatchGroupId = (id: unknown): id is string =>
+  typeof id === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id);
+
+export function createWatchGroup(groups: readonly WatchGroup[], rawName: string): WatchGroup {
+  const name = rawName.trim(), key = watchGroupNameKey(name);
+  if (!validWatchGroupName(name)) throw Error(`Ingresá un nombre de hasta ${MAX_WATCH_GROUP_NAME} caracteres.`);
+  if (reservedGroupNames.includes(key) || groups.some(group => watchGroupNameKey(group.name) === key)) throw Error("Ya existe un grupo con ese nombre.");
+  if (groups.length >= MAX_WATCH) throw Error(`Podés crear hasta ${MAX_WATCH} grupos.`);
+  return { id: crypto.randomUUID(), name };
+}
+
+function validateWatchGroups(groups: unknown, watch: readonly TradingPair[]) {
+  if (groups === undefined && watch.every(pair => pair.groupId === undefined)) return;
+  if (!Array.isArray(groups) || groups.length > MAX_WATCH) throw Error("Los grupos del Monitor no son válidos.");
+  const ids = new Set<string>(), names = new Set(reservedGroupNames);
+  for (const group of groups as WatchGroup[]) {
+    if (!validWatchGroupId(group?.id) || !validWatchGroupName(group.name)) throw Error("Los grupos del Monitor no son válidos.");
+    const key = watchGroupNameKey(group.name);
+    if (ids.has(group.id) || names.has(key)) throw Error("Los grupos del Monitor no son válidos.");
+    ids.add(group.id);
+    names.add(key);
+  }
+  if (watch.some(pair => pair.groupId !== undefined && !ids.has(pair.groupId))) throw Error("Hay ratios asociados a un grupo inexistente.");
+}
 export const DEFAULT_WATCH_PAIRS = [ ["AL30", "AL30D"], ["AL30", "AL30C"], ["AL30D", "AL30C"], ["GD30", "AL30"],
   ["BMA", "GGAL"], ["ALUA", "TXAR"], ["TGSU2", "TGNO4"], ["PESOS - 7D", "PESOS - 1D"],
   ["AL30", "AL30D", "DLR/SPOT"], ["AL30", "AL30C", "DLR/SPOT"] ] as const;
@@ -537,6 +567,7 @@ export function validateBook(value: unknown): TradingBook {
       p.c !== undefined && (b.schema < 2 || !validInstrument(p.c)))) throw Error("Registro de ratios inválido; no se reemplazó el guardado.");
   const withoutReference = b.watch.filter(p => !p.c);
   if (new Set(withoutReference.map(pairKey)).size !== withoutReference.length) throw Error("Registro de ratios inválido; no se reemplazó el guardado.");
+  validateWatchGroups(b.watchGroups, b.watch);
   if (b.schema < 4 && b.operations.some(o => o?.reference !== undefined)) throw Error("El registro de ratios con referencia C necesita el esquema 4.");
   if (b.schema < 5 && b.operations.some(o => o?.reference?.invertPair !== undefined)) throw Error("El registro con brecha B/A necesita el esquema 5.");
   if (b.schema < 6 && b.operations.some(hasSecuritiesLoan)) throw Error("El registro con préstamo de valores necesita el esquema 6.");
