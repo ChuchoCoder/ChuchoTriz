@@ -48,6 +48,22 @@ test('preserves displayed fallback quotes without confirming depth from an incom
   assert.equal(snapshot.instruments['option-0'].ask.depthUnverified, true);
   assert.equal(snapshot.instruments['option-0'].bid.depthUnverified, undefined);
 });
+test('projects only opted-in finite raw Gamma, Theta and Vega for options', async () => {
+  const f = fixture();
+  Object.assign(f.contracts[0].greeks, { ggg: 0, ggt: -.125, ggv: .002345, ggr: 99 });
+  Object.assign(f.contracts[1].greeks, { ggg: '0,001', ggt: NaN, ggv: Infinity });
+  f.underlying.greeks = { ggg: 1 };
+  const params = { underlyingId: 'GGAL', ids: ['GGAL', 'option-0', 'option-1'] };
+  const snapshot = async (options = {}) => (await f.call('snapshot', { ...params, ...options })).result.instruments;
+  assert.equal((await snapshot())['option-0'].nativeGreeks, undefined);
+  const enabled = await snapshot({ includeNativeGreeks: true });
+  assert.equal(enabled.GGAL.nativeGreeks, undefined);
+  assert.deepEqual({ ...enabled['option-0'].nativeGreeks }, { gamma: 0, theta: -.125, vega: .002345 });
+  assert.deepEqual({ ...enabled['option-1'].nativeGreeks }, { gamma: undefined, theta: undefined, vega: undefined });
+  f.contracts[0].greeks.ggt = -.25;
+  assert.equal((await snapshot({ includeNativeGreeks: true }))['option-0'].nativeGreeks.theta, -.25);
+  assert.deepEqual(f.subscriptions.map(s => s.topic), ['md', 'book']);
+});
 test('never exposes execution or arbitrary store methods', async () => {
   const f = fixture();
   for (const method of ['orders', 'sendOrder', 'cancelOrder', 'replaceOrder', 'hello', 'constructor', '__proto__', 'getSecurity'])

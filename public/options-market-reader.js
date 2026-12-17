@@ -52,7 +52,7 @@
     if (next !== signature) { signature = next; catalogRevision++; }
     return { underlyings, contracts, catalogRevision, excluded: source.options.length - contracts.length };
   }
-  function snapshotOf(sec) {
+  function snapshotOf(sec, includeNativeGreeks) {
     const md = sec.md || {}, book = sec.book || {};
     const level = (side, size) => {
       const price = finite(book[side + "Book1"]), quantity = finite(book[size + "Book1"]);
@@ -62,11 +62,18 @@
       return { price: md[side], size: md[size],
         ...(price !== undefined || quantity !== undefined ? { depthUnverified: true } : {}) };
     };
-    let impliedVolatility, delta;
+    let impliedVolatility, delta, nativeGreeks;
     try { impliedVolatility = finite(sec.impliedVolatility); } catch { /* Native computed value unavailable. */ }
-    try { delta = finite(sec.greeks?.ggd); } catch { /* Native computed value unavailable. */ }
+    try {
+      const greeks = sec.greeks;
+      delta = finite(greeks?.ggd);
+      if (includeNativeGreeks && greeks) {
+        nativeGreeks = { gamma: finite(greeks.ggg), theta: finite(greeks.ggt), vega: finite(greeks.ggv) };
+      }
+    } catch { /* Native computed value unavailable. */ }
     return { bid: level("bid", "bsz"), ask: level("ask", "asz"), last: finite(md.lst), referencePrice: finite(md.refp),
-      seq: finite(md.seq), impliedVolatility, delta, nominalVolume: finite(md.von), changePercent: finite(sec.change), lastTradeAt: tradeTimestamp(md.lstdStr) };
+      seq: finite(md.seq), impliedVolatility, delta, ...(nativeGreeks && { nativeGreeks }),
+      nominalVolume: finite(md.von), changePercent: finite(sec.change), lastTradeAt: tradeTimestamp(md.lstdStr) };
   }
   function tradeTimestamp(raw) {
     const timestamp = typeof raw === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(raw) ? Date.parse(raw) : NaN;
@@ -128,7 +135,7 @@
       const sec = await ms.securityStore.getSecurity(id);
       assertCurrent(operation);
       if (!sec || sec.id !== id) throw Error("Instrumento no disponible en Matriz.");
-      instruments[id] = snapshotOf(sec);
+      instruments[id] = snapshotOf(sec, id !== underlying.id && params.includeNativeGreeks === true);
     }
     const final = sources(ms), finalOptions = new Map();
     for (const sec of final.options) {

@@ -1056,6 +1056,46 @@ async (page, group) => {
     });
     await metric('Extrínseco Bid DEMO CALL 100', '7,9'); await metric('Extrínseco Ask DEMO PUT 100', '8,1');
     pass('SM-05-extrinsic-freshness', 'Invalid own price/size hides only that side; disconnect clears metrics and reconnect restores them');
+    await reset();
+    await page.evaluate(() => {
+      const options = window.mainStore.securityStore.options;
+      Object.assign(options.find(c => c.id === 'call-100').greeks, { ggg: .00123, ggt: -.42, ggv: 1.25 });
+      Object.assign(options.find(c => c.id === 'put-100').greeks, { ggt: 0, ggv: '1,25' });
+    });
+    await openSimulator();
+    await b('Configurar cadena de opciones').click();
+    const source = label('Fuente de Gamma, Theta y Vega');
+    equal(await source.inputValue(), 'theoretical', 'Theoretical default');
+    for (const name of ['Gamma teórica', 'Vega teórica']) await page.getByRole('checkbox', { name, exact: true }).check();
+    await b('Listo').press('Enter');
+    const theoreticalTheta = await label('Theta teórico DEMO CALL 100').innerText();
+    assert(theoreticalTheta !== '—' && theoreticalTheta !== '-0,42', 'Theoretical Theta is calculated');
+    await selectCall();
+    const analysis = page.getByRole('tab', { name: 'Análisis', exact: true });
+    const build = page.getByRole('tab', { name: 'Armado', exact: true });
+    await analysis.click();
+    const before = await pnl();
+    await build.click();
+    await b('Configurar cadena de opciones').click();
+    await source.press('End');
+    await page.waitForFunction(() => document.querySelector('.ct-opt-greek-source select')?.value === 'matriz');
+    await b('Listo').press('Enter');
+    for (const [name, text] of [['Gamma', '0,00123'], ['Theta', '-0,42'], ['Vega', '1,25']])
+      await metric(`${name} de Matriz DEMO CALL 100`, text);
+    for (const [name, text] of [['Gamma', '—'], ['Theta', '0'], ['Vega', '—']])
+      await metric(`${name} de Matriz DEMO PUT 100`, text);
+    await page.evaluate(() => { window.mainStore.securityStore.options.find(c => c.id === 'call-100').greeks.ggv = 1.5; });
+    await metric('Vega de Matriz DEMO CALL 100', '1,5');
+    await analysis.click();
+    equal(await pnl(), before, 'Analysis is unchanged by the source');
+    await reloadColumns(await columns());
+    await b('Configurar cadena de opciones').click();
+    equal(await source.inputValue(), 'matriz', 'Native source persists');
+    await source.selectOption('theoretical');
+    await page.getByRole('checkbox', { name: 'Gamma teórica', exact: true }).waitFor();
+    await b('Listo').press('Enter');
+    await metric('Theta teórico DEMO CALL 100', theoreticalTheta);
+    pass('SM-05-greeks', 'Default and persisted source, raw numbers including zero, per-field missing data, updates and unchanged analysis');
   } else if (group === 'tooltip') {
     await openSimulator(); const trigger = b('VI 35,00 % · DEMO CALL 100');
     await trigger.click();
