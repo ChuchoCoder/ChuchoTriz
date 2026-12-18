@@ -715,11 +715,13 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const marketPriceRatio = marketRatio?.ratio;
   const entryPriceRatio = pa > 0 && pb > 0 ? pa / pb : undefined;
   const automaticGoal = view === "opening" && !ref && draft.target === undefined;
-  const goalFromEntry = automaticGoal && entryPriceRatio !== undefined
-    ? entryPriceRatio * (1 + draft.direction * defaultGoalPercent / 100) : 0;
-  const suggestedGoal = Number.isFinite(goalFromEntry) && goalFromEntry > 0 ? goalFromEntry : null;
-  const entryGoal = draft.target ?? (suggestedGoal !== null && draft.a && draft.b
-    ? formatGoalInput(suggestedGoal, draft.a, draft.b) : "");
+  const { a: entryA, b: entryB, direction } = draft;
+  const suggestedGoal = useMemo(() => {
+    if (!automaticGoal || entryPriceRatio === undefined || !entryA || !entryB) return;
+    const raw = entryPriceRatio * (1 + direction * defaultGoalPercent / 100);
+    if (Number.isFinite(raw) && raw > 0) return { raw, input: formatGoalInput(raw, entryA, entryB) };
+  }, [automaticGoal, entryPriceRatio, entryA, entryB, direction]);
+  const entryGoal = draft.target ?? suggestedGoal?.input ?? "";
   function changeReference(change: Partial<ReferenceDraft>) {
     setDraft(previous => {
       if (!previous.reference) return previous;
@@ -824,7 +826,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
     const a = draft.a, b = draft.b;
     if (!a || !b) { setIssue("Seleccioná ambos instrumentos, con coincidencia exacta o desde el catálogo."); return; }
     try {
-      const targetRatio = ref ? null : automaticGoal ? suggestedGoal
+      const targetRatio = ref ? null : automaticGoal ? suggestedGoal?.raw ?? null
         : edited && entryGoal === goalInput(edited) ? edited.targetRatio : parseGoal(entryGoal, a, b);
       const openedAt = edited && draft.at === dateInput(edited.openedAt) ? edited.openedAt : new Date(draft.at + ":00-03:00").toISOString();
       const makeLeg = (instrument: TradingInstrument, i: number): TradingLeg => ({ instrument, side: i === 0 ? draft.direction : sideB,
@@ -853,7 +855,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
         const operations = old ? base.operations.map(o => o.id === old.id ? next : o) : [...base.operations, next];
         return { ...base, operations };
       });
-      if (ok) { setSelected(next.id); setEdit(undefined); setAll(isClosed(next)); setView("operations"); setNotice(wasEdit ? "Cambios guardados en la operación." : "Apertura registrada localmente. No se enviaron órdenes."); }
+      if (ok) {
+        setSelected(next.id); setEdit(undefined); setAll(isClosed(next)); setView("operations");
+        if (!ref && draft.target !== undefined) setDraft(previous => ({ ...previous, target: undefined }));
+        setNotice(wasEdit ? "Cambios guardados en la operación." : "Apertura registrada localmente. No se enviaron órdenes.");
+      }
     } catch (error) { setIssue(error instanceof Error ? error.message : "Revisá los datos de la apertura."); }
   }
   async function remove(o: RatioOperation) {
