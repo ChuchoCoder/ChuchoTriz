@@ -56,9 +56,13 @@ async page => {
     const spread = book.watch.find(p => p.a.symbol === 'AL30' && p.b.symbol === 'AL30D' && p.c?.symbol === 'DLR/SPOT');
     const leg = (instrument, side) => ({ instrument: { ...instrument, cfi: 'ESXXXX', amountFactor: 1, quantityStep: 1, quantityUnit: 'nominales' }, side, quantity: 100, entry: 100, factor: 1, step: 1, ddmm: 0, exits: [] });
     const operation = (id, { a, b }) => ({ id, openedAt: new Date().toISOString(), direction: 1, commission: 0, fx: 1, targetRatio: null, legs: [leg(a, 1), leg(b, -1)] });
+    const withExit = (op, quantity) => ({ ...op, legs: op.legs.map(leg => ({
+      ...leg, exits: [{ quantity, price: leg.entry, at: op.openedAt }],
+    })) });
     await chrome.storage.local.set({ [key]: { ...book, schema: 4, revision: crypto.randomUUID(), operations: [
       operation('simple', pair),
-      { ...operation('spread', spread), reference: { instrument: spread.c, entry: 1400 } },
+      withExit({ ...operation('spread', spread), reference: { instrument: spread.c, entry: 1400 } }, 50),
+      withExit(operation('closed', pair), 100),
     ] } });
   });
   await page.getByRole('button', { name: /3 · Operaciones abiertas/ }).click();
@@ -67,19 +71,36 @@ async page => {
   await open(operation.locator('.ct-ratio-chart-link'), 'GGAL');
   const verifyIntraday = async (row, pairLabel) => {
     const trigger = row.getByRole('button', { name: 'Ver intradiario de ' + pairLabel, exact: true });
-    assert(await trigger.textContent() === '5m', 'Open operation shows the 5m shortcut for ' + pairLabel);
-    const appearance = await trigger.evaluate(button => {
-      const rgb = color => color.match(/[\d.]+/g).map(Number);
+    assert(await trigger.textContent() === '5m', 'Operation with remaining quantity shows the 5m shortcut for ' + pairLabel);
+    await trigger.press('Enter');
+    const dialog = page.getByRole('dialog', { name: pairLabel, exact: true });
+    await dialog.getByRole('img', { name: 'Gráfico intradiario de ' + pairLabel, exact: true }).waitFor();
+    await dialog.getByRole('button', { name: 'Cerrar gráfico intradiario' }).press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    const focused = trigger.and(page.locator(':focus-visible'));
+    const appearance = await focused.evaluate(button => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      const paint = color => {
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+      };
+      const paintBackground = element => {
+        const layers = [];
+        for (let node = element; node; node = node.parentElement) layers.unshift(getComputedStyle(node).backgroundColor);
+        paint('#fff');
+        layers.forEach(paint);
+      };
       const luminance = ([r, g, b]) => [r, g, b].map(channel => channel / 255)
         .reduce((sum, channel, i) => sum + [.2126, .7152, .0722][i] *
           (channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4), 0);
-      let background;
-      for (let node = button; node && background === undefined; node = node.parentElement) {
-        const color = rgb(getComputedStyle(node).backgroundColor);
-        if (color.length === 3 || color[3] === 1) background = luminance(color);
-      }
-      const contrast = color => {
-        const foreground = luminance(rgb(color));
+      const readLuminance = () => luminance(context.getImageData(0, 0, 1, 1).data);
+      const contrast = (color, surface) => {
+        paintBackground(surface);
+        const background = readLuminance();
+        paint(color);
+        const foreground = readLuminance();
         return (Math.max(background, foreground) + .05) / (Math.min(background, foreground) + .05);
       };
       const edges = button.getBoundingClientRect();
@@ -87,22 +108,22 @@ async page => {
         const bounds = child.getBoundingClientRect();
         return bounds.left >= edges.left && bounds.right <= edges.right;
       });
-      return fits && contrast(getComputedStyle(button).color) >= 4.5 &&
-        contrast(getComputedStyle(button.querySelector('path')).stroke) >= 3;
+      const style = getComputedStyle(button);
+      return {
+        fits,
+        text: contrast(style.color, button),
+        icon: contrast(getComputedStyle(button.querySelector('path')).stroke, button),
+        focus: style.outlineStyle === 'solid' ? contrast(style.outlineColor, button.parentElement) : 0,
+      };
     });
-    assert(appearance, 'The 5m label and icon fit and have sufficient contrast for ' + pairLabel);
-    await trigger.press('Enter');
-    const dialog = page.getByRole('dialog', { name: pairLabel, exact: true });
-    await dialog.getByRole('img', { name: 'Gráfico intradiario de ' + pairLabel, exact: true }).waitFor();
-    await dialog.getByRole('button', { name: 'Cerrar gráfico intradiario' }).press('Escape');
-    await dialog.waitFor({ state: 'hidden' });
-    const focused = trigger.and(page.locator(':focus-visible'));
-    await focused.waitFor();
-    assert(await focused.evaluate(element => getComputedStyle(element).outlineStyle === 'solid'),
-      'Closing the intraday chart restores visible keyboard focus for ' + pairLabel);
+    assert(appearance.fits && appearance.text >= 4.5 && appearance.icon >= 3,
+      'The 5m label and icon fit and have sufficient contrast for ' + pairLabel);
+    assert(appearance.focus >= 3,
+      `Closing the intraday chart restores visible keyboard focus for ${pairLabel} (${appearance.focus.toFixed(2)}:1)`);
   };
   await verifyIntraday(operation, 'BMA/GGAL');
   const spreadOperation = page.locator('.ro-operations-table tr[data-row-id="spread"]');
+  assert(await spreadOperation.locator('.ro-state').textContent() === 'Parcial', 'The reference operation is partially closed');
   await verifyIntraday(spreadOperation, 'MEP AL30');
   const referenceTrigger = spreadOperation.getByRole('button', { name: 'Comparar MEP AL30 con DLR/SPOT' });
   await referenceTrigger.click();
@@ -111,5 +132,10 @@ async page => {
   assert(await referenceDialog.getByRole('button', { name: 'Comparación', exact: true }).isVisible(),
     'The operation keeps the separate comparison and spread views for C');
   await referenceDialog.getByRole('button', { name: 'Cerrar gráfico intradiario' }).click();
+  await page.getByRole('button', { name: 'Todas', exact: true }).click();
+  const closedOperation = page.locator('.ro-operations-table tr[data-row-id="closed"]');
+  assert(await closedOperation.locator('.ro-state').textContent() === 'Cerrada' &&
+    await closedOperation.getByRole('button', { name: 'Ver intradiario de BMA/GGAL', exact: true }).count() === 0,
+    'Fully closed operations have no 5m shortcut under Todas');
   return { passed: checks.length, checks, simulated: true, brokerConnection: false };
 }
