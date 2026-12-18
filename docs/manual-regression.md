@@ -107,6 +107,14 @@ entre las velas de A y el Ratio A/B. El gráfico mantiene velas de cinco minutos
 En una comprobación nativa, usar una pestaña propia sin guardar el gráfico y
 comprobar que al reabrir un gráfico normal se recupera el diseño original.
 
+En **Operaciones abiertas**, `node tools/qa/run.mjs --group=ratio-chart`
+comprueba que **5m** abra el gráfico A/B, que el texto y el icono entren
+y tengan contraste suficiente, y que el foco vuelva al cerrar con Escape
+con un contorno de al menos 3:1. Incluye una fila parcial con acceso a
+Comparación y Brecha % y una fila cerrada sin **5m** en **Todas**.
+El 18 de diciembre de 2026 pasaron 55 comprobaciones en claro y 55 en oscuro
+con datos simulados.
+
 Para **futuros como referencia C**, ejecutar además
 `tools/validate-ratio-futures.playwright.js` sobre `/fixture` del servidor
 `node tools/ratios-fixture.mjs`, con el MCP compartido. Verifica selección de
