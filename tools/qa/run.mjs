@@ -52,7 +52,7 @@ function snapshotPackage(zip) {
   }
 }
 
-const planFiles = [...new Set([...suites.map(suite => suite.file), 'preview-free.mjs', 'ratios-fixture.mjs', 'qa/themes.mjs',
+const planFiles = [...new Set([...suites.map(suite => suite.file), 'preview-free.mjs', 'heatmap-fixture.mjs', 'ratios-fixture.mjs', 'qa/themes.mjs',
   'qa/run.mjs', 'qa/test-plan.mjs', 'qa/mcp-stdio.mjs', 'qa/browser-suite.mjs', 'qa/run-report.mjs', '../scripts/check-free.mjs',
   '../scripts/security/vendored-picomatch.mjs', '../free-files.json'])].sort();
 const readPlan = () => new Map(planFiles.map(file => [file, readFileSync(join(root, 'tools', file))]));
