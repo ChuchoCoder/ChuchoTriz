@@ -28,7 +28,7 @@ ${styles}${theme.style}<style>@media(max-width:600px){#ToolPanel{display:none}#M
 ${number('MiniOrderFormQuantity-price-input', 'precio', 'Precio', '70000')}
 ${number('MiniOrderFormQuantity-amount-input', 'cantidad', 'Cantidad', '')}
 ${number('amount-show__div', 'mostrar', 'Cantidad a mostrar', '')}</form>
-<div class="MiniOrderForm_buttonsBlock"><button class="ButtonLimpiar" onclick="document.querySelector('#cantidad').value='';document.querySelector('#mostrar').value=''">Limpiar</button></div></div>
+<div class="MiniOrderForm_buttonsBlock"><button class="ButtonLimpiar">Limpiar</button></div></div>
 <div class="ant-select-dropdown ant-select-dropdown-hidden" hidden><div id="demo-ticket-list"></div></div>
 <script src="/market-fixture.js${regression ? '?scenario=regression' : ''}"></script>${heatmap ? '<script src="/heatmap-fixture.js"></script>' : ''}<script type="module" src="/${main}"></script></body></html>`;
 }
@@ -106,37 +106,69 @@ function installMarketFixture(regression) {
   const instrument = document.getElementById('rc_select_2');
   const list = document.getElementById('demo-ticket-list');
   const dropdown = list.parentElement;
-  const symbols = new Set(options.map(option => option.symbolStr));
+  const ticketFixture = { delays: {}, started: [], resolved: [], reportedId: null, rejectQuantity: false, quantityDelay: 0, pendingQuantities: 0, quantityCommits: [] };
+  window.ctTicketFixture = ticketFixture;
   instrument.addEventListener('input', () => {
     const symbol = instrument.value;
+    const matches = [...options, ...(window.mainStore?.securityStore.securities ?? [])].filter(item => item.symbolStr === symbol);
     list.replaceChildren();
-    instrument.setAttribute('aria-expanded', String(symbols.has(symbol)));
-    dropdown.hidden = !symbols.has(symbol);
+    instrument.setAttribute('aria-expanded', String(matches.length > 0));
+    dropdown.hidden = matches.length === 0;
     dropdown.classList.toggle('ant-select-dropdown-hidden', dropdown.hidden);
-    if (!symbols.has(symbol)) return;
-    const option = document.createElement('div');
-    option.className = 'ant-select-item-option';
-    option.title = symbol;
-    option.textContent = symbol;
-    option.addEventListener('click', () => {
-      instrument.setAttribute('aria-expanded', 'false');
-      dropdown.hidden = true;
-      dropdown.classList.add('ant-select-dropdown-hidden');
-      setTimeout(() => {
-        const price = document.getElementById('precio');
-        for (const id of ['precio', 'cantidad', 'mostrar']) {
-          const input = document.getElementById(id);
-          input.value = '';
-          input.removeAttribute('aria-valuenow');
-        }
-        price.focus();
-      }, 25);
-    });
-    list.append(option);
+    for (const security of matches) {
+      const option = document.createElement('div');
+      option.className = 'ant-select-item-option';
+      option.title = symbol;
+      option.textContent = symbol;
+      option.addEventListener('click', () => {
+        const reportedId = ticketFixture.reportedId ?? security.id;
+        ticketFixture.started.push(security.id);
+        instrument.setAttribute('aria-expanded', 'false');
+        dropdown.hidden = true;
+        dropdown.classList.add('ant-select-dropdown-hidden');
+        setTimeout(() => {
+          instrument.value = symbol;
+          draft.security = { ...security, id: reportedId, refData: { sizePrecision: 2, ...security.refData } };
+          const price = document.getElementById('precio');
+          clearTicketFields();
+          price.focus();
+          ticketFixture.resolved.push(security.id);
+        }, ticketFixture.delays[security.id] ?? 25);
+      });
+      list.append(option);
+    }
   });
+  function clearTicketFields() {
+    for (const id of draft.security.id ? ['precio', 'cantidad', 'mostrar'] : ['cantidad', 'mostrar']) {
+      const input = document.getElementById(id);
+      if (!input) continue;
+      input.value = '';
+      input.removeAttribute('aria-valuenow');
+    }
+    draft.quantity = undefined;
+    draft.displayQty = undefined;
+  }
+  document.querySelector('#MiniOrderForm > .MiniOrderForm_buttonsBlock > .ButtonLimpiar').addEventListener('click', clearTicketFields);
   for (const id of ['precio', 'cantidad']) {
     const input = document.getElementById(id);
-    input.addEventListener('input', () => input.setAttribute('aria-valuenow', input.value.replace(',', '.')));
+    input.addEventListener('input', () => {
+      if (id === 'cantidad' && ticketFixture.rejectQuantity) input.value = '';
+      if (id === 'cantidad' && input.value && ticketFixture.quantityDelay) {
+        const value = input.value;
+        ticketFixture.pendingQuantities++;
+        setTimeout(() => {
+          ticketFixture.pendingQuantities--;
+          ticketFixture.quantityCommits.push(draft.security.id);
+          input.value = value;
+          input.setAttribute('aria-valuenow', value.replace(',', '.'));
+          draft.quantity = Number(value.replace(',', '.'));
+        }, ticketFixture.quantityDelay);
+        return;
+      }
+      if (id === 'cantidad') draft.quantity = input.value ? Number(input.value.replace(',', '.')) : undefined;
+      if (input.value) input.setAttribute('aria-valuenow', input.value.replace(',', '.'));
+      else input.removeAttribute('aria-valuenow');
+    });
   }
   class FixturePositionReport {}
   const draft = {

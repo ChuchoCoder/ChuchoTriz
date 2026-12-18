@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { IInstrumentPresets, randomDisplayRange } from "./InstrumentPresets";
 import repository from "./InstrumentPresetsRepository";
+import { requestPreferenceWrite } from "./preferencesStorage";
 import { defaultBook, fallbackPresets, format, label, parse, presetTickerFor, type PresetBook } from "./PresetBook";
 import { DraftPreset, DraftPresets, PresetValidationError, draftPresetText, serializePresets, toDraft } from "./InstrumentPresetsSettings";
 import chuchotrizIcon from "../public/logo48.png?inline";
@@ -41,11 +42,27 @@ function displaySummary(preset: DraftPreset): { title: string; detail: string } 
   } catch { return { title: "Revisar valores", detail: "" }; }
 }
 type EditorSettings = { presets: DraftPresets };
-function sameSettings(a: EditorSettings, b: EditorSettings): boolean {
+function sameSettings(a: EditorSettings, b: EditorSettings, preservePriority = true): boolean {
   const entries = Object.entries(a.presets);
-  // Chrome can reorder object keys when saving. The order within each preset list still matters.
-  return entries.length === Object.keys(b.presets).length && entries.every(([ticker, values]) =>
-    Object.hasOwn(b.presets, ticker) && JSON.stringify(values) === JSON.stringify(b.presets[ticker]));
+  const keys = Object.keys(b.presets);
+  if (entries.length !== keys.length || !entries.every(([ticker, values]) =>
+    Object.hasOwn(b.presets, ticker) && JSON.stringify(values) === JSON.stringify(b.presets[ticker]))) return false;
+  const original = entries.map(([ticker]) => ticker);
+  if (!preservePriority || original.every((ticker, index) => keys[index] === ticker)) return true;
+  // Only the first ticker for an unconfigured short prefix depends on key order.
+  const firstMatches = (tickers: string[]) => {
+    const matches = new Map<string, string>();
+    for (const ticker of tickers) {
+      for (let length = 1; length < ticker.length; length++) {
+        const prefix = ticker.slice(0, length);
+        if (Object.hasOwn(a.presets, prefix)) break;
+        if (!matches.has(prefix)) matches.set(prefix, ticker);
+      }
+    }
+    return matches;
+  };
+  const nextMatches = firstMatches(keys);
+  return [...firstMatches(original)].every(([prefix, ticker]) => nextMatches.get(prefix) === ticker);
 }
 const conflictMessage = "Los presets guardados cambiaron. Si tenés cambios sin guardar, copialos desde RAW antes de descartar el borrador.";
 const fallbackDraft = toDraft({ defaults: fallbackPresets }).defaults;
@@ -99,7 +116,7 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
     if (sameSettings(next, saved.current)) return;
     saved.current = next;
     // Chrome also notifies this editor about its own write.
-    if (pendingSave.current && sameSettings(next, pendingSave.current)) return;
+    if (pendingSave.current && sameSettings(next, pendingSave.current, false)) return;
     if (dirty.current || pendingSave.current) {
       conflicted.current = true; setConflict(true); setError(conflictMessage); setStatus("");
       return;
@@ -330,15 +347,25 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
     pendingSave.current = candidate;
     try {
       // Re-read as well: a storage notification may still be queued.
-      const latest = { presets: toDraft(await repository.read()) };
+      const storedBook = await repository.readStored();
+      const latest = { presets: toDraft(storedBook || defaultBook) };
       if (!sameSettings(latest, saved.current)) {
         receiveSettings(latest);
         return;
       }
       if (conflicted.current) return;
-      await repository.save(parsed);
+      const base = saved.current;
+      if (!await requestPreferenceWrite({ type: "preferences:save-book", expected: storedBook, book: parsed })) {
+        receiveSettings({ presets: toDraft(await repository.read()) });
+        if (!conflicted.current) {
+          setStatus("");
+          setError("Otra edición cambió las preferencias. Revisá los cambios y volvé a intentar.");
+        }
+        return;
+      }
       if (!conflicted.current) {
-        saved.current = candidate; setPresets(candidate.presets); setRawText(format(parsed));
+        if (saved.current === base) saved.current = candidate;
+        setPresets(saved.current.presets); setRawText(rawTextFor(saved.current.presets));
         dirty.current = false; setEditing(null); setShortcut(undefined); setStatus("Cambios guardados");
       }
     } catch {

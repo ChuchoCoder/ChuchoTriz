@@ -111,13 +111,13 @@ afterEach(async () => {
 });
 
 describe("Opciones por instrumento", () => {
-  it("lee una sola clave al abrir y al verificar un guardado", async () => {
+  it("lee sólo el libro al abrir y al verificar un guardado", async () => {
     const get = vi.mocked(chrome.storage.local.get);
     expect(get).toHaveBeenCalledExactlyOnceWith("InstrumentPresets");
     await edit(quantity("Cantidad del preset 1 de AL30"), "220000");
     await act(async () => { button("Guardar cambios").click(); });
     expect(set).toHaveBeenCalledTimes(1);
-    expect(get.mock.calls).toEqual([["InstrumentPresets"], ["InstrumentPresets"]]);
+    expect(get.mock.calls).toEqual([["InstrumentPresets"], ["InstrumentPresets"], ["InstrumentPresets"]]);
   });
 
   it("places the remove button beside the ticker and removes the instrument from the draft", async () => {
@@ -423,6 +423,23 @@ describe("Opciones por instrumento", () => {
     expect(container.querySelector('[name="autocompleteWithFirstPreset"]')).toBeNull();
     expect(button("Guardar cambios").disabled).toBe(false);
     expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("blocks a draft when an external restore changes the winning partial ticker", async () => {
+    const d = [{ cantidad: 400, mostrar: 0 }], c = [{ cantidad: 300, mostrar: 0 }];
+    const original = { AL30D: d, AL30C: c }, restored = { AL30C: c, AL30D: d };
+    await act(async () => {
+      stored.InstrumentPresets = original;
+      storageListeners.forEach(listener => listener({ InstrumentPresets: { newValue: original } }, "local"));
+    });
+    await act(async () => button("RAW").click());
+    await edit(rawEditor(), "AL30D 600\nAL30C 300");
+    // The other view has written the new order, but onChanged has not arrived.
+    stored.InstrumentPresets = restored;
+    await act(async () => button("Guardar cambios").click());
+    expect(set).not.toHaveBeenCalled();
+    expect(rawEditor().value).toBe("AL30D 600\nAL30C 300");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("copialos desde RAW");
   });
 
   it.each([

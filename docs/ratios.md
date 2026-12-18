@@ -59,20 +59,21 @@ máximo de la brecha visible más un margen. La línea de igualdad se muestra si
 el cero queda dentro del eje. El ícono de gráfico nativo abre el gráfico de
 Matriz con la cotización original de C.
 
-El widget consulta los últimos once días calendario para cubrir fines de
-semana y feriados. Los gráficos abiertos desde una fila de Ratios consultan
-siete días. Ambos muestran los precios en vivo con su hora de mercado argentina.
+El widget y los gráficos abiertos desde una fila de Ratios consultan los últimos
+once días calendario para cubrir fines de semana y feriados. Ambos muestran los
+precios en vivo con su hora de mercado argentina.
 El cálculo usa el último dato de cada pata dentro del mismo intervalo de
-cinco minutos. La brecha requiere también C en ese intervalo. En el widget,
+cinco minutos. La brecha requiere también C en ese intervalo. En ambos gráficos,
 **5D**, **4D**, **3D** y **2D** muestran las últimas cinco, cuatro, tres o dos
 ruedas con datos de al menos una pata, respectivamente. El rango incluye la
 rueda de hoy cuando hay datos. Las fechas del rango aparecen al lado de los
 botones y el gráfico omite el tiempo entre ruedas. Cuando falta una pata o la
 referencia en un intervalo, la serie correspondiente queda sin trazo. Cada
-botón se habilita cuando hay suficientes ruedas en el histórico cargado. El
-widget abre en **Hoy**, incluso cuando está vacío. Los gráficos abiertos
-desde una fila de Ratios pueden priorizar una rueda anterior con histórico
-coincidente. Los cierres históricos completados prevalecen
+botón se habilita cuando hay suficientes ruedas en el histórico cargado. Si hoy
+está vacío y solo hay una rueda anterior, **2D** permite verla. El gráfico
+abre en **Hoy**, incluso cuando está vacío. En los popups con referencia C,
+el rango se conserva al alternar entre **Comparación** y **Brecha %**.
+Los cierres históricos completados prevalecen
 sobre los ticks capturados de ese mismo minuto. Los faltantes quedan como
 huecos. **Reintentar histórico** vuelve a consultar las series del broker.
 
@@ -252,7 +253,24 @@ de valores, el registro pasa al esquema 6 para que las versiones que lo abran
 puedan descontar ese interés del neto. La extensión lee los esquemas anteriores.
 Después de actualizar la extensión, recargá las pestañas de Matriz.
 
+### Copia del Monitor en Chrome
+
+Abrí **Ratios → Monitor → Copia de pares del Monitor en Chrome** y usá
+**Guardar en Chrome** o **Recuperar de Chrome**. La copia incluye los
+pares, sus referencias, el orden manual, los grupos y sus asignaciones.
+Usá el mismo sitio y cuenta de Matriz para recuperar el Monitor.
+Las instalaciones deben compartir el ID de extensión y la cuenta de Google.
+El registro de aperturas y cierres se conserva en el equipo donde se guardó.
+[Requisitos de Chrome Sync](ticket.md#copia-de-preferencias-en-chrome)
+
 ## Pares del monitor
+
+Usá **Nuevo grupo** para crear una lista de pares. Las pestañas **Todos**,
+**Sin grupo** y las de cada grupo filtran el Monitor y muestran cuántos pares
+hay en cada vista. Podés asignar un grupo al agregar o editar un par. Para
+mover varios juntos, marcá las filas visibles y elegí **Mover a grupo**.
+Elegí **Sin grupo** como destino para quitarles la asignación. Los grupos y
+sus pares se guardan con el Monitor de la cuenta y el sitio activos.
 
 Los pares del mismo instrumento y plazo aparecen como **MEP AL30** para
 AL30/AL30D, **CCL AL30** para AL30/AL30C y **CANJE AL30** para AL30D/AL30C.
@@ -301,26 +319,34 @@ movimiento reducido se usa una marca estática breve.
   tres inputs alineados y de la misma altura, seguido del book compacto
   de cinco niveles: Vol. C, Compra, Venta y Vol. V. Los datos son los mismos del
   book nativo: mejor punta desde `md.bid/bsz/ask/asz` y cuatro niveles siguientes
-  desde `book.*Book1..4`. Un click en cualquier precio publicado lo fija como
-  entrada; no copia volumen a la cantidad, no precarga el Mini Order Form ni
-  registra una operación. Los niveles incompletos muestran — y no se pueden
-  seleccionar. La compra seleccionada se marca en verde y la venta en rojo;
-  El último precio y la variación diaria de cada instrumento se muestran
-  centrados en el encabezado azul, con la misma tipografía de Compra/Venta y
-  sin etiqueta «Último». Tocar el número fija ese precio como entrada; el
+  desde `book.*Book1..4`. Los niveles incompletos muestran — y quedan
+  deshabilitados. La compra del book se marca en verde y la venta en rojo.
+  El último precio y la variación diaria están centrados en cada encabezado,
+  con los tickers y sus botones hacia el espacio entre las patas.
+  Tocar el último precio lo fija como entrada; el
   encabezado sigue mostrando el mercado aunque se elija otro precio. La
   variación usa `(último / referencia diaria − 1) × 100`; sin referencia muestra —.
   El precio manual sigue disponible.
-- La apertura empieza con las dos direcciones identificadas por ticker
-  (por ejemplo, Long BMA / Short GGAL y Long GGAL / Short BMA). Entre ambas
-  se muestra la brecha de mercado si hay referencia C. Para un ratio simple
-  se muestra el ratio de mercado A/B al abrir y el ratio de entrada al editar.
-  Pulsar una dirección carga y resalta la mejor Ask para la pata long y la
-  mejor Bid para la short, incluso al pulsar otra vez la dirección activa.
-  Esos precios actualizan el dimensionamiento B y conservan la cantidad A.
+- Cada ticker tiene un botón **Long · Compra** o **Short · Venta** junto al
+  símbolo. Pulsar cualquiera de esos botones o **Invertir lados** cambia los
+  lados de A y B y conserva el orden de los tickers. Entre las patas se ven
+  el ratio de mercado y el de entrada, o las dos brechas si hay referencia C.
+  En ancho reducido, ese bloque se muestra encima de las patas.
+  Al invertir se carga y resalta la mejor Ask para la pata Long y la mejor Bid
+  para la Short. **Actualizar puntas** vuelve a cargar las mejores puntas para
+  el sentido actual. En una apertura con fecha histórica se conservan los
+  precios ingresados.
+  Esos precios actualizan el dimensionamiento de B cuando es automática y
+  conservan la cantidad A.
   Los precios quedan fijos hasta otra selección. Si falta una punta, deja ese
   precio vacío y avisa; admite ingreso manual o reintento, sin sustituirlo por
   último ni niveles más profundos. Elegir la dirección no registra la apertura.
+- En una apertura, tocar el precio o volumen de un nivel del book copia ambos
+  a esa pata y prepara instrumento, precio y nominales en el Mini Order Form.
+  El aviso indica si corresponde comprar o vender según el lado de la pata.
+  B sigue automática hasta que se carga desde su book o se edita su cantidad.
+  **Volver a automática** restaura el dimensionamiento. El envío sigue siendo
+  una acción del usuario en el Mini Order Form.
 - La comisión es un solo porcentaje, inicialmente 0%, para cada compra/venta
   de entrada y salida. Los DDMM de cada pata son editables y aparecen antes
   de su Monto A/B, en la misma fila del resumen debajo de los books.
@@ -481,7 +507,9 @@ y el tipo de bandas activos quedan resaltados al pasar a otra fila.
   del rango visible. **Móviles** usa los 20 cierres coincidentes anteriores a
   cada punto. Si hace falta, busca cierres hasta un año antes del inicio del rango.
 - **±1σ** se dibuja en verde con línea discontinua y **±2σ** en amarillo
-  con línea punteada, con los colores del simulador de Opciones.
+  con línea punteada, con los colores del simulador de Opciones. El eje
+  derecho muestra el valor de cada banda. En modo móvil, muestra los niveles
+  del último punto y al recorrer el gráfico se ven los de la rueda elegida.
 - Cada día usa los cierres de la misma rueda para los instrumentos del par,
   incluida C cuando corresponde. El cálculo respeta la fórmula, el factor de
   conversión de C y el formato de la fila. Si el rango incluye hoy y hay
@@ -506,10 +534,17 @@ sin alguno de los precios positivos o sin una referencia válida tampoco
 entran en las bandas. Hoy usa las
 cotizaciones de Matriz y se muestra como **En curso**.
 
-**Actualizar A 3500** permite abrir el JSON del BCRA del período elegido en una
-pestaña y pegarlo en el gráfico. La importación se guarda localmente y sirve
-para el Monitor y el widget. La serie empaquetada cubre del 2 de enero de 2024
-al 2 de diciembre de 2026. [Serie oficial del BCRA](https://www.bcra.gob.ar/tipo-cambio-referencia-comunicacion-a-3500-tcnpm/).
+Si faltan observaciones, **Activar actualización automática de A 3500** abre
+las opciones de la extensión. Pulsá el botón de activación allí y concedé el
+permiso de Chrome para la API del BCRA. Al consultar el histórico, ChuchoTriz
+busca las observaciones faltantes y las guarda localmente para el Monitor y el
+widget. Si la consulta falla, el histórico conserva los datos disponibles y
+ofrece **Reintentar A 3500**.
+
+También podés desplegar **Actualizar A 3500**, abrir el JSON del BCRA del
+período elegido y pegarlo en el gráfico. La importación se guarda localmente.
+La serie empaquetada cubre del 2 de enero de 2024 al 2 de diciembre de 2026.
+[Serie oficial del BCRA](https://www.bcra.gob.ar/tipo-cambio-referencia-comunicacion-a-3500-tcnpm/)
 
 ## Widget del dashboard
 
