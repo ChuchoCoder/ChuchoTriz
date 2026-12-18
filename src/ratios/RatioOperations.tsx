@@ -21,7 +21,7 @@ import { useMonitorCloseBands } from "./useMonitorCloseBands";
 import { spotId, useOfficialDollar } from "./officialDollar";
 import { observeTradingRegister, registerQuantityClose, updateReviewedClose, updateReviewedSecuritiesLoan, updateTradingRegister, type TradingRegisterSession, type TradingRegisterSnapshot } from "./tradingRegister";
 import { applyDefaultWatch, bestBookPrice, closeOperation, needsCloseReference, partialCloseQuantities, validateIndependentClose, closedQuantity, correctOperation, counterpart, createWatchGroup, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, invertWatchPair, isMonitorOnly, isRateInstrument, resolveDefaultWatch, resolveOperationFactor, resolveReferenceFactor,
-  canEstimateSecuritiesLoan, canTradeReference, closeMetrics, currentSpread, dollarFuturePesoLeg, earliestSecuritiesLoanDate, goalComparison, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, sameCurrency,
+  canEstimateSecuritiesLoan, canTradeReference, closeMetrics, currentSpread, dollarFuturePesoLeg, earliestSecuritiesLoanDate, formatGoalInput, goalComparison, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, sameCurrency,
   MAX_WATCH_GROUP_NAME, parseSpreadGoal, recordedCloses, reviseRecordedClose, securitiesLoanDays, spreadAt, spreadGoalInput, spreadGoalReached, suggestedReferenceQuantity, tradingLegNames, validateOperation, type CloseCorrection, type OperationReference, type SecuritiesLoan, type TradingLegIndex, type RatioOperation, type TradingBook, type TradingInstrument, type TradingLeg, type TradingPair, type TradingQuote } from "./trading";
 import styles from "./RatioOperations.css?inline";
 import { installToolStyles } from "../toolStyles";
@@ -66,7 +66,7 @@ type BookSide = "bid" | "ask";
 type Source = "last" | BookSide | "manual" | "saved" | `pending-${BookSide}`;
 interface Draft {
   a?: TradingInstrument; b?: TradingInstrument; pa: string; pb: string; qa: string; qb?: string; fa: string; fb: string; sa: string; sb: string;
-  ddmma: string; ddmmb: string; commission: string; preservedB?: number; target: string; at: string; direction: 1 | -1; sourceA: Source; sourceB: Source;
+  ddmma: string; ddmmb: string; commission: string; preservedB?: number; target?: string; at: string; direction: 1 | -1; sourceA: Source; sourceB: Source;
   reference?: ReferenceDraft;
   explicitDate?: boolean;
 }
@@ -95,7 +95,8 @@ function referenceDraft(instrument: TradingInstrument, saved?: OperationReferenc
 }
 const dateInput = (iso = new Date().toISOString()) => new Date(iso).toLocaleString("sv-SE", { timeZone: "America/Argentina/Buenos_Aires" }).slice(0, 16).replace(" ", "T");
 const openedAtLabel = (iso: string) => new Date(iso).toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hourCycle: "h23" });
-const emptyDraft = (): Draft => ({ pa: "", pb: "", qa: "100", fa: "", fb: "", sa: "1", sb: "1", ddmma: "", ddmmb: "", commission: "0", target: "", at: dateInput(), direction: 1, sourceA: "last", sourceB: "last" });
+const emptyDraft = (): Draft => ({ pa: "", pb: "", qa: "100", fa: "", fb: "", sa: "1", sb: "1", ddmma: "", ddmmb: "", commission: "0", at: dateInput(), direction: 1, sourceA: "last", sourceB: "last" });
+const defaultGoalPercent = 5;
 const input = (n?: number) => n === undefined ? "" : formatOptionInput(n);
 const comparisonSymbol = (comparison: ReturnType<typeof goalComparison>) => comparison === "above" ? "≥" : "≤";
 const sideLabel = (side: TradingLeg["side"]) => side === 1 ? "Long" : "Short";
@@ -606,7 +607,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
       if (!instrument) return { ...previous, [key]: undefined, preservedB: undefined, qb: first ? previous.qb : undefined };
       return withMarketEntry(previous, { [key]: instrument, preservedB: undefined, qb: first ? previous.qb : undefined, [first ? "pa" : "pb"]: previous.explicitDate ? "" : input(quotes[instrument.id]?.last),
         [first ? "fa" : "fb"]: input(instrument.amountFactor), [first ? "sa" : "sb"]: input(instrument.quantityStep),
-        [first ? "ddmma" : "ddmmb"]: input(defaultMarketRights(instrument)), [first ? "sourceA" : "sourceB"]: previous.explicitDate ? "manual" : "last", target: "",
+        [first ? "ddmma" : "ddmmb"]: input(defaultMarketRights(instrument)), [first ? "sourceA" : "sourceB"]: previous.explicitDate ? "manual" : "last", target: edit ? "" : undefined,
         reference: previous.reference ? { ...previous.reference, goal: "" } : undefined });
     });
   }
@@ -713,6 +714,14 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const entryLabel = ref ? "Brecha de entrada" : "Ratio de entrada A/B";
   const marketPriceRatio = marketRatio?.ratio;
   const entryPriceRatio = pa > 0 && pb > 0 ? pa / pb : undefined;
+  const automaticGoal = view === "opening" && !ref && draft.target === undefined;
+  const { a: entryA, b: entryB, direction } = draft;
+  const suggestedGoal = useMemo(() => {
+    if (!automaticGoal || entryPriceRatio === undefined || !entryA || !entryB) return;
+    const raw = entryPriceRatio * (1 + direction * defaultGoalPercent / 100);
+    if (Number.isFinite(raw) && raw > 0) return { raw, input: formatGoalInput(raw, entryA, entryB) };
+  }, [automaticGoal, entryPriceRatio, entryA, entryB, direction]);
+  const entryGoal = draft.target ?? suggestedGoal?.input ?? "";
   function changeReference(change: Partial<ReferenceDraft>) {
     setDraft(previous => {
       if (!previous.reference) return previous;
@@ -817,7 +826,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
     const a = draft.a, b = draft.b;
     if (!a || !b) { setIssue("Seleccioná ambos instrumentos, con coincidencia exacta o desde el catálogo."); return; }
     try {
-      const targetRatio = ref ? null : edited && draft.target === goalInput(edited) ? edited.targetRatio : parseGoal(draft.target, a, b);
+      const targetRatio = ref ? null : automaticGoal ? suggestedGoal?.raw ?? null
+        : edited && entryGoal === goalInput(edited) ? edited.targetRatio : parseGoal(entryGoal, a, b);
       const openedAt = edited && draft.at === dateInput(edited.openedAt) ? edited.openedAt : new Date(draft.at + ":00-03:00").toISOString();
       const makeLeg = (instrument: TradingInstrument, i: number): TradingLeg => ({ instrument, side: i === 0 ? draft.direction : sideB,
         quantity: i === 0 ? qa : qb, entry: i === 0 ? pa : pb, factor: i === 0 ? fa : fb, step: i === 0 ? sa : sb, ddmm: numeric(i === 0 ? draft.ddmma : draft.ddmmb), exits: [] });
@@ -845,7 +855,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
         const operations = old ? base.operations.map(o => o.id === old.id ? next : o) : [...base.operations, next];
         return { ...base, operations };
       });
-      if (ok) { setSelected(next.id); setEdit(undefined); setAll(isClosed(next)); setView("operations"); setNotice(wasEdit ? "Cambios guardados en la operación." : "Apertura registrada localmente. No se enviaron órdenes."); }
+      if (ok) {
+        setSelected(next.id); setEdit(undefined); setAll(isClosed(next)); setView("operations");
+        if (!ref && draft.target !== undefined) setDraft(previous => ({ ...previous, target: undefined }));
+        setNotice(wasEdit ? "Cambios guardados en la operación." : "Apertura registrada localmente. No se enviaron órdenes.");
+      }
     } catch (error) { setIssue(error instanceof Error ? error.message : "Revisá los datos de la apertura."); }
   }
   async function remove(o: RatioOperation) {
@@ -1359,7 +1373,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
           <label>Comisión % · compra y venta<input aria-label="Comisión %" type="number" min="0" max="100" step="any" value={draft.commission} disabled={!available} required onChange={e => setDraft(p => ({ ...p, commission: e.target.value }))} /></label><small>Un único porcentaje en cada compra y venta, al abrir y cerrar.</small>
           <label>Fecha/hora de apertura · Argentina<input type="datetime-local" value={draft.at} max={dateInput()} disabled={!available} required onChange={e => changeEntryDate(e.target.value)} /></label>
           {!ref && <>
-            <label>Ratio objetivo {draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(%)" : "(número)"} · opcional<input aria-label="Ratio objetivo" type="number" step="any" value={draft.target} disabled={!available} onChange={e => setDraft(p => ({ ...p, target: e.target.value }))} /></label><small>{draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(A/B − 1) × 100. Ej.: 1,065 → 6,50%." : "Cociente A/B sin conversiones."} Según el sentido A/B · Ratio {comparisonSymbol(directionComparison)} objetivo</small>
+            <label>Ratio objetivo {draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(%)" : "(número)"} · opcional<input aria-label="Ratio objetivo" aria-describedby="ro-ratio-goal-condition" type="number" step="any" value={entryGoal} disabled={!available} onChange={e => setDraft(p => ({ ...p, target: e.target.value }))} /></label>
+            <small id="ro-ratio-goal-condition">{automaticGoal ? `Automático · ${draft.direction === 1 ? "+" : "−"}${defaultGoalPercent}% sobre A/B de entrada. ` : ""}{draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(A/B − 1) × 100. Ej.: 1,065 → 6,50%." : "Cociente A/B sin conversiones."} Según el sentido A/B · Ratio {comparisonSymbol(directionComparison)} objetivo</small>
           </>}
           {mixed && <small>{draft.qb !== undefined ? "Cantidad B fijada en la apertura." : draft.preservedB !== undefined ? "Cantidad B histórica conservada hasta cambiar A." : "Distinta moneda: B copia los nominales de A."} El P&L se mantiene separado por moneda.</small>}
           {entryActions}
