@@ -6,6 +6,8 @@ async page => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const label = name => page.getByLabel(name, { exact: true });
   const button = name => page.getByRole('button', { name, exact: true });
+  const legSide = leg => page.getByRole('region', { name: 'Pata ' + leg, exact: true }).getByRole('button', { name: /Invertir lados/ });
+  const invert = button('Invertir lados'), refreshSides = button('Actualizar puntas');
   const entryActions = page.locator('.ro-entry-costs > .ro-entry-footer');
   const openingActions = page.locator('.ro-entry-grid + .ro-entry-footer');
   const finishAnimations = () => page.evaluate(() => {
@@ -31,8 +33,8 @@ async page => {
       if (expected === 'focus') return element.matches(':focus-visible') &&
         contrast(style.outlineColor, getComputedStyle(element.closest(focusSurface)).backgroundColor) >= 3;
       const background = rgb(style.backgroundColor), border = rgb(style.borderTopColor);
-      return contrast(style.backgroundColor, style.color) >= 4.5 &&
-        (!expected || element.getAttribute('aria-pressed') === 'true' && hue(background) && hue(border));
+      const isPosition = element.matches('.ro-leg-side, [aria-pressed="true"]');
+      return contrast(style.backgroundColor, style.color) >= 4.5 && (!expected || isPosition && hue(background) && hue(border));
     }, { expected: tone, focusSurface });
     assert(matches, `The ${await control.innerText()} control has the expected ${tone || 'text'} color and contrast`);
   }
@@ -269,7 +271,7 @@ async page => {
       return original.call(store, id);
     };
   });
-  await click(savePair); await wait(() => document.querySelectorAll('.ro-table-wrap tbody tr').length === 11);
+  await savePair.press('Enter'); await wait(() => document.querySelectorAll('.ro-table-wrap tbody tr').length === 11);
   await pairDialog.waitFor({ state: 'hidden' });
   await wait(() => document.activeElement === document.querySelector('.ro-monitor-toolbar .ro-primary'));
   const spy = page.locator('.ro-monitor-table tr').filter({ has: button('Invertir SPY/GGAL') });
@@ -297,25 +299,36 @@ async page => {
   await checkControlColor(backToMonitor, 'focus', '.ct-ratio-ops');
   await checkControlColor(backToMonitor);
   checks.push('Opening without C keeps both actions below the grid, with keyboard focus and contrast');
-  const longA = button('Long BMA / Short GGAL'), longB = button('Long GGAL / Short BMA');
-  assert(await longA.getAttribute('aria-pressed') === 'true', 'Long A uses its actual ticker');
+  const sideA = legSide('A'), sideB = legSide('B');
+  assert(await sideA.getAttribute('aria-label') === 'BMA Long Compra. Invertir lados y pasar BMA a Short' &&
+    await sideB.getAttribute('aria-label') === 'GGAL Short Venta. Invertir lados y pasar GGAL a Long', 'Both controls name the actual ticker and side');
+  await checkControlColor(sideA, 'green');
+  await checkControlColor(sideB, 'red');
   assert(await label('Precio de entrada A').inputValue() === '100.1' && await label('Precio de entrada B').inputValue() === '49.9', 'Opening from Monitor prefills Ask A / Bid B');
   assert(await button('Usar Venta nivel 1 de A').getAttribute('aria-pressed') === 'true' && await button('Usar Compra nivel 1 de B').getAttribute('aria-pressed') === 'true', 'Opening from Monitor highlights both best prices');
+  await button('Usar último de A').press('Tab');
+  assert(await focusIs(sideA), 'Tab moves from price on the left to the position button on the right in A');
   const marketRatio = label('Ratio de mercado A/B');
   assert((await marketRatio.innerText()) === '100,00%', 'Opening shows the same last-price A/B ratio as Monitor');
-  await click(longB);
-  assert((await page.getByRole('region', { name: 'Pata A', exact: true }).innerText()).includes('Venta · Short') && (await page.getByRole('region', { name: 'Pata B', exact: true }).innerText()).includes('Compra · Long'), 'Long B ticker maps to correct leg sides');
+  await sideA.press('Space');
+  assert(await focusIs(sideA), 'Inverting from A keeps focus on its control');
+  await checkControlColor(sideA, 'focus', '.ro-leg > header');
+  assert((await sideA.getAttribute('aria-label')).startsWith('BMA Short Venta') &&
+    (await sideB.getAttribute('aria-label')).startsWith('GGAL Long Compra'), 'Inverting A swaps the side on both tickers');
   assert(await label('Precio de entrada A').inputValue() === '99.9' && await label('Precio de entrada B').inputValue() === '50.1', 'Long B selects Bid A / Ask B');
   assert(await button('Usar Compra nivel 1 de A').getAttribute('aria-pressed') === 'true' && await button('Usar Venta nivel 1 de B').getAttribute('aria-pressed') === 'true', 'Both selected book sides highlighted');
   assert((await marketRatio.innerText()) === '100,00%', 'Reversing long/short leaves the displayed market ratio in A/B order');
-  await click(longA);
+  await click(sideB);
   assert(await label('Precio de entrada A').inputValue() === '100.1' && await label('Precio de entrada B').inputValue() === '49.9', 'Long A selects Ask A / Bid B');
   assert(await label('Cantidad A').inputValue() === '100' && await label('Cantidad B').inputValue() === '201', 'Auto sizing uses entry quotes without copying book sizes');
-  await label('Precio de entrada A').fill('123'); await click(longA);
-  assert(await label('Precio de entrada A').inputValue() === '100.1', 'Clicking the active direction also reloads entry quotes');
+  await click(invert);
+  assert((await sideA.getAttribute('aria-label')).startsWith('BMA Short Venta'), 'The global control also inverts both legs');
+  await click(invert);
+  await label('Precio de entrada A').fill('123'); await click(refreshSides);
+  assert(await label('Precio de entrada A').inputValue() === '100.1', 'Refreshing best quotes keeps the current sides');
   await page.evaluate(() => { const s=mainStore.securityStore.securities.find(i=>i.id==='BMA'); s.md.ask=undefined; s.md.seq++; });
   await wait(() => document.querySelector('[aria-label="Usar Venta nivel 1 de A"]').disabled);
-  await click(longA);
+  await click(refreshSides);
   assert(await label('Precio de entrada A').inputValue() === '' && await label('Precio de entrada B').inputValue() === '49.9', 'Missing Ask clears only that price instead of substituting last or deeper ask');
   assert((await page.getByRole('alert').innerText()).includes('Ask de BMA'), 'Missing side identified');
   await click(button('Volver al monitor')); await click(openBmaGgal);
@@ -324,9 +337,9 @@ async page => {
   await page.evaluate(() => { const s=mainStore.securityStore.securities.find(i=>i.id==='BMA'); s.md.ask=100.1; s.md.seq++; });
   await wait(() => !document.querySelector('[aria-label="Usar Venta nivel 1 de A"]').disabled);
   assert(await label('Precio de entrada A').inputValue() === '', 'Quote arrival does not silently reset the entry');
-  await click(longA); assert(await label('Precio de entrada A').inputValue() === '100.1', 'Explicit retry takes the recovered best Ask');
+  await click(refreshSides); assert(await label('Precio de entrada A').inputValue() === '100.1', 'Explicit retry takes the recovered best Ask');
   assert(await page.getByRole('alert').count() === 0 && (await book()).operations.length === 0, 'Direction selection neither registers nor submits');
-  checks.push('Opening from Monitor and selecting direction use best Ask for long and Bid for short, highlight both legs and handle missing best levels');
+  checks.push('The ticker buttons and global control swap both sides while keeping A/B in place. Keyboard focus, contrast, best quotes and retries verified');
   await click(button('Usar último de A')); await click(button('Usar último de B'));
   assert(await label('DDMM A %').inputValue() === '0.0847', 'Equity DDMM A'); assert(await label('DDMM B %').inputValue() === '0.0847', 'Equity DDMM B'); assert(await label('Comisión %').inputValue() === '0', 'Commission default');
   await page.waitForFunction(() => document.querySelector('[aria-label="Cantidad B"]').value === '200', null, { polling: 100 });
@@ -342,24 +355,131 @@ async page => {
       return instrument.left < price.left && price.left < quantity.left && Math.abs(instrument.top - price.top) < 1 && Math.abs(price.top - quantity.top) < 1 && Math.abs(instrument.height - price.height) < 1 && Math.abs(price.height - quantity.height) < 1 && quantity.right <= bounds.right + 1 && book.right <= bounds.right + 1 && book.left >= bounds.left - 1;
     })); assert(fits, 'Instrument, price and quantity share an aligned row and book fits at ' + width);
     const compact = await page.evaluate(() => {
-      const direction = document.querySelector('.ro-direction'), [left, right] = direction.querySelectorAll('button'), ratio = direction.querySelector('output'), l = left.getBoundingClientRect(), r = right.getBoundingClientRect(), v = ratio.getBoundingClientRect();
-      return l.right <= v.left && v.right <= r.left && [...document.querySelectorAll('.ro-sizing-leg')].every(group => { const input = group.querySelector('input').getBoundingClientRect(), amount = group.querySelector('span').getBoundingClientRect(); return input.right <= amount.left && group.querySelector('input').getAttribute('aria-label').includes(group.textContent.includes('Monto A') ? 'A' : 'B'); });
-    }); assert(compact, 'Opening ratio between ticker directions and DDMM before each amount at ' + width);
+      const direction = document.querySelector('.ro-direction'), panel = direction.getBoundingClientRect(),
+        ratios = [...direction.querySelectorAll('.ro-opening-ratio')].map(ratio => ratio.getBoundingClientRect()),
+        actions = direction.querySelector('.ro-direction-actions').getBoundingClientRect(),
+        [a, b] = [...document.querySelectorAll('.ro-leg')].map(leg => leg.getBoundingClientRect());
+      const fitsHeader = [...document.querySelectorAll('.ro-leg > header')].every(header => {
+        const bounds = header.getBoundingClientRect(), side = header.querySelector('.ro-leg-side').getBoundingClientRect(),
+          market = header.querySelector('.ro-leg-header-market').getBoundingClientRect(),
+          identity = header.querySelector('.ro-leg-header-identity').getBoundingClientRect();
+        const ordered = header.parentElement.dataset.leg === 'a' ? market.right <= identity.left : identity.right <= market.left;
+        return ordered && Math.abs(market.left + market.right - bounds.left - bounds.right) < 1 &&
+          side.left >= bounds.left && side.right <= bounds.right && side.bottom <= bounds.bottom;
+      });
+      const desktopPanel = document.querySelector('.ct-free-settings-panel').clientWidth > 1024;
+      const placed = desktopPanel ? a.right <= panel.left && panel.right <= b.left : panel.bottom <= a.top;
+      return fitsHeader && placed && ratios.every(ratio => ratio.bottom <= actions.top) &&
+        [...document.querySelectorAll('.ro-sizing-leg')].every(group => { const input = group.querySelector('input').getBoundingClientRect(), amount = group.querySelector('span').getBoundingClientRect(); return input.right <= amount.left && group.querySelector('input').getAttribute('aria-label').includes(group.textContent.includes('Monto A') ? 'A' : 'B'); });
+    }); assert(compact, 'Ratio, direction controls and DDMM fit at ' + width);
   }
-  checks.push('Instrument, price and quantity share an aligned row; compact five-level book fits desktop, tablet and mobile');
-  const ticketBefore = await page.locator('#MiniOrderForm input').evaluateAll(es => es.map(e => e.value));
-  await click(button('Usar Compra nivel 1 de A')); assert(await label('Precio de entrada A').inputValue() === '99.9', 'Native md best bid sets price');
+  const settingsPanel = page.locator('.ct-free-settings-panel');
+  await settingsPanel.evaluate(panel => panel.style.setProperty('width', '810px', 'important'));
+  assert(await settingsPanel.evaluate(panel => {
+    const rect = selector => panel.querySelector(selector).getBoundingClientRect();
+    return window.innerWidth === 1440 && rect('.ro-direction').bottom <= rect('.ro-leg[data-leg=a]').top;
+  }), 'A narrow Matriz pane reflows the ratio controls at a fixed desktop viewport');
+  await settingsPanel.evaluate(panel => panel.style.removeProperty('width'));
+  checks.push('Each quote is centered. The ratios and invert button fit between the books on desktop and above them on narrow layouts');
+  await page.evaluate(() => {
+    window.ctNativeOrderSubmits = 0;
+    document.querySelector('#MiniOrderForm form').addEventListener('submit', event => { event.preventDefault(); window.ctNativeOrderSubmits++; });
+  });
+  const nativeTicket = (id, price, quantity) => wait(({id,price,quantity}) =>
+    mainStore.uiStore.newOrderMiniPanel.security.id === id &&
+    Number(document.querySelector('#MiniOrderForm #precio').getAttribute('aria-valuenow')) === price &&
+    Number(document.querySelector('#MiniOrderForm #cantidad').getAttribute('aria-valuenow')) === quantity, {id,price,quantity});
+  await click(button('Usar volumen de Compra nivel 1 de A'));
+  assert(await label('Precio de entrada A').inputValue() === '99.9' && await label('Cantidad A').inputValue() === '120',
+    'The bid volume fills both entry fields from the same level');
+  await nativeTicket('BMA', 99.9, 120);
+  await page.locator('.ro-entry-ticket-status').filter({ hasText: 'Comprar' }).waitFor();
   await click(button('Usar Venta nivel 2 de A')); assert(await label('Precio de entrada A').inputValue() === '100.2', 'Deeper ask sets entry');
+  await nativeTicket('BMA', 100.2, 2001);
+  assert(await label('Cantidad A').inputValue() === '2001', 'The price click copies the matching ask volume');
   assert(await button('Usar Venta nivel 2 de A').getAttribute('aria-pressed') === 'true', 'Selected ask');
   const tint = await button('Usar Venta nivel 2 de A').evaluate(e => getComputedStyle(e).backgroundColor.match(/[\d.]+/g).map(Number));
   assert(tint[0] > tint[1], 'Selected ask is red');
-  assert(await label('Cantidad A').inputValue() === '100', 'Book volume does not overwrite entry quantity');
-  assert(JSON.stringify(await page.locator('#MiniOrderForm input').evaluateAll(es => es.map(e => e.value))) === JSON.stringify(ticketBefore), 'Book clicks leave the ticket unchanged');
+  await click(button('Usar volumen de Compra nivel 1 de B'));
+  await nativeTicket('GGAL', 49.9, 120);
+  await page.locator('.ro-entry-ticket-status').filter({ hasText: 'Vender' }).waitFor();
+  assert(await label('Precio de entrada B').inputValue() === '49.9' && await label('Cantidad B').inputValue() === '120' &&
+    await label('Cantidad A').inputValue() === '2001', 'The B level fixes its own nominal without changing A');
+  await click(button('Volver a automática'));
+  assert(await label('Cantidad B').inputValue() !== '120' && await page.locator('#MiniOrderForm #cantidad').inputValue() === '', 'Restoring automatic B discards its unedited native draft');
+  const ticket = page.locator('#MiniOrderForm');
+  const status = page.locator('.ro-entry-ticket-status');
+  const blankTicket = async () => !await ticket.locator('#precio').inputValue() && !await ticket.locator('#cantidad').inputValue();
+  await page.evaluate(() => { window.ctTicketFixture.reportedId = 'BMA-CI'; });
+  await click(button('Usar Compra nivel 1 de A'));
+  await status.filter({ hasText: 'seleccionó otro instrumento' }).waitFor();
+  assert(await blankTicket(), 'The same ticker at a different settlement leaves both native fields empty');
+  await page.evaluate(() => {
+    const fixture = window.ctTicketFixture;
+    fixture.reportedId = null;
+    fixture.rejectQuantity = true;
+  });
+  await click(button('Usar Compra nivel 1 de A'));
+  await status.filter({ hasText: 'no aceptó la cantidad' }).waitFor();
+  assert(await blankTicket(), 'A native quantity rejection rolls back the accepted price');
+  await page.evaluate(() => {
+    const fixture = window.ctTicketFixture;
+    fixture.rejectQuantity = false;
+    fixture.delays.BMA = 850;
+    fixture.started.length = 0;
+    fixture.resolved.length = 0;
+  });
+  await click(button('Usar Compra nivel 1 de A'));
+  await wait(() => window.ctTicketFixture.started.at(-1) === 'BMA');
+  await ticket.locator('#rc_select_2').fill('GGAL');
+  const manualOption = page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option[title="GGAL"]');
+  await manualOption.evaluate(option => option.click());
+  await wait(() => window.ctTicketFixture.resolved.includes('GGAL'));
+  await click(button('Usar volumen de Compra nivel 1 de B'));
+  await nativeTicket('GGAL', 49.9, 120);
+  assert(JSON.stringify(await page.evaluate(() => window.ctTicketFixture.resolved)) === '["GGAL","BMA","GGAL"]',
+    'An intervening manual selection does not release a delayed selection for another instrument');
+  await ticket.locator('#cantidad').fill('321');
+  await status.waitFor({ state: 'hidden' });
+  await click(invert);
+  assert(await ticket.locator('#cantidad').inputValue() === '321', 'The ratio leaves a manually edited native draft in place on inversion');
+  await click(invert);
+  await click(ticket.getByRole('button', { name: 'Limpiar', exact: true }));
+  await page.evaluate(() => {
+    delete window.ctTicketFixture.delays.BMA;
+    window.ctTicketFixture.quantityDelay = 250;
+    window.ctTicketFixture.quantityCommits.length = 0;
+  });
+  await click(button('Usar Venta nivel 2 de A'));
+  await wait(() => window.ctTicketFixture.pendingQuantities === 1);
+  await click(button('Usar volumen de Compra nivel 1 de B'));
+  await nativeTicket('GGAL', 49.9, 120);
+  assert(JSON.stringify(await page.evaluate(() => window.ctTicketFixture.quantityCommits)) === '["BMA","GGAL"]',
+    'Each delayed quantity commits against its own instrument');
+  await page.evaluate(() => { window.ctTicketFixture.quantityDelay = 1800; });
+  await click(button('Usar Venta nivel 2 de A'));
+  await wait(() => window.ctTicketFixture.pendingQuantities === 1);
+  await page.evaluate(() => { window.ctTicketFixture.quantityDelay = 0; });
+  await click(ticket.getByRole('button', { name: 'Limpiar', exact: true }));
+  await click(button('Usar volumen de Compra nivel 1 de B'));
+  await status.filter({ hasText: 'todavía no confirmó la carga anterior' }).waitFor();
+  assert(await ticket.locator('#rc_select_2').inputValue() === 'BMA', 'Clearing a timed-out quantity does not allow another instrument to overwrite it');
+  await wait(() => window.ctTicketFixture.pendingQuantities === 0);
+  await wait(() => !document.querySelector('#MiniOrderForm #precio')?.value && !document.querySelector('#MiniOrderForm #cantidad')?.value);
+  await click(button('Usar volumen de Compra nivel 1 de B'));
+  await nativeTicket('GGAL', 49.9, 120);
+  await click(button('Volver a automática'));
+  await click(button('Usar último de B'));
+  await click(button('Usar Venta nivel 2 de A'));
+  await nativeTicket('BMA', 100.2, 2001);
+  assert(await page.evaluate(() => window.ctNativeOrderSubmits) === 0 && (await book()).operations.length === 0, 'Book clicks only prepare drafts');
   await page.evaluate(() => { const s = mainStore.securityStore.securities.find(i => i.id === 'BMA'); s.book.askBook1 = 101.2; s.md.seq++; });
   await page.waitForFunction(() => document.querySelector('[aria-label="Usar Venta nivel 2 de A"]')?.textContent.includes('101,20'), null, { polling: 100, timeout: 10000 });
   assert(await label('Precio de entrada A').inputValue() === '100.2', 'Live book update does not move chosen entry');
-  checks.push('Native best and deeper prices selectable with volumes, red selection, frozen entry and no ticket or form submission');
+  checks.push('Price and volume fill the exact level without sending. Native identity, rejected quantities, overlapping selections and manual ownership are verified');
+  await label('Cantidad A').fill('100');
   await label('Precio de entrada A').fill('100'); await label('Ratio objetivo').fill('105');
+  await label('Cantidad B').fill('200');
   await page.evaluate(() => { const s = mainStore.securityStore.securities.find(i => i.id === 'BMA'); s.md.lst = 110; s.md.seq++; });
   await page.waitForFunction(() => document.querySelector('[aria-label="Usar último de A"]')?.textContent.includes('110,00'), null, { polling: 100 });
   assert(await label('Precio de entrada A').inputValue() === '100', 'Live updates preserve entry');
@@ -416,12 +536,15 @@ async page => {
   assert(saved.operations[0].legs[0].exits[0].quantity === 25 && saved.operations[0].legs[0].exits[0].price === 110 &&
     saved.operations[0].legs[1].exits[0].price === 50.1, 'Partial close saves both manual and copied prices');
   await click(button('Editar'));
-  assert((await label('Ratio de apertura').innerText()) === '100,00%', 'Editing shows the stored entry ratio rather than the live market ratio');
+  assert((await label('Ratio de entrada A/B').innerText()) === '100,00%', 'The entry ratio uses the stored prices in edit');
+  await label('Precio de entrada B').fill('40');
+  assert(await label('Cantidad B').inputValue() === '200', 'Correcting a saved price preserves B even when it initially matches the formula');
+  await label('Precio de entrada B').fill('50');
   const saveEdit = entryActions.getByRole('button', { name: 'Guardar cambios', exact: true });
   const cancelEdit = entryActions.getByRole('button', { name: 'Cancelar edición', exact: true });
   for (const width of [420, 1024, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
-    await checkEntryActionsLayout(width, 'Ratio ≥ objetivo', width === 1440 ? 'right' : 'stacked');
+    await checkEntryActionsLayout(width, 'Ratio ≥ objetivo', 'stacked');
   }
   await checkControlColor(saveEdit);
   await checkControlColor(cancelEdit);
@@ -505,7 +628,7 @@ async page => {
   assert(await label('Cantidad B').inputValue() === '80', 'Historical B quantity retained on edit');
   for (const width of [420, 1024, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
-    await checkEntryActionsLayout(width, 'El P&L se mantiene separado por moneda.', width === 1440 ? 'right' : 'stacked');
+    await checkEntryActionsLayout(width, 'El P&L se mantiene separado por moneda.', 'stacked');
   }
   await label('Comisión %').fill('0.25'); await click(button('Guardar cambios')); await mixedRow.getByRole('button', { name: 'Editar', exact: true }).waitFor();
   saved = await book(); assert(saved.operations[1].legs[1].quantity === 80 && saved.operations[1].fx === 1600, 'Unrelated correction does not rewrite historical sizing');
@@ -523,12 +646,18 @@ async page => {
   checks.push('Closed-record cleanup and undo retain final exit history');
   await click(button('1 · Monitor'));
   await click(page.locator('.ro-monitor-table tr').filter({ hasText: 'BMA/GGAL' }).getByRole('button', { name: 'Abrir operación', exact: true }));
-  await page.evaluate(() => { const s=mainStore.securityStore.securities.find(i=>i.id==='BMA'); mainStore.securityStore.securities.push({ ...s, id:'LOT10', symbolStr:'LOT10', refData:{ ...s.refData, roundLot:10 } }); });
+  await page.evaluate(() => { const s=mainStore.securityStore.securities.find(i=>i.id==='BMA'); mainStore.securityStore.securities.push({ ...s, id:'LOT10', symbolStr:'LOT10', refData:{ ...s.refData, totalAmountFactor:undefined, roundLot:10 } }); });
   await choose('Instrumento A', 'LOT10');
   await wait(() => document.querySelector('[aria-label="Cantidad A"]').min === '10' && Number(document.querySelector('[aria-label="Precio de entrada A"]').value) > 0);
+  assert(await label('Lote mínimo').count() === 0, 'A missing factor cannot expose the published lot as editable');
+  await label('Factor monetario por unidad').fill('1');
+  const searchesBefore = await page.evaluate(() => window.ctTicketFixture.started.length);
+  await click(button('Usar volumen de Venta nivel 2 de A'));
+  assert(await label('Cantidad A').inputValue() === '100' && await page.evaluate(() => window.ctTicketFixture.started.length) === searchesBefore,
+    'A level outside the published lot leaves the leg and ticket untouched');
   assert(await label('Cantidad A').evaluate(e=>!e.validity.stepMismatch&&e.checkValidity()), 'Default 100 is valid for a native lot of ten');
   await label('Cantidad A').fill('105'); assert(await label('Cantidad A').evaluate(e=>e.validity.stepMismatch), 'Nonmultiple quantity remains invalid');
-  await label('Cantidad A').fill('110'); await click(button('Long LOT10 / Short GGAL'));
+  await label('Cantidad A').fill('110'); await click(refreshSides);
   assert(await label('Cantidad A').evaluate(e=>e.checkValidity()), 'Another multiple of ten is valid');
   await click(button('Abrir operación'));
   const lotRow = page.locator('.ro-operations-table tr').filter({ has:page.getByLabel('Par LOT10/GGAL',{exact:true}) }); await lotRow.waitFor();
@@ -539,7 +668,7 @@ async page => {
   checks.push('Native lots greater than one accept and save valid multiples while rejecting nonmultiples');
   await button('1 · Monitor').click();
   await click(page.locator('.ro-monitor-table tr').filter({ hasText: 'BMA/GGAL' }).getByRole('button', { name: 'Abrir operación', exact: true }));
-  await click(button('Long GGAL / Short BMA')); await click(button('Abrir operación'));
+  await click(invert); await click(button('Abrir operación'));
   const sideRows = page.locator('.ro-operations-table tr').filter({ has: page.getByLabel('Par BMA/GGAL', { exact: true }) });
   await wait(() => document.querySelectorAll('.ro-operations-table [aria-label="Par BMA/GGAL"]').length === 2);
   for (const [index, sides] of [[0, ['Long', 'Short']], [1, ['Short', 'Long']]]) {
@@ -988,7 +1117,7 @@ async page => {
   assert(await label('Precio cierre A').inputValue() === '99.9', 'A harmless decimal roundoff still allows copying the close quote');
   const editedFactorId = (await book()).operations.at(-1).id;
   await click(page.locator(`.ro-operations-table tr[data-row-id="${editedFactorId}"]`).getByRole('button', { name: 'Editar', exact: true }));
-  await click(button('Long GGAL / Short ROUNDFACTOR'));
+  await click(invert);
   await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
   assert((await book()).operations.at(-1).direction === -1, 'Editing reverses the same operation');
   assert(await label('Precio cierre A').inputValue() === '100' &&
@@ -1104,10 +1233,12 @@ async page => {
   await label('Fecha/hora de apertura · Argentina').fill('2026-01-02T10:00');
   assert(await label('Precio de entrada A').inputValue() === '' && await label('Precio de entrada B').inputValue() === '',
     'Changing the opening date clears current market prefills');
-  await click(button('Long AL30 / Short AL30D'));
+  await click(legSide('B'));
   assert(await label('Precio de entrada A').inputValue() === '' && await label('Precio de entrada B').inputValue() === '' &&
-    await lastC.isDisabled() && await button('Usar último de A').isDisabled() && await button('Usar Venta nivel 1 de A').isDisabled(),
+    (await legSide('A').getAttribute('aria-label')).startsWith('AL30 Short Venta') &&
+    await refreshSides.count() === 0 && await lastC.isDisabled() && await button('Usar último de A').isDisabled() && await button('Usar Venta nivel 1 de A').isDisabled(),
     'Historical dates prevent prefilling or copying present-market prices');
+  await click(invert);
   await label('Precio de entrada A').fill('80000'); await label('Precio de entrada B').fill('50');
   const entryC = label('Precio C al abrir');
   assert(await entryC.inputValue() === '' && await page.getByRole('group', { name: 'Posición de la pata C' }).count() === 0,
@@ -1124,17 +1255,14 @@ async page => {
     const c = panel.getBoundingClientRect();
     const data = grid.querySelector(':scope > .ro-entry-costs');
     const d = data.getBoundingClientRect();
-    const directions = grid.querySelector('.ro-direction');
-    const [longAButton, ratio, longBButton] = [...directions.children].map(el => el.getBoundingClientRect());
-    const right = Math.max(a.right, b.right);
+    const direction = grid.querySelector('.ro-direction').getBoundingClientRect();
     const aligned = (x, y) => Math.abs(x - y) < 2;
     const sameRow = (x, y) => aligned(x.top, y.top);
     return {
-      four: a.right <= b.left && b.right <= c.left && c.right <= d.left && sameRow(a, b) && sameRow(b, c) && sameRow(c, d),
+      centered: a.right <= direction.left && direction.right <= b.left && sameRow(a, b) && sameRow(a, direction),
       two: c.top >= Math.max(a.bottom, b.bottom) && c.right <= d.left && sameRow(c, d),
       stack: c.top >= Math.max(a.bottom, b.bottom) && d.top >= c.bottom,
-      directionsAligned: aligned(longAButton.left, a.left) && aligned(longBButton.right, right) &&
-        aligned(ratio.left + ratio.width / 2, (a.left + right) / 2),
+      directionsAbove: aligned(direction.left, a.left) && aligned(direction.right, Math.max(a.right, b.right)) && direction.bottom <= a.top,
       inlineControls: !!data.querySelector('[type="submit"]') &&
         [...grid.querySelectorAll(':scope > .ro-leg')].every(leg => {
           const amount = leg.querySelector('.ro-sizing-leg strong');
@@ -1144,16 +1272,15 @@ async page => {
   });
   const desktop = await placement();
   await checkEntryActionsLayout(1440, 'El P&L se mantiene separado por moneda.');
-  assert(desktop.four && desktop.inlineControls, 'A, B, C and data align in four columns with costs and submission inside their cards');
-  assert(desktop.directionsAligned, 'Long/Short buttons span A and B with the market spread centered at desktop width');
+  assert(desktop.centered && desktop.two && desktop.inlineControls, 'The ratios sit between A and B, and the reference and data remain side by side below');
   await page.setViewportSize({ width: 1024, height: 950 });
   const intermediate = await placement();
   await checkEntryActionsLayout(1024, 'El P&L se mantiene separado por moneda.');
-  assert(intermediate.two && intermediate.directionsAligned, 'At intermediate widths the cards form two rows and Long/Short spans A and B');
+  assert(intermediate.two && intermediate.directionsAbove, 'At intermediate widths the ratios and direction controls span A and B');
   await page.setViewportSize({ width: 760, height: 950 });
   const narrow = await placement();
   await checkEntryActionsLayout(760, 'El P&L se mantiene separado por moneda.');
-  assert(narrow.stack && narrow.directionsAligned, 'At narrow widths the cards stack in order and Long/Short fits above A');
+  assert(narrow.stack && narrow.directionsAbove, 'At narrow widths the cards stack in order and the direction controls fit above A');
   await entryC.focus();
   await page.keyboard.press('Tab');
   assert(await label('Objetivo de brecha para el desarme (%)').evaluate(el => document.activeElement === el && el.matches(':focus-visible')),
@@ -1169,11 +1296,11 @@ async page => {
   const spreadCondition = referencePanel.locator('#ro-spread-goal-condition');
   assert(await label('Condición de brecha').count() === 0 && (await spreadCondition.innerText()).includes('Brecha ≥ objetivo'),
     'Long A derives an inclusive upper target without a separate condition field');
-  await click(button('Long AL30D / Short AL30'));
+  await click(invert);
   assert((await spreadCondition.innerText()).includes('Brecha ≤ objetivo'), 'Short A derives an inclusive lower target');
   await entryC.fill('1572.5');
   await label('Objetivo de brecha para el desarme (%)').fill('1');
-  assert(await referencePanel.locator('output').first().innerText() === '1,75%', 'Entry spread uses the manual C');
+  assert(await label('Brecha de entrada').innerText() === '1,75%', 'Entry spread uses the manual C');
   await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
   const spotOp = (await book()).operations.at(-1);
   assert(spotOp.legs.length === 2 && spotOp.reference.entry === 1572.5 && spotOp.reference.goal.comparison === 'below' && spotOp.targetRatio === null &&
@@ -1265,7 +1392,7 @@ async page => {
   const referenceDirection = page.getByRole('group', { name: 'Posición de la pata C' });
   const cDirection = name => referenceDirection.getByRole('button', { name, exact: true });
   const selectedC = name => cDirection(name).getAttribute('aria-pressed');
-  await checkControlColor(button('Long AL30 / Short AL30D'), 'green');
+  await checkControlColor(legSide('A'), 'green');
   await checkControlColor(cDirection('Sin pata C'), 'neutral');
   assert(await selectedC('Sin pata C') === 'true' && await label('Contratos C').count() === 0 &&
     (await referenceDirection.boundingBox()).y < (await referencePanel.boundingBox()).y,
@@ -1325,9 +1452,9 @@ async page => {
   }
   const futureEdit = futureRow.getByRole('button', { name: 'Editar', exact: true });
   await click(futureEdit);
-  await click(button('Long AL30D / Short AL30'));
-  await checkControlColor(button('Long AL30D / Short AL30'), 'red');
-  checks.push('Selected A/B and C buttons use green for long, red for short and neutral gray for benchmark-only, with readable text');
+  await click(legSide('A'));
+  await checkControlColor(legSide('A'), 'red');
+  checks.push('The ticker and C controls use green for Long and red for Short, with neutral gray for benchmark-only and readable text');
   assert(await selectedC('Short C') === 'true', 'Reversing A/B keeps the saved C direction selected');
   await click(cDirection('Long C'));
   await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
@@ -1336,7 +1463,7 @@ async page => {
     'An explicit C direction is saved with the A/B exit goal and the legacy monetary factor');
   await futureReference.locator('.ro-chip.buy').getByText('Long', { exact: true }).waitFor();
   await click(futureEdit);
-  await click(button('Long AL30 / Short AL30D'));
+  await click(legSide('B'));
   assert(await selectedC('Long C') === 'true', 'Changing A/B again leaves the explicit Long C selected');
   await click(cDirection('Short C'));
   await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
@@ -1374,7 +1501,7 @@ async page => {
   assert(await button('Cerrar 25%').isEnabled(), 'Percentage shortcuts stay available for A/B after the C contract is closed');
   await click(button('Cerrar 25%'));
   await reviewWaitHistory(future.id, [[50, 10, 10], [50, 10, 10], [1, 1]]);
-  checks.push('Four opening cards align on desktop, reflow with keyboard focus and support independent future closes');
+  checks.push('Opening cards reflow with keyboard focus and support independent future closes');
   await click(button('1 · Monitor')); await click(button('Quitar par MEP AL30 vs DLR/DIC26'));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('link', { name: 'Configuración' }).click(); await click(button('Ratios'));
@@ -1396,6 +1523,8 @@ async page => {
   assert(await selectedC('Long C') === 'true' &&
     (await Promise.all(['Long C', 'Sin pata C', 'Short C'].map(name => cDirection(name).isDisabled()))).every(Boolean),
     'The recorded C direction is selected and locked when editing a partially closed operation');
+  assert(await legSide('A').isDisabled() && await legSide('B').isDisabled() && await invert.isDisabled(),
+    'All A/B direction controls are locked when editing a partially closed operation');
   await label('Comisión %').fill('0.1');
   await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
   assert((await reviewRecord(future.id)).legs[2].side === 1, 'Editing costs preserves an older executed C side');
@@ -1416,14 +1545,15 @@ async page => {
   await choose('Instrumento A', 'BMA');
   assert(await selectedC('Short C') === 'true', 'Changing A to a peso instrument keeps the selected C direction');
   await choose('Instrumento A', 'AL30D');
-  await click(button('Long AL30 / Short AL30D'));
+  await click(invert);
+  assert((await legSide('A').getAttribute('aria-label')).startsWith('AL30D Short Venta'), 'Inverting makes the dollar-denominated A leg Short');
   await label('Precio de entrada A').fill('50'); await label('Precio de entrada B').fill('80000');
   await label('Precio C al abrir').fill('1600');
   await label('Contratos C').fill('2'); await label('DDMM C (%)').fill('0');
   await label('Objetivo de brecha para el desarme (%)').fill('0.5');
   assert(await selectedC('Short C') === 'true' &&
     (await spreadCondition.innerText()).includes('Brecha ≥ objetivo') &&
-    (await referencePanel.locator('output').innerText()) === '0,00%', 'A reversed DLR pair keeps the same economic spread, goal and C side');
+    (await label('Brecha de entrada').innerText()) === '0,00%', 'A reversed DLR pair keeps the same economic spread, goal and C side');
   await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
   const reversed = (await book()).operations.at(-1);
   assert(reversed.legs[0].instrument.symbol === 'AL30D' && reversed.legs[2].side === -1 &&
@@ -1470,25 +1600,30 @@ async page => {
       'The letter starts with native nominal units and an explicit side selection');
     assert(await label('Nominales C').inputValue() === '50', 'USD 50 of the dollar leg suggests 50 USD-linked nominals');
     const nominalControl = label('Nominales C'), priceControl = label('Precio ejecutado C');
-    const quantityBelowPrice = async () => {
-      const [priceBox, nominalBox] = await Promise.all([priceControl.boundingBox(), nominalControl.boundingBox()]);
-      return nominalBox.y >= priceBox.y + priceBox.height && Math.abs(nominalBox.x - priceBox.x) < 1;
-    };
-    assert(await quantityBelowPrice(), 'Nominal quantity is directly under the price at desktop width');
+    // Read the related boxes together. Keyboard focus can scroll the panel after a resize.
+    const referenceLayout = () => referencePanel.evaluate(panel => {
+      const card = panel.getBoundingClientRect();
+      const direction = panel.parentElement.querySelector('.ro-reference-direction').getBoundingClientRect();
+      const costs = panel.parentElement.querySelector('.ro-entry-costs').getBoundingClientRect();
+      const [price, nominal] = [...panel.querySelectorAll('.ro-close-fields input')].map(input => input.getBoundingClientRect());
+      return {
+        directionAbove: direction.bottom <= card.top && Math.abs(direction.left - card.left) < 1,
+        costsAligned: Math.abs(costs.top - card.top) < 1,
+        quantityBelow: nominal.top >= price.bottom && Math.abs(nominal.left - price.left) < 1,
+      };
+    });
+    assert((await referenceLayout()).quantityBelow, 'Nominal quantity is directly under the price at desktop width');
     await nominalControl.fill(nominal);
     if (ticker === 'D29E7') {
       await page.setViewportSize({ width: 1024, height: 950 });
-      const [directionBox, cardBox, costsBox] = await Promise.all([
-        referenceDirection.boundingBox(), referencePanel.boundingBox(), page.locator('.ro-entry-costs').boundingBox(),
-      ]);
-      assert(directionBox.y + directionBox.height <= cardBox.y && Math.abs(directionBox.x - cardBox.x) < 1 &&
-        Math.abs(costsBox.y - cardBox.y) < 1 && await quantityBelowPrice(),
+      const mediumLayout = await referenceLayout();
+      assert(mediumLayout.directionAbove && mediumLayout.costsAligned && mediumLayout.quantityBelow,
         'The button group stays above the reference and the cards align at 1024 px');
       await page.setViewportSize({ width: 420, height: 950 });
       await page.keyboard.press('Tab');
-      assert((await referenceDirection.boundingBox()).y < (await referencePanel.boundingBox()).y,
-        'The position buttons stay above the C card at 420 px');
-      assert(await quantityBelowPrice(), 'Nominal quantity is directly under the price at 420 px');
+      const narrowLayout = await referenceLayout();
+      assert(narrowLayout.directionAbove, 'The position buttons stay above the C card at 420 px');
+      assert(narrowLayout.quantityBelow, 'Nominal quantity is directly under the price at 420 px');
       const fields = [cDirection('Long C'), cDirection('Sin pata C'), cDirection('Short C'), priceControl, nominalControl, button('Usar cantidad sugerida')];
       for (const field of fields) {
         await field.focus();
@@ -1501,12 +1636,14 @@ async page => {
     }
     await priceControl.fill(price);
     const expected = ((1600 / (Number(price) * .01) - 1) * 100).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
-    assert(await referencePanel.locator('output').innerText() === expected, 'Opening spread converts the raw letter price once');
+    assert(await label('Brecha de entrada').innerText() === expected, 'Opening spread converts the raw letter price once');
     const savedPriceFactor = ticker === 'D29E7' ? .02 : .01;
     if (ticker === 'D29E7') {
       await setFactor(savedPriceFactor);
       const corrected = ((1600 / (Number(price) * savedPriceFactor) - 1) * 100).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
-      await wait(text => document.querySelector('.ro-entry-reference output')?.textContent === text, corrected);
+      const entrySpread = label('Brecha de entrada');
+      await entrySpread.filter({ hasText: corrected }).waitFor({ timeout: 10000 });
+      assert(await entrySpread.innerText() === corrected, 'The displayed entry spread uses the corrected catalogue factor');
       checks.push('A catalog correction reaches the new opening without altering executed price');
     }
     assert(await selectedC(`${side} C`) === 'true', 'The chosen side stays selected through price and quantity edits');

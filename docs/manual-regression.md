@@ -118,6 +118,50 @@ del preview con el MCP compartido. El script instala únicamente en esa página
 loopback un catálogo sintético. Comprueba DDMM, puntas con cantidades, entrada
 fija, dimensionamiento, edición con cierres, borrar/deshacer, recarga, cambio de
 cuenta y bonos de distinta moneda. No debe ejecutarse sobre un broker.
+En claro y oscuro, comprobar que los botones junto a cada ticker y el botón
+**Invertir lados** cambien Long/Compra y Short/Venta en ambas patas, conservando
+el orden A/B. Verificar que cada encabezado centre la cotización y que los dos
+ratios y la inversión estén entre las patas en escritorio y arriba en ancho
+reducido. Verificar foco, contraste y ajuste a 420, 1024 y 1440 px.
+Probar los clics sobre el precio y el volumen, la precarga del instrumento
+por ID nativo, el lote por pata, la cantidad B automática y el borrador al
+invertir o volver al cálculo automático.
+Verificar **Actualizar puntas**, los precios con fecha histórica y el bloqueo
+al editar una operación que ya tiene cierres.
+
+El 17 de diciembre de 2026, el candidato local sobre `077166c` pasó las 66
+comprobaciones de Ratios en oscuro y las 66 en claro con el fixture en el
+perfil compartido. En la repetición de claro se confirmó el alta del par de
+prueba con Enter. A 420, 1024 y 1440 px se verificó el ajuste de los botones.
+En Matriz, con ALUA/TXAR, se comprobó la inversión desde ambos tickers y
+desde el control general, con actualización de las puntas de entrada.
+El cambio reutiliza las cotizaciones que ya observa el formulario y se
+limitó la revisión de rendimiento a las rutas de apertura e interacción.
+En la revisión del encabezado A, los casos de apertura pasaron en claro y
+oscuro a 420, 1024 y 1440 px. Se comprobó que el foco avanza desde el último
+precio de A hacia su botón Long/Short. En Matriz se confirmó la misma
+distribución y la inversión desde ese botón con ALUA/TXAR.
+
+En la revisión con columna de ratios y precarga desde el book, la regresión
+pasó 66 comprobaciones en oscuro y 66 en claro, incluidos los casos de
+apertura a 420, 1024 y 1440 px. En Matriz, una
+apertura de ALUA/TXAR cargó 50 nominales de ALUA a 933,50 desde un nivel Bid.
+La pata y el Mini Order Form coincidieron con el instrumento ALUA de 24 h
+y el borrador quedó sin envío.
+
+La revisión del PR agregó comprobaciones en ambos temas para una selección
+nativa demorada, un ID de distinto plazo, un rechazo de cantidad y la
+edición manual del ticket. También probó el reflujo en un panel de 810 px
+con el viewport a 1440 px.
+
+En la primera compilación de la precarga, con CPU limitada a 4× en el
+perfil compartido y cinco clics por compilación
+sobre el mismo fixture, la mediana de clic a precio visible en la pata pasó
+de 56,1 ms (52,8–83,2 ms) a 72,8 ms (51,0–105,6 ms). La precarga completa
+del Mini Order Form tuvo una mediana de 214,5 ms (176,2–302,0 ms). La
+verificación de contexto y la búsqueda del instrumento se ejecutan al
+elegir un nivel. Las celdas de volumen se actualizan como texto, con las
+mismas suscripciones de mercado.
 También verifica orden por columna, incluido el valor absoluto de la variación
 diaria del ratio, valores faltantes, arrastre desde una vista
 ordenada, movimientos consecutivos por teclado, persistencia del orden manual,
@@ -355,6 +399,14 @@ navegador aislado en CI.
 
 ## Temas claro y oscuro
 
+El grupo `ratio-groups` recorre el Monitor de Ratios en ambos temas. Valida
+**Todos** y **Sin grupo** con pares existentes, el grupo preseleccionado al
+agregar, la edición y cancelación, la asignación en lote, el orden manual
+filtrado y la persistencia. También verifica el inicio de la tabla al cambiar
+de grupo, el conteo de movimientos efectivos y el destino de un predeterminado
+restaurado. A 420 px comprueba el desplazamiento de las pestañas y el acceso a
+**Todos**.
+
 Para la actualización del A 3500, `ratio-a3500` comprueba el histórico de Ratios
 con el BCRA simulado. Incluye carga bajo demanda, caché, reintento y las ruedas
 previas de las bandas móviles. `a3500-options` comprueba la pantalla de Opciones
@@ -449,7 +501,7 @@ Con CPU limitada a 4×, alternar el detalle de dos operaciones sintéticas con p
 | SM-01–SM-01f | `opening` | Apertura y cierre, enlaces directos en ambos modos, historial, ruta y parámetros de Matriz, y regreso del foco al acceso correspondiente. Incluye reescrituras repetidas del gráfico. |
 | SM-02, SM-03, SM-02-shortcut, RG-01 | `presets` | RAW válido/inválido, guardado/recarga, modo Sumar por preset, expansión con parcial fijo o aleatorio, limpieza de parciales visibles y ocultos con Mostrar todo, último preset, Limpiar, reemplazo de formulario y foco tras cotización. El engranaje abre la configuración que usa el ticket, conserva el borrador y devuelve el foco al cerrar. |
 | AC-01–AC-08 | `autocomplete` | Default apagado, presets manuales, elección exacta por ticker/plazos, persistencia, ajuste global ausente y clave antigua ignorada, preferencias por instrumento conservadas al guardar presets, eventos externos, errores/reintentos, guardados demorados, remount, teclado y geometría a 1024/1440/1920. |
-| SM-11, SM-11-labels, SM-11-column, SM-11-menu, SM-11-long-labels, SM-11-autocomplete, SM-11-empty | `mini-layout` | Los presets usan las filas disponibles a la izquierda de las acciones, sin scroll en el mini formulario. Los que no entran y los de etiqueta larga se leen completos en el menú. Autocompletar ocupa su propia fila arriba cuando los controles no entran juntos y hay altura disponible. Si cambia la distribución, se mantienen el foco y el estado de guardado de Autocompletar. Verifica la altura nativa y la posición estable de las acciones al cambiar de instrumento y con el ticket vacío. |
+| SM-11, SM-11-labels, SM-11-column, SM-11-menu, SM-11-long-labels, SM-11-autocomplete, SM-11-empty | `mini-layout` | Los presets usan las filas disponibles a la izquierda de las acciones, sin scroll en el mini formulario. Los que no entran y los de etiqueta larga se leen completos en el menú. El menú alinea su borde izquierdo con el botón «…» y usa el derecho cuando falta espacio. Sigue al botón al redimensionar. Autocompletar ocupa su propia fila arriba cuando los controles no entran juntos y hay altura disponible. Si cambia la distribución, se mantienen el foco y el estado de guardado de Autocompletar. Verifica la altura nativa y la posición estable de las acciones al cambiar de instrumento y con el ticket vacío. |
 | TP-01–TP-13 | `ticket-position` | Tenencia y proyecciones CI/24 h, contraste de compra y venta, cruz alineada y ojo dentro de Cantidad sin tapar el número ni desplazar las flechas de Monto. Foco por teclado, cantidad conservada, suspensión de consultas y persistencia tras recargar. Consulta pendiente, error, demora, garantía, garantía sin verificar y tenencia cero. Carga disponible con un cálculo del día de más de cinco minutos y su hora en el tooltip. |
 | TP-14 | `ticket-position` | En **General**, contraste de **Mostrar proyección de tenencia** y de la tabla reducida. Apagado de las columnas proyectadas, tenencia y botón Usar disponibles, cantidad conservada, persistencia al recargar y reactivación. |
 | TP-15 | `ticket-position` | Pausa cuando la pestaña queda oculta, lectura del instrumento vigente al volver y cantidad conservada. |

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { emptyBook, type RatioOperation, type TradingInstrument } from "./trading";
+import { createWatchGroup, emptyBook, invertWatchPair, type RatioOperation, type TradingInstrument } from "./trading";
 import { updateReviewedSecuritiesLoan } from "./tradingRegister";
 import { readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
 let stored: Record<string, unknown>, writes: number;
@@ -32,6 +32,25 @@ it("reads legacy rows that only differed by their scaling and saves without a ma
   const saved = await saveTradingBook(key, legacy, { ...legacy, watch: [{ ...raw, c: { ...raw.c, priceFactor: .01 } }] }, async () => {});
   expect(saved.schema).toBe(2);
   expect((await readTradingBook(key)).watch[0].c?.priceFactor).toBe(.01);
+});
+it("saves Monitor groups and pair assignments together without changing the legacy schema", async () => {
+  const instrument = (id: string): TradingInstrument => ({ id, symbol: id, market: "bm", currency: "ARS", settlement: "2",
+    cfi: "DBXXXX", quantityUnit: "nominales" });
+  const pair = { id: "legacy", a: instrument("BMA"), b: instrument("GGAL") };
+  stored[key] = { ...emptyBook(), watch: [pair] };
+  const legacy = await readTradingBook(key);
+  expect(legacy.watch).toEqual([pair]);
+  expect(legacy.watchGroups).toBeUndefined();
+  const group = createWatchGroup([], " Dólar ");
+  expect(() => createWatchGroup([group], "dolar")).toThrow(/Ya existe/);
+  expect(() => createWatchGroup([], "Sin grupo")).toThrow(/Ya existe/);
+  const grouped = { ...legacy, watchGroups: [group], watch: [{ ...pair, groupId: group.id }] };
+  await expect(saveTradingBook(key, legacy, { ...grouped, watchGroups: [] }, async () => {})).rejects.toThrow(/grupo inexistente/);
+  expect(writes).toBe(0);
+  const saved = await saveTradingBook(key, legacy, grouped, async () => {});
+  expect(saved.schema).toBe(1);
+  expect((await readTradingBook(key)).watchGroups).toEqual([group]);
+  expect(invertWatchPair(saved, pair.id).watch[0].groupId).toBe(group.id);
 });
 it("persists revisions and isolates local books by opaque account scope", async () => {
   const b = await readTradingBook(key), saved = await saveTradingBook(key, b, b, async () => {});
