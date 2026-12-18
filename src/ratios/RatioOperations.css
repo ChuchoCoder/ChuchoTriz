@@ -344,7 +344,6 @@
 .ro-entry-grid>:is(.ro-entry-reference,.ro-entry-costs){
   min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:10px;border:1px solid var(--ro-line);border-radius:5px;
 }
-.ro-entry-grid>.ro-entry-costs input{min-width:0}
 .ro-entry-grid>.ro-leg[data-leg=a]{grid-area:entry-a}
 .ro-entry-grid>.ro-leg[data-leg=b]{grid-area:entry-b}
 .ro-entry-grid>.ro-direction{grid-area:direction}
