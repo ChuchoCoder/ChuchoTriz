@@ -1,3 +1,10 @@
+document.addEventListener("ct-matches-draft-security", event => {
+  const form = document.getElementById("MiniOrderForm");
+  if (!form || event.target !== form || !event.cancelable || typeof event.detail !== "string" || !event.detail) return;
+  const draft = window.mainStore?.uiStore?.newOrderMiniPanel;
+  if (draft?.isQuantity === true && !draft.sent && draft.security?.id === event.detail) event.preventDefault();
+}, true);
+
 // Matriz unmounts Cantidad a mostrar when the mini panel is collapsed.
 document.addEventListener("ct-clear-draft-display-quantity", event => {
   const form = document.getElementById("MiniOrderForm");

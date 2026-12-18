@@ -301,26 +301,34 @@ movimiento reducido se usa una marca estática breve.
   tres inputs alineados y de la misma altura, seguido del book compacto
   de cinco niveles: Vol. C, Compra, Venta y Vol. V. Los datos son los mismos del
   book nativo: mejor punta desde `md.bid/bsz/ask/asz` y cuatro niveles siguientes
-  desde `book.*Book1..4`. Un click en cualquier precio publicado lo fija como
-  entrada; no copia volumen a la cantidad, no precarga el Mini Order Form ni
-  registra una operación. Los niveles incompletos muestran — y no se pueden
-  seleccionar. La compra seleccionada se marca en verde y la venta en rojo;
-  El último precio y la variación diaria de cada instrumento se muestran
-  centrados en el encabezado azul, con la misma tipografía de Compra/Venta y
-  sin etiqueta «Último». Tocar el número fija ese precio como entrada; el
+  desde `book.*Book1..4`. Los niveles incompletos muestran — y quedan
+  deshabilitados. La compra del book se marca en verde y la venta en rojo.
+  El último precio y la variación diaria están centrados en cada encabezado,
+  con los tickers y sus botones hacia el espacio entre las patas.
+  Tocar el último precio lo fija como entrada; el
   encabezado sigue mostrando el mercado aunque se elija otro precio. La
   variación usa `(último / referencia diaria − 1) × 100`; sin referencia muestra —.
   El precio manual sigue disponible.
-- La apertura empieza con las dos direcciones identificadas por ticker
-  (por ejemplo, Long BMA / Short GGAL y Long GGAL / Short BMA). Entre ambas
-  se muestra la brecha de mercado si hay referencia C. Para un ratio simple
-  se muestra el ratio de mercado A/B al abrir y el ratio de entrada al editar.
-  Pulsar una dirección carga y resalta la mejor Ask para la pata long y la
-  mejor Bid para la short, incluso al pulsar otra vez la dirección activa.
-  Esos precios actualizan el dimensionamiento B y conservan la cantidad A.
+- Cada ticker tiene un botón **Long · Compra** o **Short · Venta** junto al
+  símbolo. Pulsar cualquiera de esos botones o **Invertir lados** cambia los
+  lados de A y B y conserva el orden de los tickers. Entre las patas se ven
+  el ratio de mercado y el de entrada, o las dos brechas si hay referencia C.
+  En ancho reducido, ese bloque se muestra encima de las patas.
+  Al invertir se carga y resalta la mejor Ask para la pata Long y la mejor Bid
+  para la Short. **Actualizar puntas** vuelve a cargar las mejores puntas para
+  el sentido actual. En una apertura con fecha histórica se conservan los
+  precios ingresados.
+  Esos precios actualizan el dimensionamiento de B cuando es automática y
+  conservan la cantidad A.
   Los precios quedan fijos hasta otra selección. Si falta una punta, deja ese
   precio vacío y avisa; admite ingreso manual o reintento, sin sustituirlo por
   último ni niveles más profundos. Elegir la dirección no registra la apertura.
+- En una apertura, tocar el precio o volumen de un nivel del book copia ambos
+  a esa pata y prepara instrumento, precio y nominales en el Mini Order Form.
+  El aviso indica si corresponde comprar o vender según el lado de la pata.
+  B sigue automática hasta que se carga desde su book o se edita su cantidad.
+  **Volver a automática** restaura el dimensionamiento. El envío sigue siendo
+  una acción del usuario en el Mini Order Form.
 - La comisión es un solo porcentaje, inicialmente 0%, para cada compra/venta
   de entrada y salida. Los DDMM de cada pata son editables y aparecen antes
   de su Monto A/B, en la misma fila del resumen debajo de los books.
