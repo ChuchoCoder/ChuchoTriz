@@ -23,6 +23,8 @@ async (page, screenshots) => {
   });
   const assert = (value, label) => { if (!value) throw Error(label); checks.push(label); };
   const button = name => page.getByRole('button', { name, exact: true });
+  const ranges = chart => chart.getByRole('group', { name: 'Rango de ruedas del gráfico' });
+  const days = ['5D', '4D', '3D', '2D', 'Hoy'];
   const idle = () => page.waitForFunction(() => document.querySelector('.ct-ratios-add')?.disabled === false);
   const screenshot = (name, locator) => screenshots && locator.screenshot({ path: screenshots + '/' + name + '.png' });
   const valueIs = async (locator, value, label) => {
@@ -129,6 +131,12 @@ async (page, screenshots) => {
   const simpleRatioDialog = page.getByRole('dialog', { name: 'BMA/GGAL', exact: true });
   const simpleRatioPlot = simpleRatioDialog.getByRole('img', { name: 'Gráfico intradiario de BMA/GGAL' });
   await simpleRatioPlot.waitFor();
+  const simpleRanges = ranges(simpleRatioDialog);
+  await simpleRatioDialog.locator('.ct-intraday-body[aria-busy="false"]').waitFor();
+  assert(JSON.stringify(await simpleRanges.getByRole('button').allTextContents()) === JSON.stringify(days) &&
+    await simpleRanges.locator('button:disabled').count() === 4 &&
+    await simpleRanges.getByRole('button', { name: 'Hoy', exact: true, pressed: true }).isEnabled(),
+  'The A/B popup starts on Hoy and disables ranges without enough sessions');
   await valueIs(simpleRatioDialog.locator('.ct-intraday-line-ratio strong'), savedRatio, 'The A/B modal opens its own series in the saved row format');
   assert(await simpleRatioDialog.locator('svg g .ct-intraday-line').count() === 1 &&
     !await simpleRatioDialog.getByRole('group', { name: 'Vista intradiaria' }).count(), 'The A/B modal shows the ratio series alone');
@@ -190,11 +198,10 @@ async (page, screenshots) => {
   await widgetEditor.locator('small[title="D30N6-2"]').waitFor();
   assert(await widgetEditor.getByRole('checkbox', { name: /dividir/i }).count() === 0, 'Dollar widget uses the instrument factor without a divisor control');
   await widgetEditor.getByRole('button', { name: 'Guardar', exact: true }).click(); await idle();
-  const daySelector = widget.getByRole('group', { name: 'Rango de ruedas del gráfico' });
+  const daySelector = ranges(widget);
   await daySelector.waitFor();
   const dayButton = name => daySelector.getByRole('button', { name, exact: true });
   const selectedDay = () => daySelector.getByRole('button', { pressed: true }).textContent();
-  const days = ['5D', '4D', '3D', '2D', 'Hoy'];
   assert(JSON.stringify(await daySelector.getByRole('button').allTextContents()) === JSON.stringify(days),
     'Five range buttons appear in order from 5D to Hoy');
   const spreadValue = widget.locator('.ct-intraday-legend .ct-intraday-line-spread strong');
@@ -424,6 +431,36 @@ async (page, screenshots) => {
   await monitorRatioPlot.waitFor();
   await valueIs(monitorRatioDialog.locator('.ct-intraday-line-ratio strong'), savedRatio, 'Monitor A/B uses the same percentage format as the row');
   assert(!await monitorRatioDialog.getByRole('group', { name: 'Vista intradiaria' }).count(), 'Monitor A/B shows the ratio without reference controls');
+  const monitorRanges = ranges(monitorRatioDialog);
+  const monitorFiveDays = monitorRanges.getByRole('button', { name: '5D', exact: true });
+  await monitorRatioDialog.locator('.ct-intraday-body[aria-busy="false"]').waitFor();
+  const monitorReads = await historyReads();
+  await monitorFiveDays.press('Space');
+  assert(await monitorFiveDays.getAttribute('aria-pressed') === 'true' &&
+    (await monitorRatioPlot.locator('.ct-intraday-line-ratio path').getAttribute('d')).match(/M/g)?.length === 5 &&
+    await monitorRanges.locator('.ct-intraday-range').textContent() === expectedDates[0],
+  'The Monitor A/B popup displays five separate sessions, including the oldest available date');
+  assert(await monitorFiveDays.evaluate(element => {
+    const style = getComputedStyle(element);
+    return element.matches(':focus-visible') && style.outlineStyle === 'solid' &&
+      style.outlineColor === getComputedStyle(element.closest('.ct-intraday-body')).color &&
+      style.textDecorationLine.includes('underline');
+  }), 'The selected range shows underline and visible keyboard focus in the dialog theme');
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: 640 });
+  assert(await monitorRanges.evaluate(element => {
+    const dialog = element.closest('dialog');
+    const bounds = dialog.getBoundingClientRect();
+    return dialog.scrollWidth <= dialog.clientWidth && [...element.children].every(child => {
+      const item = child.getBoundingClientRect();
+      return item.left >= bounds.left && item.right <= bounds.right && item.bottom <= bounds.bottom;
+    });
+  }), 'The popup date label and five buttons fit at a 360 px viewport');
+  await screenshot('popup-five-sessions', monitorRatioDialog);
+  if (viewport) await page.setViewportSize(viewport);
+  await monitorRanges.getByRole('button', { name: 'Hoy', exact: true }).click();
+  assert((await monitorRatioPlot.locator('.ct-intraday-axis-time').allTextContents()).every(label => /^\d{2}:\d{2}$/.test(label)) &&
+    await historyReads() === monitorReads, 'Returning to Hoy restores intraday times and reuses the loaded history');
   await page.keyboard.press('Escape');
   await monitorRatioDialog.waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.activeElement?.matches('.ro-monitor-table button[aria-label="Ver intradiario de BMA/GGAL"]'));
@@ -432,8 +469,13 @@ async (page, screenshots) => {
   await monitorReference.click();
   const monitorReferenceDialog = page.getByRole('dialog', { name: 'MEP AL30 vs DLR/SPOT' });
   await monitorReferenceDialog.getByRole('img').waitFor();
+  const comparisonFiveDays = ranges(monitorReferenceDialog).getByRole('button', { name: '5D', exact: true });
+  await comparisonFiveDays.click();
   await monitorReferenceDialog.getByRole('button', { name: 'Brecha %', exact: true }).click();
   await monitorReferenceDialog.getByRole('img', { name: 'Brecha intradiaria de MEP AL30 contra DLR/SPOT', exact: true }).waitFor();
+  assert(await comparisonFiveDays.getAttribute('aria-pressed') === 'true' &&
+    await ranges(monitorReferenceDialog).locator('.ct-intraday-range').textContent() === expectedDates[0],
+  'The reference popup keeps its five-session range when switching to Brecha %');
   await page.keyboard.press('Escape');
   checks.push('Monitor opens the chart for its own row reference');
 

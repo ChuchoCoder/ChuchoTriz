@@ -454,6 +454,11 @@ navegador aislado en CI.
 
 ## Temas claro y oscuro
 
+El grupo `intraday` del 18 de diciembre de 2026 pasó 106 comprobaciones en
+claro y 106 en oscuro. En los popups de Ratio cubre las cinco ruedas, los
+rangos deshabilitados por falta de datos, el foco de teclado, el ancho de
+360 px y la selección al alternar Comparación y Brecha %.
+
 El grupo `ratio-groups` recorre el Monitor de Ratios en ambos temas. Valida
 **Todos** y **Sin grupo** con pares existentes, el grupo preseleccionado al
 agregar, la edición y cancelación, la asignación en lote, el orden manual
@@ -521,6 +526,17 @@ El grupo `tool-loading` comprueba en los dos temas que el ticket y su acceso a C
 El grupo `widget-startup` mide cuándo aparecen los widgets guardados de Ratios y Dólar intradiario si el tablero tarda en iniciar o si su configuración llega después de su ID. También comprueba que el reintento rápido venza, que un espacio guardado recortado no mantenga la lectura activa y que las lecturas se detengan al ocultar los widgets o pasar a un tablero sin ellos.
 
 El grupo `intraday-quotes` cuenta las lecturas de cotización de cuatro gráficos idénticos. Comprueba que compartan una lectura por ronda y que mostrar un gráfico no adelante una ronda existente. Si se ocultan todos, el lector deja de consultar y la reapertura usa una cotización vigente aunque la respuesta anterior siga pendiente. También comprueba que todos los gráficos restaurados reciban la primera cotización de su grupo y que cambiar un par conserve los datos de los demás. En ambos temas reproduce un corte de MEP AL30 y verifica que el mismo gráfico recupere el intervalo con una lectura histórica acotada por pata. Las pruebas del componente cubren también el último intervalo cerrado con una sola pata visible, el histórico que llega tarde y las consultas espaciadas a huecos separados.
+
+El 18 de diciembre de 2026, seis aperturas del popup BMA/GGAL por build en
+Chrome compartido, con CPU limitada a 4× y series simuladas, dieron una mediana
+de 268 ms (211–291) en la base `528a3ea` y 222 ms (205–321) en el candidato.
+Se midió desde el clic hasta el gráfico con el histórico cargado. La comparación
+de latencia es inconclusa por la dispersión. El rango de lectura pasó de 7 a 11
+días calendario, de unas 3.578 a 6.698 barras en ese escenario. En ambos builds
+la apertura hizo un pedido de histórico con una lectura por pata. En una muestra
+por build hubo una consulta de cotización adicional en los 2,45 s posteriores
+a la carga y ninguna en los 2,45 s posteriores al cierre. Cambiar el rango
+reutiliza el histórico, como verifica el grupo `intraday`.
 
 ### P/L de hoy
 
