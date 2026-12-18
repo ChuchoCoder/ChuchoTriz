@@ -143,6 +143,9 @@ async (page, group) => {
       const header = page.locator('.ct-free-settings-header');
       await header.getByRole('heading', { name: heading, exact: true }).waitFor();
       await link.and(page.locator('[aria-current=page]')).waitFor();
+      if (slug === 'configuracion') {
+        await page.locator('#ct-free-settings-panel input[role="searchbox"]:enabled').waitFor();
+      }
     }
     await sidebar.locator('a.Item[href="#favoritos"]').click();
     await page.waitForURL(new URL('#favoritos', source).href);
@@ -855,6 +858,8 @@ async (page, group) => {
     assert(opened.menuPresets.every(preset => preset.x >= opened.menu.x && preset.right <= opened.menu.right),
       'Menu wraps its presets without horizontal scrolling');
     assert(Math.abs(opened.menu.bottom - opened.form.y) < 1, 'Preset menu is anchored above the form');
+    assert(Math.abs(opened.menu.x - opened.trigger.x) < 1,
+      `Preset menu starts at the overflow button (${opened.menu.x}px vs ${opened.trigger.x}px)`);
     equal(opened.form.height, 56, 'Opening the preset menu preserves the native form height');
     await page.keyboard.press('Escape');
     await ticket.locator('.preset-panel:popover-open').waitFor({state:'hidden'});
@@ -863,13 +868,28 @@ async (page, group) => {
     await ticket.getByRole('button', { name:'100k/50k', exact:true }).click();
     await ticket.locator('.preset-panel:popover-open').waitFor({state:'hidden'});
     equal(await label('Cantidad').inputValue(), '100000', 'Choosing a preset closes the menu and fills the ticket');
-    pass('SM-11-column', 'Compact and column layouts keep the native action row with a keyboard-accessible menu in tight space');
+    pass('SM-11-column', 'Compact and column layouts keep the native action row and a keyboard-accessible menu aligned with its button');
 
     await page.evaluate(() => chrome.storage.local.set({ InstrumentPresets: { LONG: Array.from({ length: 360 },
       (_, index) => ({ cantidad: index + 1, mostrar: 0 })) } }));
     await label('Instrumento').fill('LONG (CI)'); await label('Precio').focus();
     await overflowButton.click();
     const longMenu = ticket.locator('.preset-panel:popover-open');
+    await setMode(modes.find(mode => mode.name === 'DesktopUltrawideCollapsed'));
+    const nearEdge = await readLayout();
+    assert(Math.abs(nearEdge.menu.right - nearEdge.trigger.right) < 1 && nearEdge.menu.x >= 0,
+      'A wide menu aligns with the right edge of the overflow button when it would overflow the viewport');
+    await setMode(modes.find(mode => mode.sidePanels));
+    const resized = await readLayout();
+    assert(resized.menu.x >= 0 && resized.menu.right <= page.viewportSize().width &&
+      (Math.abs(resized.menu.x - resized.trigger.x) < 1 || Math.abs(resized.menu.right - resized.trigger.right) < 1),
+      'The open preset menu follows the overflow button after resizing');
+    await page.keyboard.press('Escape');
+    await longMenu.waitFor({state:'hidden'});
+    await overflowButton.click();
+    const reopened = await readLayout();
+    assert(Math.abs(reopened.menu.x - reopened.trigger.x) < 1,
+      'Reopening the preset menu uses left alignment when there is room');
     const lastPreset = longMenu.getByRole('button', { name: '360', exact: true });
     await lastPreset.scrollIntoViewIfNeeded();
     assert(await longMenu.evaluate(el => el.scrollTop > 0 && el.scrollWidth <= el.clientWidth + 1),
@@ -877,7 +897,7 @@ async (page, group) => {
     await lastPreset.click();
     equal(await label('Cantidad').inputValue(), '360', 'Last preset remains reachable in a long list');
     assertControlsFit(await readLayout(), modes.find(mode => mode.sidePanels));
-    pass('SM-11-menu', 'Long preset lists stay reachable from the menu without scrolling the ticket');
+    pass('SM-11-menu', 'The menu flips at the viewport edge, follows its button on resize, and scrolls long lists inside the menu');
 
     await setMode(modes[0]);
     await page.evaluate(() => chrome.storage.local.set({ InstrumentPresets: { CUSTOM: [

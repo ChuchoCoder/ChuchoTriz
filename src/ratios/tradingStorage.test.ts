@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { emptyBook, type TradingInstrument } from "./trading";
+import { createWatchGroup, emptyBook, invertWatchPair, type RatioOperation, type TradingInstrument } from "./trading";
+import { updateReviewedSecuritiesLoan } from "./tradingRegister";
 import { readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
 let stored: Record<string, unknown>, writes: number;
 beforeEach(() => {
@@ -32,6 +33,25 @@ it("reads legacy rows that only differed by their scaling and saves without a ma
   expect(saved.schema).toBe(2);
   expect((await readTradingBook(key)).watch[0].c?.priceFactor).toBe(.01);
 });
+it("saves Monitor groups and pair assignments together without changing the legacy schema", async () => {
+  const instrument = (id: string): TradingInstrument => ({ id, symbol: id, market: "bm", currency: "ARS", settlement: "2",
+    cfi: "DBXXXX", quantityUnit: "nominales" });
+  const pair = { id: "legacy", a: instrument("BMA"), b: instrument("GGAL") };
+  stored[key] = { ...emptyBook(), watch: [pair] };
+  const legacy = await readTradingBook(key);
+  expect(legacy.watch).toEqual([pair]);
+  expect(legacy.watchGroups).toBeUndefined();
+  const group = createWatchGroup([], " Dólar ");
+  expect(() => createWatchGroup([group], "dolar")).toThrow(/Ya existe/);
+  expect(() => createWatchGroup([], "Sin grupo")).toThrow(/Ya existe/);
+  const grouped = { ...legacy, watchGroups: [group], watch: [{ ...pair, groupId: group.id }] };
+  await expect(saveTradingBook(key, legacy, { ...grouped, watchGroups: [] }, async () => {})).rejects.toThrow(/grupo inexistente/);
+  expect(writes).toBe(0);
+  const saved = await saveTradingBook(key, legacy, grouped, async () => {});
+  expect(saved.schema).toBe(1);
+  expect((await readTradingBook(key)).watchGroups).toEqual([group]);
+  expect(invertWatchPair(saved, pair.id).watch[0].groupId).toBe(group.id);
+});
 it("persists revisions and isolates local books by opaque account scope", async () => {
   const b = await readTradingBook(key), saved = await saveTradingBook(key, b, b, async () => {});
   expect(saved.revision).not.toBe(""); expect(await readTradingBook(key)).toEqual(saved);
@@ -50,4 +70,37 @@ it("checks context again immediately before a write and preserves corrupt or fai
   await expect(saveTradingBook(key, emptyBook(), emptyBook(), async () => {})).rejects.toThrow(); expect(writes).toBe(0);
   stored = {}; vi.stubGlobal("navigator", {});
   await expect(saveTradingBook(key, emptyBook(), emptyBook(), async () => {})).rejects.toThrow(/coordinar/); expect(writes).toBe(0);
+});
+
+it("updates the loan through the reviewed register without changing the recorded partial close", async () => {
+  const scope = "a".repeat(64), verifyAccount = vi.fn(async () => {});
+  const instrument = (id: string): TradingInstrument => ({ id, symbol: id, market: "bm", currency: "ARS", settlement: "2", cfi: "DBXXXX", quantityUnit: "nominales" });
+  const exit = { quantity: 50, price: 10, at: "2026-01-06T13:00:00.000Z", closeId: "first" };
+  const operation: RatioOperation = { id: "ratio", direction: 1, fx: 1, commission: 0, targetRatio: null, openedAt: "2026-01-02T13:00:00.000Z", legs: [
+    { instrument: instrument("A"), side: 1, quantity: 100, entry: 10, factor: 1, step: 1, ddmm: 0, exits: [exit] },
+    { instrument: instrument("B"), side: -1, quantity: 100, entry: 10, factor: 1, step: 1, ddmm: 0, exits: [exit] },
+  ] };
+  const initial = emptyBook();
+  const book = await saveTradingBook(key, initial, { ...initial, operations: [operation] }, verifyAccount);
+  const register = { scope, book, verifyAccount, referenceFactors: {} };
+  const reviewed = { id: operation.id, snapshot: JSON.stringify(operation) };
+  const loan = { startDate: "2026-01-05", annualRate: 2 };
+  for (const startDate of ["2026-01-03", "2026-01-10"]) {
+    await expect(updateReviewedSecuritiesLoan(register, reviewed, 1, { ...loan, startDate })).rejects.toThrow(/liquidación/);
+  }
+  expect(writes).toBe(1);
+  const updated = await updateReviewedSecuritiesLoan(register, reviewed, 1, loan);
+  expect(updated.schema).toBe(6);
+  expect(updated.operations[0].legs[1]).toEqual({ ...operation.legs[1], securitiesLoan: loan });
+  await expect(updateReviewedSecuritiesLoan({ ...register, book: updated }, reviewed, 1)).rejects.toThrow(/operación cambió/i);
+  const cleared = await updateReviewedSecuritiesLoan({ ...register, book: updated }, { ...reviewed, snapshot: JSON.stringify(updated.operations[0]) }, 1);
+  expect(cleared.schema).toBe(1);
+  expect(cleared.operations).toEqual([operation]);
+
+  const confirmed = { ...loan, startDate: "2026-01-03" };
+  const restored: RatioOperation = { ...operation, legs: [operation.legs[0], { ...operation.legs[1], securitiesLoan: confirmed }] };
+  const restoredBook = await saveTradingBook(key, cleared, { ...cleared, operations: [restored] }, verifyAccount);
+  const repriced = await updateReviewedSecuritiesLoan({ ...register, book: restoredBook },
+    { ...reviewed, snapshot: JSON.stringify(restored) }, 1, { ...confirmed, annualRate: 4 });
+  expect(repriced.operations[0].legs[1].securitiesLoan).toEqual({ ...confirmed, annualRate: 4 });
 });

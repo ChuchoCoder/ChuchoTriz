@@ -1,5 +1,5 @@
 import { Component, useEffect, useId, useState, type ComponentType, type ReactNode } from "react";
-import InstrumentPresetsOptions, { type PresetEditorRequest } from "./InstrumentPresetsOptions";
+import type { PresetEditorRequest } from "./InstrumentPresetsOptions";
 import GeneralSettings from "./GeneralSettings";
 import type { useBooleanPreference } from "./GeneralPreferences";
 import ToolbarIcon from "./ToolbarIcon";
@@ -9,9 +9,12 @@ import "./ratios/IntradayChart.css";
 import "./ratios/RatioChart.css";
 
 const loadOptionsOperations = () => import("./OptionsOperations");
+const loadIntradayPnl = () => import("./IntradayPnl");
 const loadOptionsSimulator = () => import("./optionsSimulator/OptionsSimulator");
+const loadHeatmap = () => import("./heatmap/Heatmap");
 const loadCapitalizables = () => import("./capitalizables/Capitalizables");
 const loadRatioOperations = () => import("./ratios/RatioOperations");
+const loadInstrumentPresets = () => import("./InstrumentPresetsOptions");
 
 const loadError = <p className="ct-tool-status" role="alert">No se pudo cargar esta herramienta. Recargá la página para volver a intentarlo.</p>;
 
@@ -56,7 +59,9 @@ export const toolTabs = [
   { id: "ratios", label: "Ratios", icon: "quotes" },
   { id: "capitalizables", label: "Curva y tabla", icon: "curve" },
   { id: "simulator", label: "Simulador de opciones", icon: "simulator" },
-  { id: "executions", label: "Operaciones de opciones", icon: "operations" },
+  { id: "executions", label: "Operaciones de opciones", icon: "copy" },
+  { id: "pnl", label: "P/L de hoy", icon: "pnl" },
+  { id: "heatmap", label: "Mapa de la rueda", icon: "heatmap" },
   presetsTab,
   generalTab,
 ] as const;
@@ -68,10 +73,11 @@ export function sameTabClick(event: Pick<MouseEvent, "button" | "ctrlKey" | "met
 }
 
 export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, active = true, headerAction,
-  splitNavigation = false, sidebarPreference, presetRequest, tabHref }: {
+  marketPath, onMarketPanel, splitNavigation = false, sidebarPreference, presetRequest, tabHref }: {
   tab: ChuchoTrizTool; onTabChange: (tab: ChuchoTrizTool) => void;
   embedded?: boolean; active?: boolean; headerAction?: ReactNode; splitNavigation?: boolean;
   sidebarPreference?: ReturnType<typeof useBooleanPreference>; presetRequest?: PresetEditorRequest;
+  marketPath?: string; onMarketPanel?: (path: string) => boolean | undefined;
   tabHref?: (tool: ChuchoTrizTool) => string;
 }) {
   const id = useId();
@@ -101,8 +107,12 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
   return <div className={`ct-tools${embedded ? " ct-tools-embedded" : ""}`}>
     {embedded ? <header className="ct-free-settings-header"><h1>{title}</h1>{navigation}{headerAction}</header> : navigation}
     <div id={`${id}-ratios`} className="ct-tools-content" hidden={tab !== "ratios"}>
+      {!embedded && tab === "ratios" && <h1 className="ct-options-ratios-heading">Ratios</h1>}
       <DeferredTool active={active && tab === "ratios"} keepMounted load={loadRatioOperations}
         toolProps={{ active: active && tab === "ratios" }} />
+    </div>
+    <div id={`${id}-heatmap`} className="ct-tools-content" hidden={tab !== "heatmap"}>
+      <DeferredTool active={active && tab === "heatmap"} load={loadHeatmap} toolProps={{ path: marketPath, onPanel: onMarketPanel }} />
     </div>
     <div id={`${id}-capitalizables`} className="ct-tools-content" hidden={tab !== "capitalizables"}>
       <DeferredTool active={active && tab === "capitalizables"} load={loadCapitalizables} toolProps={{}} />
@@ -114,8 +124,12 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
     <div id={`${id}-executions`} className="ct-tools-content" hidden={tab !== "executions"}>
       <DeferredTool active={active && tab === "executions"} load={loadOptionsOperations} toolProps={{ embedded }} />
     </div>
+    <div id={`${id}-pnl`} className="ct-tools-content" hidden={tab !== "pnl"}>
+      <DeferredTool active={active && tab === "pnl"} load={loadIntradayPnl} toolProps={{ embedded }} />
+    </div>
     <div id={`${id}-presets`} className="ct-tools-content" hidden={tab !== "presets"}>
-      <InstrumentPresetsOptions embedded={embedded} active={active && tab === "presets"} presetRequest={presetRequest} />
+      <DeferredTool active={active && tab === "presets"} keepMounted load={loadInstrumentPresets}
+        toolProps={{ embedded, active: active && tab === "presets", presetRequest }} />
     </div>
     <div id={`${id}-general`} className="ct-tools-content" hidden={tab !== "general"}>
       {active && tab === "general" && <GeneralSettings sidebar={sidebarPreference} />}

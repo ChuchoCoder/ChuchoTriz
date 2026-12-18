@@ -18,8 +18,8 @@ test('ratio reads depend on capabilities, not a release number or a visible vers
   f.ms.securityStore.getSecurity = undefined;
   assert.match((await f.request('ratioContext', { storageSalt: 'a'.repeat(64) })).error, /Esperando el catálogo/);
 });
-test('observes only selected top-of-book frames without sending or opening a socket', async () => {
-  const f = fixture(), socket = Object.assign(new EventTarget(), { readyState: 1 });
+test('uses native market subscriptions and observes only selected frames without writing to the socket', async () => {
+  const f = fixture(), socket = Object.assign(new EventTarget(), { readyState: 1, send() { throw Error('Unexpected socket write'); } });
   f.ms.dmaWebSocket.socket = socket;
   const { contextId } = await f.context();
   assert.equal((await f.request('ratioWatchAlerts', { contextId, ids: ['BMA'] })).result, true);
@@ -44,12 +44,21 @@ test('observes only selected top-of-book frames without sending or opening a soc
   frame(tick('BMA', 14));
   assert.equal(quotes().length, 3);
   assert.equal(f.replies.at(-1).kind, 'ratioAlertEnded');
-  assert.deepEqual(f.subscriptions, []);
+  assert.deepEqual(structuredClone(f.subscriptions), [['md', ['md.BMA']], ['book', ['book.BMA']]]);
   const next = await f.context();
-  assert.equal((await f.request('ratioWatchAlerts', { contextId: next.contextId, ids: ['BMA'] })).result, true);
+  const reconnect = Object.assign(new EventTarget(), { readyState: 1 });
+  f.ms.dmaWebSocket.socket = reconnect;
+  const resumed = await f.context();
+  assert.notEqual(resumed.contextId, next.contextId);
+  assert.equal((await f.request('ratioWatchAlerts', { contextId: resumed.contextId, ids: ['BMA'] })).result, true);
+  assert.deepEqual(structuredClone(f.subscriptions.slice(2)), [['md', ['md.BMA']], ['book', ['book.BMA']]]);
+  assert.equal((await f.quotes(['BMA'])).result.instruments.BMA.last, 100);
+  assert.equal(f.subscriptions.length, 4);
+  reconnect.dispatchEvent(new MessageEvent('message', { data: tick('BMA', 1) }));
+  assert.equal(quotes().length, 4);
   await f.message({ kind: 'detach' });
-  frame(tick('BMA', 15));
-  assert.equal(quotes().length, 3);
+  reconnect.dispatchEvent(new MessageEvent('message', { data: tick('BMA', 2) }));
+  assert.equal(quotes().length, 4);
 });
 test('finds the dollar header spot by aliases with null settlement and subscribes only to its native price', async () => {
   const f = fixture(), c = await f.context();
@@ -65,6 +74,15 @@ test('finds the dollar header spot by aliases with null settlement and subscribe
   assert.deepEqual(f.subscriptions, [['md', ['md.rx_DDF_DLR_SPOT']]]);
   f.securities.at(-2).md.lst = 1573;
   assert.equal((await f.quotes(['rx_DDF_DLR_SPOT'])).result.instruments.rx_DDF_DLR_SPOT.last, 1573);
+});
+test('uses batches of at most 100 native topics when restoring a large alert watch', async () => {
+  const f = fixture(), ids = Array.from({ length: 101 }, (_, i) => `SYN${i}`);
+  f.securities.push(...ids.map(id => ({ ...f.securities[0], id })));
+  f.ms.dmaWebSocket.socket = Object.assign(new EventTarget(), { readyState: 1 });
+  const { contextId } = await f.context();
+  assert.equal((await f.request('ratioWatchAlerts', { contextId, ids })).result, true);
+  assert.deepEqual(f.subscriptions.map(([topic, names]) => [topic, names.length]),
+    [['md', 100], ['book', 100], ['md', 1], ['book', 1]]);
 });
 test('projects A3 future contract units without scaling the native quote', async () => {
   const f = fixture(), c = await f.context();
@@ -286,6 +304,20 @@ test('bounds a stalled lookup and recovers after retirement without publishing i
   assert.equal((await f.quotes(['BMA'])).result.instruments.BMA.last, 100);
   release({ ...f.securities[0], md: { lst: 999 } });
   assert.equal((await f.quotes(['BMA'])).result.instruments.BMA.last, 100);
+});
+
+test('retires a hidden quote read so a visible round can finish before the old native promise', async () => {
+  const f = fixture(), { contextId } = await f.context(), params = { contextId, ids: ['BMA'] };
+  let release;
+  f.ms.securityStore.getSecurity = () => new Promise(resolve => { release = resolve; });
+  const pending = f.message({ kind: 'request', method: 'ratioQuotes', id: 'hidden', params });
+  await f.message({ kind: 'retire', id: 'hidden' });
+  f.ms.securityStore.getSecurity = async () => f.securities[0];
+  const visible = await f.request('ratioQuotes', params);
+  assert.equal(visible.result.instruments.BMA.last, 100);
+  await pending;
+  release({ ...f.securities[0], md: { lst: 999 } });
+  assert.equal(f.replies.find(reply => reply.id === 'hidden'), undefined);
 });
 
 test('accepts the verified 4.24.5 catalog contract without inventing pre-open prices or weakening account checks', async () => {

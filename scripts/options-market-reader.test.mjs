@@ -114,16 +114,23 @@ test('looks up a small snapshot in a large catalog with linear work', async () =
   assert.deepEqual(f.calls, ['option-0', 'option-1']);
   assert.ok(idReads < size * 8, `Instrument IDs read ${idReads} times for ${size} catalog entries`);
 });
-test('continues native reads when only the displayed version changes mid-snapshot', async () => {
+test('reads the displayed version only for catalog responses, even when it changes during a snapshot', async () => {
   const f = fixture();
+  let version = '4.24.4', versionReads = 0;
+  Object.defineProperty(f.document.body, 'innerText', { get() { versionReads++; return `Versión: ${version}`; } });
   const original = f.store.securityStore.getSecurity;
   f.store.securityStore.getSecurity = async id => {
-    f.document.body.innerText = id === 'option-0' ? 'Versión: 99.0' : 'Versión: 4.24.4';
+    if (id === 'option-0') version = '99.0';
     return original(id);
   };
+  assert.equal((await f.call('catalog')).result.version, '4.24.4');
   const params = { underlyingId: 'GGAL', ids: ['option-0', 'option-1'] };
   assert.ok((await f.call('snapshot', params)).result);
+  assert.equal((await f.call('caucion')).result.supported, true);
   assert.deepEqual(f.calls, ['option-0', 'option-1']);
+  assert.equal(versionReads, 1);
+  assert.equal((await f.call('catalog')).result.version, '99.0');
+  assert.equal(versionReads, 2);
 });
 test('serializes native reads even if the client times out or detaches', async () => {
   const f = fixture(); let release;

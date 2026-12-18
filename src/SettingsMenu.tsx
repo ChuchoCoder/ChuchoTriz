@@ -4,6 +4,7 @@ import ChuchoTrizTools, { sameTabClick, toolTabs, type ChuchoTrizTool } from "./
 import type { PresetEditorRequest } from "./InstrumentPresetsOptions";
 import { sidebarShortcutsKey, useBooleanPreference } from "./GeneralPreferences";
 import { containsChangedElements, observePageStructure } from "./pageStructure";
+import { marketPanel, panels } from "./heatmap/panels";
 import ToolbarIcon from "./ToolbarIcon";
 import chuchotrizIcon from "../public/logo48.png?inline";
 import "./SettingsMenu.css";
@@ -14,9 +15,11 @@ const routeParameter = "chuchotriz";
 const toolPaths = {
   menu: "menu",
   ratios: "ratios",
+  heatmap: "mapa",
   capitalizables: "curva",
   simulator: "simulador",
   executions: "operaciones",
+  pnl: "pnl",
   presets: "configuracion",
   general: "general",
 } as const satisfies Record<ChuchoTrizTool | "menu", string>;
@@ -47,6 +50,9 @@ function matrizUrl(address: string | URL) {
 
 function toolUrl(href: string, tool: MenuRoute) {
   const url = new URL(href);
+  if (tool === "heatmap" && !marketPanel(url.pathname)) {
+    url.pathname = panels[0][1]; url.hash = ""; url.search = "";
+  }
   const original = nativeSearch(url);
   url.search = `${original ? original + "&" : ""}${routeParameter}=${toolPaths[tool]}`;
   if (url.hash === legacyMenuHash) url.hash = "";
@@ -81,6 +87,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
   const [selectedTool, setTab] = useState<MenuRoute>("menu");
   const [hostUrl, setHostUrl] = useState(() => matrizUrl(location.href).href);
   const observedUrl = useRef("");
+  const pendingMarketPath = useRef("");
   const chartUrlRepairs = useRef(0);
   const monitorUrlRepairs = useRef(0);
   const [position, setPosition] = useState(bounds);
@@ -106,7 +113,31 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
   }
 
   function navigateToTool(tool: MenuRoute) {
-    updateUrl(toolUrl(location.href, tool), "pushState");
+    const href = toolUrl(location.href, tool);
+    if (tool === "heatmap" && new URL(href).pathname !== location.pathname) navigateMarketPanel(new URL(href).pathname);
+    else {
+      pendingMarketPath.current = "";
+      updateUrl(href, "pushState");
+    }
+  }
+
+  function navigateMarketPanel(path: string) {
+    if (!marketPanel(path)) return;
+    pendingMarketPath.current = "";
+    const href = toolUrl(new URL(path, location.origin).href, "heatmap");
+    if (location.pathname === path) { updateUrl(href, "replaceState"); return true; }
+    // A native click lets Matriz own its subscription changes and its history.
+    // On mobile, a synthetic popstate would also trigger Matriz's Back action.
+    const native = Array.from(document.querySelectorAll<HTMLAnchorElement>(".HeaderDMA a[href], .DirectAccessBar a[href], .MobileHeaderDma a[href]"))
+      .find(a => a.origin === location.origin && a.pathname === path && !a.closest(".ct-free-settings-slot") && !a.search && !a.hash);
+    if (!native || !("navigation" in window)) {
+      if (!native && path === "/fci") return false;
+      location.assign(href);
+      return true;
+    }
+    pendingMarketPath.current = path;
+    native.click();
+    return true;
   }
 
   function focusLauncher() {
@@ -127,6 +158,18 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
       const previous = observedUrl.current ? new URL(observedUrl.current) : undefined;
       const address = new URL(location.href);
       const requested = requestedTool(address);
+      if (pendingMarketPath.current) {
+        const expected = pendingMarketPath.current;
+        pendingMarketPath.current = "";
+        if (address.pathname === expected) {
+          const native = matrizUrl(address);
+          setHostUrl(native.href);
+          // The map is already open and focus stays on its selector.
+          // Let the host finish committing its native route first.
+          queueMicrotask(() => { if (location.href === address.href) updateUrl(toolUrl(native.href, "heatmap"), "replaceState"); });
+          return;
+        }
+      }
       const native = matrizUrl(address);
       setHostUrl(native.href);
       const navigationType = (event as (Event & { navigationType?: string }) | undefined)?.navigationType;
@@ -307,6 +350,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
   }
 
   function hidePanel() {
+    pendingMarketPath.current = "";
     setOpen(false);
     const href = matrizUrl(location.href).href;
     updateUrl(href, "pushState");
@@ -364,15 +408,16 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
         if (popover) {
           event.preventDefault(); event.stopPropagation(); popover.hidePopover(); return;
         }
-        if (event.target instanceof Element && event.target.closest("[data-ct-inline-editor]")) return;
+        if (event.target instanceof Element && event.target.closest("[data-ct-inline-editor]:not(details), details[open][data-ct-inline-editor]")) return;
         if (event.target instanceof HTMLInputElement && event.target.getAttribute("role") === "searchbox" && event.target.value) return;
         event.preventDefault(); event.stopPropagation(); close();
       }}>
       <ChuchoTrizTools tab={tab} onTabChange={tool => { setTab(tool); navigateToTool(tool); }} embedded
         active={open && (selectedTool !== "menu" || navigationReady)}
+        marketPath={new URL(hostUrl).pathname} onMarketPanel={navigateMarketPanel}
         tabHref={tool => toolUrl(hostUrl, tool)}
         splitNavigation={splitNavigation} presetRequest={presetRequest} sidebarPreference={sidebar} headerAction={
-        <button ref={closeButton} type="button" aria-label="Volver a Matriz" onClick={close}>×</button>
+        <button ref={closeButton} type="button" aria-label="Volver a Matriz" onClick={close}><ToolbarIcon name="close" /></button>
       } />
     </section>}
   </>;
