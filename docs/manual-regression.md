@@ -1,5 +1,7 @@
 # Smoke y regresión de ChuchoTriz Free
 
+## P/L de hoy
+
 Para **P/L de hoy**, `node tools/qa/run.mjs --group=intraday-pnl` prueba el
 paquete Free en claro y oscuro con el reporte de cuenta simulado. Comprueba la
 carga automática al entrar, la reconstrucción de saldo con tenencia y ejecuciones, la reversión sin PPC anterior, el ajuste manual,
@@ -222,6 +224,16 @@ La revisión del PR #162 y el resultado de las pruebas en la base 0.0.46 se regi
 - **Panel grande.** Cambiar desde Líder hasta el primer lienzo con 2.500 ON demandó 1.038 ms de mediana (1.036–1.263 ms, tres repeticiones a 4×). En 11,2 s con el mapa abierto se observó una lectura y 53 ms de JavaScript del documento. Tras cerrar hubo cero lecturas y 31 ms de JavaScript del documento en otro intervalo de 11,2 s. La extensión lee el catálogo en tandas, usa un lienzo, omite el envío y el dibujo de filas iguales y no abre conexiones ni agrega suscripciones al panel de Matriz.
 
 ## Curva y tabla de capitalizables
+
+En **Curva y tabla → Letras y capitalizables**, **Configurar instrumentos**
+permite editar el conjunto inicial, el vencimiento y el rescate de cada
+instrumento. Ingresá el rescate en ARS por VN 1, 100 o 1000. El cálculo lleva
+precio y rescate a ARS por VN 100. La comparación arranca activada y promedia
+los últimos 14 días corridos hasta la última rueda cerrada. Cambiá **Desde**,
+elegí una rueda histórica o desmarcá **Comparar** para ver sólo la actual.
+Cada TEM histórica usa el cierre de la especie a 24 h y la liquidación de su
+rueda. Fuera de la cobertura del calendario BYMA incluido, esa TEM queda
+pendiente.
 
 Ejecutá `npm run test:regression -- --group=capitalizables` en el perfil Free
 compartido. El recorrido verifica los ocho instrumentos iniciales, la
