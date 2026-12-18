@@ -160,7 +160,8 @@ async (page, screenshots) => {
 
   const sparseDate = await page.evaluate(() => {
     const { securityStore, seriesStore } = window.mainStore;
-    const legs = securityStore.securities.filter(({ id }) => ['ALUA-2', 'TXAR-2'].includes(id));
+    // This pair has not opened an intraday chart, so neither leg has cached bars.
+    const legs = securityStore.securities.filter(({ id }) => ['bm_MERV_PESOS_7D', 'bm_MERV_PESOS_1D'].includes(id));
     const at = new Date(window.ratiosFixture.sessionStart - 12 * 3600000);
     const original = seriesStore.getIntradaySeries;
     const timestamps = legs.map(leg => leg.md.lstdStr);
@@ -175,15 +176,16 @@ async (page, screenshots) => {
     };
     return new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit' }).format(at);
   });
-  await button('Ver intradiario de ALUA/TXAR').click();
-  const sparseDialog = page.getByRole('dialog', { name: 'ALUA/TXAR', exact: true });
+  await button('Ver intradiario de PESOS - 7D/PESOS - 1D').click();
+  const sparseDialog = page.getByRole('dialog', { name: 'PESOS - 7D/PESOS - 1D', exact: true });
   const sparseRanges = ranges(sparseDialog);
   await sparseDialog.getByText('Sin cotizaciones coincidentes para esta rueda.', { exact: true }).waitFor();
   const sparseTwoDays = sparseRanges.getByRole('button', { name: '2D', exact: true });
   assert(await sparseTwoDays.isEnabled() && await sparseRanges.locator('button:disabled').count() === 3,
     'An empty Hoy still lets the popup open its only historical session');
   await sparseTwoDays.click();
-  assert(await sparseDialog.getByRole('img').isVisible() && await sparseRanges.locator('.ct-intraday-range').textContent() === sparseDate,
+  await sparseDialog.getByRole('img').waitFor();
+  assert(await sparseRanges.locator('.ct-intraday-range').textContent() === sparseDate,
     'The only historical session is plotted and labeled with one date');
   await sparseDialog.getByRole('button', { name: 'Cerrar gráfico intradiario' }).click();
   await page.evaluate(() => window.restoreSparseRatio());
