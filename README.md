@@ -20,7 +20,7 @@ para acceder a las herramientas.
 | **Curva y tabla** | Compará la TEM de letras y capitalizables en pesos, la TNA de futuros de dólar y la TIR y duración de bonos USD. [Detalle por instrumento](#curva-y-tabla) |
 | **Simulador de opciones** | Usá la cadena de Matriz para armar estrategias con calls y puts, importar posiciones y simular escenarios de precio, fecha y volatilidad. Consultá el gráfico de resultados y la pérdida máxima al vencimiento. [Guía del simulador](docs/options-simulator.md) |
 | **Operaciones de opciones** | Consultá las ejecuciones de la cuenta activa, agrupá por strike y copiá Calls, Puts o ambos a una planilla. [Columnas y formatos](#operaciones-de-opciones) |
-| **P/L de hoy** | Seguí el resultado realizado y pendiente de la rueda por moneda, con detalle por instrumento y ejecución. Revisá los saldos iniciales reconstruidos, las partidas por conciliar y los costos estimados. [Detalle de la vista](docs/manual-regression.md#pl-de-hoy) · [Derechos de mercado](docs/pnl-derechos-mercado.md#aplicación-en-chuchotriz-free) |
+| **P/L de hoy** | Seguí el resultado realizado y pendiente de la rueda por moneda, con detalle por instrumento y ejecución. Revisá los saldos iniciales reconstruidos, las partidas por conciliar y los costos estimados. [Detalle de la vista](docs/manual-regression.md#validación-de-pl-de-hoy) · [Derechos de mercado](docs/pnl-derechos-mercado.md#aplicación-en-chuchotriz-free) |
 | **Mapa de la rueda** | Explorá los paneles de BYMA, A3 y FCI por tipo de instrumento y moneda o plaza. El área representa el monto efectivo negociado y el color, la variación diaria del precio cuando está disponible. [Datos y detalle del mapa](docs/manual-regression.md#mapa-de-la-rueda) |
 | **Cantidades rápidas** | Configurá presets por instrumento, elegí la cantidad a mostrar y activá el autocompletado por ticker. El Mini Order Form también muestra la tenencia y los saldos estimados al comprar o vender. [Guía del ticket y los presets](docs/ticket.md) |
 
@@ -51,14 +51,14 @@ La pestaña carga las ejecuciones de la cuenta activa al entrar y al pulsar
 por serie, con compras y ventas separadas.
 
 La copia usa columnas tabuladas en el orden **Fecha de la operación**,
-**Cantidad**, **Strike** y **Precio**. El vencimiento figura en el encabezado
-de cada grupo. Podés configurar el formato de fecha y el de números por
+**Cantidad**, **Strike** y **Precio**. En Matriz, el vencimiento figura en el
+encabezado de cada grupo. Podés configurar el formato de fecha y el de números por
 separado para que coincidan con tu planilla. La preferencia regional anterior
 se usa en ambos campos hasta que elijas un formato propio para cada uno.
 
 ## Instalar
 
-1. Descargá el ZIP de ChuchoTriz Free desde [Releases](https://github.com/ChuchoCoder/ChuchoTriz/releases)
+1. Descargá el archivo `chuchotriz-free-<versión>.zip` de [Releases](https://github.com/ChuchoCoder/ChuchoTriz/releases)
    y descomprimilo en una carpeta permanente.
 2. Abrí `chrome://extensions` y habilitá **Modo de desarrollador**.
 3. Elegí **Cargar extensión sin empaquetar** y seleccioná la carpeta que contiene

@@ -6,10 +6,10 @@ Abrí **ChuchoTriz → Cantidades rápidas**, configurá los presets y pulsá
 **Guardar cambios**. También podés abrir el editor para el ticker seleccionado
 desde el engranaje del ticket.
 
-Al elegir un instrumento en el Mini Order Form, sus presets aparecen como
-botones. Si falta espacio, abrí **…** para ver los controles y presets
-restantes. Aplicá una cantidad, revisá el ticket y confirmá la operación
-desde Matriz.
+Seleccioná un instrumento y un precio en el Mini Order Form para ver sus
+presets. Si falta espacio, abrí **…** para ver los controles y presets
+restantes. Aplicá una cantidad, revisá el ticket y confirmá la operación desde
+Matriz.
 
 ![Mini panel de demostración con presets de AL30](images/01-mini-panel-al30.png)
 
@@ -23,10 +23,11 @@ preferencia entre sus plazos. Cada ticker empieza con el control apagado,
 incluso si comparte presets por prefijo con otro instrumento. La elección se
 conserva al recargar Matriz.
 
-Al seleccionar el instrumento con **Cantidad** vacía, se usa el último
-preset elegido que reemplazó el total. Si todavía no elegiste uno, se usa el
-primero de ese tipo. Cambiar el control afecta las próximas selecciones.
-**Limpiar** olvida el último preset del ticker durante la sesión.
+Al entrar al ticket con un instrumento y un precio seleccionados y
+**Cantidad** vacía, se usa el último preset elegido que reemplazó el total.
+Si todavía no elegiste uno, se usa el primero de ese tipo. Cambiar el control
+afecta las próximas selecciones. **Limpiar** olvida el último preset del
+ticker durante la sesión.
 
 En **General → Habilitar cantidades rápidas** podés apagar los botones y el
 autocompletado para todos los instrumentos sin recargar Matriz. Se olvidan las
@@ -113,15 +114,17 @@ en pesos, dólar MEP y cable se suman cuando el catálogo permite asociarlas,
 como AL30, AL30D y AL30C.
 
 En **General**, desmarcá **Mostrar proyección de tenencia** para ocultar
-**Si comprás** y **Si vendés**. La tenencia actual y el botón **Usar** siguen
-disponibles. La proyección viene activada por defecto.
+**Si comprás** y **Si vendés**. La franja sigue mostrando la tenencia actual.
+La proyección viene activada por defecto.
 
 **Usar** muestra cuántos nominales cargaría en **Cantidad**, actualiza la
 consulta y completa el campo según el último cálculo de Matriz para ese plazo.
 En CI usa el saldo liquidado y descuenta el saldo negativo pendiente a 24 h.
-En 24 h suma ambos plazos. El botón requiere información de garantía verificada
-y un cálculo del día de Buenos Aires. Podés consultar su fecha y hora sobre
-la tabla.
+En 24 h suma ambos plazos. El botón aparece con un cálculo vigente del día de
+Buenos Aires, saldo positivo disponible para vender y garantía verificada
+como libre. También requiere que **Cantidad** sea editable y que el saldo
+respete el lote y los límites del instrumento. Podés consultar la fecha y
+hora del cálculo sobre la tabla.
 
 La **×** de la esquina superior derecha oculta la franja y pausa las
 consultas. El ojo junto a **Cantidad** vuelve a mostrarla y consulta el saldo

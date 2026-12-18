@@ -1,6 +1,6 @@
 # Smoke y regresión de ChuchoTriz Free
 
-## P/L de hoy
+## Validación de P/L de hoy
 
 Para **P/L de hoy**, `node tools/qa/run.mjs --group=intraday-pnl` prueba el
 paquete Free en claro y oscuro con el reporte de cuenta simulado. Comprueba la
@@ -93,6 +93,8 @@ El 17 de diciembre de 2026, el grupo `intraday-pnl` pasó las 13 comprobaciones
 en tema claro y las 13 en tema oscuro con el paquete candidato y el fixture
 local en el perfil compartido. En Matriz autenticada, la suscripción de mercado
 devolvió último precio y hora para BOLT y NVDA a 24 h.
+
+## Ratios
 
 Para el **gráfico nativo de ratios**, ejecutar
 `tools/validate-ratio-chart.playwright.js` sobre `/fixture` del servidor
@@ -232,8 +234,8 @@ precio y rescate a ARS por VN 100. La comparación arranca activada y promedia
 los últimos 14 días corridos hasta la última rueda cerrada. Cambiá **Desde**,
 elegí una rueda histórica o desmarcá **Comparar** para ver sólo la actual.
 Cada TEM histórica usa el cierre de la especie a 24 h y la liquidación de su
-rueda. Fuera de la cobertura del calendario BYMA incluido, esa TEM queda
-pendiente.
+rueda. El calendario incluido cubre 2026. Si la liquidación cae fuera de esa
+cobertura, la TEM queda pendiente. [Calendario de BYMA](https://www.byma.com.ar/mercado/calendario-bursatil)
 
 Ejecutá `npm run test:regression -- --group=capitalizables` en el perfil Free
 compartido. El recorrido verifica los ocho instrumentos iniciales, la
