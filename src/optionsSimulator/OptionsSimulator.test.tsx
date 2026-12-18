@@ -25,8 +25,10 @@ vi.mock("./positions", async original => ({ ...await original<typeof import("./p
 let root: Root, container: HTMLDivElement;
 let stored: Record<string, unknown>, write: ReturnType<typeof vi.fn>;
 let storageListeners: Set<(changes: Record<string, chrome.storage.StorageChange>, area: string) => void>;
-const expiry = addDays(localDate(), 30);
+const fixtureDate = new Date(2026, 5, 15, 12);
+const expiry = addDays(localDate(fixtureDate), 30);
 beforeEach(() => {
+  vi.setSystemTime(fixtureDate);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   stored = {};
   caucionState.current = undefined;
@@ -51,7 +53,13 @@ beforeEach(() => {
   };
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
 });
-afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 const byLabel = <T extends HTMLElement>(label: string) => {
   const node = Array.from(container.querySelectorAll<T>("[aria-label]")).find(element => element.getAttribute("aria-label") === label);
   if (!node) throw Error("Missing: " + label); return node;
@@ -164,8 +172,12 @@ async function clickChartAt(fraction: number) {
 it("mirrors the Premium calls/strike/puts chain and copies ASK/BID into editable simulation legs", async () => {
   await mount();
   const groupHeaders = container.querySelectorAll('.ct-opt-chain thead tr:first-child th:not(.ct-opt-vi-heading)');
-  expect(Array.from(groupHeaders).map(node => node.textContent?.split(/\s/)[0])).toEqual(["CALLS", "⚙", "PUTS"]);
-  expect(byLabel("Configurar cadena de opciones").closest("th")).toBe(groupHeaders[1]);
+  expect(groupHeaders).toHaveLength(3);
+  expect(groupHeaders[0].textContent?.trim()).toBe("CALLS");
+  expect(groupHeaders[2].textContent?.trim()).toBe("PUTS");
+  const configure = byLabel("Configurar cadena de opciones");
+  expect(configure.closest("th")).toBe(groupHeaders[1]);
+  expect(configure.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
   await act(async () => byLabel<HTMLButtonElement>("Comprar CALL 100 en simulación").click());
   await act(async () => byLabel<HTMLButtonElement>("Vender PUT 90 en simulación").click());
   expect(byLabel<HTMLButtonElement>("Editar Prima pata 1").textContent).toBe("5");

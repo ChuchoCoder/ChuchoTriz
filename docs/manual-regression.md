@@ -1,5 +1,97 @@
 # Smoke y regresión de ChuchoTriz Free
 
+Para **P/L de hoy**, `node tools/qa/run.mjs --group=intraday-pnl` prueba el
+paquete Free en claro y oscuro con el reporte de cuenta simulado. Comprueba la
+carga automática al entrar, la reconstrucción de saldo con tenencia y ejecuciones, la reversión sin PPC anterior, el ajuste manual,
+monedas separadas, cotización ausente, cambio de cuenta y foco del detalle.
+Comprobar que las cauciones de pesos y dólares queden fuera de las operaciones,
+los saldos y los totales de P/L en claro y oscuro.
+Las tarjetas por moneda quedan visibles al alternar entre **Operaciones de hoy**
+y **Saldos iniciales**. La tabla activa usa la altura disponible y conserva su
+encabezado al desplazarse.
+En claro y oscuro, comprobar que el ícono de **P/L de hoy** muestre una barra
+verde por encima de la línea de cero y una roja por debajo, tanto en el menú
+como en la barra lateral, también al seleccionar el acceso.
+En una ventana ancha, verificar que contexto, tarjetas y acciones compartan
+la misma línea, con borde de 1 px, importes en negrita y las banderas de ARS y USD.
+Comprobar que los códigos de moneda se lean con el color de texto de cada tema.
+Cuando falte el último precio de alguna apertura, verificar que la tarjeta de su
+moneda indique cuántas aperturas quedaron sin precio. Si hay otras pendientes
+valuadas, mostrar **Pendiente (subtotal)** con su suma. El **P/L %** total queda
+en **N/D** hasta contar con todos los precios.
+Simular una cotización a 24 h que llega tarde con una cotización de CI ya
+disponible para la misma especie. El pendiente debe actualizarse al recibir la
+de 24 h, sin volver a leer ejecuciones ni posiciones.
+En una fila ancha, verificar que moneda, porcentaje e importes compartan la
+misma línea de base y que las banderas queden centradas junto a ellos.
+Cada tarjeta debe ajustar su ancho a los importes que muestra y poder saltar
+de línea en una ventana angosta.
+Verificar que la fecha de lectura aparezca después de las tarjetas. En claro y
+oscuro, **Actualizar** queda a la izquierda incluso cuando el encabezado
+salta de línea, usa el mismo estilo e ícono cian que **Operaciones de opciones**
+y vuelve a leer Matriz al activarlo con el teclado.
+**Comisión ALyC % por lado** queda en el encabezado de operaciones y se puede dejar vacía.
+La base bruta de entrada se usa para el cálculo. Verificar en ambos temas que la moneda
+aparezca en su propia columna en operaciones y saldos, y que el texto del ticker no la incluya.
+En **Operaciones de hoy**, una sola línea de BYMA muestra el ticker y su plazo, por ejemplo **BMA · 24 h**.
+En el detalle de la apertura, contrastar **DDMM**, **IVA** y **Comisión ALyC** de BYMA y
+confirmar que editar la comisión no cambia los derechos. En el fixture de pruebas, la opción
+sobre GGAL aplica 0,20% más IVA sobre las dos primas negociadas y muestra +9,49%.
+Para DLR, el fixture prueba la
+referencia A 3500 automática, el ingreso manual y el P/L bruto si falta la observación.
+Cada ticker agrupa las pestañas **Trades** y
+**Ejecuciones** y mantiene el detalle por plazo y moneda. En ambos temas,
+verificar que un clic sobre cualquier celda de su fila expanda o colapse el
+detalle y que se pueda hacer lo mismo con el teclado desde el botón del ticker.
+Verificar que quedan
+visibles los tickers **Sólo cierres** y **Por conciliar**, con acceso a sus
+ejecuciones. Si un ticker sólo contiene una corrección, su fila debe quedar
+visible y la tarjeta debe identificar el subtotal de la moneda cuando haya otras
+aperturas conciliadas. Con dos aperturas a precios y cantidades distintos, comprobar que
+seleccionar una apertura sólo ajusta las tarjetas por moneda.
+Verificar que un reporte de orden reemplazada con la misma orden, acumulado,
+fecha, lado, cantidad y precio cuente una vez aunque cambie su identificador de
+fila. En ambos temas, revisar el motivo concreto de una ejecución por conciliar
+en **Ejecuciones** y **Saldos iniciales**, por ejemplo **Precio de ejecución inválido**.
+El fixture también comprueba que una hora posterior a la lectura deje visible el
+resto del reporte, que una copia con estado 5 sin identidad suficiente indique
+qué dato falta y que una caución resuelta fuera del catálogo local no interfiera
+si comparte un identificador de ejecución con otro instrumento.
+Comprobar que los fondos de los tickers, las aperturas y las ejecuciones
+alternen en claro y oscuro. Al desplegar el detalle de una apertura, la
+secuencia de fondos de las aperturas debe mantenerse.
+En las aperturas, verificar las etiquetas **Long** en verde y **Short** en rojo.
+Al abrir el detalle de una apertura, verificar en ambos temas que el título del
+instrumento use el color de texto de P/L sobre el fondo del panel.
+En los dos temas, alternar las pestañas con las flechas, Inicio y Fin.
+Verificar en una ventana de 760 × 560 que sólo se muestre la pestaña activa,
+que el desplazamiento horizontal quede en su tabla y que al volver a operaciones
+se conserve el detalle del ticker.
+En Matriz, abrir **ChuchoTriz → P/L de hoy** y comprobar que aparecen ejecuciones
+y P/L sin intervención si se reconcilian el detalle, los totales y las compras y ventas.
+En **Saldos iniciales**, comparar **Inicial**, **Rueda** y **Total**
+con el mismo instrumento y plazo de **Posición** en Matriz. Verificar que
+Inicial + Rueda = Total y que las compras y ventas coincidan por separado.
+Para una especie operada a 24 h, comprobar que se vea su tenencia en CI aunque
+ese plazo no haya operado. En el fixture, una venta de 100 a 24 h contra 50
+iniciales en 24 h y 40 en CI cierra 90 nominales previos y abre un short de 10.
+En la tabla, verificar los números alineados a la derecha y el desplazamiento
+horizontal dentro del panel al reducir el ancho.
+Comprobar que las filas de saldos alternen los mismos colores que las de
+**Operaciones de hoy** en ambos temas.
+Si la ALyC aportó nominales para habilitar un short, elegir **Nominales
+habilitados para short** en ese instrumento y plazo. Ajustar parte o todo el
+Inicial, comprobar el saldo propio resultante y verificar el P/L pendiente de
+una venta a 24 h sin recompra. Validar también el rechazo de una cantidad
+superior al Inicial y recuperar el cálculo con **Usar Matriz**.
+Corregir manualmente sólo una cantidad que conozcas y comprobar que **Usar Matriz**
+restaura el saldo reconstruido. Revisar las filas que no se pudieron reconciliar.
+
+El 17 de diciembre de 2026, el grupo `intraday-pnl` pasó las 13 comprobaciones
+en tema claro y las 13 en tema oscuro con el paquete candidato y el fixture
+local en el perfil compartido. En Matriz autenticada, la suscripción de mercado
+devolvió último precio y hora para BOLT y NVDA a 24 h.
+
 Para el **gráfico nativo de ratios**, ejecutar
 `tools/validate-ratio-chart.playwright.js` sobre `/fixture` del servidor
 `node tools/ratios-fixture.mjs`, con el MCP compartido. Los gráficos del fixture
@@ -26,7 +118,52 @@ del preview con el MCP compartido. El script instala únicamente en esa página
 loopback un catálogo sintético. Comprueba DDMM, puntas con cantidades, entrada
 fija, dimensionamiento, edición con cierres, borrar/deshacer, recarga, cambio de
 cuenta y bonos de distinta moneda. No debe ejecutarse sobre un broker.
-También verifica orden por columna, valores faltantes, arrastre desde una vista
+En claro y oscuro, comprobar que los botones junto a cada ticker y el botón
+**Invertir lados** cambien Long/Compra y Short/Venta en ambas patas, conservando
+el orden A/B. Verificar que cada encabezado centre la cotización y que los dos
+ratios y la inversión estén entre las patas en escritorio y arriba en ancho
+reducido. Verificar foco, contraste y ajuste a 420, 1024 y 1440 px.
+Probar los clics sobre el precio y el volumen, la precarga del instrumento
+por ID nativo, el lote por pata, la cantidad B automática y el borrador al
+invertir o volver al cálculo automático.
+Verificar **Actualizar puntas**, los precios con fecha histórica y el bloqueo
+al editar una operación que ya tiene cierres.
+
+El 17 de diciembre de 2026, el candidato local sobre `077166c` pasó las 66
+comprobaciones de Ratios en oscuro y las 66 en claro con el fixture en el
+perfil compartido. En la repetición de claro se confirmó el alta del par de
+prueba con Enter. A 420, 1024 y 1440 px se verificó el ajuste de los botones.
+En Matriz, con ALUA/TXAR, se comprobó la inversión desde ambos tickers y
+desde el control general, con actualización de las puntas de entrada.
+El cambio reutiliza las cotizaciones que ya observa el formulario y se
+limitó la revisión de rendimiento a las rutas de apertura e interacción.
+En la revisión del encabezado A, los casos de apertura pasaron en claro y
+oscuro a 420, 1024 y 1440 px. Se comprobó que el foco avanza desde el último
+precio de A hacia su botón Long/Short. En Matriz se confirmó la misma
+distribución y la inversión desde ese botón con ALUA/TXAR.
+
+En la revisión con columna de ratios y precarga desde el book, la regresión
+pasó 66 comprobaciones en oscuro y 66 en claro, incluidos los casos de
+apertura a 420, 1024 y 1440 px. En Matriz, una
+apertura de ALUA/TXAR cargó 50 nominales de ALUA a 933,50 desde un nivel Bid.
+La pata y el Mini Order Form coincidieron con el instrumento ALUA de 24 h
+y el borrador quedó sin envío.
+
+La revisión del PR agregó comprobaciones en ambos temas para una selección
+nativa demorada, un ID de distinto plazo, un rechazo de cantidad y la
+edición manual del ticket. También probó el reflujo en un panel de 810 px
+con el viewport a 1440 px.
+
+En la primera compilación de la precarga, con CPU limitada a 4× en el
+perfil compartido y cinco clics por compilación
+sobre el mismo fixture, la mediana de clic a precio visible en la pata pasó
+de 56,1 ms (52,8–83,2 ms) a 72,8 ms (51,0–105,6 ms). La precarga completa
+del Mini Order Form tuvo una mediana de 214,5 ms (176,2–302,0 ms). La
+verificación de contexto y la búsqueda del instrumento se ejecutan al
+elegir un nivel. Las celdas de volumen se actualizan como texto, con las
+mismas suscripciones de mercado.
+También verifica orden por columna, incluido el valor absoluto de la variación
+diaria del ratio, valores faltantes, arrastre desde una vista
 ordenada, movimientos consecutivos por teclado, persistencia del orden manual,
 P&L por moneda, operaciones ocultas, guardados demorados y revisiones concurrentes.
 Los cierres por nominales cubren ingreso desde A/B, proporción del remanente,
@@ -43,6 +180,33 @@ el foco por teclado de los campos nuevos en ancho reducido.
 En Matriz instalada, comprobar selección, precios nativos y tasas por CFI, sin
 alterar cotizaciones ni enviar órdenes. Registrar qué parte fue simulada y cuál
 se observó en el broker.
+
+## Mapa de la rueda
+
+En Matriz, abrir **ChuchoTriz → Mapa de la rueda**. El tipo selecciona el panel nativo de BYMA, A3 o FCI y la moneda filtra sus especies. Al cerrar se vuelve al panel nativo elegido. Para probar el paquete local, ejecutar `npm run package:free` y `node tools/preview-free.mjs`, y abrir `/byma/lider?chuchotriz=mapa` en el puerto loopback indicado. Esta vista usa el paquete compilado y un catálogo simulado. La muestra de ON tiene 2.500 especies.
+
+El área corresponde a `md.voe`. CI y 24 h se suman cuando la identidad base nativa, el ticker, el CFI, la plaza y la rueda coinciden. La celda muestra `sec.change` de 24 h cuando ese plazo tiene monto positivo y variación, con CI como segunda opción. El detalle muestra cada aporte y el origen del color. Una sola pata confirmada puede aportar un monto parcial. Si Matriz sólo cataloga una serie, se muestra individualmente. La rueda es la fecha actual de Buenos Aires. Se exige un último negocio fechado o un cierre/ajuste del mismo día aplicado por el tick nativo de mercado.
+
+Abrir **Fuera del mapa** para examinar volumen cero, datos ausentes e identidades ambiguas. En cauciones la tasa no colorea el mapa. En A3 se requiere volumen efectivo de la especie. Los contratos operados y el volumen nominal no aportan área. Los índices de referencia de los paneles no son especies negociadas. En fondos se requiere un panel habilitado y monto comparable. Para deuda y títulos BYMA en USD se usan los vínculos nativos de la especie en pesos para separar MEP y cable. Una plaza sin confirmar queda fuera del total.
+
+El grupo `npm run test:regression -- --group=heatmap` recorre la carga diferida, selección, monto por plazo, cambio de plaza, secuencias atrasadas al actualizar, ausencia de datos, densidad, ancho de 390 px y reposo tras cerrar. Corre en claro y oscuro. Las pruebas de `scripts/heatmap-reader.test.mjs` cubren también fecha, reconexión, alias, plazos contradictorios y contratos sin monto.
+
+El ETF local MERV figura en ETF por su identidad en el catálogo. El panel nativo puede no enviar sus cotizaciones al abrir directamente. El mosaico muestra el último dato recibido de la rueda si está disponible y lo identifica en el detalle. La hora de lectura corresponde al momento en que la extensión consultó Matriz.
+
+La revisión del PR #162 y el resultado de las pruebas en la base 0.0.46 se registran en [el reporte del mapa de la rueda](qa/mapa-de-la-rueda-pr162-2026-12-06.md).
+
+### Evidencia del desarrollo, 3 y 4 de diciembre de 2026
+
+| Prueba en el perfil compartido, con fixture | Claro | Oscuro |
+| --- | --- | --- |
+| Mapa de la rueda, incluidos el cambio de especie y el plegado por segundo clic, la carga de bonos por tandas, el verde de 0 %, el ajuste de la escala a 390 px y la recuperación del feed | 37/37 | 37/37 |
+| Arranque diferido y foco por teclado | 15/15 | 15/15 |
+| Controles de tema y accesos de la barra | 25/25 | 25/25 |
+
+- **Lectura real.** MCP Playwright del perfil compartido, Cocos Matriz 4.24.7. Se ejecutó transitoriamente la lógica del lector sobre los paneles nativos, con limpieza del canal al terminar. En Acciones · Líder ARS, 19 de 19 especies tenían monto en ambos plazos. En Bonos ARS, 90 de 433 tenían al menos un aporte y 69 tenían ambos. AL30 expuso IDs y secuencias distintos, con ARS 159.266.293.041,90 a 24 h y ARS 262.445.828.281,80 en CI. En A3, futuros financieros ARS, la primera lectura no tenía montos. Con el panel nativo poblado aparecieron 11 de 81 series con efectivo confirmado. Por ejemplo, GGAL/DIC26 trajo monto propio y DLR/DIC26 siguió sin él. Son observaciones de esa rueda. La interfaz integrada se ejercitó con el paquete compilado sobre el fixture.
+- **Datos de cierre.** En el cliente examinado, `processMarketDataTicks` decodifica MD y estado desde el mismo tick y los aplica juntos para una especie. Se observaron cierres con fecha de rueda, sin último negocio intradiario informado. Un último negocio presente de otra fecha descarta el monto aunque exista un cierre de hoy. La fecha de referencia del precio no fecha el volumen.
+- **Rendimiento.** Chrome compartido, CPU 4×, fixture y tres repeticiones con caché HTTP desactivada. Tiempo hasta el primer preset, desde navegación: base `e50c755` 1.424–4.571 ms (mediana 1.517), candidato 1.070–1.806 ms (mediana 1.473). En ninguno se solicitó el lector ni el módulo del mapa al arrancar. El rango no permite atribuir una mejora de arranque.
+- **Panel grande.** Cambiar desde Líder hasta el primer lienzo con 2.500 ON demandó 1.038 ms de mediana (1.036–1.263 ms, tres repeticiones a 4×). En 11,2 s con el mapa abierto se observó una lectura y 53 ms de JavaScript del documento. Tras cerrar hubo cero lecturas y 31 ms de JavaScript del documento en otro intervalo de 11,2 s. La extensión lee el catálogo en tandas, usa un lienzo, omite el envío y el dibujo de filas iguales y no abre conexiones ni agrega suscripciones al panel de Matriz.
 
 ## Curva y tabla de capitalizables
 
@@ -80,8 +244,10 @@ dos curvas y el Δ lleva un asterisco cuando compara fuentes distintas.
 El gráfico muestra debajo del ticker la TNA del punto etiquetado.
 Si ninguna fecha tiene una referencia, se muestran los últimos cierres
 sin calcular tasas. El grupo
-`capitalizables` valida apertura, comparación, falta de datos, y ancho de 390 px
-en ambos temas.
+`capitalizables` valida apertura, comparación, falta de datos y ancho de 390 px
+en ambos temas. También comprueba que una respuesta inválida conserve el último
+cierre válido, que **Actualizar cierres** recupere el histórico y que salir de
+Futuros retire una lectura en curso.
 
 ### Curva y detalle de bonos USD
 
@@ -190,15 +356,39 @@ antes de eliminarlo; no cerrar ni terminar procesos del navegador para limpiarlo
 
 Cada ejecución guarda `report.json` y `report.md` en una carpeta nueva bajo
 `test-results/qa-<fecha-UTC>/`, con commit, indicador de cambios locales, versión,
-SHA-256 del ZIP, suites esperadas/completadas y resultados por tema. Ante un fallo
-del recorrido intenta guardar una captura del fixture identificada por tema y grupo.
+SHA-256 del ZIP, suites completadas y pendientes y resultados por tema. Guarda
+un checkpoint JSON después de cada suite confirmada. Una aserción que falla
+queda como `FAIL`. Un corte del MCP sin resultado confirmado deja la suite
+`BLOCKED` y pendiente, junto con las suites que todavía no se iniciaron. Ante
+un fallo del recorrido intenta guardar una captura del fixture por tema y grupo.
+El mismo directorio conserva los bytes del paquete verificado en `package.zip`.
 Los artefactos se ignoran en Git. Adjuntar al PR el resumen revisado o copiarlo a
 `docs/qa/` siguiendo la allowlist. No marcar aprobado un reporte parcial.
+
+Para retomar después de recuperar la conexión, usá el reporte de la ejecución
+interrumpida junto con su `package.zip`. El comando verifica el SHA-256 del ZIP
+guardado y el plan de pruebas. Si quedaron abiertas pestañas de la suite
+interrumpida, verifica sus identidades y las cierra antes de ejecutar las suites
+pendientes en una carpeta nueva. Los fixtures sirven los archivos extraídos y
+verificados del ZIP guardado.
+
+```powershell
+npm.cmd run test:regression -- --resume="test-results/qa-<fecha-UTC>/report.json"
+```
+
+Si la ejecución era de smoke, usá `npm.cmd run test:smoke` con el mismo argumento.
+Si usaste `--group`, repetí ese argumento. Las aserciones `FAIL` y las suites
+aprobadas conservan su resultado. Para volver a ejecutar aserciones que fallaron,
+iniciá una ejecución nueva del grupo correspondiente. El resultado queda
+confirmado cuando finaliza la suite y se cierra su pestaña de prueba. Si una
+aserción y el cierre de la pestaña fallan, el reporte conserva el `FAIL` y
+registra el error de limpieza. El reporte también puede recibir la confirmación
+por loopback si el MCP pierde su respuesta.
 
 Para depurar un grupo sin repetir todo:
 
 ```powershell
-npm run test:regression -- --group=scope
+npm.cmd run test:regression -- --group=scope
 ```
 
 Ese reporte ejecuta el grupo en ambos temas y se marca **PARTIAL**, aun si el grupo aprueba. Los grupos disponibles
@@ -208,6 +398,19 @@ se ejecuta localmente porque requiere el perfil compartido. No se lanza un
 navegador aislado en CI.
 
 ## Temas claro y oscuro
+
+El grupo `ratio-groups` recorre el Monitor de Ratios en ambos temas. Valida
+**Todos** y **Sin grupo** con pares existentes, el grupo preseleccionado al
+agregar, la edición y cancelación, la asignación en lote, el orden manual
+filtrado y la persistencia. También verifica el inicio de la tabla al cambiar
+de grupo, el conteo de movimientos efectivos y el destino de un predeterminado
+restaurado. A 420 px comprueba el desplazamiento de las pestañas y el acceso a
+**Todos**.
+
+Para la actualización del A 3500, `ratio-a3500` comprueba el histórico de Ratios
+con el BCRA simulado. Incluye carga bajo demanda, caché, reintento y las ruedas
+previas de las bandas móviles. `a3500-options` comprueba la pantalla de Opciones
+con el permiso concedido, denegado y con error, además del foco de teclado.
 
 Smoke, regression y cada `--group` ejecutan los casos en ambos temas por
 defecto. El claro y el oscuro usan orígenes loopback distintos con su propia
@@ -248,11 +451,48 @@ Para reproducir el costo en reposo de Ratios y del ticket, levantá `tools/previ
 
 Para medir la carga inicial de las herramientas, usá el mismo envoltorio con `tools/qa/measure-tools-startup.playwright.js`. El script alterna ambos builds en una sola pestaña con caché desactivada y registra por separado el primer preset habilitado y el acceso a Configuración. Mide los recursos de arranque y hace tres primeras aperturas de cada herramienta por build. Cada apertura parte de una navegación nueva y se mide en la página, desde el clic hasta que aparecen los datos o el primer control habilitado. El fixture sirve el paquete por HTTP en loopback y usa datos simulados.
 
-El grupo `tool-loading` comprueba en los dos temas que el ticket y su acceso a Cantidades rápidas quedan disponibles antes de pedir las herramientas. También cubre la primera visita, la reapertura del simulador, el contraste y el foco durante la carga y el uso del ticket después de un fallo de descarga.
+Para medir solo el ticket y la primera apertura del editor desde el ticket, pasá además `only: "presets"`. Esa variante toma seis muestras de arranque y seis de primera apertura por build, con CPU limitada a 4×.
+
+El grupo `tool-loading` comprueba en los dos temas que el ticket y su acceso a Cantidades rápidas quedan disponibles antes de pedir las herramientas. Cubre la primera visita al editor y al simulador, el borrador de cantidades al cambiar de pestaña, el contraste y el foco durante la carga y el uso del ticket después de un fallo de descarga.
 
 El grupo `widget-startup` mide cuándo aparecen los widgets guardados de Ratios y Dólar intradiario si el tablero tarda en iniciar o si su configuración llega después de su ID. También comprueba que el reintento rápido venza, que un espacio guardado recortado no mantenga la lectura activa y que las lecturas se detengan al ocultar los widgets o pasar a un tablero sin ellos.
 
 El grupo `intraday-quotes` cuenta las lecturas de cotización de cuatro gráficos idénticos. Comprueba que compartan una lectura por ronda y que mostrar un gráfico no adelante una ronda existente. Si se ocultan todos, el lector deja de consultar y la reapertura usa una cotización vigente aunque la respuesta anterior siga pendiente. También comprueba que todos los gráficos restaurados reciban la primera cotización de su grupo y que cambiar un par conserve los datos de los demás. En ambos temas reproduce un corte de MEP AL30 y verifica que el mismo gráfico recupere el intervalo con una lectura histórica acotada por pata. Las pruebas del componente cubren también el último intervalo cerrado con una sola pata visible, el histórico que llega tarde y las consultas espaciadas a huecos separados.
+
+### P/L de hoy
+
+Comparación contra `db51006` con CPU 4× y el mismo fixture de dos especies y
+35 ejecuciones, en tres corridas por build y una pestaña. La mediana desde el
+clic hasta la grilla fue de 210,1 a 176,0 ms, con rangos de 205,4 a 260,0 ms y
+de 163,3 a 210,3 ms respectivamente.
+
+Durante 2,2 s con P/L cerrado, ambos builds hicieron cero lecturas de
+ejecuciones o posiciones y cero suscripciones de P/L. Las medianas globales de
+JavaScript y del hilo principal fueron de 152,59 a 146,10 ms y de 279,79 a
+249,87 ms. Con P/L abierto y cotizaciones estables, durante 4,2 s, las medianas
+fueron de 8,25 a 19,58 ms de JavaScript y de 73,20 a 95,94 ms de hilo principal.
+Cada build leyó ejecuciones y posiciones una vez. El candidato suscribió dos
+líneas de mercado en un lote y agregó una verificación inicial para tomar las
+cotizaciones. Las siguientes lecturas de precios usan el ciclo de verificación
+de contexto existente.
+
+### Préstamo de valores en Ratios
+
+Validación del 7 de diciembre de 2026 sobre el bundle candidato y el perfil compartido con fixture local.
+
+| Tema | Resultado |
+| --- | --- |
+| Claro | 3 casos aprobados. Activación por teclado, contraste, fecha inválida para 24 h, persistencia, cambio de tasa y precio base, y cierres parcial y total. |
+| Oscuro | 3 casos aprobados con el mismo recorrido. |
+
+- Reposo contra `1f460ac`, con CPU 4× y 12 widgets simulados. Medianas de tres corridas por build, 2.250 → 2.261 ms de trabajo del hilo principal y 351 → 338 ms de JavaScript. En ambos builds se contaron 109 búsquedas del ticket, sin lecturas de Ratios ni escaneos de widgets durante la ventana medida.
+- El archivo de entrada mantuvo su tamaño de 14,59 kB gzip. El módulo diferido de Ratios pasó de 38,23 a 39,80 kB gzip.
+- Cálculo aislado en Node con 50 operaciones y 20 cierres parciales por operación, con préstamo activo en el candidato. Medianas de siete corridas, 0,79 → 6,30 ms en la primera evaluación del registro y 0,108 → 0,404 ms por evaluación posterior. Las evaluaciones posteriores reutilizan las fechas de cierre.
+- La medición de la grilla activa en el navegador quedó inconclusa porque no se pudo cargar el registro sintético de 50 operaciones en el tiempo de espera. El caso de ambos temas sí recorrió el guardado, la recarga y los cierres desde la interfaz.
+
+El 17 de diciembre de 2026, `ratio-loan` aprobó las cinco comprobaciones en cada tema con el bundle candidato y el fixture local. El importe negativo en rojo tuvo un contraste de 6,36:1 en claro y 7,21:1 en oscuro. El plazo y el importe entraron en la tarjeta a 420 px en ambos temas. El plazo se mantuvo en 3 días tras el cierre parcial y mostró 2 días tras el cierre total retroactivo.
+
+Con CPU limitada a 4×, alternar el detalle de dos operaciones sintéticas con préstamo dio una mediana de 33,3 ms en `db51006` y 28,0 ms en el candidato, desde el clic hasta la actualización del DOM. Las medianas de tres tandas de 20 alternancias abarcaron 16,4–33,5 ms y 25,0–31,1 ms, respectivamente. Los rangos se solapan. La revisión de arranque y reposo confirmó que el detalle agrega un cálculo local de días y reutiliza las lecturas y actualizaciones de Ratios. El módulo diferido pasó de 41,74 a 41,83 kB gzip.
 
 ## Cobertura automática y comprobaciones humanas
 
@@ -261,9 +501,11 @@ El grupo `intraday-quotes` cuenta las lecturas de cotización de cuatro gráfico
 | SM-01–SM-01f | `opening` | Apertura y cierre, enlaces directos en ambos modos, historial, ruta y parámetros de Matriz, y regreso del foco al acceso correspondiente. Incluye reescrituras repetidas del gráfico. |
 | SM-02, SM-03, SM-02-shortcut, RG-01 | `presets` | RAW válido/inválido, guardado/recarga, modo Sumar por preset, expansión con parcial fijo o aleatorio, limpieza de parciales visibles y ocultos con Mostrar todo, último preset, Limpiar, reemplazo de formulario y foco tras cotización. El engranaje abre la configuración que usa el ticket, conserva el borrador y devuelve el foco al cerrar. |
 | AC-01–AC-08 | `autocomplete` | Default apagado, presets manuales, elección exacta por ticker/plazos, persistencia, ajuste global ausente y clave antigua ignorada, preferencias por instrumento conservadas al guardar presets, eventos externos, errores/reintentos, guardados demorados, remount, teclado y geometría a 1024/1440/1920. |
-| SM-11, SM-11-labels, SM-11-column, SM-11-menu, SM-11-long-labels, SM-11-autocomplete, SM-11-empty | `mini-layout` | Los presets usan las filas disponibles a la izquierda de las acciones, sin scroll en el mini formulario. Los que no entran y los de etiqueta larga se leen completos en el menú. Autocompletar ocupa su propia fila arriba cuando los controles no entran juntos y hay altura disponible. Si cambia la distribución, se mantienen el foco y el estado de guardado de Autocompletar. Verifica la altura nativa y la posición estable de las acciones al cambiar de instrumento y con el ticket vacío. |
+| SM-11, SM-11-labels, SM-11-column, SM-11-menu, SM-11-long-labels, SM-11-autocomplete, SM-11-empty | `mini-layout` | Los presets usan las filas disponibles a la izquierda de las acciones, sin scroll en el mini formulario. Los que no entran y los de etiqueta larga se leen completos en el menú. El menú alinea su borde izquierdo con el botón «…» y usa el derecho cuando falta espacio. Sigue al botón al redimensionar. Autocompletar ocupa su propia fila arriba cuando los controles no entran juntos y hay altura disponible. Si cambia la distribución, se mantienen el foco y el estado de guardado de Autocompletar. Verifica la altura nativa y la posición estable de las acciones al cambiar de instrumento y con el ticket vacío. |
 | TP-01–TP-13 | `ticket-position` | Tenencia y proyecciones CI/24 h, contraste de compra y venta, cruz alineada y ojo dentro de Cantidad sin tapar el número ni desplazar las flechas de Monto. Foco por teclado, cantidad conservada, suspensión de consultas y persistencia tras recargar. Consulta pendiente, error, demora, garantía, garantía sin verificar y tenencia cero. Carga disponible con un cálculo del día de más de cinco minutos y su hora en el tooltip. |
 | TP-14 | `ticket-position` | En **General**, contraste de **Mostrar proyección de tenencia** y de la tabla reducida. Apagado de las columnas proyectadas, tenencia y botón Usar disponibles, cantidad conservada, persistencia al recargar y reactivación. |
+| TP-15 | `ticket-position` | Pausa cuando la pestaña queda oculta, lectura del instrumento vigente al volver y cantidad conservada. |
+| TP-16 | `ticket-position` | Retiro de los controles de tenencia al perder la identidad del Mini Order Form y montaje al recuperarla, con la cantidad conservada. |
 | SM-04 | `quotes` | Calls/puts, selección y deselección, último operado como respaldo, prima ausente y bloqueo de precarga sin punta. |
 | SM-04-drag | `quotes` | Arrastre nativo en ambos sentidos, nueva prima y VI, origen cruzado, Escape y rechazo de destinos ocupados, sin punta o de otro tipo o lado. |
 | SM-05 | `columns` | Ocultar/mostrar/reordenar, persistencia, encabezados simétricos y columnas fijas. Extrínseco Bid/Ask: selección e intercambio, calls/puts ATM/ITM/OTM, puntas independientes, ceros/negativos, VI ausente, precio/tamaño inválidos y desconexión/recuperación. |
@@ -281,16 +523,22 @@ El grupo `intraday-quotes` cuenta las lecturas de cotización de cuatro gráfico
 | RG-07 | `roll` | Rolado comprado/vendido, contratos financiables, gastos y falta de liquidez. |
 | SM-08, SM-09 | `reader-errors` | Reportes vacíos/fallidos, errores sin datos privados, cambio de cuenta y recuperación. |
 | RG-10 | `layout` | Geometría a 1024/1920, scroll, controles, teclado y devolución de foco. |
-| TH-01–TH-09, TH-15 | `theme-controls` | Contraste de presets en reposo y al pasar el mouse, mini formulario, Configuración, editor de presets, simulador, ejecuciones, Ratios y Opciones independiente. |
+| TH-01–TH-09, TH-15 | `theme-controls` | Contraste de presets en reposo y al pasar el mouse, mini formulario, Configuración, editor de presets, simulador, ejecuciones y Opciones independiente. Ratios comienza con su navegación y muestra un solo título en el panel independiente y en la página de Opciones. Se comprueba el contraste de los títulos y del paso Monitor seleccionado. |
 | TH-10–TH-14, TH-16–TH-24 | `theme-widgets` | Contraste del widget Ratios y del Book intradiario, icono del encabezado, ubicación del gráfico, ancho reducido y redimensionamiento del widget. |
 | TH-25–TH-30 | `theme-controls` | Contraste de la preferencia, su error, los iconos de la barra y la pestaña Cantidades rápidas en Configuración. Apertura de cada herramienta, devolución del foco, persistencia y regreso al menú agrupado. |
-| TH-31 | `theme-controls` | Posición del formulario para agregar pares debajo de la grilla de Ratios y contraste de Agregar referencia C. |
+| TH-31 | `theme-controls` | Engranaje de columnas a la izquierda de Par A/B, contraste del icono y del menú, y contraste de Agregar ratio y su diálogo. |
 | TH-32 | `theme-controls` | Contraste de los iconos de navegación de Ratios en reposo y seleccionados, activación por teclado y ajuste con las etiquetas a 420 px. |
-| TH-33 | `theme-widgets` | Texto exacto y capitalización de los dos rótulos del menú Nuevo widget. |
+| TH-33 | `theme-widgets` | Texto exacto y capitalización de los tres rótulos de Ratios del menú Nuevo widget. |
 | TH-34 | `theme-controls` | Ajuste general de Cantidades rápidas en la pestaña **General**, contigua a **Cantidades rápidas**. Contraste, teclado, error de guardado, ticket sin controles ni Autocompletar al apagar, persistencia y recuperación de las preferencias por instrumento. |
 | TH-35 | `theme-controls` | Papelera junto al ticker seleccionado en Cantidades rápidas. Contraste normal y al pasar el puntero, etiqueta accesible, foco de teclado y descarte de la eliminación. |
+| TH-36 | `theme-controls` | Paleta y contraste de cada trazo en el menú y la barra lateral. Incluye el Butterfly, el icono de copiar con líneas, pestañas seleccionadas y las acciones de copiar y actualizar dentro de Operaciones de opciones. |
+| TH-37 | `theme-controls` | Contraste de los iconos al seleccionar Cotizaciones, Posición actual y Análisis, cerrar el selector de estrategias y editar o confirmar un preset. |
+| TH-38 | `theme-widgets` | Contraste de los iconos de agregar, editar, invertir y cerrar en Ratios, del engranaje de columnas en reposo y al pasar el puntero, y del cierre del aviso del gráfico. |
+| TH-39 | `a3500-options` | Contraste, foco de teclado y activación de A 3500 en Opciones, incluida la denegación y el reintento tras errores. |
 | Cadena de opciones | `options-grid` | Densidad, geometría y scroll mientras cargan las cotizaciones. |
-| Ratios | `ratio-operations`, `ratios-widget`, `ratio-history`, `ratio-chart`, `ratio-futures`, `intraday` | Recorridos dedicados en ambos temas. El histórico cubre el Monitor y el botón **1D** del widget, la fuente A 3500, los huecos, la selección, los rangos, las bandas y la recuperación sin datos. |
+| Ratios | `ratio-operations`, `ratios-widget`, `ratio-quantity`, `ratio-history`, `ratio-chart`, `ratio-futures`, `intraday` | Recorridos dedicados en ambos temas. `ratio-quantity` cubre los dos sentidos, la elección de precios por pata, factores, lotes, desconexión, foco y contraste. `ratio-operations` verifica los niveles de encabezado en la apertura, el detalle, el cierre, el historial y el diálogo de eliminación. Comprueba la ubicación de las acciones de apertura con y sin C y las acciones de edición a 420, 1024 y 1440 px con moneda común o monedas distintas. También cubre el contraste del foco por teclado, el guardado y la cancelación. El histórico cubre el Monitor y el botón **1D** del widget, la fuente A 3500, los huecos, la selección, los rangos, las bandas y la recuperación sin datos. |
+| Préstamo de valores en Ratios | `ratio-loan` | En ambos temas, abrir con teclado, verificar el nivel del encabezado del formulario, validar el inicio de una pata short 24 h, guardar y recargar, modificar la TNA y el precio base, y registrar cierres parcial y total con fecha anterior. Comprueba los días junto a la TNA y el signo, el color rojo y el contraste del interés estimado. |
+| Registro de Ratios | `ratio-register` | En dos pestañas, un cierre confirmado prevalece sobre una lectura inicial demorada y un aviso encolado anterior. Al cambiar de cuenta con una lectura pendiente y volver, cada vista conserva su registro vigente. |
 
 Quedan como comprobaciones humanas de integración, no como pasos repetidos sobre
 la fixture:

@@ -2,6 +2,13 @@
 async (page, group) => {
   if (!/^http:\/\/127\.0\.0\.1:\d+\/fixture(?:\?scenario=regression)?$/.test(page.url())) throw Error('Local theme fixture required');
   const theme = await page.evaluate(() => matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  const colors = theme === 'light' ? {
+    axis: [104, 117, 135], blue: [36, 85, 179], cyan: [0, 115, 138], gold: [146, 89, 4],
+    green: [8, 117, 72], muted: [82, 119, 188], red: [178, 38, 73], violet: [107, 67, 171],
+  } : {
+    axis: [163, 174, 192], blue: [138, 183, 255], cyan: [97, 212, 230], gold: [255, 205, 105],
+    green: [90, 216, 155], muted: [121, 158, 223], red: [255, 129, 150], violet: [197, 168, 255],
+  };
   const cases = [];
   const contrast = async (id, name, locator, { foreground = 'color', minimum = 4.5, state = 'visible' } = {}) => {
     await locator.waitFor({ state });
@@ -35,6 +42,13 @@ async (page, group) => {
     cases.push({ id, status: 'PASS', detail });
     return result;
   };
+  const iconContrast = async (id, name, icon) => {
+    await icon.waitFor();
+    const strokes = await icon.locator('path').all();
+    if (!strokes.length) throw Error(`Faltan trazos en ${name}`);
+    return Promise.all(strokes.map((stroke, index) =>
+      contrast(id, `${name}, trazo ${index + 1}`, stroke, { foreground: 'stroke', minimum: 3, state: 'attached' })));
+  };
 
   if (group === 'theme-controls') {
     const preset = page.locator('#MiniOrderForm .ButtonPreset').first();
@@ -51,9 +65,53 @@ async (page, group) => {
     await panel.waitFor({ state: 'visible' });
     await contrast('TH-03', 'Encabezado de Configuración', panel.locator('h1'));
     await contrast('TH-04', 'Pestaña Ratios seleccionada al abrir', panel.getByRole('button', { name: 'Ratios', exact: true, pressed: true }));
+    const shortcutIcons = [
+      ['Ratios', ['green', 'red']], ['Curva y tabla', ['axis', 'cyan']],
+      ['Simulador de opciones', ['axis', 'red', 'green', 'red']],
+      ['Operaciones de opciones', ['muted', 'blue', 'blue']],
+      ['P/L de hoy', ['axis', 'green', 'red']],
+      ['Mapa de la rueda', ['green', 'red']],
+    ];
+    const menuIcons = [...shortcutIcons,
+      ['Cantidades rápidas', ['gold']], ['General', ['violet']],
+    ];
+    const checkPalette = async (name, icon, tones, id = 'TH-36') => {
+      const colorsShown = await iconContrast(id, name, icon);
+      if (JSON.stringify(colorsShown.map(result => result.text)) !== JSON.stringify(tones.map(tone => colors[tone]))) {
+        throw Error(`Paleta inesperada para ${name} en ${theme}`);
+      }
+    };
+    await panel.getByRole('button', { name: 'General', exact: true }).click();
+    for (const [name, tones] of menuIcons) {
+      const tab = panel.getByRole('button', { name, exact: true });
+      const icon = tab.locator('svg.ct-tool-icon');
+      if (name !== 'General') await checkPalette(name, icon, tones);
+      else await iconContrast('TH-36', `${name} seleccionado`, icon);
+    }
+    await panel.getByRole('button', { name: 'Ratios', exact: true }).click();
+    await checkPalette('General en reposo', panel.getByRole('button', { name: 'General', exact: true }).locator('svg.ct-tool-icon'), ['violet']);
+    await iconContrast('TH-36', 'Ratios seleccionado', panel.getByRole('button', { name: 'Ratios', exact: true }).locator('svg.ct-tool-icon'));
+    await panel.getByRole('button', { name: 'P/L de hoy', exact: true }).click();
+    await iconContrast('TH-36', 'P/L de hoy seleccionado', panel.getByRole('button', { name: 'P/L de hoy', exact: true, pressed: true }).locator('svg.ct-tool-icon'));
     await panel.getByRole('button', { name: 'Simulador de opciones' }).click();
+    await iconContrast('TH-36', 'Butterfly seleccionado', panel.getByRole('button', { name: 'Simulador de opciones' }).locator('svg.ct-tool-icon'));
     await contrast('TH-05', 'Un encabezado de la cadena de opciones', panel.locator('.ct-sim th').first());
+    const quotes = panel.getByRole('button', { name: 'Cotizaciones', exact: true });
+    const position = panel.getByRole('button', { name: 'Posición actual', exact: true });
+    await iconContrast('TH-37', 'Cotizaciones seleccionada', quotes.locator('svg'));
+    await position.click();
+    await iconContrast('TH-37', 'Posición actual seleccionada', panel.getByRole('button', { name: 'Posición actual', pressed: true }).locator('svg'));
+    await quotes.click();
+    await panel.getByRole('button', { name: 'Elegir estrategia', exact: true }).click();
+    const closeStrategy = panel.getByRole('button', { name: 'Cerrar selector de estrategias' });
+    await checkPalette('Cerrar selector de estrategias', closeStrategy.locator('svg'), ['red'], 'TH-37');
+    await closeStrategy.click();
+    const analysisTab = panel.getByRole('tab', { name: 'Análisis', exact: true });
+    await analysisTab.click();
+    await iconContrast('TH-37', 'Análisis seleccionado', analysisTab.locator('svg'));
+    await panel.getByRole('tab', { name: 'Armado', exact: true }).click();
     await panel.getByRole('button', { name: 'Cantidades rápidas' }).click();
+    await iconContrast('TH-36', 'Cantidades rápidas seleccionada', panel.getByRole('button', { name: 'Cantidades rápidas', pressed: true }).locator('svg.ct-tool-icon'));
     await contrast('TH-06', 'Instrumento del editor de presets', panel.locator('#selected-instrument'));
     const footer = panel.locator('.options-footer');
     const restore = footer.getByRole('button', { name: 'Restablecer valores' });
@@ -73,10 +131,17 @@ async (page, group) => {
     await discard.click();
     const tickerHeading = panel.locator('#selected-instrument');
     const ticker = (await tickerHeading.textContent()).trim();
+    await checkPalette('Agregar instrumento', panel.getByRole('button', { name: 'Agregar instrumento', exact: true }).locator('svg'), ['green'], 'TH-37');
+    const editPreset = panel.getByRole('button', { name: `Editar preset 1 de ${ticker}`, exact: true });
+    await checkPalette('Editar preset', editPreset.locator('svg'), ['gold'], 'TH-37');
+    await editPreset.click();
+    const finishPreset = panel.getByRole('button', { name: `Terminar edición del preset 1 de ${ticker}`, exact: true });
+    await checkPalette('Confirmar edición de preset', finishPreset.locator('svg'), ['green'], 'TH-37');
+    await finishPreset.click();
     const removeLabel = `Quitar instrumento ${ticker}`;
     const removeInstrument = panel.getByRole('button', { name: removeLabel, exact: true });
     const removeIcon = removeInstrument.locator('svg[aria-hidden="true"]');
-    await contrast('TH-35', 'Icono para quitar el instrumento', removeIcon, { foreground: 'stroke', minimum: 3 });
+    await iconContrast('TH-35', 'Icono para quitar el instrumento', removeIcon);
     const [tickerBox, removeBox] = await Promise.all([tickerHeading.boundingBox(), removeInstrument.boundingBox()]);
     const tickerGap = removeBox.x - (tickerBox.x + tickerBox.width);
     if (Math.abs(tickerGap - 8) > 1 || Math.abs(tickerBox.y + tickerBox.height / 2 - removeBox.y - removeBox.height / 2) > 1 ||
@@ -84,7 +149,7 @@ async (page, group) => {
       throw Error('La papelera debe estar alineada junto al ticker y tener un nombre accesible con el instrumento');
     }
     await removeInstrument.hover();
-    await contrast('TH-35', 'Icono para quitar al pasar el puntero', removeIcon, { foreground: 'stroke', minimum: 3 });
+    await iconContrast('TH-35', 'Icono para quitar al pasar el puntero', removeIcon);
     await removeInstrument.focus();
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
@@ -99,31 +164,60 @@ async (page, group) => {
     await listedTicker.waitFor({ state: 'visible' });
     cases.push({ id: 'TH-35', status: 'PASS', detail: 'Papelera junto al ticker, nombre accesible, foco y descarte de la eliminación' });
     await panel.getByRole('button', { name: 'Operaciones de opciones' }).click();
+    await iconContrast('TH-36', 'Operaciones seleccionada', panel.getByRole('button', { name: 'Operaciones de opciones' }).locator('svg.ct-tool-icon'));
     await contrast('TH-07', 'Encabezado de una ejecución', panel.locator('.ct-operations-group h3').first());
+    await checkPalette('Copiar dentro de Operaciones', panel.locator('.ct-operations-copy-button:enabled svg').first(), ['muted', 'blue', 'blue']);
+    await checkPalette('Actualizar dentro de Operaciones', panel.getByRole('button', { name: 'Actualizar desde Matriz' }).locator('svg'), ['cyan']);
+    // The theme fixture has an account but may omit the catalog array required by Ratios.
+    await page.evaluate(() => { window.mainStore.securityStore.securities ??= []; });
     await panel.getByRole('button', { name: 'Ratios', exact: true }).click();
-    await contrast('TH-08', 'Texto auxiliar del registro de Ratios', panel.locator('.ro-heading small'));
-    const pairEditor = panel.locator('.ro-monitor-controls');
-    await contrast('TH-31', 'Agregar referencia C en el formulario debajo de la grilla', pairEditor.locator('.ro-compare'));
-    const belowGrid = await pairEditor.evaluate(form => {
-      const grid = form.parentElement.querySelector('.ro-monitor-wrap');
-      return !!grid && Boolean(grid.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING)
-        && form.getBoundingClientRect().top >= grid.getBoundingClientRect().bottom;
-    });
-    if (!belowGrid) throw Error('El formulario para agregar pares debe quedar debajo de la grilla y después en el orden del DOM');
-
     const ratioSteps = panel.getByRole('navigation', { name: 'Pasos de ratios' });
+    await contrast('TH-08', 'Pestaña Monitor seleccionada', ratioSteps.getByRole('button', { name: '1 · Monitor', exact: true, pressed: true }));
+    if (!await ratioSteps.evaluate(nav => nav === nav.parentElement.firstElementChild)) {
+      throw Error('El panel de Ratios debe empezar con la navegación');
+    }
+    const addRatio = panel.getByRole('button', { name: 'Agregar ratio', exact: true });
+    await panel.locator('.ro-monitor-toolbar button.ro-primary:enabled').waitFor();
+    await contrast('TH-31', 'Agregar ratio arriba de la grilla', addRatio);
+    await iconContrast('TH-31', 'Icono de Agregar ratio', addRatio.locator('svg'));
+    const columns = panel.getByRole('button', { name: 'Columnas de Monitor', exact: true });
+    await iconContrast('TH-31', 'Engranaje de columnas del Monitor', columns.locator('svg'));
+    const gearPlacement = await columns.evaluate(button => {
+      const header = button.closest('th');
+      const sort = header?.querySelector('.ro-sort-button');
+      return header === header?.closest('tr').firstElementChild && sort && button.getBoundingClientRect().right <= sort.getBoundingClientRect().left;
+    });
+    if (!gearPlacement) throw Error('El engranaje debe quedar a la izquierda de Par A/B en el primer encabezado');
+    await columns.press('Enter');
+    const columnsMenu = panel.getByRole('dialog', { name: 'Columnas de Monitor', exact: true });
+    await contrast('TH-31', 'Opción Último A del menú de columnas', columnsMenu.locator('label').filter({ hasText: 'Último A' }));
+    const menuBox = await columnsMenu.boundingBox(), gearBox = await columns.boundingBox();
+    if (!menuBox || !gearBox || Math.abs(menuBox.x - gearBox.x) > 2 || Math.abs(menuBox.y - gearBox.y - gearBox.height - 4) > 2) {
+      throw Error('El menú debe abrirse debajo del engranaje y alineado a la izquierda');
+    }
+    await page.keyboard.press('Escape');
+    await columnsMenu.waitFor({ state: 'hidden' });
+    await addRatio.click();
+    const pairDialog = panel.getByRole('dialog', { name: 'Nuevo ratio', exact: true });
+    await contrast('TH-31', 'Título del diálogo Nuevo ratio', pairDialog.getByRole('heading'));
+    await contrast('TH-31', 'Agregar referencia C en el diálogo', pairDialog.locator('.ro-compare'));
+    await contrast('TH-31', 'Cancelar en el diálogo', pairDialog.getByRole('button', { name: 'Cancelar' }));
+    await pairDialog.getByRole('button', { name: 'Cancelar' }).click();
+
     const ratioStepNames = ['2 · Abrir operación de ratio', '3 · Operaciones abiertas (0)', '1 · Monitor'];
     for (const name of ratioStepNames) {
       const step = ratioSteps.getByRole('button', { name, exact: true, pressed: false });
       const icon = step.locator('svg[aria-hidden="true"][focusable="false"]');
-      await contrast('TH-32', `Icono de ${name} en reposo`, icon, { foreground: 'stroke', minimum: 3 });
+      await iconContrast('TH-32', `Icono de ${name} en reposo`, icon);
       await step.press('Enter');
       const selected = ratioSteps.getByRole('button', { name, exact: true, pressed: true });
       if (!await selected.evaluate(button => button.matches(':focus-visible'))) throw Error(`Se perdió el foco de ${name}`);
-      await contrast('TH-32', `Icono de ${name} seleccionado`, selected.locator('svg'), { foreground: 'stroke', minimum: 3 });
+      await iconContrast('TH-32', `Icono de ${name} seleccionado`, selected.locator('svg'));
     }
     const viewport = page.viewportSize();
     await page.setViewportSize({ ...viewport, width: 420 });
+    // The settings panel recomputes its right edge on the frame following resize.
+    await page.waitForFunction(() => document.querySelector('#ct-free-settings-panel')?.getBoundingClientRect().right === innerWidth);
     const stepsFit = await ratioSteps.evaluate(nav => {
       const bounds = nav.getBoundingClientRect();
       return [...nav.querySelectorAll('button')].every(button => {
@@ -134,6 +228,10 @@ async (page, group) => {
       });
     });
     await page.setViewportSize(viewport);
+    await page.waitForFunction(() => {
+      const panelRight = document.querySelector('#ct-free-settings-panel').getBoundingClientRect().right;
+      return panelRight === document.querySelector('#ToolPanel').getBoundingClientRect().left;
+    });
     if (!stepsFit) throw Error('Los iconos y las etiquetas de Ratios deben entrar a 420 px');
     cases.push({ id: 'TH-32', status: 'PASS', detail: 'Iconos y etiquetas de las tres pestañas de Ratios alineados a 420 px' });
 
@@ -169,14 +267,17 @@ async (page, group) => {
     const presetsTab = panel.getByRole('button', { name: 'Cantidades rápidas', exact: true, pressed: true });
     await contrast('TH-30', 'Pestaña Cantidades rápidas seleccionada en Configuración', presetsTab);
     const controls = await presetsTab.getAttribute('aria-controls');
-    if (await tabs.count() !== 2 || await shortcuts.count() !== 4
+    if (await tabs.count() !== 2 || await shortcuts.count() !== shortcutIcons.length
         || !await panel.locator(`[id="${controls}"]`).isVisible()) {
-      throw Error('Configuración debe conservar Cantidades rápidas y General y mostrar cuatro accesos independientes');
+      throw Error('Configuración debe conservar Cantidades rápidas y General y mostrar todos los accesos independientes');
     }
-    await contrast('TH-27', 'Icono de Ratios en la barra izquierda', shortcuts.first().locator('svg'), { foreground: 'stroke', minimum: 3 });
+    for (const [name, tones] of shortcutIcons) {
+      await checkPalette(`${name} en la barra izquierda`, rail.getByRole('link', { name, exact: true }).locator('svg'), tones);
+    }
     const targets = [
-      ['Ratios', '.ro-heading small'],
+      ['Ratios', '.ro-steps'],
       ['Simulador de opciones', '.ct-sim th'],
+      ['P/L de hoy', '.ct-pnl'],
       ['Operaciones de opciones', '.ct-operations-group h3'],
     ];
     for (const [name, selector] of targets) {
@@ -184,13 +285,22 @@ async (page, group) => {
       await button.click();
       await panel.getByRole('heading', { name, exact: true }).waitFor();
       await panel.locator(selector).first().waitFor();
+      if (name === 'Ratios') {
+        await contrast('TH-08', 'Título Ratios del panel independiente', panel.getByRole('heading', { name, exact: true }));
+        if (await panel.getByRole('heading', { name: 'Ratios · Long / Short', exact: true }).count()) {
+          throw Error('El panel independiente de Ratios debe mostrar un solo título');
+        }
+      }
       if (await button.getAttribute('aria-expanded') !== 'true' || await menu.getAttribute('aria-expanded') !== 'false' || await tabs.count() !== 0) {
         throw Error(`La barra debe marcar únicamente el acceso activo de ${name}`);
+      }
+      if (name === 'P/L de hoy') {
+        await iconContrast('TH-28', 'Icono activo de P/L de hoy', button.locator('svg'));
       }
     }
     const executions = rail.getByRole('link', { name: 'Operaciones de opciones', exact: true });
     await page.mouse.move(2, 2);
-    await contrast('TH-28', 'Icono activo de Operaciones de opciones', executions.locator('svg'), { foreground: 'stroke', minimum: 3 });
+    await iconContrast('TH-28', 'Icono activo de Operaciones de opciones', executions.locator('svg'));
     await panel.getByRole('button', { name: 'Volver a Matriz' }).press('Escape');
     if (!await executions.evaluate(button => button === document.activeElement)) throw Error('Escape debe devolver el foco al acceso abierto');
     await page.reload();
@@ -221,7 +331,7 @@ async (page, group) => {
     await preference.uncheck();
     await panel.getByRole('button', { name: 'General', pressed: true }).waitFor();
     if (await shortcuts.count() !== 0) throw Error('Desactivar debe devolver las herramientas al menú');
-    cases.push({ id: 'TH-29', status: 'PASS', detail: 'Cuatro accesos, foco, persistencia, pestaña General y regreso al menú agrupado' });
+    cases.push({ id: 'TH-29', status: 'PASS', detail: 'Seis accesos, foco, persistencia, pestaña General y regreso al menú agrupado' });
 
     const quickQuantities = panel.getByRole('checkbox', { name: 'Habilitar cantidades rápidas' });
     const quickPreference = panel.locator('.ct-general-preference').filter({
@@ -283,13 +393,71 @@ async (page, group) => {
     cases.push({ id: 'TH-34', status: 'PASS', detail: 'Apagado global, reintento, teclado, persistencia, cantidad manual y recuperación de Autocompletar' });
 
     await page.addInitScript(() => {
-      window.chrome = { storage: {
-        local: { get: async () => ({}), set: async () => {} },
-        onChanged: { addListener() {}, removeListener() {} },
-      } };
+      window.chrome = {
+        runtime: { getURL: path => new URL(`/${path}`, location.origin).href },
+        storage: {
+          local: { get: async () => ({}), set: async () => {} },
+          onChanged: { addListener() {}, removeListener() {} },
+        },
+      };
     });
     await page.goto(new URL('/index.html', page.url()).href, { waitUntil: 'domcontentloaded' });
     await contrast('TH-09', 'Título de Opciones independiente', page.locator('.options-heading h1'));
+    await page.getByRole('button', { name: 'Ratios', exact: true }).click();
+    const ratiosTitle = page.getByRole('heading', { name: 'Ratios', exact: true, level: 1 });
+    const { alpha } = await contrast('TH-09', 'Título Ratios en la página de Opciones', ratiosTitle);
+    if (alpha !== 0) throw Error('El título de Ratios en Opciones debe quedar sobre el fondo de la herramienta');
+    await page.getByRole('navigation', { name: 'Pasos de ratios' }).waitFor();
+  } else if (group === 'a3500-options') {
+    await page.addInitScript(() => {
+      const permission = { result: 'error', granted: false, origins: [], storage: {} };
+      window.a3500OptionsFixture = permission;
+      window.chrome = {
+        runtime: { getURL: path => new URL(`/${path}`, location.origin).href },
+        storage: {
+          local: { get: async () => permission.storage, set: async data => Object.assign(permission.storage, data) },
+          onChanged: { addListener() {}, removeListener() {} },
+        },
+        permissions: {
+          contains: async () => permission.granted,
+          request: async ({ origins }) => {
+            permission.origins.push(origins);
+            if (permission.result === 'error') throw Error('Simulated permission error');
+            return permission.granted = permission.result === 'grant';
+          },
+          onAdded: { addListener() {}, removeListener() {} },
+          onRemoved: { addListener() {}, removeListener() {} },
+        },
+      };
+    });
+    await page.goto(new URL('/index.html', page.url()).href, { waitUntil: 'domcontentloaded' });
+    const a3500Options = page.getByRole('region', { name: 'Actualización de A 3500' });
+    const activateA3500 = a3500Options.getByRole('button', { name: 'Activar actualización automática de A 3500' });
+    await contrast('TH-39', 'Descripción del permiso de A 3500', a3500Options.locator('p').first());
+    await contrast('TH-39', 'Botón de permiso de A 3500', activateA3500);
+    await a3500Options.locator('button:enabled').waitFor();
+    await activateA3500.focus();
+    if (!await activateA3500.evaluate(button => document.activeElement === button && button.matches(':focus-visible') &&
+      getComputedStyle(button).outlineStyle === 'solid')) {
+      throw Error('El botón de permiso de A 3500 debe mostrar el foco de teclado');
+    }
+    await activateA3500.click();
+    await contrast('TH-39', 'Error al pedir permiso para A 3500', a3500Options.getByRole('alert'));
+    await page.evaluate(() => { window.a3500OptionsFixture.result = 'deny'; });
+    await activateA3500.click();
+    await a3500Options.getByRole('alert').waitFor({ state: 'hidden' });
+    if (!await activateA3500.isEnabled() || await page.evaluate(() => 'Ratios:A3500:Enabled' in window.a3500OptionsFixture.storage)) {
+      throw Error('Denegar el permiso debe permitir reintentar y dejar el histórico con el respaldo manual');
+    }
+    await page.evaluate(() => { window.a3500OptionsFixture.result = 'grant'; });
+    await activateA3500.click();
+    await contrast('TH-39', 'Actualización de A 3500 activada', a3500Options.getByRole('status'));
+    if (!await page.evaluate(() => {
+      const { origins, storage } = window.a3500OptionsFixture;
+      return origins.length === 3 && origins.every(value => value.length === 1 && value[0] === 'https://api.bcra.gob.ar/*') &&
+        typeof storage['Ratios:A3500:Enabled'] === 'number';
+    })) throw Error('Aceptar el permiso debe activar el histórico para el único origen del BCRA');
+    cases.push({ id: 'TH-39', status: 'PASS', detail: 'Foco visible, error, denegación y activación del permiso' });
   } else if (group === 'ticket-position') {
     // Simulate the broker timestamp inside the fixture. The Playwright clock affects the shared browser context.
     const olderReport = await page.evaluate(() => {
@@ -347,7 +515,8 @@ async (page, group) => {
     const sell = await contrast('TP-02', 'Columna Si vendés', panel.locator('thead .ct-sell'));
     if (buy.ratio === sell.ratio) throw Error('Compra y venta deben usar colores distintos');
     await contrast('TP-03', 'Tenencia actual', panel.locator('.ct-current').first());
-    await contrast('TP-04', 'Cruz de cierre', close.locator('svg'), { foreground: 'stroke', minimum: 3 });
+    const closeIcon = await contrast('TP-04', 'Cruz de cierre', close.locator('svg'), { foreground: 'stroke', minimum: 3 });
+    if (String(closeIcon.text) !== String(colors.red)) throw Error('La cruz debe usar el rojo de la paleta');
     await select('24hs');
     await panel.getByText('Orden a 24 h', { exact: true }).waitFor();
     await expectRows(['CI', '12.500', '12.500', '12.500'], ['24 h', '10.000', '12.500', '7.500']);
@@ -376,7 +545,8 @@ async (page, group) => {
         eyeBox.x + eyeBox.width > qtyBox.x + qtyBox.width || Math.abs(eyeBox.y + eyeBox.height / 2 - qtyBox.y - qtyBox.height / 2) > 2) {
       throw Error('El ojo debe quedar dentro de Cantidad y separado del texto y las flechas');
     }
-    await contrast('TP-05', 'Ojo integrado en Cantidad y separado de las flechas', eye.locator('svg'), { foreground: 'stroke', minimum: 3 });
+    const eyeIcon = await contrast('TP-05', 'Ojo integrado en Cantidad y separado de las flechas', eye.locator('svg'), { foreground: 'stroke', minimum: 3 });
+    if (String(eyeIcon.text) !== String(colors.blue)) throw Error('El ojo debe usar el azul de la paleta');
     await eye.evaluate(button => button.click());
     if ((await page.evaluate(() => chrome.storage.local.get('TicketPositionVisible'))).TicketPositionVisible !== false) {
       throw Error('Un clic sintético cambió la preferencia persistida');
@@ -398,6 +568,44 @@ async (page, group) => {
     await select();
     await panel.locator('table').waitFor();
     cases.push({ id: 'TP-06', status: 'PASS', detail: 'CI y 24 h, cruz y ojo con teclado, borrador conservado, preferencia oculta/visible tras recarga, pausa y recarga de posición' });
+
+    await qty.fill('2500');
+    await expectRows(['CI', '12.500', '15.000', '10.000'], ['24 h', '10.000', '12.500', '7.500']);
+    const hiddenTicket = await page.evaluate(async () => {
+      // Drive the visibility signal deterministically without changing other tabs.
+      const previous = Object.getOwnPropertyDescriptor(document, 'hidden');
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      try {
+        const reads = window.ctUseTicketPositionFixture('24hs');
+        await new Promise(resolve => setTimeout(resolve, 1100));
+        return {
+          newReads: window.ctUseTicketPositionFixture('24hs') - reads,
+          term: document.querySelector('.ct-ticket-position-label span').textContent,
+          projectionVisible: !document.querySelector('.ct-ticket-position-projection').hidden,
+        };
+      } finally {
+        if (previous) Object.defineProperty(document, 'hidden', previous);
+        else delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+    });
+    if (hiddenTicket.newReads !== 0 || hiddenTicket.term !== 'Orden en CI' || !hiddenTicket.projectionVisible) {
+      throw Error('El ticket oculto siguió actualizándose');
+    }
+    await panel.getByText('Orden a 24 h', { exact: true }).waitFor();
+    await expectRows(['CI', '12.500', '12.500', '12.500'], ['24 h', '10.000', '12.500', '7.500']);
+    if (await qty.inputValue() !== '2500') throw Error('Volver a la pestaña alteró la cantidad');
+    cases.push({ id: 'TP-15', status: 'PASS', detail: 'Pausa con la pestaña oculta, relectura del instrumento vigente al volver y cantidad conservada' });
+
+    const retiredForm = 'ct-fixture-retired-ticket';
+    await page.evaluate(id => { document.getElementById('MiniOrderForm').id = id; }, retiredForm);
+    await page.waitForFunction(id => !document.getElementById(id).querySelector('.ct-ticket-position, .ct-ticket-position-show'), retiredForm);
+    await page.evaluate(id => { document.getElementById(id).id = 'MiniOrderForm'; }, retiredForm);
+    await expectRows(['CI', '12.500', '12.500', '12.500'], ['24 h', '10.000', '12.500', '7.500']);
+    if (await qty.inputValue() !== '2500') throw Error('Redetectar el formulario alteró la cantidad');
+    cases.push({ id: 'TP-16', status: 'PASS', detail: 'Retiro de los controles y montaje en el formulario vigente cuando cambia su identificador' });
+    await select();
 
     const settings = page.locator('#ct-free-settings-panel');
     const projection = settings.getByRole('checkbox', { name: 'Mostrar proyección de tenencia' });
@@ -483,16 +691,27 @@ async (page, group) => {
     await contrast('TP-12', 'Tiempo de espera agotado', status);
   } else if (group === 'theme-widgets') {
     const ratiosLabel = 'Panel de ratios - ChuchoTriz';
-    for (const label of [ratiosLabel, 'Grafico intradiario de ratio - ChuchoTriz']) {
+    for (const label of [ratiosLabel, 'Grafico intradiario de ratio - ChuchoTriz', 'Calculadora de ratios - ChuchoTriz']) {
       const button = page.getByRole('button', { name: label, exact: true });
       await button.waitFor({ state: 'visible' });
       const textTransform = await button.evaluate(element => getComputedStyle(element).textTransform);
       if (textTransform !== 'none') throw Error(`El rótulo ${label} se muestra con text-transform: ${textTransform}`);
     }
-    cases.push({ id: 'TH-33', status: 'PASS', detail: 'Los dos rótulos del menú Nuevo widget respetan mayúsculas y minúsculas' });
+    cases.push({ id: 'TH-33', status: 'PASS', detail: 'Los tres rótulos de Ratios en Nuevo widget respetan mayúsculas y minúsculas' });
     await page.getByRole('button', { name: ratiosLabel, exact: true }).click();
     await contrast('TH-10', 'Cabecera del widget Ratios', page.locator('.ct-ratios th').first());
     await contrast('TH-11', 'Valor de un ratio del dashboard', page.locator('.ct-ratios .ct-ratios-value').first());
+    const ratios = page.getByRole('region', { name: 'Ratios de instrumentos' });
+    for (const [label, action] of [
+      ['Agregar ratio al widget', ratios.getByRole('button', { name: 'Agregar ratio', exact: true })],
+      ['Cerrar widget de Ratios', ratios.getByRole('button', { name: 'Cerrar widget de ratios' })],
+      ['Editar ratio del widget', ratios.getByRole('button', { name: /^Editar / }).first()],
+      ['Invertir ratio del widget', ratios.locator('button[aria-label^="Invertir "]:enabled').first()],
+    ]) await iconContrast('TH-38', label, action.locator('svg'));
+    const columnSettings = ratios.getByRole('button', { name: 'Opciones de columnas' });
+    await iconContrast('TH-38', 'Opciones de columnas de Ratios', columnSettings.locator('svg'));
+    await columnSettings.hover();
+    await iconContrast('TH-38', 'Opciones de columnas de Ratios al pasar el puntero', columnSettings.locator('svg'));
     const trigger = page.getByRole('button', { name: 'Gráfico intradiario de AL30' });
     await trigger.evaluate(element => {
       const header = element.closest('.NewWidgetHeader');
@@ -502,7 +721,7 @@ async (page, group) => {
     });
     const icon = await contrast('TH-24', 'Icono del gráfico intradiario en el encabezado del Book', trigger.locator('svg path'),
       { foreground: 'stroke', minimum: 3 });
-    if (icon.text.some(channel => channel !== 255)) throw Error('El icono del encabezado del Book debe verse blanco');
+    if (String(icon.text) !== '97,212,230') throw Error('El icono del Book debe usar el cian claro sobre el encabezado oscuro');
     await page.locator('.SecurityCardWidget .NewWidgetHeader > a').focus();
     await page.keyboard.press('Tab');
     const book = page.locator('.ct-book-intraday');
@@ -554,6 +773,11 @@ async (page, group) => {
     await book.waitFor({ state: 'visible' });
     await page.keyboard.press('Escape');
     await book.waitFor({ state: 'hidden' });
+    await page.goto(new URL('/security/AL30-2?ctRatio=GD30-2', page.url()).href);
+    const chartNotice = page.getByRole('button', { name: 'Cerrar aviso del gráfico' });
+    await iconContrast('TH-38', 'Cerrar aviso del gráfico sobre su fondo oscuro', chartNotice.locator('svg'));
+    await chartNotice.click();
+    await chartNotice.waitFor({ state: 'hidden' });
   } else {
     throw Error(`Unknown theme group: ${group}`);
   }

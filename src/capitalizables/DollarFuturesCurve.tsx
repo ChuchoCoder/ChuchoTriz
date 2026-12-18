@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import ToolbarIcon from "../ToolbarIcon";
-import { MarketReader } from "../optionsSimulator/market";
 import { averageDays, dayMilliseconds, marketDay, type ComparisonMode } from "./calendar";
 import { formatDate } from "./Configuration";
 import { YieldChart } from "./CurveChart";
 import { closeDates, dollarReferencePrefix, dollarReferenceSeries, futureRow, futuresLookback, isoDay, officialDollarPrefix,
   officialDollarSource, parseDollarReferences, parseOfficialDollar, readDollarReferences, referenceLabels, sessionDates,
   type DollarFuturesHistory, type DollarReferenceMode } from "./dollarFutures";
+import { openDollarFuturesHistoryReader } from "./dollarFuturesMarket";
 
 const supportedHost = /^(?:.+\.)?xoms\.com\.ar$|^remarkets\.matriz\.com\.ar$|^127\.0\.0\.1$/;
 const numbers = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -67,11 +67,10 @@ export default function DollarFuturesCurve() {
     const from = today - futuresLookback * dayMilliseconds, to = today - dayMilliseconds;
     const controller = new AbortController();
     const { signal } = controller;
-    const reader = new MarketReader("ratio-operations-reader.js");
+    const reader = openDollarFuturesHistoryReader();
     setLoading(true);
     setIssue("");
-    void reader.call<DollarFuturesHistory>("dollarFuturesHistory", { from, to, refresh: refresh !== appliedRefresh.current },
-      { signal, canDispatch: () => !document.hidden }).then(result => {
+    void reader.read({ from, to, refresh: refresh !== appliedRefresh.current }, signal).then(result => {
       if (signal.aborted) return;
       appliedRefresh.current = refresh;
       setHistoryData({ ...result, from });

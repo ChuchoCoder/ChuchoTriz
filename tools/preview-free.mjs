@@ -1,18 +1,20 @@
 // Local, simulated data only. Serves the verified production package for UI review.
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkFree, filesIn } from '../scripts/check-free.mjs';
+import { installHeatmapFixture } from './heatmap-fixture.mjs';
 import { fixtureTheme } from './qa/themes.mjs';
 
-checkFree({ built: true });
+const dist = process.env.CHUCHOTRIZ_QA_DIST ?? fileURLToPath(new URL('../dist/', import.meta.url));
+checkFree({ built: true, distDirectory: dist });
 const theme = fixtureTheme();
-const dist = new URL('../dist/', import.meta.url);
+const files = filesIn(dist);
 const number = (field, id, label, value) => `<div class="ant-form-item ${field}"><label for="${id}">${label}</label><div class="ant-input-number-input-wrap"><input id="${id}" value="${value}"></div></div>`;
-function renderFixture(regression) {
-  const files = filesIn(fileURLToPath(dist));
+function renderFixture(regression, heatmap = false) {
   const main = files.find(path => /^assets\/src-main\.tsx-[\w-]+\.js$/.test(path));
-  const styles = JSON.parse(readFileSync(new URL('manifest.json', dist), 'utf8')).content_scripts[0].css
+  const styles = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8')).content_scripts[0].css
     .map(path => `<link rel="stylesheet" href="/${path}">`).join('');
   return `<!doctype html><html lang="es" data-theme="${theme.attribute}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ChuchoTriz · SIMULACIÓN</title>
 ${styles}${theme.style}<style>@media(max-width:600px){#ToolPanel{display:none}#MiniOrderForm{right:0!important}}</style><body style="font:16px sans-serif">
@@ -26,9 +28,9 @@ ${styles}${theme.style}<style>@media(max-width:600px){#ToolPanel{display:none}#M
 ${number('MiniOrderFormQuantity-price-input', 'precio', 'Precio', '70000')}
 ${number('MiniOrderFormQuantity-amount-input', 'cantidad', 'Cantidad', '')}
 ${number('amount-show__div', 'mostrar', 'Cantidad a mostrar', '')}</form>
-<div class="MiniOrderForm_buttonsBlock"><button class="ButtonLimpiar" onclick="document.querySelector('#cantidad').value='';document.querySelector('#mostrar').value=''">Limpiar</button></div></div>
+<div class="MiniOrderForm_buttonsBlock"><button class="ButtonLimpiar">Limpiar</button></div></div>
 <div class="ant-select-dropdown ant-select-dropdown-hidden" hidden><div id="demo-ticket-list"></div></div>
-<script src="/market-fixture.js${regression ? '?scenario=regression' : ''}"></script><script type="module" src="/${main}"></script></body></html>`;
+<script src="/market-fixture.js${regression ? '?scenario=regression' : ''}"></script>${heatmap ? '<script src="/heatmap-fixture.js"></script>' : ''}<script type="module" src="/${main}"></script></body></html>`;
 }
 
 // This harness runs only on loopback; it is never included in the extension ZIP.
@@ -36,10 +38,23 @@ function installMarketFixture(regression) {
   const listeners = new Set();
   const storageKey = regression ? 'ct-demo-regression' : 'ct-demo-ggal';
   const readStorage = () => JSON.parse(localStorage.getItem(storageKey) || '{}');
+  window.addEventListener('storage', event => {
+    if (event.storageArea !== localStorage || event.key !== storageKey) return;
+    const before = JSON.parse(event.oldValue || '{}'), after = JSON.parse(event.newValue || '{}');
+    const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+    const changes = Object.fromEntries([...keys].filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+      .map(key => [key, { oldValue: before[key], newValue: after[key] }]));
+    if (Object.keys(changes).length) listeners.forEach(listener => listener(changes, 'local'));
+  });
   window.chrome = { runtime: { getURL: path => '/' + path }, storage: {
     local: {
       get: async key => { const data = readStorage(); return typeof key === 'string' ? { [key]: data[key] } : data; },
-      set: async value => { localStorage.setItem(storageKey, JSON.stringify({ ...readStorage(), ...value })); listeners.forEach(listener => listener(Object.fromEntries(Object.entries(value).map(([key, newValue]) => [key, { newValue }])), 'local')); },
+      set: async value => {
+        const before = readStorage();
+        localStorage.setItem(storageKey, JSON.stringify({ ...before, ...value }));
+        listeners.forEach(listener => listener(Object.fromEntries(Object.entries(value)
+          .map(([key, newValue]) => [key, { oldValue: before[key], newValue }])), 'local'));
+      },
       remove: async keys => {
         const data = readStorage();
         const changes = Object.fromEntries([keys].flat().filter(key => Object.hasOwn(data, key)).map(key => [key, { oldValue: data[key] }]));
@@ -73,37 +88,69 @@ function installMarketFixture(regression) {
   const instrument = document.getElementById('rc_select_2');
   const list = document.getElementById('demo-ticket-list');
   const dropdown = list.parentElement;
-  const symbols = new Set(options.map(option => option.symbolStr));
+  const ticketFixture = { delays: {}, started: [], resolved: [], reportedId: null, rejectQuantity: false, quantityDelay: 0, pendingQuantities: 0, quantityCommits: [] };
+  window.ctTicketFixture = ticketFixture;
   instrument.addEventListener('input', () => {
     const symbol = instrument.value;
+    const matches = [...options, ...(window.mainStore?.securityStore.securities ?? [])].filter(item => item.symbolStr === symbol);
     list.replaceChildren();
-    instrument.setAttribute('aria-expanded', String(symbols.has(symbol)));
-    dropdown.hidden = !symbols.has(symbol);
+    instrument.setAttribute('aria-expanded', String(matches.length > 0));
+    dropdown.hidden = matches.length === 0;
     dropdown.classList.toggle('ant-select-dropdown-hidden', dropdown.hidden);
-    if (!symbols.has(symbol)) return;
-    const option = document.createElement('div');
-    option.className = 'ant-select-item-option';
-    option.title = symbol;
-    option.textContent = symbol;
-    option.addEventListener('click', () => {
-      instrument.setAttribute('aria-expanded', 'false');
-      dropdown.hidden = true;
-      dropdown.classList.add('ant-select-dropdown-hidden');
-      setTimeout(() => {
-        const price = document.getElementById('precio');
-        for (const id of ['precio', 'cantidad', 'mostrar']) {
-          const input = document.getElementById(id);
-          input.value = '';
-          input.removeAttribute('aria-valuenow');
-        }
-        price.focus();
-      }, 25);
-    });
-    list.append(option);
+    for (const security of matches) {
+      const option = document.createElement('div');
+      option.className = 'ant-select-item-option';
+      option.title = symbol;
+      option.textContent = symbol;
+      option.addEventListener('click', () => {
+        const reportedId = ticketFixture.reportedId ?? security.id;
+        ticketFixture.started.push(security.id);
+        instrument.setAttribute('aria-expanded', 'false');
+        dropdown.hidden = true;
+        dropdown.classList.add('ant-select-dropdown-hidden');
+        setTimeout(() => {
+          instrument.value = symbol;
+          draft.security = { ...security, id: reportedId, refData: { sizePrecision: 2, ...security.refData } };
+          const price = document.getElementById('precio');
+          clearTicketFields();
+          price.focus();
+          ticketFixture.resolved.push(security.id);
+        }, ticketFixture.delays[security.id] ?? 25);
+      });
+      list.append(option);
+    }
   });
+  function clearTicketFields() {
+    for (const id of draft.security.id ? ['precio', 'cantidad', 'mostrar'] : ['cantidad', 'mostrar']) {
+      const input = document.getElementById(id);
+      if (!input) continue;
+      input.value = '';
+      input.removeAttribute('aria-valuenow');
+    }
+    draft.quantity = undefined;
+    draft.displayQty = undefined;
+  }
+  document.querySelector('#MiniOrderForm > .MiniOrderForm_buttonsBlock > .ButtonLimpiar').addEventListener('click', clearTicketFields);
   for (const id of ['precio', 'cantidad']) {
     const input = document.getElementById(id);
-    input.addEventListener('input', () => input.setAttribute('aria-valuenow', input.value.replace(',', '.')));
+    input.addEventListener('input', () => {
+      if (id === 'cantidad' && ticketFixture.rejectQuantity) input.value = '';
+      if (id === 'cantidad' && input.value && ticketFixture.quantityDelay) {
+        const value = input.value;
+        ticketFixture.pendingQuantities++;
+        setTimeout(() => {
+          ticketFixture.pendingQuantities--;
+          ticketFixture.quantityCommits.push(draft.security.id);
+          input.value = value;
+          input.setAttribute('aria-valuenow', value.replace(',', '.'));
+          draft.quantity = Number(value.replace(',', '.'));
+        }, ticketFixture.quantityDelay);
+        return;
+      }
+      if (id === 'cantidad') draft.quantity = input.value ? Number(input.value.replace(',', '.')) : undefined;
+      if (input.value) input.setAttribute('aria-valuenow', input.value.replace(',', '.'));
+      else input.removeAttribute('aria-valuenow');
+    });
   }
   class FixturePositionReport {}
   const draft = {
@@ -220,12 +267,15 @@ createServer((request, response) => {
   const url = new URL(request.url, 'http://localhost');
   const path = url.pathname.slice(1) || 'index.html';
   const regression = url.searchParams.get('scenario') === 'regression';
+  if (path === 'heatmap-fixture.js') { response.setHeader('Content-Type', 'text/javascript; charset=utf-8'); response.end(`(${installHeatmapFixture.toString()})();`); return; }
+  if (/^(?:byma|a3_fyo)\/[a-z_]+$/.test(path) || path === 'fci') {
+    response.setHeader('Content-Type', 'text/html; charset=utf-8'); response.end(renderFixture(true, true)); return;
+  }
   if (path === 'market-fixture.js') { response.setHeader('Content-Type', 'text/javascript; charset=utf-8'); response.end(`(${installMarketFixture.toString()})(${regression});`); return; }
   if (path === 'fixture') { response.setHeader('Content-Type', 'text/html; charset=utf-8'); response.end(renderFixture(regression)); return; }
-  const files = filesIn(fileURLToPath(dist));
   if (!files.includes(path)) { response.writeHead(404); response.end(); return; }
   response.setHeader('Content-Type', (mime[path.split('.').pop()] ?? 'text/plain') + '; charset=utf-8');
-  response.end(readFileSync(new URL(path, dist)));
+  response.end(readFileSync(join(dist, path)));
 }).listen(previewPort, '127.0.0.1', function () {
   console.log(`Local preview: http://127.0.0.1:${this.address().port}`);
   console.log('Open /fixture for a simulated Matriz chain and local preferences. No broker connection.');

@@ -5,7 +5,7 @@
   if (window.__chuchotrizRatioOperations) { window.__chuchotrizRatioOperations.attach(channel); return; }
   const channels = new Set([channel]), retired = new Set(), subscribed = new Set(), sequences = new Map();
   const alertWatches = new Map();
-  let identity, contextId, reading = false;
+  let identity, contextId, reading;
   const SPOT = "rx_DDF_DLR_SPOT";
   const DAY = 86400000, DAILY_LOOKBACK = 90 * DAY, DAILY_MAX_LOOKBACK = 365 * DAY, DAILY_MAX_RANGE = 366 * DAY;
   const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
@@ -395,6 +395,17 @@
       tradedAt: finite(at) && at <= Date.now() ? at : undefined,
       amountFactor: instrument.amountFactor, priceFactor: instrument.priceFactor };
   }
+  function subscribeQuotes(c, instruments) {
+    check(typeof c.ms.dmaWebSocket?.addSubscription === "function", "Las suscripciones de mercado todavía no están disponibles.");
+    const fresh = instruments.filter(instrument => instrument && !subscribed.has(instrument.id));
+    for (let start = 0; start < fresh.length; start += 100) {
+      const batch = fresh.slice(start, start + 100);
+      c.ms.dmaWebSocket.addSubscription("md", batch.map(({ id }) => "md." + id));
+      const priced = batch.filter(instrument => !instrument.monitorOnly);
+      if (priced.length) c.ms.dmaWebSocket.addSubscription("book", priced.map(({ id }) => "book." + id));
+      batch.forEach(({ id }) => subscribed.add(id));
+    }
+  }
   function watchAlertQuotes(c, channel, ids, references = []) {
     const socket = c.ms.dmaWebSocket?.socket;
     check(socket?.readyState === 1 && typeof socket.addEventListener === "function" &&
@@ -404,7 +415,16 @@
     const selected = new Set(ids);
     check(Array.isArray(references) && references.length <= 100 && new Set(references).size === references.length &&
       references.every(id => selected.has(id)), "Referencias inválidas para las alertas de ratios.");
-    const wanted = new Set(c.ss.securities.filter(s => selected.has(s?.id) && descriptor(s)).map(s => s.id));
+    const instruments = new Map();
+    for (const security of c.ss.securities) {
+      if (!selected.has(security?.id)) continue;
+      const instrument = descriptor(security);
+      if (instrument) instruments.set(instrument.id, instrument);
+    }
+    const wanted = new Set(instruments.keys());
+    // Alert watches share the native subscriptions used by the table. A new
+    // socket needs those topics even when the table's refresh is paused.
+    subscribeQuotes(c, [...instruments.values()]);
     const lastSequence = new Map();
     let day;
     const publish = (at, quotes) => window.postMessage({ channel, kind: "ratioAlertQuotes", contextId: c.contextId, at, quotes }, location.origin);
@@ -468,22 +488,35 @@
     });
     if (referenceQuotes.length) publish(at, referenceQuotes);
   }
-  async function lookup(ss, id) {
+  async function lookup(ss, id, op) {
     let timer;
     try {
       return await Promise.race([ss.getSecurity(id), new Promise((_, reject) => {
+        op.cancel = () => reject(new ReadError("Lectura de cotizaciones retirada."));
         timer = setTimeout(() => reject(new ReadError("La lectura de cotizaciones demoró demasiado. Volvé a intentarlo.")), 10000);
       })]);
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer); op.cancel = undefined; }
+  }
+  function retireQuoteRead(channel, id) {
+    if (reading?.channel !== channel || (id !== undefined && reading.id !== id)) return;
+    reading.cancel?.();
+    reading = undefined;
   }
   window.addEventListener("message", async event => {
     const m = event.data;
     if (event.source !== window || !channels.has(m?.channel)) return;
-    if (m.kind === "detach") { alertWatches.get(m.channel)?.(); channels.delete(m.channel); if (!channels.size) { subscribed.clear(); curveSubscribed.clear(); sequences.clear(); } return; }
-    if (m.kind === "retire") { if (text(m.id)) { retired.add(m.id); if (retired.size > 1000) retired.delete(retired.values().next().value); } return; }
+    if (m.kind === "detach") { alertWatches.get(m.channel)?.(); channels.delete(m.channel); retireQuoteRead(m.channel); if (!channels.size) { subscribed.clear(); curveSubscribed.clear(); sequences.clear(); } return; }
+    if (m.kind === "retire") {
+      if (text(m.id)) {
+        retired.add(m.id);
+        if (retired.size > 1000) retired.delete(retired.values().next().value);
+        retireQuoteRead(m.channel, m.id);
+      }
+      return;
+    }
     if (m.kind !== "request" || !text(m.id)) return;
     const reply = payload => { if (channels.has(m.channel) && !retired.has(m.id)) window.postMessage({ channel: m.channel, kind: "response", id: m.id, ...payload }, location.origin); };
-    let ownsRead = false;
+    let quoteRead;
     try {
       const daily = ["ratioDailyHistory", "curveHistory", "dollarFuturesHistory"].includes(m.method);
       check(daily || ["ratioContext", "ratioHistoryContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "ratioWatchAlerts", "curveMarket", "bondCurveMarket"].includes(m.method), "Método no permitido por el lector de ratios.");
@@ -561,30 +594,23 @@
       }
       check(!reading, "Hay una lectura de cotizaciones pendiente.");
       check(Array.isArray(p.ids) && p.ids.length > 0 && p.ids.length <= 100 && new Set(p.ids).size === p.ids.length && p.ids.every(id => text(id)), "Selección de cotizaciones inválida (hasta 100 por lote).");
-      reading = true; ownsRead = true;
+      quoteRead = reading = op;
       const instruments = {}, catalog = new Map(c.ss.securities.map(s => [s?.id, s]));
       if (!c.connected) {
         p.ids.forEach(id => { instruments[id] = { issue: "Mercado desconectado." }; });
       } else {
-        check(typeof c.ms.dmaWebSocket?.addSubscription === "function", "Las suscripciones de mercado todavía no están disponibles.");
-        const fresh = p.ids.filter(id => descriptor(catalog.get(id)) && !subscribed.has(id));
-        if (fresh.length) {
-          c.ms.dmaWebSocket.addSubscription("md", fresh.map(id => "md." + id));
-          const priced = fresh.filter(id => !descriptor(catalog.get(id)).monitorOnly);
-          if (priced.length) c.ms.dmaWebSocket.addSubscription("book", priced.map(id => "book." + id));
-          fresh.forEach(id => subscribed.add(id));
-        }
+        subscribeQuotes(c, p.ids.map(id => descriptor(catalog.get(id))));
         for (const id of p.ids) {
           current(op);
           if (!descriptor(catalog.get(id))) { instruments[id] = { issue: "Instrumento no disponible en el catálogo." }; continue; }
-          const s = await lookup(c.ss, id); current(op);
+          const s = await lookup(c.ss, id, op); current(op);
           const instrument = s?.id === id && descriptor(s);
           instruments[id] = instrument ? quote(s, instrument) : { issue: "Instrumento no disponible en el catálogo." };
         }
       }
       current(op); reply({ result: { contextId: c.contextId, instruments } });
     } catch (error) { reply({ error: error instanceof ReadError ? error.message : "No se pudo leer el mercado de ratios. Volvé a intentarlo." }); }
-    finally { if (ownsRead) reading = false; }
+    finally { if (reading === quoteRead) reading = undefined; }
   });
   window.__chuchotrizRatioOperations = { attach(next) { if (text(next) && channels.size < 8) channels.add(next); } };
 })();

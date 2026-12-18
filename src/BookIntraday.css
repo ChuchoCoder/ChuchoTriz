@@ -19,6 +19,9 @@
   outline-offset: -2px;
 }
 
+/* The native Book header stays dark in both Matriz themes. */
+.ct-book-intraday-button .ct-tool-icon { color-scheme: dark; }
+
 .ct-book-intraday {
   position: fixed;
   z-index: 1100;
