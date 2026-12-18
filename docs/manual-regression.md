@@ -109,11 +109,11 @@ comprobar que al reabrir un gráfico normal se recupera el diseño original.
 
 En **Operaciones abiertas**, `node tools/qa/run.mjs --group=ratio-chart`
 comprueba que **5m** abra el gráfico A/B, que el texto y el icono entren
-y tengan contraste suficiente, y que el foco vuelva al cerrar con Escape.
-En las operaciones con Referencia C también comprueba su acceso a
-Comparación y Brecha %. El 18 de diciembre de 2026 pasaron 53 comprobaciones
-en claro y 53 en oscuro con datos simulados. La revisión de rendimiento
-verificó que el botón monta el gráfico y activa sus lecturas recién al abrirlo.
+y tengan contraste suficiente, y que el foco vuelva al cerrar con Escape
+con un contorno de al menos 3:1. Incluye una fila parcial con acceso a
+Comparación y Brecha % y una fila cerrada sin **5m** en **Todas**.
+El 18 de diciembre de 2026 pasaron 55 comprobaciones en claro y 55 en oscuro
+con datos simulados.
 
 Para **futuros como referencia C**, ejecutar además
 `tools/validate-ratio-futures.playwright.js` sobre `/fixture` del servidor
