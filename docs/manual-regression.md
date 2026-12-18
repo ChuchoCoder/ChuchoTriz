@@ -148,6 +148,26 @@ Después de mover los botones al panel, pasaron las 10 comprobaciones
 focalizadas de apertura en cada tema, incluido el recorrido por teclado
 desde DDMM B hasta Comisión y desde Ratio objetivo hasta ambos botones.
 
+El 18 de diciembre de 2026, `ratio-operations` pasó 67 comprobaciones en
+claro y 67 en oscuro con el paquete Free compilado y el fixture local en
+el perfil compartido. El objetivo automático multiplica el A/B de entrada
+por 1,05 con A Long y por 0,95 con A Short. La prueba cubre precios
+faltantes y demorados, inversión de lados, edición y borrado del objetivo,
+pares en distinta moneda, reapertura desde el paso 2 y conservación del
+objetivo guardado al editar. Las pruebas de cálculo verifican que el objetivo
+se alcance con el precio exacto en los dos sentidos.
+
+En el perfil compartido con CPU limitada a 4×, se alternaron tres corridas
+de cada compilación (`fdc0703` y el candidato) en el fixture BMA/GGAL.
+La mediana desde cambiar el precio hasta actualizar el ratio de entrada
+fue de 8,6 ms (6,4–16,6 ms) a 9,4 ms (6,1–18,6 ms), con 15 cambios por
+compilación. Con la apertura visible, ambas hicieron tres lecturas para
+tres cambios de cotización. La mediana de JavaScript fue de 146,9 a
+136,1 ms y la del hilo principal de 719,9 a 735,1 ms en ese tramo, con
+rangos superpuestos. La revisión del código confirmó que el cálculo se
+actualiza al cambiar los precios de entrada, el lado o los instrumentos
+del borrador.
+
 Probar los clics sobre el precio y el volumen, la precarga del instrumento
 por ID nativo, el lote por pata, la cantidad B automática y el borrador al
 invertir o volver al cálculo automático.

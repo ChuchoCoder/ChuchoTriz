@@ -5,6 +5,7 @@ async page => {
   const checks = [], assert = (ok, message) => { if (!ok) throw Error(message); };
   await page.setViewportSize({ width: 1440, height: 1000 });
   const label = name => page.getByLabel(name, { exact: true });
+  const ratioGoal = label('Ratio objetivo');
   const button = name => page.getByRole('button', { name, exact: true });
   const legSide = leg => page.getByRole('region', { name: 'Pata ' + leg, exact: true }).getByRole('button', { name: /Invertir lados/ });
   const invert = button('Invertir lados'), refreshSides = button('Actualizar puntas');
@@ -284,10 +285,12 @@ async page => {
   const spy = page.locator('.ro-monitor-table tr').filter({ has: button('Invertir SPY/GGAL') });
   await click(spy.getByRole('button', { name: 'Abrir operación', exact: true }));
   assert(await label('Precio de entrada A').inputValue() === '', 'New pair waits for its first snapshot');
+  assert(await ratioGoal.inputValue() === '', 'The default goal waits for both entry prices');
   await label('Precio de entrada B').fill('49');
   await page.evaluate(() => window.releaseSpyQuote());
   await wait(() => document.querySelector('[aria-label="Usar Venta nivel 1 de A"]')?.getAttribute('aria-pressed') === 'true');
   assert(await label('Precio de entrada A').inputValue() === '100.1' && await label('Precio de entrada B').inputValue() === '49', 'The first snapshot fills the pending Ask and preserves manual input');
+  assert(Math.abs(Number(await ratioGoal.inputValue()) - 114.5) < 1e-9, 'The goal fills when the pending entry price arrives');
   await click(button('Volver al monitor'));
   await wait(() => [...document.querySelectorAll('.ro-table-wrap tr')].find(r => r.textContent.includes('BMA/GGAL'))?.textContent.includes('100,00'));
   checks.push('Exact ticker blur, monitor live ratio and first snapshot prefill for a newly added pair');
@@ -314,6 +317,11 @@ async page => {
   await checkControlColor(sideA, 'green');
   await checkControlColor(sideB, 'red');
   assert(await label('Precio de entrada A').inputValue() === '100.1' && await label('Precio de entrada B').inputValue() === '49.9', 'Opening from Monitor prefills Ask A / Bid B');
+  const goalHint = page.locator('#ro-ratio-goal-condition');
+  const openingGoal = (a, b, direction) => (a / b * (1 + direction * 0.05) - 1) * 100;
+  const goalMatches = async expected => Math.abs(Number(await ratioGoal.inputValue()) - expected) < 1e-9;
+  assert(await goalMatches(openingGoal(100.1, 49.9, 1)) && (await goalHint.innerText()).includes('Automático · +5%'), 'Long A defaults to entry A/B plus 5%');
+  await checkControlColor(ratioGoal);
   assert(await button('Usar Venta nivel 1 de A').getAttribute('aria-pressed') === 'true' && await button('Usar Compra nivel 1 de B').getAttribute('aria-pressed') === 'true', 'Opening from Monitor highlights both best prices');
   await button('Usar último de A').press('Tab');
   assert(await focusIs(sideA), 'Tab moves from price on the left to the position button on the right in A');
@@ -325,6 +333,7 @@ async page => {
   assert((await sideA.getAttribute('aria-label')).startsWith('BMA Short Venta') &&
     (await sideB.getAttribute('aria-label')).startsWith('GGAL Long Compra'), 'Inverting A swaps the side on both tickers');
   assert(await label('Precio de entrada A').inputValue() === '99.9' && await label('Precio de entrada B').inputValue() === '50.1', 'Long B selects Bid A / Ask B');
+  assert(await goalMatches(openingGoal(99.9, 50.1, -1)) && (await goalHint.innerText()).includes('Automático · −5%'), 'Short A defaults to entry A/B minus 5%');
   assert(await button('Usar Compra nivel 1 de A').getAttribute('aria-pressed') === 'true' && await button('Usar Venta nivel 1 de B').getAttribute('aria-pressed') === 'true', 'Both selected book sides highlighted');
   assert((await marketRatio.innerText()) === '100,00%', 'Reversing long/short leaves the displayed market ratio in A/B order');
   await click(sideB);
@@ -333,7 +342,17 @@ async page => {
   await click(invert);
   assert((await sideA.getAttribute('aria-label')).startsWith('BMA Short Venta'), 'The global control also inverts both legs');
   await click(invert);
-  await label('Precio de entrada A').fill('123'); await click(refreshSides);
+  await label('Precio de entrada A').fill('123');
+  assert(await goalMatches(openingGoal(123, 49.9, 1)), 'The automatic goal follows changes to the entry price');
+  await ratioGoal.fill('110');
+  await click(invert);
+  assert(await ratioGoal.inputValue() === '110' && !(await goalHint.innerText()).includes('Automático'), 'A manual goal survives a change of side and prices');
+  await click(button('1 · Monitor')); await click(button('2 · Abrir operación de ratio'));
+  assert(await ratioGoal.inputValue() === '110', 'Returning to an unfinished draft preserves its manual goal');
+  await ratioGoal.fill('');
+  await click(invert); await click(refreshSides);
+  assert(await ratioGoal.inputValue() === '', 'Clearing the goal keeps it empty when prices change');
+  checks.push('Automatic ratio goals in both directions, late and edited entry prices, manual override and clearing');
   assert(await label('Precio de entrada A').inputValue() === '100.1', 'Refreshing best quotes keeps the current sides');
   await page.evaluate(() => { const s=mainStore.securityStore.securities.find(i=>i.id==='BMA'); s.md.ask=undefined; s.md.seq++; });
   await wait(() => document.querySelector('[aria-label="Usar Venta nivel 1 de A"]').disabled);
@@ -347,6 +366,7 @@ async page => {
   await wait(() => !document.querySelector('[aria-label="Usar Venta nivel 1 de A"]').disabled);
   assert(await label('Precio de entrada A').inputValue() === '', 'Quote arrival does not silently reset the entry');
   await click(refreshSides); assert(await label('Precio de entrada A').inputValue() === '100.1', 'Explicit retry takes the recovered best Ask');
+  assert(await goalMatches(openingGoal(100.1, 49.9, 1)), 'Starting a fresh draft restores the automatic goal');
   assert(await page.getByRole('alert').count() === 0 && (await book()).operations.length === 0, 'Direction selection neither registers nor submits');
   checks.push('The ticker buttons and global control swap both sides while keeping A/B in place. Keyboard focus, contrast, best quotes and retries verified');
   await click(button('Usar último de A')); await click(button('Usar último de B'));
@@ -497,8 +517,13 @@ async page => {
   await click(button('Abrir operación')); await button('Editar').waitFor();
   let saved = await book(); assert(saved.operations.length === 1 && saved.watch.length === 11, 'Record and watched pairs'); const id = saved.operations[0].id;
   assert(saved.operations[0].targetRatio === 2.05, 'Canonical goal');
+  await click(button('2 · Abrir operación de ratio'));
+  assert(await ratioGoal.inputValue() === '110' && (await goalHint.innerText()).includes('Automático · +5%'),
+    'The opening tab restarts automatic targeting after saving a manual goal with the same pair');
+  assert((await book()).operations[0].targetRatio === 2.05, 'Restarting the draft leaves the saved goal intact');
+  await click(button('3 · Operaciones abiertas (1)'));
   assert((await page.locator('.ro-detail-ratio').innerText()).includes('Objetivo ≥ 105,00%'), 'Simple ratio monitoring shows the direction-derived condition');
-  for (const width of [1920, 1440, 1024, 420]) {
+  for (const width of [2048, 1920, 1440, 1024, 420]) {
     await page.setViewportSize({ width, height: 1000 });
     const layout = await page.locator('.ro-detail').evaluate(detail => {
       const rect = element => element.getBoundingClientRect();
@@ -509,10 +534,13 @@ async page => {
         const [last, bid, ask] = leg.querySelectorAll('.ro-close-quotes button');
         return rect(last).top === rect(bid).top && rect(bid).top === rect(ask).top && rect(last).right < rect(bid).left && rect(bid).right < rect(ask).left;
       });
-      return { fits, quotesInRows, legsSideBySide: rect(a).right < rect(b).left, summarySideBySide: rect(summary).right < rect(position).left };
+      return { fits, quotesInRows, legsSideBySide: rect(a).right < rect(b).left, summarySideBySide: rect(summary).right < rect(position).left,
+        contentWidth: rect(detail.querySelector('.ro-detail-summary')).width };
     });
     assert(layout.fits && layout.quotesInRows, 'Close fields fit and quotes run horizontally at ' + width);
-    if (width === 1920) assert(layout.legsSideBySide && layout.summarySideBySide, 'Wide detail lays out both legs and both summary sections side by side');
+    assert(layout.legsSideBySide === (layout.contentWidth >= 420), 'The closing legs reflow for the actual detail width at ' + width);
+    assert(layout.summarySideBySide === (layout.contentWidth >= 660), 'The summary reflows for the actual detail width at ' + width);
+    if (width === 2048) assert(layout.legsSideBySide && layout.summarySideBySide, 'Wide detail lays out both legs and both summary sections side by side');
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
   checks.push('Close uses horizontal quote rows on narrow and wide displays and lays out both legs and summaries side by side when space allows');
@@ -619,9 +647,11 @@ async page => {
   await click(button('Usar último de B')); assert(await label('Cantidad B').inputValue() === '250', 'Quote selection retains copied nominals');
   await label('Cantidad A').fill('100');
   assert((await marketRatio.innerText()).includes('1.600,00'), 'Raw mixed currency market ratio');
-  await label('Ratio objetivo').fill('1650'); await click(button('Abrir operación'));
+  assert(await goalMatches(1680), 'A mixed-currency pair shows the raw ratio increased by 5%');
+  await click(button('Abrir operación'));
   await button('Editar').nth(1).waitFor();
   saved = await book(); assert(saved.operations.length === 2 && saved.operations[1].legs[0].factor === .01 && saved.operations[1].legs[1].quantity === 100 && saved.operations[1].fx === 1, 'Bond units and equal nominal quantities');
+  assert(saved.operations[1].targetRatio === 1680, 'The automatic mixed-currency goal is saved as a raw ratio');
   assert((await page.locator('.ro-operations-table').innerText()).includes('USD'), 'Separate monetary P&L');
   checks.push('Mixed currencies copy A nominals without FX or price rebalancing, retain factors and separate P&L');
   const mixedId = saved.operations[1].id;
@@ -948,7 +978,15 @@ async page => {
   await label('Precio cierre A').fill('110');await label('Precio cierre B').fill('45');
   checks.push('Nominal closes from either leg use remaining quantities, ignore price changes, reject invalid sizes and persist both histories');
   await label('Cantidad cierre B').fill('20');
-  await page.evaluate(async id=>{const values=await chrome.storage.local.get(null);for(const [key,value] of Object.entries(values))if(value?.operations?.some(o=>o.id===id)){value.operations.find(o=>o.id===id).targetRatio=2.1;await chrome.storage.local.set({[key]:{...value,revision:crypto.randomUUID()}});}},manualId);
+  await page.evaluate(async id => {
+    const values = await chrome.storage.local.get(null);
+    for (const [key, value] of Object.entries(values)) {
+      const operation = value?.operations?.find(o => o.id === id);
+      if (!operation) continue;
+      operation.targetRatio = (operation.targetRatio ?? 1) + 0.1;
+      await chrome.storage.local.set({ [key]: { ...value, revision: crypto.randomUUID() } });
+    }
+  }, manualId);
   await wait(()=>document.querySelector('.ro-close-issue')?.textContent.includes('operación cambió'));
   assert(await button('Registrar cierre').isDisabled()&&await label('Cantidad cierre A').inputValue()==='','External operation change invalidates the old close draft');
   await label('Cantidad cierre A').fill('60');assert(await label('Cantidad cierre B').inputValue()==='120','Full remaining source takes the exact other remainder');
@@ -1119,6 +1157,7 @@ async page => {
   await label('Precio de entrada A').fill('100'); await label('Precio de entrada B').fill('50');
   await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
   assert((await book()).operations.at(-1).legs[0].factor === 0.3, 'Opening saves the displayed factor precision');
+  assert((await book()).operations.at(-1).targetRatio === 2.1, 'A same-currency automatic goal is stored as the raw ratio');
   await wait(() => document.querySelector('[aria-label^="Usar Último para el cierre A:"]')?.disabled === false);
   const factorPnl = page.locator('.ro-pnl-lines > div').filter({ hasText: 'Neto al desarme' });
   assert(!(await factorPnl.innerText()).includes('—'), 'P&L uses the quote at the saved factor precision');
@@ -1129,6 +1168,7 @@ async page => {
   await click(invert);
   await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
   assert((await book()).operations.at(-1).direction === -1, 'Editing reverses the same operation');
+  assert((await book()).operations.at(-1).targetRatio === 2.1, 'Changing a registered operation keeps its saved goal');
   assert(await label('Precio cierre A').inputValue() === '100' &&
     (await closeQuote('Venta', 'A').getAttribute('class')).includes('ro-close-book-side'), 'Reversing a leg discards the old bid and highlights its new ask');
   checks.push('Editing the direction of an open operation invalidates the previous close price selection');
