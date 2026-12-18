@@ -158,6 +158,36 @@ async (page, screenshots) => {
   assert(await visibleFocus(simpleRatioButton), 'The A/B shortcut restores visible keyboard focus with the theme foreground');
   assert(!await page.locator('.ct-ratio-history').count(), 'The modal returns focus without selecting daily history in the widget');
 
+  const sparseDate = await page.evaluate(() => {
+    const { securityStore, seriesStore } = window.mainStore;
+    const legs = securityStore.securities.filter(({ id }) => ['ALUA-2', 'TXAR-2'].includes(id));
+    const at = new Date(window.ratiosFixture.sessionStart - 12 * 3600000);
+    const original = seriesStore.getIntradaySeries;
+    const timestamps = legs.map(leg => leg.md.lstdStr);
+    for (const leg of legs) leg.md.lstdStr = at.toISOString();
+    seriesStore.getIntradaySeries = function(id, ...args) {
+      const leg = legs.find(leg => leg.id === id);
+      return leg ? Promise.resolve({ series: [{ date: at, close: leg.md.lst }] }) : original.call(this, id, ...args);
+    };
+    window.restoreSparseRatio = () => {
+      seriesStore.getIntradaySeries = original;
+      legs.forEach((leg, index) => { leg.md.lstdStr = timestamps[index]; });
+    };
+    return new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit' }).format(at);
+  });
+  await button('Ver intradiario de ALUA/TXAR').click();
+  const sparseDialog = page.getByRole('dialog', { name: 'ALUA/TXAR', exact: true });
+  const sparseRanges = ranges(sparseDialog);
+  await sparseDialog.getByText('Sin cotizaciones coincidentes para esta rueda.', { exact: true }).waitFor();
+  const sparseTwoDays = sparseRanges.getByRole('button', { name: '2D', exact: true });
+  assert(await sparseTwoDays.isEnabled() && await sparseRanges.locator('button:disabled').count() === 3,
+    'An empty Hoy still lets the popup open its only historical session');
+  await sparseTwoDays.click();
+  assert(await sparseDialog.getByRole('img').isVisible() && await sparseRanges.locator('.ct-intraday-range').textContent() === sparseDate,
+    'The only historical session is plotted and labeled with one date');
+  await sparseDialog.getByRole('button', { name: 'Cerrar gráfico intradiario' }).click();
+  await page.evaluate(() => window.restoreSparseRatio());
+
   await button('Editar MEP AL30 vs DLR/SPOT').click();
   const editor = page.locator('.ct-ratios-editor');
   const reference = editor.getByRole('combobox', { name: 'Referencia C · ej. Dólar oficial' });

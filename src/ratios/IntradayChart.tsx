@@ -449,12 +449,17 @@ export function IntradayChart({ pair, view = "ratio", inWidget = false, active =
   const available = points.filter(point => point.ratio !== undefined || point.reference !== undefined);
   const today = market.session?.start ?? sessionDay(Date.now());
   const dates = [...ratioSessions.keys()].filter(day => day <= today).reverse();
-  const rangeStart = (range: number): number | undefined => range === 1 ? today : dates[range - 1];
+  // Keep the only archived session accessible when Hoy has no data.
+  const rangeStart = (range: number): number | undefined => {
+    if (range === 1) return today;
+    if (range === 2 && dates.length === 1 && dates[0] !== today) return dates[0];
+    return dates[range - 1];
+  };
   const activeStart = rangeStart(chosenRange);
   const activeRange = activeStart === undefined ? 1 : chosenRange;
-  const multiSession = activeRange > 1;
   const activeDay = activeStart ?? today;
-  const endDay = multiSession ? dates[0] : activeDay;
+  const endDay = activeRange > 1 ? dates[0] : today;
+  const multiSession = activeDay !== endDay;
   const period = multiSession ? "este rango" : "esta rueda";
   const { historyGaps, session } = market;
   useEffect(() => {
@@ -463,10 +468,10 @@ export function IntradayChart({ pair, view = "ratio", inWidget = false, active =
     historyGaps.current = session && ranges.length ? { revision: session.revision, ranges } : undefined;
     return () => { historyGaps.current = undefined; };
   }, [endDay, historyGaps, inWidget, points, ratioInputs, session, today]);
-  const periodRows = multiSession ? points.filter(({ at }) => {
+  const periodRows = multiSession ? points.filter(({ at, reference }) => {
     if (at < activeDay || at >= endDay + DAY) return false;
     const bounds = ratioSessions.get(sessionDay(at));
-    return bounds && at >= bounds.first && at <= bounds.last;
+    return bounds && (view === "comparison" && reference !== undefined || at >= bounds.first && at <= bounds.last);
   })
     : available.filter(point => sessionDay(point.at) === activeDay);
   const rows = periodRows.filter(point => lines.some(line => point[line.key] !== undefined));
@@ -493,7 +498,7 @@ export function IntradayChart({ pair, view = "ratio", inWidget = false, active =
           const range = SESSION_LABELS.length - index;
           const start = rangeStart(range);
           const detail = start === undefined ? "Sin histórico disponible"
-            : range === 1 ? date.format(start) : `${date.format(start)}–${date.format(dates[0])}`;
+            : range === 1 || start === dates[0] ? date.format(start) : `${date.format(start)}–${date.format(dates[0])}`;
           return <button key={label} type="button" disabled={start === undefined} aria-pressed={range === activeRange}
             title={detail} onClick={() => setChosenRange(range)}>{label}</button>;
         })}
