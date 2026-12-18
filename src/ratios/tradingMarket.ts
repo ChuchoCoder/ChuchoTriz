@@ -9,6 +9,9 @@ export interface RatioContext { contextId: string; storageScope: string; connect
 const supportedHost = () => /^(?:.+\.)?xoms\.com\.ar$|^remarkets\.matriz\.com\.ar$|^127\.0\.0\.1$/.test(location.hostname);
 const noFactors: Record<string, number> = {};
 const noReferenceIds: string[] = [];
+// Public domain separator for the native reader. Chrome Sync seeds are used
+// only in the content-script context and never cross the page bridge.
+const monitorIdentitySalt = "ee3cf199d41596cf2147f4d2b4e3cdec6d221d34c93f55293800a27d4ab0713c";
 type ReadOptions = { signal: AbortSignal; canDispatch: () => boolean };
 async function readRatioContext(client: MarketReader, storageSalt: string, options: ReadOptions) {
   const context = await client.call<RatioContext>("ratioContext", { storageSalt }, options);
@@ -149,6 +152,19 @@ export function useRatioMarket(active: boolean, ids: string[], loadedScope: stri
     const next = await client.call<RatioContext>("ratioContext", { storageSalt: await positionStorageSalt() }, signal && { signal });
     if (current.current.context?.storageScope !== expected.storageScope || next.storageScope !== expected.storageScope || next.contextId !== expected.contextId) throw Error("Cambió la cuenta o conexión. Volvé a intentar el cambio.");
   }, []);
+  const monitorSyncScopes = useCallback(async (expected: RatioContext, syncSalts: string[]) => {
+    const client = reader.current;
+    if (!client || current.current.context?.storageScope !== expected.storageScope) throw Error("Lectura de ratios cerrada.");
+    const identity = await client.call<RatioContext>("ratioContext", { storageSalt: monitorIdentitySalt });
+    if (reader.current !== client || identity.contextId !== expected.contextId || !/^[a-f0-9]{64}$/.test(identity.storageScope)) {
+      throw Error("Cambió la cuenta de Matriz. Volvé a intentar.");
+    }
+    return Promise.all(syncSalts.map(async salt => {
+      const bytes = new TextEncoder().encode(JSON.stringify(["monitor-sync", location.origin, identity.storageScope, salt]));
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+    }));
+  }, []);
   const search = useCallback(async (query: string) => {
     const context = current.current.context;
     if (!reader.current || !context) return [];
@@ -171,5 +187,6 @@ export function useRatioMarket(active: boolean, ids: string[], loadedScope: stri
     setMarket(previous => previous.context?.contextId === expectedContextId ? { context, quotes: {} } : previous);
     return true;
   }, []);
-  return { ...market, search, verify, readHistory, refreshAlertContext, referenceFactors: legacyFactors?.contextId === contextId ? legacyFactors?.factors ?? noFactors : noFactors };
+  return { ...market, search, verify, monitorSyncScopes, readHistory, refreshAlertContext,
+    referenceFactors: legacyFactors?.contextId === contextId ? legacyFactors?.factors ?? noFactors : noFactors };
 }

@@ -1,7 +1,8 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { IInstrumentPresets, randomDisplayRange } from "./InstrumentPresets";
-import repository, { StoredSettings } from "./InstrumentPresetsRepository";
-import { defaultBook, fallbackPresets, format, label, parse, presetTickerFor } from "./PresetBook";
+import repository from "./InstrumentPresetsRepository";
+import { samePresetPriority } from "./presetPriority";
+import { defaultBook, fallbackPresets, format, label, parse, presetTickerFor, type PresetBook } from "./PresetBook";
 import { DraftPreset, DraftPresets, PresetValidationError, draftPresetText, serializePresets, toDraft } from "./InstrumentPresetsSettings";
 import chuchotrizIcon from "../public/logo48.png?inline";
 import ToolbarIcon from "./ToolbarIcon";
@@ -41,12 +42,11 @@ function displaySummary(preset: DraftPreset): { title: string; detail: string } 
   } catch { return { title: "Revisar valores", detail: "" }; }
 }
 type EditorSettings = { presets: DraftPresets };
-const toEditorSettings = (settings: StoredSettings): EditorSettings => ({ presets: toDraft(settings.book) });
-function sameSettings(a: EditorSettings, b: EditorSettings): boolean {
+function sameSettings(a: EditorSettings, b: EditorSettings, preservePriority = true): boolean {
   const entries = Object.entries(a.presets);
-  // Chrome can reorder object keys when saving. The order within each preset list still matters.
   return entries.length === Object.keys(b.presets).length && entries.every(([ticker, values]) =>
-    Object.hasOwn(b.presets, ticker) && JSON.stringify(values) === JSON.stringify(b.presets[ticker]));
+    Object.hasOwn(b.presets, ticker) && JSON.stringify(values) === JSON.stringify(b.presets[ticker])) &&
+    (!preservePriority || samePresetPriority(a.presets, b.presets));
 }
 const conflictMessage = "Los presets guardados cambiaron. Si tenés cambios sin guardar, copialos desde RAW antes de descartar el borrador.";
 const fallbackDraft = toDraft({ defaults: fallbackPresets }).defaults;
@@ -83,7 +83,7 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
   const conflicted = useRef(false);
   const pendingSave = useRef<EditorSettings | null>(null);
   const loadingSettings = useRef(true);
-  const loadingChanges = useRef<Partial<StoredSettings>>({});
+  const loadingBook = useRef<PresetBook | undefined>(undefined);
   const tickers = sortTickers(presets);
   const query = tickerQuery.trim().toUpperCase();
   const filteredTickers = tickers.filter(ticker => ticker.toUpperCase().includes(query));
@@ -96,13 +96,17 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
   const effectivePresets = showingShortcut ? (sourceTicker ? saved.current.presets[sourceTicker] : fallbackDraft) : undefined;
   const rawErrors = editorMode === "raw" ? parse(rawText).errors : [];
 
+  function markConflict() {
+    conflicted.current = true; setConflict(true); setError(conflictMessage); setStatus("");
+  }
+
   function receiveSettings(next: EditorSettings) {
     if (sameSettings(next, saved.current)) return;
     saved.current = next;
     // Chrome also notifies this editor about its own write.
-    if (pendingSave.current && sameSettings(next, pendingSave.current)) return;
+    if (pendingSave.current && sameSettings(next, pendingSave.current, false)) return;
     if (dirty.current || pendingSave.current) {
-      conflicted.current = true; setConflict(true); setError(conflictMessage); setStatus("");
+      markConflict();
       return;
     }
     setPresets(next.presets); setEditing(null);
@@ -116,10 +120,10 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
     setLoadFailed(false);
     setError("");
     loadingSettings.current = true;
-    loadingChanges.current = {};
+    loadingBook.current = undefined;
     try {
-      const settings = { ...await repository.readSettings(), ...loadingChanges.current };
-      const draft = toDraft(settings.book);
+      const book = await repository.read();
+      const draft = toDraft(loadingBook.current ?? book);
       saved.current = { presets: draft };
       dirty.current = false; conflicted.current = false; setConflict(false);
       setPresets(draft);
@@ -132,8 +136,9 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
   }
   useEffect(() => {
     const stop = repository.watch(change => {
-      if (loadingSettings.current) { loadingChanges.current = { ...loadingChanges.current, ...change }; return; }
-      if (change.book) receiveSettings({ presets: toDraft(change.book) });
+      if (!change.book) return;
+      if (loadingSettings.current) { loadingBook.current = change.book; return; }
+      receiveSettings({ presets: toDraft(change.book) });
     });
     void load();
     return stop;
@@ -326,19 +331,40 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
       return;
     }
     setSaving(true); setStatus("Guardando…");
-    const candidate = { presets: toDraft(parsed) };
-    pendingSave.current = candidate;
+    const base = saved.current;
     try {
       // Re-read as well: a storage notification may still be queued.
-      const latest = toEditorSettings(await repository.readSettings());
-      if (!sameSettings(latest, saved.current)) {
-        receiveSettings(latest);
+      const storedBook = await repository.readStored();
+      const latest = { presets: toDraft(storedBook || defaultBook) };
+      if (!sameSettings(saved.current, base)) {
+        markConflict();
         return;
       }
+      if (!sameSettings(latest, base)) {
+        receiveSettings(latest);
+        if (!conflicted.current) markConflict();
+        return;
+      }
+      const { requestPreferenceWrite } = await import("./preferencesStorage");
       if (conflicted.current) return;
-      await repository.save(parsed);
+      if (!sameSettings(saved.current, base)) {
+        markConflict();
+        return;
+      }
+      pendingSave.current = { presets: toDraft(parsed) };
+      const result = await requestPreferenceWrite({ type: "preferences:save-book", expected: storedBook, book: parsed });
+      if (!result.saved || !result.book) {
+        pendingSave.current = null;
+        receiveSettings({ presets: toDraft(await repository.read()) });
+        if (!conflicted.current) {
+          setStatus("");
+          setError("Otra edición cambió las preferencias. Revisá los cambios y volvé a intentar.");
+        }
+        return;
+      }
       if (!conflicted.current) {
-        saved.current = candidate; setPresets(candidate.presets); setRawText(format(parsed));
+        saved.current = { presets: toDraft(result.book) };
+        setPresets(saved.current.presets); setRawText(rawTextFor(saved.current.presets));
         dirty.current = false; setEditing(null); setShortcut(undefined); setStatus("Cambios guardados");
       }
     } catch {

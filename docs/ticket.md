@@ -104,6 +104,23 @@ volver al editor visual. **Guardar cambios**, **Restablecer valores** y
 
 </details>
 
+### Copia de preferencias en Chrome
+
+En **Cantidades rápidas → Copia de preferencias en Chrome**, elegí
+**Guardar en Chrome** y confirmá. La copia incluye los presets,
+Autocompletar por ticker, la visibilidad de la franja de tenencia, los
+accesos de la barra izquierda y los formatos de fecha y números.
+El apagado general de Cantidades rápidas y la proyección de la franja son
+ajustes de cada instalación.
+
+Habilitá Chrome Sync con la misma cuenta de Google en el otro equipo y
+verificá en `chrome://extensions` que ambas instalaciones tengan el mismo
+ID. Cuando llegue la copia, elegí **Recuperar de Chrome** y confirmá para
+aplicarla. Si Chrome muestra copias distintas, guardá desde el equipo
+cuya configuración querés conservar.
+El historial de reemplazos se acota a 64 generaciones. Una copia muy
+antigua que reaparece puede requerir ese mismo guardado explícito.
+
 ## Posición en el ticket
 
 Al seleccionar un instrumento de BYMA en CI o 24 h, la franja sobre el ticket

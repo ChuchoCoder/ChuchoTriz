@@ -306,6 +306,7 @@ it("follows the ticket's matching order when storage reorders the saved configur
     raw.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () => { button("Guardar cambios").click(); });
+  await settleToolImports();
   presetButton(current.form, "300");
   await act(async () => { shortcut.click(); });
   expect(panel.querySelector("#selected-instrument")?.textContent).toBe("AL30C");

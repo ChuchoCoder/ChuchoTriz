@@ -17,6 +17,11 @@ export default defineConfig({
         codeSplitting: {
           // Group modules the Matriz content script already needs during startup.
           groups: [{
+            // Shared with the service worker, which must not import DOM code.
+            name: "storageSelection",
+            test: /\/src\/storageSelection\.ts$/,
+            priority: 1,
+          }, {
             name: "ChuchoTrizTools",
             test: /\/src\/(?:ChuchoTrizTools\.tsx|heatmap\/panels\.ts|InstrumentPresetsRepository\.tsx|InstrumentPresets\.ts|PresetBook\.ts|Matriz\.ts|pageStructure\.ts|optionsSimulator\/market\.ts|ratios\/RatiosDashboard\.tsx)$|\/public\/logo48\.png\?inline$|\/node_modules\/react-dom\/client\.js$/,
           }],

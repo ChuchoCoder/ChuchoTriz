@@ -38,6 +38,10 @@ function installMarketFixture(regression) {
   const listeners = new Set();
   const storageKey = regression ? 'ct-demo-regression' : 'ct-demo-ggal';
   const readStorage = () => JSON.parse(localStorage.getItem(storageKey) || '{}');
+  const remoteKey = storageKey + '-sync';
+  const readRemote = () => JSON.parse(localStorage.getItem(remoteKey) || '{}');
+  const select = (data, keys) => keys == null ? data :
+    Object.fromEntries([keys].flat().filter(key => Object.hasOwn(data, key)).map(key => [key, data[key]]));
   window.addEventListener('storage', event => {
     if (event.storageArea !== localStorage || event.key !== storageKey) return;
     const before = JSON.parse(event.oldValue || '{}'), after = JSON.parse(event.newValue || '{}');
@@ -48,7 +52,8 @@ function installMarketFixture(regression) {
   });
   window.chrome = { runtime: { getURL: path => '/' + path }, storage: {
     local: {
-      get: async key => { const data = readStorage(); return typeof key === 'string' ? { [key]: data[key] } : data; },
+      get: async key => select(readStorage(), key),
+      getKeys: async () => Object.keys(readStorage()),
       set: async value => {
         const before = readStorage();
         localStorage.setItem(storageKey, JSON.stringify({ ...before, ...value }));
@@ -62,7 +67,20 @@ function installMarketFixture(regression) {
         localStorage.setItem(storageKey, JSON.stringify(data));
         if (Object.keys(changes).length) listeners.forEach(listener => listener(changes, 'local'));
       },
-    }, onChanged: { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) },
+    },
+    sync: {
+      get: async key => select(readRemote(), key),
+      getKeys: async () => Object.keys(readRemote()),
+      getBytesInUse: async keys => Object.entries(select(readRemote(), keys)).reduce((total, [key, value]) =>
+        total + new TextEncoder().encode(key + JSON.stringify(value)).length, 0),
+      set: async value => { localStorage.setItem(remoteKey, JSON.stringify({ ...readRemote(), ...value })); },
+      remove: async keys => {
+        const data = readRemote();
+        for (const key of [keys].flat()) delete data[key];
+        localStorage.setItem(remoteKey, JSON.stringify(data));
+      },
+    },
+    onChanged: { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) },
   } };
   const expiry = new Date(); expiry.setDate(expiry.getDate() + 30);
   const maturityDateStr = `${expiry.getFullYear()}${String(expiry.getMonth() + 1).padStart(2, '0')}${String(expiry.getDate()).padStart(2, '0')}`;
@@ -130,7 +148,10 @@ function installMarketFixture(regression) {
     draft.quantity = undefined;
     draft.displayQty = undefined;
   }
-  document.querySelector('#MiniOrderForm > .MiniOrderForm_buttonsBlock > .ButtonLimpiar').addEventListener('click', clearTicketFields);
+  document.addEventListener('click', event => {
+    if (event.target instanceof Element &&
+        event.target.closest('#MiniOrderForm > .MiniOrderForm_buttonsBlock > .ButtonLimpiar')) clearTicketFields();
+  });
   for (const id of ['precio', 'cantidad']) {
     const input = document.getElementById(id);
     input.addEventListener('input', () => {

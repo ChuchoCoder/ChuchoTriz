@@ -2,6 +2,7 @@ import {
   bcraOrigin, dayMs, decodeOfficialDollar, maxBcraDays, officialDollarApi, officialDollarCache, officialDollarImport,
   validDay, validRate, type A3500Cache, type A3500Status,
 } from "./bcraA3500";
+import { applyPreferenceWrite } from "./preferencesStorage";
 
 const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
 const maxResponse = 512_000;
@@ -56,6 +57,12 @@ async function sync(dates: string[], today: string, retry: boolean): Promise<A35
 
 chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !message || typeof message !== "object" || !("type" in message)) return;
+  if (message.type === "preferences:restore" || message.type === "preferences:save-book") {
+    void applyPreferenceWrite(message).then(reply, error => {
+      reply({ error: error instanceof Error ? error.message : "No se pudo guardar la configuración." });
+    });
+    return true;
+  }
   if (message.type === "a3500:options") {
     void chrome.runtime.openOptionsPage().then(() => reply("ready"), () => reply("unavailable"));
     return true;

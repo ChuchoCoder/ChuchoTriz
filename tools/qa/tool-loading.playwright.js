@@ -5,6 +5,8 @@ async page => {
   const assert = (ok, detail) => { if (!ok) throw Error(detail); checks.push(detail); };
   const chunk = name => new RegExp('/assets/' + name + '-[\\w-]+\\.js$');
   const simulator = chunk('OptionsSimulator'), operations = chunk('OptionsOperations'), ratios = chunk('RatioOperations');
+  const copyControls = chunk('SyncSnapshotControls'), copyStorage = chunk('chromeSyncSnapshot');
+  const preferenceWriter = chunk('preferencesStorage');
   const pnl = chunk('IntradayPnl'), heatmap = chunk('Heatmap');
   const presetEditor = chunk('InstrumentPresetsOptions');
   const count = pattern => seen.filter(url => pattern.test(url)).length;
@@ -41,6 +43,8 @@ async page => {
     await page.reload({ waitUntil: 'load' });
     await ticket.locator('.ButtonPreset').first().waitFor();
     assert(!hasTools(), 'The ticket becomes ready without requesting a tool module');
+    assert(!count(copyControls) && !count(copyStorage) && !count(preferenceWriter),
+      'The ticket does not request copy controls, the preference writer or Chrome Sync storage');
     assert(count(presetEditor) === 0 && await panel.locator('.options-window').count() === 0,
       'The ticket becomes ready without downloading or mounting the preset editor');
     let releaseEditor;
@@ -61,6 +65,9 @@ async page => {
     await panel.locator('input[role="searchbox"]:enabled').waitFor();
     assert(!hasTools(), 'The ticket shortcut opens presets without loading Ratios, the simulator, or options executions');
     assert(count(presetEditor) === 1, 'The first visit requests one preset editor module');
+    await panel.locator('.ct-sync-snapshot summary').waitFor();
+    assert(count(copyControls) === 1 && !count(copyStorage) && !count(preferenceWriter),
+      'Opening presets loads the copy controls and leaves both preference writes and Sync deferred');
     const savedPresets = () => page.evaluate(async () => (await chrome.storage.local.get('InstrumentPresets')).InstrumentPresets);
     const original = JSON.stringify(await savedPresets());
     await panel.getByText('AL30 usa la configuración de AL.', { exact: true }).waitFor();
