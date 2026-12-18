@@ -54,3 +54,12 @@ humano, `@chuchocoder`, y los checks obligatorios de GitHub.
 Antes de un PR o release, seguir la [guía manual](manual-regression.md),
 registrar el commit probado y vincular el reporte en el PR. Distinguir pruebas
 con fixture de integración con Matriz y declarar los casos pendientes.
+
+Para validar la copia entre equipos, usá dos perfiles de Chrome separados
+con la misma cuenta de Google de prueba. Antes de guardar, comprobá que
+el espacio de Sync de ese ID esté vacío en ambos perfiles. Comprobá que comparten el ID de la extensión
+y que Chrome sincroniza **Extension settings** en ambos. Usá datos
+identificables de prueba y comprobá primero que aparecen en el destino
+sin escribir allí. Después recuperá la copia y verificá las preferencias,
+el orden de los pares, los grupos y el registro local de operaciones.
+[Prueba de referencia](qa/0.0.48-2026-12-18-sync-nativo.md)
