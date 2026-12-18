@@ -454,10 +454,10 @@ navegador aislado en CI.
 
 ## Temas claro y oscuro
 
-El grupo `intraday` del 18 de diciembre de 2026 pasó 106 comprobaciones en
-claro y 106 en oscuro. En los popups de Ratio cubre las cinco ruedas, los
-rangos deshabilitados por falta de datos, el foco de teclado, el ancho de
-360 px y la selección al alternar Comparación y Brecha %.
+El grupo `intraday` del 18 de diciembre de 2026 pasó 108 comprobaciones en
+claro y 108 en oscuro. En los popups de Ratio cubre las cinco ruedas, la rueda
+anterior cuando Hoy está vacío, los rangos deshabilitados, el foco de teclado,
+el ancho de 360 px y la selección al alternar Comparación y Brecha %.
 
 El grupo `ratio-groups` recorre el Monitor de Ratios en ambos temas. Valida
 **Todos** y **Sin grupo** con pares existentes, el grupo preseleccionado al
