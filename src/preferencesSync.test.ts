@@ -33,9 +33,9 @@ it("serializes preset writes and restores from different extension views", async
   await writeSyncSnapshot("preferences", { InstrumentPresets: book(3) });
   let receivedRestore!: () => void;
   const restoreDispatched = new Promise<void>(resolve => { receivedRestore = resolve; });
-  const sendMessage = vi.fn(async (message: PreferenceWrite) => {
+  const sendMessage = vi.fn((message: PreferenceWrite) => {
     if (message.type === "preferences:restore") receivedRestore();
-    return { saved: await applyPreferenceWrite(message) };
+    return applyPreferenceWrite(message);
   });
   vi.stubGlobal("chrome", { runtime: { id: "extension", sendMessage }, storage: { local, sync } });
   let release!: () => void, started!: () => void;
@@ -54,10 +54,10 @@ it("serializes preset writes and restores from different extension views", async
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(local.set).toHaveBeenCalledTimes(1);
   } finally { release(); }
-  await expect(saving).resolves.toBe(true);
+  await expect(saving).resolves.toEqual({ saved: true, book: book(2) });
   await restoring;
   expect(local.values.InstrumentPresets).toEqual(book(3));
-  await expect(requestPreferenceWrite({ type: "preferences:save-book", expected: book(2), book: book(4) })).resolves.toBe(false);
+  await expect(requestPreferenceWrite({ type: "preferences:save-book", expected: book(2), book: book(4) })).resolves.toEqual({ saved: false });
   expect(local.values.InstrumentPresets).toEqual(book(3));
   expect(sendMessage).toHaveBeenCalledTimes(3);
 });
@@ -107,7 +107,17 @@ it("accepts reordered preset fields while requiring the matching priority of tic
   local.set.mockImplementationOnce(async () => {
     local.values.InstrumentPresets = { AL30C: reverseFields("AL30C"), AL30D: reverseFields("AL30D") };
   });
-  await expect(restorePreferences()).rejects.toThrow("Otra edición");
+  await expect(restorePreferences()).rejects.toThrow("Se aplicó la copia");
+  expect(Object.keys(local.values.InstrumentPresets as object)).toEqual(["AL30C", "AL30D"]);
+});
+
+it("accepts reordered tickers when the partial matching priority is unchanged", async () => {
+  const a = [{ cantidad: 25, mostrar: 0 }], g = [{ cantidad: 20, mostrar: 5 }];
+  await writeSyncSnapshot("preferences", { InstrumentPresets: { GD30: g, AL30: a } });
+  local.set.mockImplementationOnce(async update => {
+    Object.assign(local.values, update, { InstrumentPresets: { AL30: a, GD30: g } });
+  });
+  await expect(restorePreferences()).resolves.toBeUndefined();
 });
 
 it("reconciles an unseen Autocomplete key written from another origin before reporting success", async () => {

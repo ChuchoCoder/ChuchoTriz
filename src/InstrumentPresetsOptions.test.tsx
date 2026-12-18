@@ -60,6 +60,12 @@ function quantity(label: string): HTMLInputElement {
   if (!match) throw new Error(`Missing input: ${label}`);
   return match;
 }
+async function saveEditor() {
+  await act(async () => {
+    button("Guardar cambios").click();
+    await vi.dynamicImportSettled();
+  });
+}
 async function edit(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
   await act(async () => {
     Object.getOwnPropertyDescriptor(input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, "value")!.set!.call(input, value);
@@ -115,9 +121,9 @@ describe("Opciones por instrumento", () => {
     const get = vi.mocked(chrome.storage.local.get);
     expect(get).toHaveBeenCalledExactlyOnceWith("InstrumentPresets");
     await edit(quantity("Cantidad del preset 1 de AL30"), "220000");
-    await act(async () => { button("Guardar cambios").click(); });
+    await saveEditor();
     expect(set).toHaveBeenCalledTimes(1);
-    expect(get.mock.calls).toEqual([["InstrumentPresets"], ["InstrumentPresets"], ["InstrumentPresets"]]);
+    expect(get.mock.calls).toEqual([["InstrumentPresets"], ["InstrumentPresets"], ["InstrumentPresets"], ["InstrumentPresets"]]);
   });
 
   it("places the remove button beside the ticker and removes the instrument from the draft", async () => {
@@ -147,7 +153,7 @@ describe("Opciones por instrumento", () => {
     await act(async () => button("Visual").click());
     expect(chips()[0]).toBe("+200k");
     expect(rowAt(1).querySelector('button[aria-label="Editar modo Sumar del preset 1 de AL30"]')).not.toBeNull();
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     expect(stored.InstrumentPresets.AL30[0]).toEqual({ cantidad: 200000, mostrar: 0, sumar: true });
     expect(stored.InstrumentPresets.AL30[1]).toEqual(savedBook.AL30[1]);
   });
@@ -156,9 +162,9 @@ describe("Opciones por instrumento", () => {
     expect(container.querySelector('[name="autocompleteWithFirstPreset"]')).toBeNull();
     expect(container.textContent).not.toContain("Autocompletar al seleccionar");
     await edit(quantity("Cantidad del preset 1 de AL30"), "123456");
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     await act(async () => button("Restablecer valores").click());
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     expect(stored["AutocompleteInstrument:AL30"]).toBe(true);
     expect(stored["AutocompleteInstrument:GD30"]).toBe(false);
     expect(stored.Autocomplete).toBe(true);
@@ -172,7 +178,7 @@ describe("Opciones por instrumento", () => {
       stored["AutocompleteInstrument:AL30"] = false;
       storageListeners.forEach(listener => listener({ "AutocompleteInstrument:AL30": { newValue:false } }, "local"));
     });
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     expect(stored.InstrumentPresets.AL30[0].cantidad).toBe(123456);
     expect(stored["AutocompleteInstrument:AL30"]).toBe(false);
     expect(container.querySelector('[role="alert"]')).toBeNull();
@@ -340,7 +346,7 @@ describe("Opciones por instrumento", () => {
     await act(async () => modeButton('random').click());
     await edit(quantity("Divisor del preset 1 de AL30"), "005");
     expect(chips()[0]).toBe("100k/R5");
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     expect(stored.InstrumentPresets.AL30[0]).toEqual({ cantidad: 100000, mostrar: "R5" });
     expect(rowAt(1).textContent).toContain('Aleatoria ÷5');
     expect(container.querySelector('[role="alert"]')).toBeNull();
@@ -355,7 +361,7 @@ describe("Opciones por instrumento", () => {
     await chooseMode('random');
     await edit(quantity("Divisor del preset 1 de AL30"), rule);
     expect(chips()[0]).toBe("—");
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     expect(set).not.toHaveBeenCalled();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("divisor entero desde 2");
     expect(quantity("Divisor del preset 1 de AL30").value).toBe(rule);
@@ -363,12 +369,12 @@ describe("Opciones por instrumento", () => {
   it("does not treat normalization in its own save notification as an external conflict", async () => {
     await edit(quantity("Cantidad del preset 1 de AL30"), "0234567");
     await edit(quantity("Cantidad a mostrar del preset 1 de AL30"), "00");
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     expect(stored.InstrumentPresets.AL30[0]).toEqual({ cantidad: 234567, mostrar: 0 });
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(container.textContent).toContain("Cambios guardados");
     expect(button("Guardar cambios").disabled).toBe(false);
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     expect(set).toHaveBeenCalledTimes(2);
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
@@ -384,17 +390,17 @@ describe("Opciones por instrumento", () => {
     });
 
     await act(async () => button("RAW").click());
-    await edit(rawEditor(), "GD30 200000/R4\nAL30 100000/R5 50000/5000\n");
-    await act(async () => button("Guardar cambios").click());
-    expect(Object.keys(stored.InstrumentPresets)).toEqual(["AL30", "GD30"]);
+    await edit(rawEditor(), "AL30D 200000/R4\nAL30C 100000/R5 50000/5000\n");
+    await saveEditor();
+    expect(Object.keys(stored.InstrumentPresets)).toEqual(["AL30C", "AL30D"]);
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(container.textContent).toContain("Cambios guardados");
 
-    await edit(rawEditor(), "GD30 200000/R4\nAL30 110000/R5 50000/5000\n");
+    await edit(rawEditor(), "AL30C 110000/R5 50000/5000\nAL30D 200000/R4\n");
     if (notification === "after editing") await act(async () => notify());
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     expect(container.querySelector('[role="alert"]')).toBeNull();
-    expect(stored.InstrumentPresets.AL30.map(preset => preset.cantidad)).toEqual([110000, 50000]);
+    expect(stored.InstrumentPresets.AL30C.map(preset => preset.cantidad)).toEqual([110000, 50000]);
   });
 
   it("refreshes a clean persistent editor after preferences are saved from another view", async () => {
@@ -402,7 +408,7 @@ describe("Opciones por instrumento", () => {
     await externalSave(333333);
     expect(quantity("Cantidad del preset 1 de AL30").value).toBe("333333");
     expect(container.querySelector('[name="autocompleteWithFirstPreset"]')).toBeNull();
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     expect(stored.InstrumentPresets.AL30[0].cantidad).toBe(333333);
     expect(container.textContent).toContain("Cambios guardados");
     expect(button("Guardar cambios").disabled).toBe(false);
@@ -426,19 +432,19 @@ describe("Opciones por instrumento", () => {
   });
 
   it("blocks a draft when an external restore changes the winning partial ticker", async () => {
-    const d = [{ cantidad: 400, mostrar: 0 }], c = [{ cantidad: 300, mostrar: 0 }];
-    const original = { AL30D: d, AL30C: c }, restored = { AL30C: c, AL30D: d };
+    const d = [{ cantidad: 400, mostrar: 0 }], c = [{ cantidad: 300, mostrar: 0 }], x = [{ cantidad: 200, mostrar: 0 }];
+    const original = { AL30D: d, AL30C: c, AL30X: x }, restored = { AL30C: c, AL30D: d, AL30X: x };
     await act(async () => {
       stored.InstrumentPresets = original;
       storageListeners.forEach(listener => listener({ InstrumentPresets: { newValue: original } }, "local"));
     });
     await act(async () => button("RAW").click());
-    await edit(rawEditor(), "AL30D 600\nAL30C 300");
+    await edit(rawEditor(), "AL30X 200\nAL30D 400\nAL30C 300");
     // The other view has written the new order, but onChanged has not arrived.
     stored.InstrumentPresets = restored;
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     expect(set).not.toHaveBeenCalled();
-    expect(rawEditor().value).toBe("AL30D 600\nAL30C 300");
+    expect(rawEditor().value).toBe("AL30X 200\nAL30D 400\nAL30C 300");
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("copialos desde RAW");
   });
 
@@ -448,7 +454,7 @@ describe("Opciones por instrumento", () => {
   ] satisfies [string, typeof savedBook][])("detects %s before the external notification arrives", async (_change, book) => {
     await edit(quantity("Cantidad del preset 1 de AL30"), "234567");
     stored = { ...stored, InstrumentPresets: book };
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     expect(set).not.toHaveBeenCalled();
     expect(quantity("Cantidad del preset 1 de AL30").value).toBe("234567");
     expect(stored.InstrumentPresets).toEqual(book);
@@ -458,7 +464,7 @@ describe("Opciones por instrumento", () => {
   it("preserves an external save that arrives while a clean editor is checking storage", async () => {
     let finishRead!: (value: typeof stored) => void;
     vi.mocked(chrome.storage.local.get).mockImplementationOnce(() => new Promise(resolve => { finishRead = resolve; }));
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     await externalSave(333333);
     await act(async () => finishRead(structuredClone(stored)));
     expect(set).not.toHaveBeenCalled();
@@ -482,7 +488,7 @@ describe("Opciones por instrumento", () => {
     expect(quantity("Cantidad del preset 1 de AL30").value).toBe("123456");
     await act(async () => moveButton("Bajar", 2).click());
     expect(chips()).toEqual(["123.456k/10k", "50k/5k", "200k/20k"]);
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     expect(set.mock.calls[0][0].InstrumentPresets).toEqual({ ...savedBook, AL30: [
       { cantidad: 123456, mostrar: 10000 }, { cantidad: 50000, mostrar: 5000 }, { cantidad: 200000, mostrar: 20000 },
     ] });
@@ -495,7 +501,7 @@ describe("Opciones por instrumento", () => {
     await act(async () => moveButton("Subir", 3).click());
     await act(async () => moveButton("Subir", 2).click());
     expect(quantity("Cantidad del preset 1 de AL30").value).toBe("50000");
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     await act(async () => moveButton("Bajar", 1).click());
     await act(async () => button("Descartar cambios").click());
     expect(quantity("Cantidad del preset 1 de AL30").value).toBe("50000");
@@ -512,7 +518,7 @@ describe("Opciones por instrumento", () => {
     await edit(search(), " g ");
     expect(displayedTickers()).toEqual(["GD30", "GFG", "GGAL"]);
     expect(quantity("Cantidad del preset 1 de AL30").value).toBe("234567");
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     const stored = set.mock.calls[0][0].InstrumentPresets;
     expect(Object.keys(stored)).toEqual(Object.keys(savedBook));
     expect(stored.AL30[0].cantidad).toBe(234567);
@@ -546,7 +552,7 @@ describe("Opciones por instrumento", () => {
     expect(container.querySelector("#selected-instrument")?.textContent).toBe("BONO");
     await edit(quantity("Cantidad a mostrar del preset 1 de BONO"), "101");
     await edit(search(), "AL30");
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     expect(search().value).toBe("");
     expect(container.querySelector("#selected-instrument")?.textContent).toBe("BONO");
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("no puede ser mayor");
@@ -561,7 +567,7 @@ describe("Opciones por instrumento", () => {
     expect(displayedTickers().slice(0, 3)).toEqual(["AL30", "BONO", "DLR"]);
     await act(async () => container.querySelector<HTMLButtonElement>(".instrument-list button")!.click());
     expect(quantity("Cantidad del preset 1 de AL30").value).toBe("234567");
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     expect(set).toHaveBeenCalledTimes(1);
     const stored = set.mock.calls[0][0];
     expect(stored.InstrumentPresets.AL30[0]).toEqual({ cantidad: 234567, mostrar: 20000 });
@@ -572,7 +578,7 @@ describe("Opciones por instrumento", () => {
   it("selects an invalid instrument and blocks save even when editing another instrument", async () => {
     await edit(quantity("Cantidad a mostrar del preset 1 de AL30"), "300000");
     await act(async () => container.querySelectorAll<HTMLButtonElement>(".instrument-list button")[1].click());
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     expect(set).not.toHaveBeenCalled();
     expect(container.querySelector("#selected-instrument")?.textContent).toBe("AL30");
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("no puede ser mayor");
@@ -581,11 +587,11 @@ describe("Opciones por instrumento", () => {
   it("retains edits after a failed save and allows retry", async () => {
     set.mockRejectedValueOnce(new Error("Storage unavailable"));
     await edit(quantity("Cantidad del preset 1 de AL30"), "250000");
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("No se pudo guardar");
     expect(quantity("Cantidad del preset 1 de AL30").value).toBe("250000");
     expect(button("Guardar cambios").disabled).toBe(false);
-    await act(async () => button("Guardar cambios").click());
+    await saveEditor();
     expect(set).toHaveBeenCalledTimes(2);
     expect(container.textContent).toContain("Cambios guardados");
   });

@@ -12,7 +12,7 @@ const bcraHost = 'https://api.bcra.gob.ar/*';
 const sourceWorker = 'src/bcraA3500Worker.ts';
 const builtWorkerLoader = 'service-worker-loader.js';
 const workerLoaderImport = /^import ['"]\.\/(assets\/bcraA3500Worker\.ts-[\w-]+\.js)['"];?\s*$/;
-const builtToolScripts = /^assets\/(?:src-main\.tsx|InstrumentPresetsRepository|InstrumentPresetsOptions|ChuchoTrizTools|rolldown-runtime|OptionsOperations|IntradayPnl|OptionsSimulator|OptionQuoteValue|RatioOperations|RatioHistory|Capitalizables|Heatmap|calendar|officialDollar|bcraA3500|toolStyles|positionStorage|SyncSnapshotControls|chromeSyncSnapshot|preferencesSync|preferencesStorage|monitorSync|storageSelection)-[\w-]+\.js$/;
+const builtToolScripts = /^assets\/(?:src-main\.tsx|InstrumentPresetsRepository|InstrumentPresetsOptions|ChuchoTrizTools|rolldown-runtime|OptionsOperations|IntradayPnl|OptionsSimulator|OptionQuoteValue|RatioOperations|RatioHistory|Capitalizables|Heatmap|calendar|officialDollar|bcraA3500|toolStyles|positionStorage|SyncSnapshotControls|chromeSyncSnapshot|preferencesSync|preferencesStorage|presetPriority|monitorSync|storageSelection)-[\w-]+\.js$/;
 const builtSharedToolsStyles = /^assets\/ChuchoTrizTools-[\w-]+\.css$/;
 const builtEntryAssets = /^assets\/(?:main\.tsx-loader|src-main(?:\.tsx)?|InstrumentPresetsRepository|InstrumentPresetsOptions|ChuchoTrizTools|index(?:\.html)?|manifest)-[\w-]+\.(?:js|css|json)$/;
 const same = (actual, expected) => JSON.stringify(actual) === JSON.stringify(expected);

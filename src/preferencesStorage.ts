@@ -1,4 +1,5 @@
 import type { PresetBook } from "./PresetBook";
+import { samePresetPriority } from "./presetPriority";
 import { getMatchingStorage } from "./storageSelection";
 
 const plainKeys = ["InstrumentPresets", "TicketPositionVisible", "ChuchoTrizSidebarShortcuts",
@@ -55,10 +56,18 @@ export type PreferenceWrite =
   | { type: "preferences:restore"; snapshot: unknown }
   | { type: "preferences:save-book"; expected: unknown; book: PresetBook };
 
+type PreferenceWriteResult = { saved: boolean; book?: PresetBook };
 let writes: Promise<unknown> = Promise.resolve();
 
+function sameEntries(a: PresetBook, b: PresetBook) {
+  const entries = Object.entries(normalizeBook(a)), normalized = normalizeBook(b);
+  return entries.length === Object.keys(b).length && entries.every(([key, entry]) =>
+    Object.hasOwn(normalized, key) && JSON.stringify(entry) === JSON.stringify(normalized[key]));
+}
+
 function sameBook(a: unknown, b: unknown) {
-  return JSON.stringify(validBook(a) ? normalizeBook(a) : a) === JSON.stringify(validBook(b) ? normalizeBook(b) : b);
+  if (!validBook(a) || !validBook(b)) return JSON.stringify(a) === JSON.stringify(b);
+  return sameEntries(a, b) && samePresetPriority(a, b);
 }
 
 async function restore(snapshot: unknown) {
@@ -70,33 +79,41 @@ async function restore(snapshot: unknown) {
     const update = { ...Object.fromEntries([...managed].map(key => [key, null])), ...restored };
     await chrome.storage.local.set(update);
     local = await getMatchingStorage(chrome.storage.local, copiedPreference);
+    const storedBook = local.InstrumentPresets, requestedBook = restored.InstrumentPresets;
+    if (Object.hasOwn(restored, "InstrumentPresets")) {
+      if (!validBook(storedBook) || !validBook(requestedBook) || !sameEntries(storedBook, requestedBook)) break;
+      if (!samePresetPriority(storedBook, requestedBook)) {
+        throw Error("Se aplicó la copia, pero cambió el orden de los tickers que comparten prefijo. Revisá las cantidades rápidas.");
+      }
+    }
     const matches = Object.entries(restored).every(([key, entry]) =>
-      key === "InstrumentPresets" ? sameBook(local[key], entry) : local[key] === entry);
+      key === "InstrumentPresets" || local[key] === entry);
     if (!matches) break;
     if (!Object.keys(local).some(key => local[key] !== null && !Object.hasOwn(restored, key))) return;
   }
   throw Error("Otra edición cambió las preferencias mientras se recuperaba la copia. Revisá la configuración y volvé a intentar.");
 }
 
-export function applyPreferenceWrite(message: unknown): Promise<boolean> {
-  const next = writes.then(async () => {
+export function applyPreferenceWrite(message: unknown): Promise<PreferenceWriteResult> {
+  const next = writes.then(async (): Promise<PreferenceWriteResult> => {
     if (object(message) && message.type === "preferences:restore") {
       await restore(message.snapshot);
-      return true;
+      return { saved: true };
     }
     if (!object(message) || message.type !== "preferences:save-book" || !validBook(message.book) || !("expected" in message)) {
       throw Error("La escritura de preferencias tiene un formato inválido.");
     }
     const { InstrumentPresets } = await chrome.storage.local.get("InstrumentPresets");
-    if (!sameBook(InstrumentPresets ?? null, message.expected)) return false;
+    if (!sameBook(InstrumentPresets ?? null, message.expected)) return { saved: false };
     await chrome.storage.local.set({ InstrumentPresets: message.book });
-    return true;
+    const saved = (await chrome.storage.local.get("InstrumentPresets")).InstrumentPresets;
+    return validBook(saved) && sameEntries(saved, message.book) ? { saved: true, book: saved } : { saved: false };
   });
   writes = next.catch(() => undefined);
   return next;
 }
 
-export async function requestPreferenceWrite(message: PreferenceWrite): Promise<boolean> {
+export async function requestPreferenceWrite(message: PreferenceWrite): Promise<PreferenceWriteResult> {
   // The extension worker serializes writes across Matriz origins and the Options page.
   // The loopback fixture uses the same writer with its local storage emulator.
   if (!chrome.runtime?.id) {
@@ -104,6 +121,6 @@ export async function requestPreferenceWrite(message: PreferenceWrite): Promise<
       applyPreferenceWrite(message);
   }
   const reply = await chrome.runtime.sendMessage(message);
-  if (typeof reply?.saved === "boolean") return reply.saved;
+  if (typeof reply?.saved === "boolean") return reply;
   throw Error(typeof reply?.error === "string" ? reply.error : "No se pudo completar la escritura de preferencias.");
 }

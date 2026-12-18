@@ -58,7 +58,7 @@ async function sync(dates: string[], today: string, retry: boolean): Promise<A35
 chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !message || typeof message !== "object" || !("type" in message)) return;
   if (message.type === "preferences:restore" || message.type === "preferences:save-book") {
-    void applyPreferenceWrite(message).then(saved => reply({ saved }), error => {
+    void applyPreferenceWrite(message).then(reply, error => {
       reply({ error: error instanceof Error ? error.message : "No se pudo guardar la configuración." });
     });
     return true;
