@@ -84,8 +84,11 @@
 .ct-ratio-history-grid { stroke: var(--ratio-history-grid); }
 .ct-ratio-history-plot .ct-ratio-history-line { stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
 .ct-ratio-history-plot .ct-ratio-history-mean { stroke: currentColor; stroke-dasharray: 4 4; opacity: .55; }
-.ct-ratio-history-plot .ct-ratio-history-sigma-1 { stroke: var(--ct-sigma-one); stroke-dasharray: var(--ct-sigma-one-dash); }
-.ct-ratio-history-plot .ct-ratio-history-sigma-2 { stroke: var(--ct-sigma-two); stroke-dasharray: var(--ct-sigma-two-dash); }
+.ct-ratio-history-plot path.ct-ratio-history-sigma-1 { stroke: var(--ct-sigma-one); stroke-dasharray: var(--ct-sigma-one-dash); }
+.ct-ratio-history-plot path.ct-ratio-history-sigma-2 { stroke: var(--ct-sigma-two); stroke-dasharray: var(--ct-sigma-two-dash); }
+.ct-ratio-history :is(g, div).ct-ratio-history-sigma-1 { color: var(--ct-sigma-one); }
+.ct-ratio-history :is(g, div).ct-ratio-history-sigma-2 { color: var(--ct-sigma-two); }
+.ct-ratio-history-band-guide { stroke: currentColor; }
 .ct-ratio-history-cursor { stroke: currentColor; stroke-dasharray: 3 3; opacity: .6; }
 .ct-ratio-history-tooltip {
   position: absolute;
@@ -108,6 +111,7 @@
   margin: 4px 0 0;
 }
 .ct-ratio-history-tooltip dd { margin: 0; text-align: right; }
+.ct-ratio-history-tooltip-bands > div { display: contents; }
 .ct-ratio-history-summary, .ct-ratio-history-point, .ct-ratio-history-status { margin: 0; font-size: 11px; }
 .ct-ratio-history-status { overflow-wrap: anywhere; }
 .ct-ratio-history-import { font-size: 11px; }

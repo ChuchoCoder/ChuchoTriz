@@ -454,6 +454,13 @@ navegador aislado en CI.
 
 ## Temas claro y oscuro
 
+El grupo `ratio-history` del 18 de diciembre de 2026 pasó 74 comprobaciones
+en claro y 74 en oscuro con datos simulados. Comprueba los cuatro niveles
+de desvío en el eje derecho, el detalle de las bandas móviles al recorrer
+las ruedas con el teclado y el espacio de las etiquetas a 420 px. El menor
+contraste de las etiquetas en el Monitor fue de 6,04:1 en claro y 9,43:1 en
+oscuro.
+
 El grupo `intraday` del 18 de diciembre de 2026 pasó 108 comprobaciones en
 claro y 108 en oscuro. En los popups de Ratio cubre las cinco ruedas, la rueda
 anterior cuando Hoy está vacío, los rangos deshabilitados, el foco de teclado,
@@ -514,6 +521,15 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 2. Si el cambio toca una ruta de arranque o interacción frecuente, agrega trabajo recurrente o altera una lectura, compará builds del commit base y del candidato con el mismo fixture, secuencia y tamaño de datos. Usá el perfil compartido con CPU limitada (4× como punto de partida). Incluí reposo y uso activo cuando apliquen. Reproducí varias pestañas si el costo puede multiplicarse por pestaña.
 3. Elegí una métrica que capture el riesgo. Para trabajo recurrente, contá solicitudes, suscripciones, callbacks o renders y medí tiempo de JavaScript y del hilo principal por separado. Para una interacción, medí desde la entrada hasta la actualización visible. Para carga inicial o memoria, registrá respectivamente el volumen y la latencia de arranque o las muestras tras abrir y cerrar la herramienta. Repetí las corridas y registrá mediana y variación.
 4. Verificá que el ahorro conserve el comportamiento del recorrido afectado, incluida la frescura de datos al reanudar y la respuesta del ticket si comparte la página. Anotá en el PR los commits, escenario, CPU, resultados y límites del fixture. Si una métrica empeora, investigá la causa o documentá la decisión con los datos. Si la comparación resulta inconclusa, registrala así.
+
+Para las etiquetas de desvío del histórico diario se compararon seis aperturas
+de MEP AL30 por build contra `e339e6f`, con el mismo fixture y CPU limitada a
+4×. Del clic al trazado de las bandas, la mediana pasó de 129 a 139 ms
+(57–320 y 103–196 ms). En 120 movimientos de teclado por build con bandas
+móviles, la mediana hasta actualizar la fecha pasó de 5,7 a 5,2 ms. La
+dispersión de ambas mediciones no permite atribuir una diferencia al cambio.
+En una ventana de reposo de 2,25 s por estado y build hubo cero lecturas de
+histórico adicionales con el gráfico abierto o cerrado.
 
 Para reproducir el costo en reposo de Ratios y del ticket, levantá `tools/preview-free.mjs` con el build de cada revisión en puertos loopback distintos. En `browser_run_code_unsafe` del MCP compartido, envolvé el contenido de `tools/qa/measure-ratios-idle.playwright.js` como `async page => (<contenido>)(page, { before, after })`, usando las dos URLs completas de `/fixture?scenario=regression` como valores de `before` y `after`. El script cuenta trabajo de la extensión y mide el hilo principal con 12 widgets simulados.
 

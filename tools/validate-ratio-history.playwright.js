@@ -22,7 +22,8 @@ async page => {
   });
   const graph = name => panel.getByRole('img', { name: 'Gráfico diario de ' + name, exact: true });
   const tooltip = panel.getByRole('tooltip');
-  const tooltipRows = () => tooltip.locator('dl > *').allTextContents();
+  const tooltipRows = () => tooltip.locator('dl:first-of-type > *').allTextContents();
+  const bandLabels = chart => chart.locator('text[data-band-label]');
   async function holdDailySeries(prefix = '') {
     await page.evaluate(prefix => {
       const store = window.mainStore.seriesStore, original = store.getDailySeries;
@@ -162,10 +163,10 @@ async page => {
   const colors = [];
   for (const [z, label] of [[1.25, '↑1σ'], [-2.25, '↓2σ']]) {
     await page.evaluate(value => window.ratiosFixture.price('AL30-2', value), (mean + z * sigma) * 50);
-    await monitorChip.filter({ hasText: label }).waitFor();
-    await monitorChip.hover();
     const title = (z > 0 ? '+' : '-') + Math.abs(z).toLocaleString('es-AR') + 'σ · 20 cierres coincidentes';
-    assert(await monitorChip.getAttribute('title') === title && await monitorChip.getAttribute('aria-label') === 'Ver histórico de MEP AL30 · ' + title,
+    const updatedChip = row('MEP AL30').getByRole('button', { name: 'Ver histórico de MEP AL30 · ' + title, exact: true });
+    await updatedChip.hover();
+    assert(await updatedChip.getAttribute('title') === title && (await updatedChip.innerText()).includes(label),
       'The Monitor shows ' + label + ' with its signed deviation in the tooltip');
     colors.push(await monitorChip.evaluate(chipAppearance, false));
   }
@@ -184,6 +185,11 @@ async page => {
     (await summary.innerText()).startsWith('20 cierres coincidentes · Media ') &&
     await chipChart.locator('.ct-ratio-history-in-progress').count() === 1 && (await calls()).length === beforeTicks,
   'Clicking the chip plots its 20 already loaded closes with the live point and fixed bands');
+  const number = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 6 });
+  const expectedBands = [2, 1, -1, -2].map(limit =>
+    (limit > 0 ? '+' : '−') + Math.abs(limit) + 'σ ' + number.format(mean + limit * sigma));
+  assert(JSON.stringify(await bandLabels(chipChart).allTextContents()) === JSON.stringify(expectedBands),
+    'The axis labels show all four exact fixed thresholds using the pair’s number format');
   await chipDates.click();
   assert(await panel.getByLabel('Desde').inputValue() === firstClose && await panel.getByLabel('Hasta').inputValue() === today,
     'The chip opens the exact calendar interval between the first matching close and today');
@@ -273,8 +279,18 @@ async page => {
     await pressed(bandButton('Móviles')) && !await pressed(bandButton('Estáticas')),
   'Keyboard band selection does not fetch again or change the period');
   const latestDay = await point.getAttribute('datetime');
+  const latestBands = await bandLabels(mep).allTextContents();
+  await hoverPoint(mep, true);
+  const inspectedBands = () => tooltip.locator('.ct-ratio-history-tooltip-bands > div').evaluateAll(rows =>
+    rows.map(row => row.querySelector('dt').textContent + ' ' + row.querySelector('dd').textContent));
+  assert(latestBands.length === 4 && JSON.stringify(await inspectedBands()) === JSON.stringify(latestBands),
+    'The moving axis labels match the tooltip for the most recent plotted day');
   await mep.press('ArrowLeft');
-  assert(await point.getAttribute('datetime') < latestDay, 'Keyboard cursor inspects prior closes');
+  const previousBands = await inspectedBands();
+  assert(await point.getAttribute('datetime') < latestDay && previousBands.length === 4 &&
+    JSON.stringify(previousBands) !== JSON.stringify(latestBands) &&
+    JSON.stringify(await bandLabels(mep).allTextContents()) === JSON.stringify(latestBands),
+  'The keyboard cursor shows the moving thresholds of an earlier day while the axis keeps the latest values');
   await row('CCL AL30').locator('.ro-ratio').click();
   await graph('CCL AL30').waitFor();
   await loading.waitFor({ state: 'hidden' });
@@ -456,6 +472,7 @@ async page => {
     !await panel.getByRole('button', { name: 'Reintentar histórico' }).count() &&
     !await panel.getByText('Sin cierres coincidentes en el rango.').count(),
   'A today-only static range shows the live B/A ratio without fetching or reporting missing closes');
+  assert(!await bandLabels(graph(future)).count(), 'The axis omits thresholds when there are no bands');
   await page.setViewportSize({ width: 420, height: 1000 });
   await hoverPoint(graph(future), true);
   assert(await tooltip.locator('time').getAttribute('datetime') === today && JSON.stringify(await tooltipRows()) ===
@@ -469,8 +486,23 @@ async page => {
   await bandButton('Móviles').click();
   await graph(future).locator('path[data-sigma="2"]').waitFor({ state: 'attached' });
   assert(await point.getAttribute('datetime') === today, 'A today-only moving range derives its bands from previous closes');
+  assert(await bandLabels(graph(future)).evaluateAll(labels => {
+    if (labels.length !== 4) return false;
+    const svg = labels[0].ownerSVGElement, bounds = svg.getBoundingClientRect();
+    const ticks = [...svg.querySelectorAll('text[dominant-baseline]')];
+    return labels.every(label => {
+      const rect = label.getBoundingClientRect();
+      const line = svg.querySelector('path[data-sigma="' + label.dataset.bandLabel + '"]');
+      return label.textContent.endsWith('%') && getComputedStyle(label).fill === getComputedStyle(line).stroke &&
+        rect.right <= bounds.right && rect.top >= bounds.top && rect.bottom <= bounds.bottom &&
+        ticks.every(other => {
+          const otherRect = other.getBoundingClientRect();
+          return other === label || rect.bottom <= otherRect.top || rect.top >= otherRect.bottom;
+        });
+    });
+  }), 'The four percentage thresholds fit a narrow chart, match their line colors and do not collide with axis labels');
   await page.evaluate(value => window.ratiosFixture.price('AL30-2', value), (mean + 2.5 * sigma) * 50);
-  await monitorChip.filter({ hasText: '↑2σ' }).waitFor();
+  await row('MEP AL30').getByRole('button', { name: 'Ver histórico de MEP AL30 · +2,50σ · 20 cierres coincidentes', exact: true }).waitFor();
   const fixedDeviation = await monitorChip.getAttribute('title');
   await rangeButton('1 mes').click();
   await bandButton('Estáticas').click();
