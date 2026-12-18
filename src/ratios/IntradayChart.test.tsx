@@ -48,7 +48,7 @@ it("opens the intraday view for A/B and the comparison and spread views for A/B 
   if (!showModal) Object.defineProperty(prototype, "showModal", { configurable: true, value(this: HTMLDialogElement) { this.open = true; } });
   if (!close) Object.defineProperty(prototype, "close", { configurable: true, value(this: HTMLDialogElement) { this.open = false; } });
   call.mockImplementation((method: string) => Promise.resolve(method === "ratioIntradayQuotes"
-    ? { revision: 1, start: first, connected: true, points: {} }
+    ? { revision: 1, start: Date.parse("2026-11-25T03:00:00Z"), connected: true, points: {} }
     : { revision: 1, series: history }));
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
