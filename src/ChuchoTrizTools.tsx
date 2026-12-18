@@ -14,6 +14,7 @@ const loadOptionsSimulator = () => import("./optionsSimulator/OptionsSimulator")
 const loadHeatmap = () => import("./heatmap/Heatmap");
 const loadCapitalizables = () => import("./capitalizables/Capitalizables");
 const loadRatioOperations = () => import("./ratios/RatioOperations");
+const loadPreferenceSync = () => import("./SyncSnapshotControls").then(module => ({ default: module.PreferenceSyncControls }));
 const loadInstrumentPresets = () => import("./InstrumentPresetsOptions");
 
 const loadError = <p className="ct-tool-status" role="alert">No se pudo cargar esta herramienta. Recargá la página para volver a intentarlo.</p>;
@@ -30,8 +31,8 @@ class ToolBoundary extends Component<{ children: ReactNode }, { failed: boolean 
 
 type ToolModule<Props> = { default: ComponentType<Props> };
 
-function DeferredTool<Props extends object>({ active, keepMounted = false, load, toolProps }: {
-  active: boolean; keepMounted?: boolean; load: () => Promise<ToolModule<Props>>; toolProps: Props;
+function DeferredTool<Props extends object>({ active, keepMounted = false, loading, load, toolProps }: {
+  active: boolean; keepMounted?: boolean; loading?: ReactNode; load: () => Promise<ToolModule<Props>>; toolProps: Props;
 }) {
   const [module, setModule] = useState<ToolModule<Props> | null>();
   useEffect(() => {
@@ -47,7 +48,7 @@ function DeferredTool<Props extends object>({ active, keepMounted = false, load,
 
   if (!active && (!keepMounted || !module)) return null;
   if (module === null) return loadError;
-  if (!module) return <p className="ct-tool-status" role="status">Cargando herramienta…</p>;
+  if (!module) return loading === undefined ? <p className="ct-tool-status" role="status">Cargando herramienta…</p> : loading;
   const Tool = module.default;
   return <ToolBoundary><Tool {...toolProps} /></ToolBoundary>;
 }
@@ -128,6 +129,7 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
       <DeferredTool active={active && tab === "pnl"} load={loadIntradayPnl} toolProps={{ embedded }} />
     </div>
     <div id={`${id}-presets`} className="ct-tools-content" hidden={tab !== "presets"}>
+      <DeferredTool active={active && tab === "presets"} loading={null} load={loadPreferenceSync} toolProps={{}} />
       <DeferredTool active={active && tab === "presets"} keepMounted load={loadInstrumentPresets}
         toolProps={{ embedded, active: active && tab === "presets", presetRequest }} />
     </div>

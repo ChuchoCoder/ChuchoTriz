@@ -253,6 +253,16 @@ de valores, el registro pasa al esquema 6 para que las versiones que lo abran
 puedan descontar ese interés del neto. La extensión lee los esquemas anteriores.
 Después de actualizar la extensión, recargá las pestañas de Matriz.
 
+### Copia del Monitor en Chrome
+
+Abrí **Ratios → Monitor → Copia de pares del Monitor en Chrome** y usá
+**Guardar en Chrome** o **Recuperar de Chrome**. La copia incluye los
+pares, sus referencias, el orden manual, los grupos y sus asignaciones.
+Usá el mismo sitio y cuenta de Matriz para recuperar el Monitor.
+Las instalaciones deben compartir el ID de extensión y la cuenta de Google.
+El registro de aperturas y cierres se conserva en el equipo donde se guardó.
+[Requisitos de Chrome Sync](ticket.md#copia-de-preferencias-en-chrome)
+
 ## Pares del monitor
 
 Usá **Nuevo grupo** para crear una lista de pares. Las pestañas **Todos**,

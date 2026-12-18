@@ -87,6 +87,10 @@ La extensión funciona en `https://*.xoms.com.ar/*` y
 `https://remarkets.matriz.com.ar/*`. La disponibilidad de cada herramienta
 depende de los datos y métodos que ofrezca Matriz en la sesión.
 
+Para trasladar la configuración entre equipos, usá la copia de
+[preferencias en Chrome](docs/ticket.md#copia-de-preferencias-en-chrome) y
+la [copia del Monitor de Ratios](docs/ratios.md#copia-del-monitor-en-chrome).
+
 ## Desarrollo y verificación
 
 Usá Node.js 24 LTS (24.15 o posterior en esa rama), como en CI.

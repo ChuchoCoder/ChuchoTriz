@@ -84,6 +84,18 @@ describe("InstrumentPresetsRepository.watch", () => {
     expect(settings).not.toHaveProperty("autocompletar");
   });
 
+  it("reads only the ticket preferences when the browser can enumerate keys", async () => {
+    const book = { AL30: [{ cantidad: 1000, mostrar: 100 }] };
+    const getKeys = vi.fn().mockResolvedValue(["InstrumentPresets", "QuickQuantitiesEnabled", "AutocompleteInstrument:AL30",
+      "RatioOperationsV1:otro-registro", "OptionsPositionAccountingV1:cuenta"]);
+    const get = vi.fn().mockResolvedValue({ InstrumentPresets: book, QuickQuantitiesEnabled: false, "AutocompleteInstrument:AL30": true });
+    vi.stubGlobal("chrome", { storage: { local: { get, getKeys } } });
+    await expect(instrumentPresetsRepository.readSettings()).resolves.toEqual({
+      book, quickQuantitiesEnabled: false, autocompleteByInstrument: { AL30: true },
+    });
+    expect(get).toHaveBeenCalledExactlyOnceWith(["InstrumentPresets", "QuickQuantitiesEnabled", "AutocompleteInstrument:AL30"]);
+  });
+
   it("writes only the selected ticker, and reports external changes and removals", async () => {
     const set = vi.fn().mockResolvedValue(undefined);
     Object.assign(chrome.storage, { local: { set } });
