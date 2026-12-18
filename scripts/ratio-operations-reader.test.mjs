@@ -240,6 +240,27 @@ test('projects native CFI, verified monetary units and depth without private rep
   await f.quotes(['BMA']); assert.equal(f.subscriptions.length, 2);
   assert.doesNotMatch(JSON.stringify({ c, result, quotes }), /opaque-test/);
 });
+test('projects only requested catalog instruments after in-place changes', async () => {
+  const f = fixture();
+  const original = f.securities[0];
+  const selected = ['BMA', 'missing'];
+  const read = async () => (await f.quotes(selected)).result.instruments;
+  const first = await read();
+  assert.deepEqual(Object.keys(first), selected);
+  assert.equal(first.BMA.last, 100);
+  assert.match(first.missing.issue, /no disponible en el catálogo/);
+
+  // A duplicate keeps the last catalog entry's eligibility, as in the full index.
+  f.securities.push({ ...original, isProduct: true });
+  assert.match((await read()).BMA.issue, /no disponible en el catálogo/);
+  f.securities.pop();
+  f.securities[0] = { ...original, md: { ...original.md, lst: 112, seq: 11 } };
+  assert.equal((await read()).BMA.last, 112);
+
+  f.securities.shift();
+  assert.match((await read()).BMA.issue, /no disponible en el catálogo/);
+  assert.deepEqual(f.subscriptions, [['md', ['md.BMA']], ['book', ['book.BMA']]]);
+});
 test('isolates scopes and retires contexts on account, socket or connectivity changes', async () => {
   const f = fixture(), a = await f.context(); f.ms.profileStore.activeAccount = 'opaque-test-B'; const b = await f.context();
   assert.notEqual(a.storageScope, b.storageScope); assert.notEqual(a.contextId, b.contextId);
