@@ -334,14 +334,14 @@
 
 
 .ro-entry-grid {
-  grid-template-columns:minmax(0,1fr) 142px minmax(0,1fr);
-  grid-template-areas:"entry-a direction entry-b" "sizing sizing sizing" "costs costs costs";
+  grid-template-columns:minmax(0,1fr) 142px minmax(0,1fr) clamp(200px,18cqi,236px);
+  grid-template-areas:"entry-a direction entry-b costs" "sizing sizing sizing costs";
 }
-.ro-entry-grid-with-reference{grid-template-areas:"entry-a direction entry-b" "reference reference costs"}
+.ro-entry-grid-with-reference{grid-template-areas:"entry-a direction entry-b costs" "reference reference reference costs"}
 .ro-entry-grid-with-reference:has(>.ro-reference-direction){
-  grid-template-areas:"entry-a direction entry-b" "ref-side ref-side ." "reference reference costs";
+  grid-template-areas:"entry-a direction entry-b costs" "ref-side ref-side ref-side costs" "reference reference reference costs";
 }
-.ro-entry-grid-with-reference>:is(.ro-entry-reference,.ro-entry-costs){
+.ro-entry-grid>:is(.ro-entry-reference,.ro-entry-costs){
   min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:10px;border:1px solid var(--ro-line);border-radius:5px;
 }
 .ro-entry-grid>.ro-leg[data-leg=a]{grid-area:entry-a}
@@ -354,7 +354,7 @@
   margin:-10px -10px 0;padding:8px 10px;border-bottom:1px solid var(--ro-line);border-radius:4px 4px 0 0;
   background:var(--ro-grid-head);color:var(--ro-grid-head-text);font-size:12px;overflow-wrap:anywhere;
 }
-.ro-entry-grid-with-reference>.ro-entry-costs>small{margin-top:-4px}
+.ro-entry-grid>.ro-entry-costs>small{margin-top:-4px}
 .ro-entry-reference .ro-close-fields{align-items:end}
 .ro-entry-grid>.ro-reference-direction{grid-area:ref-side;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .ct-ratio-ops .ro-reference-direction button{min-width:0;padding-inline:4px}
@@ -363,9 +363,9 @@
 .ro-entry-costs>.ro-entry-footer>small{flex-basis:100%}
 .ct-ratio-ops .ro-entry-footer button:focus-visible{outline-color:var(--ro-grid-accent)}
 @container(max-width:1024px){
-  .ro-entry-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"direction direction" "entry-a entry-b" "sizing sizing" "costs costs"}
-  .ro-entry-grid-with-reference{grid-template-areas:"direction direction" "entry-a entry-b" "reference costs"}
-  .ro-entry-grid-with-reference:has(>.ro-reference-direction){grid-template-areas:"direction direction" "entry-a entry-b" "ref-side ." "reference costs"}
+  .ro-entry-grid{grid-template-columns:repeat(2,minmax(0,1fr)) 200px;grid-template-areas:"direction direction costs" "entry-a entry-b costs" "sizing sizing costs"}
+  .ro-entry-grid-with-reference{grid-template-areas:"direction direction costs" "entry-a entry-b costs" "reference reference costs"}
+  .ro-entry-grid-with-reference:has(>.ro-reference-direction){grid-template-areas:"direction direction costs" "entry-a entry-b costs" "ref-side ref-side costs" "reference reference costs"}
   .ro-direction{grid-template-columns:repeat(2,minmax(0,1fr));align-items:center}
   .ro-direction-actions{grid-column:1/-1;display:flex;justify-content:center}
   .ro-entry-ticket-status{grid-column:1/-1}

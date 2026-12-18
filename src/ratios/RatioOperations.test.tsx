@@ -55,23 +55,22 @@ it.each([
   try {
     await act(async () => root.render(<RatioOperations active />));
     await click(".ro-monitor-operation");
-    const opening = withReference ? ".ro-entry-costs > .ro-entry-footer" : ".ro-entry-grid + .ro-entry-footer";
-    expect([...host.querySelectorAll(`${opening} > button`)].map(button => button.textContent)).toEqual(["Abrir operación", "Volver al monitor"]);
-    await click(`${opening} > button[type=button]`);
+    const actions = ".ro-entry-costs > .ro-entry-footer";
+    expect([...host.querySelectorAll(`${actions} > button`)].map(button => button.textContent)).toEqual(["Abrir operación", "Volver al monitor"]);
+    await click(`${actions} > button[type=button]`);
     await click(".ro-steps > button:last-child");
     await click('[aria-label="Editar"]');
 
-    const edit = ".ro-entry-costs > .ro-entry-footer";
-    const footer = host.querySelector(edit);
+    const footer = host.querySelector(actions);
     expect([...footer!.querySelectorAll("button")].map(button => button.textContent)).toEqual(["Guardar cambios", "Cancelar edición"]);
     expect(footer!.previousElementSibling?.textContent).toContain(withReference ? "Fecha/hora de apertura" : "Ratio ≥ objetivo");
     await changeCommission("0.75");
-    await click(`${edit} > button[type=button]`);
+    await click(`${actions} > button[type=button]`);
     expect(stored[key].operations[0].commission).toBe(0.2);
     await click('[aria-label="Editar"]');
     expect(commission().value).toBe("0.2");
     await changeCommission("0.5");
-    await click(`${edit} > button[type=submit]`);
+    await click(`${actions} > button[type=submit]`);
     expect(stored[key].operations[0]).toMatchObject({ id: "saved", commission: 0.5 });
   } finally {
     await act(async () => root.unmount());
