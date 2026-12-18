@@ -127,6 +127,35 @@ async page => {
     await species.selectOption('ESXXXX/MERV');
     await detail.getByText(/Matriz aún no entregó un monto confirmado/).waitFor();
     check(await detail.getByText('Monto sin dato · Sin dato').isVisible(), 'MERV sin monto en ETF explica la ausencia del dato');
+    const capture = await page.evaluateHandle(() => {
+      const proto = CanvasRenderingContext2D.prototype, fillText = proto.fillText;
+      const labels = new Map();
+      proto.fillText = function (label, ...args) {
+        if (this.canvas.closest('.ct-heat')) labels.set(label, this.fillStyle);
+        return fillText.call(this, label, ...args);
+      };
+      return { labels, restore: () => { proto.fillText = fillText; } };
+    });
+    try {
+      await type.selectOption('/byma/cedears');
+      await map.getByText('12 de 12 especies con área').waitFor();
+      await page.waitForFunction(({ labels }) => labels.has('Sin dato') && labels.has('+9,02 %'), capture);
+      const whiteLabels = await capture.evaluate(({ labels }) => labels.size === 24 &&
+        [...labels.values()].every(ink => ink === '#ffffff'));
+      check(whiteLabels, 'Los 12 símbolos y sus variaciones o Sin dato se dibujan en blanco');
+      const contrasts = await map.locator('.ct-heat-scale i, .ct-heat-missing i').evaluateAll(swatches =>
+        swatches.map(swatch => {
+          const channels = getComputedStyle(swatch).backgroundColor.match(/\d+/g).slice(0, 3).map(value => Number(value) / 255);
+          const luminance = channels.reduce((sum, value, i) => sum + [.2126, .7152, .0722][i] *
+            (value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4), 0);
+          return 1.05 / (luminance + .05);
+        }));
+      check(contrasts.length === 8 && Math.min(...contrasts) >= 4.5,
+        `El contraste con blanco alcanza 4,5:1 en todos los fondos (mínimo ${Math.min(...contrasts).toFixed(2)}:1)`);
+    } finally {
+      await capture.evaluate(({ restore }) => restore());
+      await capture.dispose();
+    }
     await type.selectOption('/byma/bonos');
     const collecting = controls.getByRole('status').filter({ hasText: 'Cargando cotizaciones' });
     await collecting.waitFor();
