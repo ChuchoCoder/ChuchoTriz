@@ -347,6 +347,8 @@ async page => {
   await ratioGoal.fill('110');
   await click(invert);
   assert(await ratioGoal.inputValue() === '110' && !(await goalHint.innerText()).includes('Automático'), 'A manual goal survives a change of side and prices');
+  await click(button('1 · Monitor')); await click(button('2 · Abrir operación de ratio'));
+  assert(await ratioGoal.inputValue() === '110', 'Returning to an unfinished draft preserves its manual goal');
   await ratioGoal.fill('');
   await click(invert); await click(refreshSides);
   assert(await ratioGoal.inputValue() === '', 'Clearing the goal keeps it empty when prices change');
@@ -515,6 +517,11 @@ async page => {
   await click(button('Abrir operación')); await button('Editar').waitFor();
   let saved = await book(); assert(saved.operations.length === 1 && saved.watch.length === 11, 'Record and watched pairs'); const id = saved.operations[0].id;
   assert(saved.operations[0].targetRatio === 2.05, 'Canonical goal');
+  await click(button('2 · Abrir operación de ratio'));
+  assert(await ratioGoal.inputValue() === '110' && (await goalHint.innerText()).includes('Automático · +5%'),
+    'The opening tab restarts automatic targeting after saving a manual goal with the same pair');
+  assert((await book()).operations[0].targetRatio === 2.05, 'Restarting the draft leaves the saved goal intact');
+  await click(button('3 · Operaciones abiertas (1)'));
   assert((await page.locator('.ro-detail-ratio').innerText()).includes('Objetivo ≥ 105,00%'), 'Simple ratio monitoring shows the direction-derived condition');
   for (const width of [1920, 1440, 1024, 420]) {
     await page.setViewportSize({ width, height: 1000 });
