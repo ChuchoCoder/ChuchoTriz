@@ -127,6 +127,14 @@ describe("histórico diario de Ratios", () => {
     expect(plot.ticks.map(index => points[index].day)).toEqual([date(2), date(5), date(6)]);
   });
 
+  it("distingue en las etiquetas las bandas de un ratio con poca variación", () => {
+    const point = { ...row(2, 1.0000001), band: { mean: 1.0000001, sigma: 0.00000001 } };
+    const plot = plotGeometry([point], 320, 128, false);
+    expect(plot.bandLabels.map(band => band.label)).toEqual([
+      "+2σ 1,00000012", "+1σ 1,00000011", "−1σ 1,00000009", "−2σ 1,00000008",
+    ]);
+  });
+
   it("usa los 20 cierres válidos previos en modo móvil, incluidos los anteriores al rango", () => {
     const days: DailyPoint[] = Array.from({ length: 23 }, (_, i) => ({ day: date(i + 1), value: i === 5 ? undefined : i }));
     const result = historicalBands(days, { from: date(21), to: date(23) }, "moving");

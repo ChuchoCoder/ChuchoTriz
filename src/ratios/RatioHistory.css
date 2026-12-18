@@ -93,7 +93,6 @@
 .ct-ratio-history-tooltip {
   position: absolute;
   top: 8px;
-  max-inline-size: calc(50% - 8px);
   box-sizing: border-box;
   padding: 6px 8px;
   background: var(--ratio-bg);

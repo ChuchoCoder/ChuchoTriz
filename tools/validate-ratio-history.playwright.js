@@ -190,6 +190,13 @@ async page => {
     (limit > 0 ? '+' : '−') + Math.abs(limit) + 'σ ' + number.format(mean + limit * sigma));
   assert(JSON.stringify(await bandLabels(chipChart).allTextContents()) === JSON.stringify(expectedBands),
     'The axis labels show all four exact fixed thresholds using the pair’s number format');
+  await chipChart.press('ArrowLeft');
+  assert(await chipChart.evaluate(chart => {
+    const descriptions = chart.getAttribute('aria-describedby').split(/\s+/).map(id => document.getElementById(id));
+    const labels = [...chart.querySelectorAll('text[data-band-label]')];
+    return descriptions.some(node => node?.localName === 'desc' && labels.every(label => node.textContent.includes(label.textContent))) &&
+      descriptions.some(node => node?.getAttribute('role') === 'tooltip');
+  }), 'Keyboard inspection preserves the static thresholds and adds the current day to the chart description');
   await chipDates.click();
   assert(await panel.getByLabel('Desde').inputValue() === firstClose && await panel.getByLabel('Hasta').inputValue() === today,
     'The chip opens the exact calendar interval between the first matching close and today');
@@ -501,6 +508,14 @@ async page => {
         });
     });
   }), 'The four percentage thresholds fit a narrow chart, match their line colors and do not collide with axis labels');
+  await hoverPoint(graph(future), true);
+  assert(await tooltip.evaluate(node => {
+    const box = node.getBoundingClientRect(), plot = node.parentElement.getBoundingClientRect();
+    const grid = node.parentElement.querySelector('.ct-ratio-history-grid');
+    const plotRight = grid.getPointAtLength(grid.getTotalLength()).matrixTransform(grid.getScreenCTM()).x;
+    return box.left >= plot.left && box.right <= plotRight + 0.5 && box.bottom <= plot.bottom &&
+      node.scrollWidth <= node.clientWidth && node.querySelectorAll('.ct-ratio-history-tooltip-bands dd').length === 4;
+  }), 'The moving tooltip fits a narrow chart and leaves the entire right axis visible');
   await page.evaluate(value => window.ratiosFixture.price('AL30-2', value), (mean + 2.5 * sigma) * 50);
   await row('MEP AL30').getByRole('button', { name: 'Ver histórico de MEP AL30 · +2,50σ · 20 cierres coincidentes', exact: true }).waitFor();
   const fixedDeviation = await monitorChip.getAttribute('title');

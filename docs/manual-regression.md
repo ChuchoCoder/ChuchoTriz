@@ -454,12 +454,13 @@ navegador aislado en CI.
 
 ## Temas claro y oscuro
 
-El grupo `ratio-history` del 18 de diciembre de 2026 pasó 74 comprobaciones
-en claro y 74 en oscuro con datos simulados. Comprueba los cuatro niveles
+El grupo `ratio-history` del 18 de diciembre de 2026 pasó 76 comprobaciones
+en claro y 76 en oscuro con datos simulados. Comprueba los cuatro niveles
 de desvío en el eje derecho, el detalle de las bandas móviles al recorrer
-las ruedas con el teclado y el espacio de las etiquetas a 420 px. El menor
-contraste de las etiquetas en el Monitor fue de 6,04:1 en claro y 9,43:1 en
-oscuro.
+las ruedas con el teclado y que el tooltip deja las etiquetas visibles a
+420 px. También comprueba que la descripción accesible de las bandas
+estáticas se conserva al usar el teclado. El menor contraste de las
+etiquetas en el Monitor fue de 6,04:1 en claro y 9,43:1 en oscuro.
 
 El grupo `intraday` del 18 de diciembre de 2026 pasó 108 comprobaciones en
 claro y 108 en oscuro. En los popups de Ratio cubre las cinco ruedas, la rueda
@@ -524,12 +525,13 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 
 Para las etiquetas de desvío del histórico diario se compararon seis aperturas
 de MEP AL30 por build contra `e339e6f`, con el mismo fixture y CPU limitada a
-4×. Del clic al trazado de las bandas, la mediana pasó de 129 a 139 ms
-(57–320 y 103–196 ms). En 120 movimientos de teclado por build con bandas
-móviles, la mediana hasta actualizar la fecha pasó de 5,7 a 5,2 ms. La
-dispersión de ambas mediciones no permite atribuir una diferencia al cambio.
-En una ventana de reposo de 2,25 s por estado y build hubo cero lecturas de
-histórico adicionales con el gráfico abierto o cerrado.
+4×. Con las correcciones de la revisión, del clic al trazado de las bandas
+la mediana pasó de 88 a 81 ms (46–178 y 45–167 ms). En 120 movimientos
+de teclado por build con bandas móviles, la mediana hasta actualizar la
+fecha pasó de 3,60 a 4,75 ms (1,8–12,9 y 1,2–14,7 ms). La dispersión
+de ambas mediciones no permite atribuir una diferencia al cambio. En el
+widget, una ventana de reposo de 2,25 s por estado y build registró cero
+lecturas de histórico adicionales con el gráfico abierto o cerrado.
 
 Para reproducir el costo en reposo de Ratios y del ticket, levantá `tools/preview-free.mjs` con el build de cada revisión en puertos loopback distintos. En `browser_run_code_unsafe` del MCP compartido, envolvé el contenido de `tools/qa/measure-ratios-idle.playwright.js` como `async page => (<contenido>)(page, { before, after })`, usando las dos URLs completas de `/fixture?scenario=regression` como valores de `before` y `after`. El script cuenta trabajo de la extensión y mide el hilo principal con 12 widgets simulados.
 
