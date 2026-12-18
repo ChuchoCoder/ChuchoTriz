@@ -254,6 +254,13 @@ Después de actualizar la extensión, recargá las pestañas de Matriz.
 
 ## Pares del monitor
 
+Usá **Nuevo grupo** para crear una lista de pares. Las pestañas **Todos**,
+**Sin grupo** y las de cada grupo filtran el Monitor y muestran cuántos pares
+hay en cada vista. Podés asignar un grupo al agregar o editar un par. Para
+mover varios juntos, marcá las filas visibles y elegí **Mover a grupo**.
+Elegí **Sin grupo** como destino para quitarles la asignación. Los grupos y
+sus pares se guardan con el Monitor de la cuenta y el sitio activos.
+
 Los pares del mismo instrumento y plazo aparecen como **MEP AL30** para
 AL30/AL30D, **CCL AL30** para AL30/AL30C y **CANJE AL30** para AL30D/AL30C.
 Para contado inmediato se agrega **CI**, por ejemplo **CANJE AL30 CI**.
@@ -514,10 +521,17 @@ sin alguno de los precios positivos o sin una referencia válida tampoco
 entran en las bandas. Hoy usa las
 cotizaciones de Matriz y se muestra como **En curso**.
 
-**Actualizar A 3500** permite abrir el JSON del BCRA del período elegido en una
-pestaña y pegarlo en el gráfico. La importación se guarda localmente y sirve
-para el Monitor y el widget. La serie empaquetada cubre del 2 de enero de 2024
-al 2 de diciembre de 2026. [Serie oficial del BCRA](https://www.bcra.gob.ar/tipo-cambio-referencia-comunicacion-a-3500-tcnpm/).
+Si faltan observaciones, **Activar actualización automática de A 3500** abre
+las opciones de la extensión. Pulsá el botón de activación allí y concedé el
+permiso de Chrome para la API del BCRA. Al consultar el histórico, ChuchoTriz
+busca las observaciones faltantes y las guarda localmente para el Monitor y el
+widget. Si la consulta falla, el histórico conserva los datos disponibles y
+ofrece **Reintentar A 3500**.
+
+También podés desplegar **Actualizar A 3500**, abrir el JSON del BCRA del
+período elegido y pegarlo en el gráfico. La importación se guarda localmente.
+La serie empaquetada cubre del 2 de enero de 2024 al 2 de diciembre de 2026.
+[Serie oficial del BCRA](https://www.bcra.gob.ar/tipo-cambio-referencia-comunicacion-a-3500-tcnpm/)
 
 ## Widget del dashboard
 
