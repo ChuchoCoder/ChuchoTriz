@@ -1,8 +1,8 @@
 # Mantenimiento y distribución
 
-ChuchoTriz ofrece presets por instrumento, autocompletado de cantidades, su
-configuración desde Matriz y un simulador de estrategias de opciones sin envío
-de órdenes. El lector de mercado independiente expone solo catálogo y snapshots.
+ChuchoTriz Free integra herramientas de mercado, seguimiento de operaciones
+y asistencia para el ticket dentro de Matriz. Al preparar una release,
+contrastá su descripción con las [herramientas del README](../README.md#herramientas).
 
 ## Incorporar cambios
 
@@ -29,10 +29,11 @@ El comando `npm run package:free` genera
 `releases/chuchotriz-free-<versión>.zip`, con `manifest.json` en la raíz.
 Este comando prepara un paquete local; no publica ni actualiza una extensión.
 
-Antes de enviar una versión al Store, validar el formulario en las versiones
-vigentes de Matriz, preparar capturas y descripción de la extensión,
-publicar la [declaración de privacidad](../PRIVACY.md) en una URL accesible y
-completar las declaraciones de datos y permisos del panel de desarrollador.
+Antes de enviar una versión al Store, validar los flujos afectados en las
+versiones vigentes de Matriz y preparar las capturas y la descripción de
+la extensión. Publicar la [declaración de privacidad](../PRIVACY.md) en una
+URL accesible y completar las declaraciones de datos y permisos del panel de
+desarrollador.
 Confirmar también las condiciones de distribución y los avisos de dependencias.
 
 ChuchoTriz usa Manifest V3 y requiere `storage`. Si el usuario activa la
