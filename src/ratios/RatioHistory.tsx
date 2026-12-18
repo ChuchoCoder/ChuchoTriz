@@ -86,6 +86,11 @@ function formatBandAmount(value: number) {
   return bandAmounts[digits].format(value);
 }
 
+function formatBandSigma(sigma: number) {
+  const formatted = formatBandAmount(sigma);
+  return sigma > 0 && formatted === "0" ? "<0,01" : formatted;
+}
+
 function bandLevels(band: Deviation, percent: boolean) {
   return descendingLimits.map(sigma => {
     const value = bandValue(band, sigma);
@@ -482,7 +487,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       {((history || closeWindow) && hasClosedDays || lastBand) && <p className="ct-ratio-history-summary">
         {hasClosedDays && `${count} ${count === 1 ? "cierre coincidente" : "cierres coincidentes"}`}
         {count < observed && ` de ${observed}`}
-        {lastBand && `${hasClosedDays ? " · " : ""}Media ${formatBandAmount(lastBand.mean)}${percent ? "%" : ""} · σ ${formatBandAmount(lastBand.sigma)}${percent ? " p.p." : ""}`}
+        {lastBand && `${hasClosedDays ? " · " : ""}Media ${formatBandAmount(lastBand.mean)}${percent ? "%" : ""} · σ ${formatBandSigma(lastBand.sigma)}${percent ? " p.p." : ""}`}
       </p>}
       {mode === "moving" && <p className="ct-ratio-history-summary">
         {needsOlder && !older ? "Buscando cierres previos…" : hasBands ? `Bandas de los ${movingCloseCount} cierres coincidentes previos.`

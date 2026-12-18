@@ -513,6 +513,7 @@ y el tipo de bandas activos quedan resaltados al pasar a otra fila.
   Los niveles, la media y el desvío del resumen se muestran con hasta dos
   decimales para magnitudes menores a 10, hasta uno desde 10 y sin decimales
   desde 100. El gráfico conserva los valores originales para trazar las bandas.
+  Si un desvío positivo redondea a cero, el resumen muestra **<0,01**.
 - Cada día usa los cierres de la misma rueda para los instrumentos del par,
   incluida C cuando corresponde. El cálculo respeta la fórmula, el factor de
   conversión de C y el formato de la fila. Si el rango incluye hoy y hay

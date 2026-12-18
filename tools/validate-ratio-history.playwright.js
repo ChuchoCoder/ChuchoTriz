@@ -571,5 +571,21 @@ async page => {
   if ((await panel.locator('.ct-ratio-history-point').innerText()).includes('Sin cierre')) await spotGraph.press('ArrowLeft');
   assert(await dates.getAttribute('aria-pressed') === 'true' && await tooltip.getByText('1.651,00', { exact: true }).isVisible(),
     'Importing A 3500 in the deviation window recalculates the same range with the updated reference');
+  await page.evaluate(today => {
+    const store = window.mainStore.seriesStore;
+    window.mainStore.seriesStore = { ...store, async getDailySeries(id, from, to) {
+      if (id !== 'BMA-2' && id !== 'GGAL-2') return store.getDailySeries(id, from, to);
+      const series = [2, 1].map(daysAgo => ({
+        date: new Date(Date.parse(today) - daysAgo * 86400000),
+        close: id === 'BMA-2' && daysAgo === 1 ? 50.001 : 50,
+      }));
+      return { series: series.filter(({ date }) => date.getTime() / 1000 >= from && date.getTime() / 1000 <= to) };
+    } };
+  }, today);
+  await rowButton('BMA/GGAL').click();
+  const smallDeviation = summary.filter({ hasText: /σ <0,01 p\.p\.$/ });
+  await smallDeviation.waitFor();
+  assert(await graph('BMA/GGAL').locator('path[data-sigma]').count() === 4,
+    'The summary identifies a positive deviation that rounds to zero while all four bands remain plotted');
   return { count: checks.length, checks };
 };

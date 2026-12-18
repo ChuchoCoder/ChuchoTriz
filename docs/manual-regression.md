@@ -454,12 +454,13 @@ navegador aislado en CI.
 
 ## Temas claro y oscuro
 
-El grupo `ratio-history` del 18 de diciembre de 2026 pasó 77 comprobaciones
-en claro y 77 en oscuro con datos simulados. Comprueba los cuatro niveles
+El grupo `ratio-history` del 18 de diciembre de 2026 pasó 78 comprobaciones
+en claro y 78 en oscuro con datos simulados. Comprueba los cuatro niveles
 de desvío en el eje derecho, el detalle de las bandas móviles al recorrer
 las ruedas con el teclado y que el tooltip deja las etiquetas visibles a
 420 px. Valida el redondeo a enteros para MEP AL30, el máximo de dos
-decimales para porcentajes y que la descripción accesible de las bandas
+decimales para porcentajes, el resumen de un desvío positivo menor a la
+precisión mostrada y que la descripción accesible de las bandas
 estáticas se conserva al usar el teclado. El menor contraste de las etiquetas
 en el Monitor fue de 6,04:1 en claro y 9,43:1 en oscuro.
 
