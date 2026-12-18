@@ -155,7 +155,7 @@ test('keeps the history scope when subscribing fails and discards regressing quo
   assert.deepEqual(f.calls.filter(Array.isArray), [['md', ['md.a']], ['md', ['md.a']]]);
 });
 
-test('shares a wider widget history while retaining the seven-day range for row charts', async () => {
+test('shares the eleven-day history for instruments used in multiple charts', async () => {
   const f = fixture();
   const calendar = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit' });
   const today = Date.parse(calendar.format(Date.now()) + 'T00:00:00-03:00');
@@ -169,14 +169,12 @@ test('shares a wider widget history while retaining the seven-day range for row 
       return { series: [at, recent].map(time => ({ date: new Date(time).toISOString(), close: 160000 })) };
     },
   };
-  const row = await f.request('ratioIntradayHistory', { ids: ['a'] });
-  assert.deepEqual(row.result.series.a.points, [{ at: recent, value: 160000 }]);
-  const widget = await f.request('ratioIntradayHistory', { ids: ['a', 'b'], widget: true });
-  assert.deepEqual(widget.result.series.a.points, [{ at, value: 160000 }, { at: recent, value: 160000 }]);
-  const fromCache = await f.request('ratioIntradayHistory', { ids: ['a', 'b'] });
-  assert.deepEqual(fromCache.result.series.b, row.result.series.a);
+  const first = await f.request('ratioIntradayHistory', { ids: ['a'] });
+  assert.deepEqual(first.result.series.a.points, [{ at, value: 160000 }, { at: recent, value: 160000 }]);
+  const second = await f.request('ratioIntradayHistory', { ids: ['a', 'b'] });
+  assert.deepEqual(second.result.series.a, first.result.series.a);
+  assert.deepEqual(second.result.series.b, first.result.series.a);
   assert.deepEqual(rangeCalls.map(([id, from, , resolution]) => [id, from, resolution]), [
-    ['a', today / 1000 - 6 * 86400, '1'],
     ['a', today / 1000 - 10 * 86400, '1'],
     ['b', today / 1000 - 10 * 86400, '1'],
   ]);
@@ -192,7 +190,7 @@ test('reads only the closed gap, shares the request and retains the widget histo
     return { series: [from - 60000, from, from + 60000, to].map(at => ({ date: new Date(at).toISOString(), close: 120 })) };
   } };
   const ids = ['a', 'b'];
-  const initial = await f.request('ratioIntradayHistory', { ids, widget: true });
+  const initial = await f.request('ratioIntradayHistory', { ids });
   const [gap, shared] = await Promise.all([
     f.request('ratioIntradayHistory', { ids, gap: { from, to } }),
     f.request('ratioIntradayHistory', { ids, gap: { from, to } }),
@@ -201,7 +199,7 @@ test('reads only the closed gap, shares the request and retains the widget histo
   assert.deepEqual(gap.result.series.a.points.map(point => point.at), [from, from + 60000]);
   assert.deepEqual(gap.result.series.b, gap.result.series.a);
   assert.deepEqual(calls.slice(2), ids.map(id => [id, from / 1000, to / 1000 - 1, '1']));
-  const cached = await f.request('ratioIntradayHistory', { ids, widget: true });
+  const cached = await f.request('ratioIntradayHistory', { ids });
   assert.deepEqual(cached.result, initial.result);
   for (const invalid of [null, { from, to: from }, { from, to: to + 86400000 }, { from: from - 86400000, to }]) {
     assert.match((await f.request('ratioIntradayHistory', { ids, gap: invalid })).error, /Intervalo intradiario inválido/);
