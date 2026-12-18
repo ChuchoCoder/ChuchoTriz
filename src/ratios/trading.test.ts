@@ -119,6 +119,16 @@ it("uses raw positive ratio targets and percentage minus one for equal currencie
   expect(goalReached(o, 1)).toBe(true);
   expect(goalReached(o, 1.1)).toBe(false);
 });
+it("reaches automatic ratio goals at the exact price threshold in either direction", () => {
+  const o = operation();
+  o.targetRatio = 300 / 100 * 1.05;
+  expect(goalReached(o, 315 / 100)).toBe(true);
+  expect(goalReached(o, 314.99 / 100)).toBe(false);
+  o.direction = -1;
+  o.targetRatio = 300 / 100 * 0.95;
+  expect(goalReached(o, 285 / 100)).toBe(true);
+  expect(goalReached(o, 285.01 / 100)).toBe(false);
+});
 it("sizes same-currency B using entry prices, nominal factors and lots", () => {
   const a = instrument("A"), b = instrument("B");
   expect(counterpart(100, 100, 50, 1, 1, 1, a, b)).toBe(200);

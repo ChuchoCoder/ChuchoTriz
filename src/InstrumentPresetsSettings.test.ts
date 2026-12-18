@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PresetValidationError, serializePresets, toDraft } from "./InstrumentPresetsSettings";
-import repository from "./InstrumentPresetsRepository";
+import { requestPreferenceWrite } from "./preferencesStorage";
 import { presetsFor } from "./PresetBook";
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -21,8 +21,9 @@ describe("instrument settings drafts", () => {
     expect(presetsFor(serialized, "GGAL")).toEqual(presetsFor(book, "GGAL"));
     expect(Object.keys(serialized)).toEqual(["GGALD", "GGALC"]);
     const set = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal("chrome", { storage: { local: { set } } });
-    await repository.save(serialized);
+    const get = vi.fn().mockResolvedValue({});
+    vi.stubGlobal("chrome", { storage: { local: { get, set } } });
+    await expect(requestPreferenceWrite({ type: "preferences:save-book", expected: null, book: serialized })).resolves.toBe(true);
     expect(set).toHaveBeenCalledTimes(1);
     expect(set).toHaveBeenCalledWith({ InstrumentPresets: book });
   });

@@ -1,5 +1,7 @@
 # Smoke y regresión de ChuchoTriz Free
 
+## Validación de P/L de hoy
+
 Para **P/L de hoy**, `node tools/qa/run.mjs --group=intraday-pnl` prueba el
 paquete Free en claro y oscuro con el reporte de cuenta simulado. Comprueba la
 carga automática al entrar, la reconstrucción de saldo con tenencia y ejecuciones, la reversión sin PPC anterior, el ajuste manual,
@@ -92,6 +94,8 @@ en tema claro y las 13 en tema oscuro con el paquete candidato y el fixture
 local en el perfil compartido. En Matriz autenticada, la suscripción de mercado
 devolvió último precio y hora para BOLT y NVDA a 24 h.
 
+## Ratios
+
 Para el **gráfico nativo de ratios**, ejecutar
 `tools/validate-ratio-chart.playwright.js` sobre `/fixture` del servidor
 `node tools/ratios-fixture.mjs`, con el MCP compartido. Los gráficos del fixture
@@ -102,6 +106,14 @@ Con Referencia C, C tiene escala numérica propia en el panel intermedio,
 entre las velas de A y el Ratio A/B. El gráfico mantiene velas de cinco minutos.
 En una comprobación nativa, usar una pestaña propia sin guardar el gráfico y
 comprobar que al reabrir un gráfico normal se recupera el diseño original.
+
+En **Operaciones abiertas**, `node tools/qa/run.mjs --group=ratio-chart`
+comprueba que **5m** abra el gráfico A/B, que el texto y el icono entren
+y tengan contraste suficiente, y que el foco vuelva al cerrar con Escape
+con un contorno de al menos 3:1. Incluye una fila parcial con acceso a
+Comparación y Brecha % y una fila cerrada sin **5m** en **Todas**.
+El 18 de diciembre de 2026 pasaron 55 comprobaciones en claro y 55 en oscuro
+con datos simulados.
 
 Para **futuros como referencia C**, ejecutar además
 `tools/validate-ratio-futures.playwright.js` sobre `/fixture` del servidor
@@ -118,6 +130,83 @@ del preview con el MCP compartido. El script instala únicamente en esa página
 loopback un catálogo sintético. Comprueba DDMM, puntas con cantidades, entrada
 fija, dimensionamiento, edición con cierres, borrar/deshacer, recarga, cambio de
 cuenta y bonos de distinta moneda. No debe ejecutarse sobre un broker.
+En claro y oscuro, comprobar que los botones junto a cada ticker y el botón
+**Invertir lados** cambien Long/Compra y Short/Venta en ambas patas, conservando
+el orden A/B. Verificar que cada encabezado centre la cotización y que los dos
+ratios y la inversión estén entre las patas en escritorio y arriba en ancho
+reducido. Verificar foco, contraste y ajuste a 420, 1024 y 1440 px.
+Comprobar que comisión, fecha de apertura y ratio objetivo entren en el
+panel derecho a 1024 y 1440 px. En formularios con referencia C, comprobar
+que C quede debajo de las patas y el panel de datos siga a la derecha.
+A 420 px, comprobar el orden de lectura de los campos apilados. Verificar
+que **Abrir operación** y **Volver al monitor** queden al pie del panel de
+datos y que el foco avance a ambos botones desde el último campo.
+La revisión del panel derecho pasó las 66 comprobaciones de Ratios en claro
+y las 66 en oscuro con el paquete compilado y el fixture local. El cambio
+de distribución se resuelve con CSS y reutiliza las lecturas de la apertura.
+Después de mover los botones al panel, pasaron las 10 comprobaciones
+focalizadas de apertura en cada tema, incluido el recorrido por teclado
+desde DDMM B hasta Comisión y desde Ratio objetivo hasta ambos botones.
+
+El 18 de diciembre de 2026, `ratio-operations` pasó 67 comprobaciones en
+claro y 67 en oscuro con el paquete Free compilado y el fixture local en
+el perfil compartido. El objetivo automático multiplica el A/B de entrada
+por 1,05 con A Long y por 0,95 con A Short. La prueba cubre precios
+faltantes y demorados, inversión de lados, edición y borrado del objetivo,
+pares en distinta moneda, reapertura desde el paso 2 y conservación del
+objetivo guardado al editar. Las pruebas de cálculo verifican que el objetivo
+se alcance con el precio exacto en los dos sentidos.
+
+En el perfil compartido con CPU limitada a 4×, se alternaron tres corridas
+de cada compilación (`fdc0703` y el candidato) en el fixture BMA/GGAL.
+La mediana desde cambiar el precio hasta actualizar el ratio de entrada
+fue de 8,6 ms (6,4–16,6 ms) a 9,4 ms (6,1–18,6 ms), con 15 cambios por
+compilación. Con la apertura visible, ambas hicieron tres lecturas para
+tres cambios de cotización. La mediana de JavaScript fue de 146,9 a
+136,1 ms y la del hilo principal de 719,9 a 735,1 ms en ese tramo, con
+rangos superpuestos. La revisión del código confirmó que el cálculo se
+actualiza al cambiar los precios de entrada, el lado o los instrumentos
+del borrador.
+
+Probar los clics sobre el precio y el volumen, la precarga del instrumento
+por ID nativo, el lote por pata, la cantidad B automática y el borrador al
+invertir o volver al cálculo automático.
+Verificar **Actualizar puntas**, los precios con fecha histórica y el bloqueo
+al editar una operación que ya tiene cierres.
+
+El 17 de diciembre de 2026, el candidato local sobre `077166c` pasó las 66
+comprobaciones de Ratios en oscuro y las 66 en claro con el fixture en el
+perfil compartido. En la repetición de claro se confirmó el alta del par de
+prueba con Enter. A 420, 1024 y 1440 px se verificó el ajuste de los botones.
+En Matriz, con ALUA/TXAR, se comprobó la inversión desde ambos tickers y
+desde el control general, con actualización de las puntas de entrada.
+El cambio reutiliza las cotizaciones que ya observa el formulario y se
+limitó la revisión de rendimiento a las rutas de apertura e interacción.
+En la revisión del encabezado A, los casos de apertura pasaron en claro y
+oscuro a 420, 1024 y 1440 px. Se comprobó que el foco avanza desde el último
+precio de A hacia su botón Long/Short. En Matriz se confirmó la misma
+distribución y la inversión desde ese botón con ALUA/TXAR.
+
+En la revisión con columna de ratios y precarga desde el book, la regresión
+pasó 66 comprobaciones en oscuro y 66 en claro, incluidos los casos de
+apertura a 420, 1024 y 1440 px. En Matriz, una
+apertura de ALUA/TXAR cargó 50 nominales de ALUA a 933,50 desde un nivel Bid.
+La pata y el Mini Order Form coincidieron con el instrumento ALUA de 24 h
+y el borrador quedó sin envío.
+
+La revisión del PR agregó comprobaciones en ambos temas para una selección
+nativa demorada, un ID de distinto plazo, un rechazo de cantidad y la
+edición manual del ticket. También probó el reflujo en un panel de 810 px
+con el viewport a 1440 px.
+
+En la primera compilación de la precarga, con CPU limitada a 4× en el
+perfil compartido y cinco clics por compilación
+sobre el mismo fixture, la mediana de clic a precio visible en la pata pasó
+de 56,1 ms (52,8–83,2 ms) a 72,8 ms (51,0–105,6 ms). La precarga completa
+del Mini Order Form tuvo una mediana de 214,5 ms (176,2–302,0 ms). La
+verificación de contexto y la búsqueda del instrumento se ejecutan al
+elegir un nivel. Las celdas de volumen se actualizan como texto, con las
+mismas suscripciones de mercado.
 También verifica orden por columna, incluido el valor absoluto de la variación
 diaria del ratio, valores faltantes, arrastre desde una vista
 ordenada, movimientos consecutivos por teclado, persistencia del orden manual,
@@ -165,6 +254,16 @@ La revisión del PR #162 y el resultado de las pruebas en la base 0.0.46 se regi
 - **Panel grande.** Cambiar desde Líder hasta el primer lienzo con 2.500 ON demandó 1.038 ms de mediana (1.036–1.263 ms, tres repeticiones a 4×). En 11,2 s con el mapa abierto se observó una lectura y 53 ms de JavaScript del documento. Tras cerrar hubo cero lecturas y 31 ms de JavaScript del documento en otro intervalo de 11,2 s. La extensión lee el catálogo en tandas, usa un lienzo, omite el envío y el dibujo de filas iguales y no abre conexiones ni agrega suscripciones al panel de Matriz.
 
 ## Curva y tabla de capitalizables
+
+En **Curva y tabla → Letras y capitalizables**, **Configurar instrumentos**
+permite editar el conjunto inicial, el vencimiento y el rescate de cada
+instrumento. Ingresá el rescate en ARS por VN 1, 100 o 1000. El cálculo lleva
+precio y rescate a ARS por VN 100. La comparación arranca activada y promedia
+los últimos 14 días corridos hasta la última rueda cerrada. Cambiá **Desde**,
+elegí una rueda histórica o desmarcá **Comparar** para ver sólo la actual.
+Cada TEM histórica usa el cierre de la especie a 24 h y la liquidación de su
+rueda. El calendario incluido cubre 2026. Si la liquidación cae fuera de esa
+cobertura, la TEM queda pendiente. [Calendario de BYMA](https://www.byma.com.ar/mercado/calendario-bursatil)
 
 Ejecutá `npm run test:regression -- --group=capitalizables` en el perfil Free
 compartido. El recorrido verifica los ocho instrumentos iniciales, la
@@ -355,6 +454,19 @@ navegador aislado en CI.
 
 ## Temas claro y oscuro
 
+El grupo `ratio-history` del 18 de diciembre de 2026 pasó 76 comprobaciones
+en claro y 76 en oscuro con datos simulados. Comprueba los cuatro niveles
+de desvío en el eje derecho, el detalle de las bandas móviles al recorrer
+las ruedas con el teclado y que el tooltip deja las etiquetas visibles a
+420 px. También comprueba que la descripción accesible de las bandas
+estáticas se conserva al usar el teclado. El menor contraste de las
+etiquetas en el Monitor fue de 6,04:1 en claro y 9,43:1 en oscuro.
+
+El grupo `intraday` del 18 de diciembre de 2026 pasó 108 comprobaciones en
+claro y 108 en oscuro. En los popups de Ratio cubre las cinco ruedas, la rueda
+anterior cuando Hoy está vacío, los rangos deshabilitados, el foco de teclado,
+el ancho de 360 px y la selección al alternar Comparación y Brecha %.
+
 El grupo `ratio-groups` recorre el Monitor de Ratios en ambos temas. Valida
 **Todos** y **Sin grupo** con pares existentes, el grupo preseleccionado al
 agregar, la edición y cancelación, la asignación en lote, el orden manual
@@ -396,12 +508,30 @@ navegador y hoy usa una paleta oscura propia. Los tests del gráfico nativo
 comprueban los comandos sobre una API simulada. Revisá el gráfico renderizado
 en Matriz cuando el cambio afecte su aspecto.
 
+La validación del 17 de diciembre de 2026 pasó el foco de teclado y el contraste
+de la fuente de griegas en los dos temas. En claro, el selector midió 13,28:1 y
+la celda sin dato, 14,24:1. En oscuro, midieron 14,55:1 y 12,12:1 respectivamente.
+La repetición de la revisión pasó `columns` y `theme-controls` en ambos temas
+y confirmó el foco durante un guardado demorado y después de confirmar Matriz.
+Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
+`tool-loading` en claro y oscuro, con 282 comprobaciones en el fixture.
+
 ## Rendimiento
 
 1. Identificá qué trabajo cambia al cargar Matriz, con la herramienta cerrada, al usarla y al dejarla abierta. Revisá observadores del DOM, timers, suscripciones, lecturas, renders y memoria según las rutas tocadas. Comprobá quién inicia cada recurso, cuándo se pausa o libera y cómo recupera datos vigentes al reabrir, navegar o volver a la pestaña.
 2. Si el cambio toca una ruta de arranque o interacción frecuente, agrega trabajo recurrente o altera una lectura, compará builds del commit base y del candidato con el mismo fixture, secuencia y tamaño de datos. Usá el perfil compartido con CPU limitada (4× como punto de partida). Incluí reposo y uso activo cuando apliquen. Reproducí varias pestañas si el costo puede multiplicarse por pestaña.
 3. Elegí una métrica que capture el riesgo. Para trabajo recurrente, contá solicitudes, suscripciones, callbacks o renders y medí tiempo de JavaScript y del hilo principal por separado. Para una interacción, medí desde la entrada hasta la actualización visible. Para carga inicial o memoria, registrá respectivamente el volumen y la latencia de arranque o las muestras tras abrir y cerrar la herramienta. Repetí las corridas y registrá mediana y variación.
 4. Verificá que el ahorro conserve el comportamiento del recorrido afectado, incluida la frescura de datos al reanudar y la respuesta del ticket si comparte la página. Anotá en el PR los commits, escenario, CPU, resultados y límites del fixture. Si una métrica empeora, investigá la causa o documentá la decisión con los datos. Si la comparación resulta inconclusa, registrala así.
+
+Para las etiquetas de desvío del histórico diario se compararon seis aperturas
+de MEP AL30 por build contra `e339e6f`, con el mismo fixture y CPU limitada a
+4×. Con las correcciones de la revisión, del clic al trazado de las bandas
+la mediana pasó de 88 a 81 ms (46–178 y 45–167 ms). En 120 movimientos
+de teclado por build con bandas móviles, la mediana hasta actualizar la
+fecha pasó de 3,60 a 4,75 ms (1,8–12,9 y 1,2–14,7 ms). La dispersión
+de ambas mediciones no permite atribuir una diferencia al cambio. En el
+widget, una ventana de reposo de 2,25 s por estado y build registró cero
+lecturas de histórico adicionales con el gráfico abierto o cerrado.
 
 Para reproducir el costo en reposo de Ratios y del ticket, levantá `tools/preview-free.mjs` con el build de cada revisión en puertos loopback distintos. En `browser_run_code_unsafe` del MCP compartido, envolvé el contenido de `tools/qa/measure-ratios-idle.playwright.js` como `async page => (<contenido>)(page, { before, after })`, usando las dos URLs completas de `/fixture?scenario=regression` como valores de `before` y `after`. El script cuenta trabajo de la extensión y mide el hilo principal con 12 widgets simulados.
 
@@ -414,6 +544,17 @@ El grupo `tool-loading` comprueba en los dos temas que el ticket y su acceso a C
 El grupo `widget-startup` mide cuándo aparecen los widgets guardados de Ratios y Dólar intradiario si el tablero tarda en iniciar o si su configuración llega después de su ID. También comprueba que el reintento rápido venza, que un espacio guardado recortado no mantenga la lectura activa y que las lecturas se detengan al ocultar los widgets o pasar a un tablero sin ellos.
 
 El grupo `intraday-quotes` cuenta las lecturas de cotización de cuatro gráficos idénticos. Comprueba que compartan una lectura por ronda y que mostrar un gráfico no adelante una ronda existente. Si se ocultan todos, el lector deja de consultar y la reapertura usa una cotización vigente aunque la respuesta anterior siga pendiente. También comprueba que todos los gráficos restaurados reciban la primera cotización de su grupo y que cambiar un par conserve los datos de los demás. En ambos temas reproduce un corte de MEP AL30 y verifica que el mismo gráfico recupere el intervalo con una lectura histórica acotada por pata. Las pruebas del componente cubren también el último intervalo cerrado con una sola pata visible, el histórico que llega tarde y las consultas espaciadas a huecos separados.
+
+El 18 de diciembre de 2026, seis aperturas del popup BMA/GGAL por build en
+Chrome compartido, con CPU limitada a 4× y series simuladas, dieron una mediana
+de 268 ms (211–291) en la base `528a3ea` y 222 ms (205–321) en el candidato.
+Se midió desde el clic hasta el gráfico con el histórico cargado. La comparación
+de latencia es inconclusa por la dispersión. El rango de lectura pasó de 7 a 11
+días calendario, de unas 3.578 a 6.698 barras en ese escenario. En ambos builds
+la apertura hizo un pedido de histórico con una lectura por pata. En una muestra
+por build hubo una consulta de cotización adicional en los 2,45 s posteriores
+a la carga y ninguna en los 2,45 s posteriores al cierre. Cambiar el rango
+reutiliza el histórico, como verifica el grupo `intraday`.
 
 ### P/L de hoy
 
@@ -431,6 +572,39 @@ Cada build leyó ejecuciones y posiciones una vez. El candidato suscribió dos
 líneas de mercado en un lote y agregó una verificación inicial para tomar las
 cotizaciones. Las siguientes lecturas de precios usan el ciclo de verificación
 de contexto existente.
+
+### Fuente de griegas en la cadena
+
+Comparación inicial del 17 de diciembre de 2026 entre los builds de `d2c5985`
+y `4e4b0a2`, con CPU 4× en el perfil compartido. El fixture tenía 100 series, con
+las mismas columnas en los tres modos. Se alternaron tres corridas por modo.
+Las ventanas activas duraron entre 3,45 y 3,81 s.
+
+| Build y fuente | JavaScript, mediana (rango) en ms | Hilo principal, mediana (rango) en ms | Lecturas de mercado en Armado |
+| --- | ---: | ---: | ---: |
+| Base | 1.551 (1.275–1.820) | 1.774 (1.437–1.949) | 5–6 |
+| Candidato, Teórico BSM | 1.692 (1.279–1.804) | 1.966 (1.419–1.975) | 5–6 |
+| Candidato, Matriz | 1.348 (1.229–1.786) | 1.512 (1.359–1.932) | 5–7 |
+
+Todas las corridas registraron cero lecturas de catálogo y mercado con
+Análisis abierto después de salir de Armado. En el candidato, solo la fuente
+Matriz pidió los tres campos extra en las lecturas existentes. El módulo
+diferido del simulador pasó de 52,12 a 52,59 kB gzip. La variación entre corridas
+y entre ventanas de sondeo hace inconclusa la diferencia de CPU. El fixture
+mide el trabajo de la extensión con datos simulados.
+
+La revisión posterior comparó `4e4b0a2` con `c7888d8` en el mismo perfil con
+CPU 4× y 100 series simuladas. En tres corridas por build y configuración,
+Cotizaciones conservó cinco lotes por ronda. Con las tres griegas ocultas,
+los lotes que pedían campos nativos bajaron de cinco a cero. Con las columnas
+visibles se dejaron de transportar 50 objetos vacíos por ronda. Las medianas
+de JavaScript con columnas visibles fueron 1.246 y 1.232 ms, y con las columnas
+ocultas, 1.229 y 924 ms. Los rangos se solapan.
+
+En el build integrado de `9166463`, una lectura de 14 series y el subyacente
+pidió las griegas con Theta visible en Cotizaciones. Conservó los mismos
+15 instrumentos sin pedir las griegas al ocultar las tres columnas o al abrir
+Posición actual. Volvió a pedirlas al regresar a Cotizaciones con Theta visible.
 
 ### Préstamo de valores en Ratios
 
@@ -465,6 +639,7 @@ Con CPU limitada a 4×, alternar el detalle de dos operaciones sintéticas con p
 | SM-04 | `quotes` | Calls/puts, selección y deselección, último operado como respaldo, prima ausente y bloqueo de precarga sin punta. |
 | SM-04-drag | `quotes` | Arrastre nativo en ambos sentidos, nueva prima y VI, origen cruzado, Escape y rechazo de destinos ocupados, sin punta o de otro tipo o lado. |
 | SM-05 | `columns` | Ocultar/mostrar/reordenar, persistencia, encabezados simétricos y columnas fijas. Extrínseco Bid/Ask: selección e intercambio, calls/puts ATM/ITM/OTM, puntas independientes, ceros/negativos, VI ausente, precio/tamaño inválidos y desconexión/recuperación. |
+| SM-05-greeks | `columns`, `theme-controls` | Fuente teórica predeterminada, activación por teclado, persistencia, actualización nativa, cero con signo y faltantes por campo. Con tasa manual elegida al inicio, comprueba las tres griegas al volver a Teórico BSM, además del resultado de Análisis, el foco durante el guardado y el contraste. |
 | SM-06 | `tooltip` | VI y griegas, ausencia de VI, Escape y clic exterior. |
 | SM-07, RG-08 | `analysis` | Vistas compartidas, 25 escenarios, vencimiento, zoom/Ajustar y cambio entre tasa automática/manual. Los tests de caución también cubren vencimiento y ausencia de referencia. |
 | SM-08 | `position` | Importación, primas desconocidas y conservación de ajustes al alternar vistas. |
@@ -557,6 +732,7 @@ con broker. Un caso sin posiciones o cotizaciones no cuenta como aprobado.
 | SM-04 | Abrir simulador; elegir subyacente/vencimiento. Seleccionar ASK de call y BID de put; volver a pulsar una punta. Probar una punta sin precio. | Compra/venta y cantidades firmadas correctas; segundo clic quita la pata. Sin punta usa último o exige prima manual; nunca inventa cero. |
 | SM-04-drag | Seleccionar un ASK o BID y arrastrarlo al strike central o a la misma punta de otra fila. Repetir en el otro sentido y cancelar un intento con Escape. | El destino válido se resalta. La pata conserva tipo, lado y cantidad y usa la prima y VI disponibles del destino. Al cancelar se conserva la pata de origen. |
 | SM-05 | Config. de cadena: ocultar una columna, reordenarla y cambiar otra desde el encabezado. Cerrar y reabrir; restaurar preferencias. | Calls/puts reflejan el cambio, BID/ASK/VI/Strike siguen fijos y la selección persiste. |
+| SM-05-greeks | En Análisis → Supuestos de valuación, elegir una tasa manual y registrar su valor. Volver a Armado en la misma pestaña. Elegir un vencimiento futuro, habilitar Gamma, Theta y Vega y probar Teórico BSM → Matriz → Teórico BSM. Probar ambos temas y volver a configurar la tasa manual si se recarga para comprobar la persistencia de la fuente. | La cadena toma las tres griegas de la fuente elegida, muestra un guion por cada valor nativo ausente y distingue el cero. Las tres griegas teóricas vuelven a mostrarse con datos válidos de spot, VI y plazo. Análisis y el detalle teórico de VI conservan sus supuestos. |
 | SM-06 | Abrir VI por clic; cerrar por Escape y por clic exterior. Probar una serie con y otra sin VI. | Tooltip identifica serie y datos disponibles; ausencia de VI no produce métricas ficticias ni impide cerrar. |
 | SM-07 | Con una pata válida alternar Armado/Análisis. Cambiar precio, VI y fecha; usar zoom y Ajustar. | Patas conservadas, resultados finitos cuando corresponde, máximo ilimitado explícito y gráficos consistentes. Sin datos, aviso claro. |
 | SM-08 | Abrir Posición actual y consultar Info. Alternar Cotizaciones y el check de incluir posición. | Estado de lectura claro; no mezcla ajustes con primas históricas; una posición vacía/fallo se distingue de una importación exitosa. |

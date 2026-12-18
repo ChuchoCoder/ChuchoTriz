@@ -91,6 +91,8 @@
 .ct-sim .ct-opt-chain-config label { flex-direction:row; align-items:center; }
 .ct-sim .ct-opt-chain-config input[type="checkbox"] { width:auto; height:auto; padding:0; }
 .ct-sim .ct-opt-config-columns { margin-top:10px; }
+.ct-sim .ct-opt-greek-source { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:6px 0; }
+.ct-sim .ct-opt-greek-source select { width:auto; max-width:100%; }
 .ct-sim .ct-opt-column-options { padding:0; margin:0 0 12px; list-style:none; }
 .ct-sim .ct-opt-column-options li { display:grid; grid-template-columns:1fr repeat(2, 26px); align-items:center; min-height:24px; gap:5px; margin:4px 0; }
 .ct-sim .ct-opt-column-options label { gap:7px; font-size:12px; cursor:pointer; }

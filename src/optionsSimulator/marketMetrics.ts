@@ -95,6 +95,7 @@ export function deriveOptionMetrics(contracts: OptionContract[], instruments: Op
       last: settings.available ? lastTradedPremium(raw) : undefined, mid, spreadPercent,
       referencePrice: settings.available && positive(raw?.referencePrice) ? raw.referencePrice : undefined,
       delta: finiteMetric(raw?.delta) ? raw.delta : undefined,
+      nativeGreeks: settings.available ? raw?.nativeGreeks : undefined,
       changePercent: finiteMetric(raw?.changePercent) ? raw.changePercent : undefined,
       theta: greeks?.theta, gamma: greeks?.gamma, vega: greeks?.vega, rateSource: settings.rateSource,
       viTradeStatus: eligible && !settings.enabled ? `${tradeStatus} · ${reason}` : undefined,

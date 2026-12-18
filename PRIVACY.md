@@ -6,7 +6,9 @@ ChuchoTriz lee el instrumento, precio y cantidad del Mini Order Form de Matriz
 para mostrar presets y completar las cantidades cuando el usuario lo habilita.
 Al pulsar la acción de carga del simulador, copia el instrumento, la cantidad y
 el precio de la operación elegida al Mini Order Form.
-Completar el formulario no envía una orden: la confirmación corresponde a Matriz.
+Al elegir un nivel del book al preparar una apertura en **Ratios**, carga el
+instrumento, el precio y la cantidad de esa pata. El usuario revisa el
+formulario y confirma cualquier orden desde Matriz.
 
 Cuando el ticket tiene un instrumento y un plazo compatibles, ChuchoTriz
 consulta el reporte nativo de la cuenta seleccionada para mostrar el saldo y
@@ -15,9 +17,10 @@ actualiza esa consulta y completa Cantidad. La cuenta, el reporte y el saldo
 calculado se usan dentro de la página de Matriz, en memoria. Si ocultás la franja,
 ChuchoTriz pausa las consultas y guarda esa preferencia en `chrome.storage.local`.
 
-Los presets y la preferencia de autocompletar de cada instrumento se guardan en
-`chrome.storage.local`, dentro del perfil de Chrome. El último preset elegido
-por instrumento se mantiene en memoria durante la sesión del formulario.
+Los presets, la preferencia de autocompletar de cada instrumento y los ajustes
+de **General** se guardan en `chrome.storage.local`, dentro del perfil de Chrome.
+El último preset elegido por instrumento se mantiene en memoria durante la
+sesión de la página.
 
 El simulador de opciones lee el catálogo y las cotizaciones de mercado de Matriz
 para mostrar calls, puts, VI y otras métricas. Al abrir el simulador o al pulsar
@@ -47,10 +50,17 @@ La pestaña **Operaciones de opciones** consulta el reporte de ejecuciones de la
 cuenta activa automáticamente cada vez que se entra en la pestaña y al pulsar
 **Actualizar desde Matriz**. El identificador de cuenta
 y los eventos originales quedan dentro de Matriz. La pestaña conserva en memoria
-los datos de las ejecuciones de opciones mientras está abierta. Al pulsar
-**Copiar**, coloca vencimiento, cantidad con signo, base y prima en el portapapeles.
-Las preferencias independientes de formato de fecha y números se guardan en `chrome.storage.local` dentro del
-perfil de Chrome.
+los datos de las ejecuciones de opciones mientras está abierta. Las acciones
+de copia colocan la fecha de la operación, la cantidad con signo, el strike
+y el precio en el portapapeles. Las preferencias independientes de formato
+de fecha y números se guardan en `chrome.storage.local` dentro del perfil de Chrome.
+
+**P/L de hoy** consulta las ejecuciones de la rueda de la cuenta activa,
+la tenencia necesaria para reconstruir saldos iniciales de BYMA y las
+cotizaciones de Matriz para valuar las posiciones abiertas. Los reportes
+originales y el identificador de la cuenta quedan dentro de Matriz. El
+detalle que devuelve el lector, los resultados y los ajustes manuales de
+la vista se mantienen en memoria mientras está abierta.
 
 El widget **Ratios** lee el catálogo de instrumentos, sus últimos precios,
 referencias diarias y fechas de operación desde Matriz. Al agregar, editar,
@@ -61,10 +71,17 @@ de cuenta ni envía operaciones. Esos registros del dashboard no se eliminan al
 desinstalar ChuchoTriz; cerrá el panel desde su título si querés retirarlos.
 
 El widget **Dólar intradiario** también guarda en ese dashboard los instrumentos
-A, B y la Referencia C opcional, con su divisor. El widget y los gráficos
-intradiarios de las filas de Ratios consultan precios recientes y series
-históricas de esos instrumentos en Matriz. ChuchoTriz mantiene las series
-en memoria en la pestaña abierta.
+A, B y la Referencia C opcional, con su divisor. La **Calculadora de ratios**
+guarda su par en el dashboard y lee las cotizaciones y unidades de ambos
+instrumentos. El widget y los gráficos intradiarios de las filas de Ratios y
+de los books consultan los datos de mercado de Matriz y mantienen las series
+en memoria.
+
+**Mapa de la rueda** usa el catálogo y los datos de mercado de los paneles de
+Matriz. Mantiene el mapa y su detalle en memoria mientras se usa. **Curva y
+tabla** consulta cotizaciones, referencias y cierres de Matriz según la vista.
+Las configuraciones de instrumentos, flujos, pares de referencia y referencias
+cambiarias cargadas por el usuario se guardan en `chrome.storage.local`.
 
 El histórico de Ratios con DLR/SPOT puede consultar la serie pública A 3500
 directamente al BCRA si se activa la actualización automática en Chrome.
@@ -94,10 +111,10 @@ La pestaña **Ratios** de Configuración lee el catálogo, el tipo de instrument
 las unidades de cotización y las puntas/últimos precios desde Matriz. El monitor
 y los registros manuales de apertura/cierre se guardan en `chrome.storage.local`,
 separados por cuenta y sitio mediante una semilla local y una clave opaca.
-Incluyen instrumentos, cantidades, precios, fechas, comisión, DDMM, factores,
-objetivo de ratio y cierres. No consulta reportes de tenencia o ejecuciones ni
-envía órdenes. Los registros permanecen en este perfil; no se sincronizan con
-el servidor del broker. Al desinstalar la extensión se pierde este registro local.
+Incluyen los pares y sus grupos, además de instrumentos, cantidades, precios,
+fechas, comisión, DDMM, factores, objetivo de ratio, datos ingresados para
+estimar préstamos y cierres. Los registros permanecen en ese perfil de Chrome.
+Al desinstalar la extensión se pierde este registro local.
 
 Desde Configuración se pueden modificar o quitar instrumentos, desactivar
 Autocompletar y restablecer los valores predeterminados. Al desinstalar la

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { monitorSyncSeeds, readSyncSnapshot, writeSyncSnapshot } from "./chromeSyncSnapshot";
 import { backupPreferences, restorePreferences } from "./preferencesSync";
+import { applyPreferenceWrite, requestPreferenceWrite, type PreferenceWrite } from "./preferencesStorage";
 import { backupMonitor, readMonitor, replaceMonitor } from "./ratios/monitorSync";
 import { defaultBook, parse } from "./PresetBook";
 import { emptyBook, type TradingBook, type TradingInstrument } from "./ratios/trading";
@@ -25,6 +26,47 @@ beforeEach(() => {
   vi.stubGlobal("chrome", { storage: { local, sync } });
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it("serializes preset writes and restores from different extension views", async () => {
+  const book = (cantidad: number) => ({ AL30: [{ cantidad, mostrar: 0 }] });
+  local.values.InstrumentPresets = book(1);
+  await writeSyncSnapshot("preferences", { InstrumentPresets: book(3) });
+  let receivedRestore!: () => void;
+  const restoreDispatched = new Promise<void>(resolve => { receivedRestore = resolve; });
+  const sendMessage = vi.fn(async (message: PreferenceWrite) => {
+    if (message.type === "preferences:restore") receivedRestore();
+    return { saved: await applyPreferenceWrite(message) };
+  });
+  vi.stubGlobal("chrome", { runtime: { id: "extension", sendMessage }, storage: { local, sync } });
+  let release!: () => void, started!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const writing = new Promise<void>(resolve => { started = resolve; });
+  local.set.mockImplementationOnce(async update => {
+    started();
+    await blocked;
+    Object.assign(local.values, update);
+  });
+  const saving = requestPreferenceWrite({ type: "preferences:save-book", expected: book(1), book: book(2) });
+  await writing;
+  const restoring = restorePreferences();
+  try {
+    await restoreDispatched;
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(local.set).toHaveBeenCalledTimes(1);
+  } finally { release(); }
+  await expect(saving).resolves.toBe(true);
+  await restoring;
+  expect(local.values.InstrumentPresets).toEqual(book(3));
+  await expect(requestPreferenceWrite({ type: "preferences:save-book", expected: book(2), book: book(4) })).resolves.toBe(false);
+  expect(local.values.InstrumentPresets).toEqual(book(3));
+  expect(sendMessage).toHaveBeenCalledTimes(3);
+});
+
+it("rejects writes to unrelated storage keys through the preference worker", async () => {
+  await expect(applyPreferenceWrite({ type: "preferences:restore", snapshot: { "RatioOperationsV1:other": true } }))
+    .rejects.toThrow("campo inválido");
+  expect(local.set).not.toHaveBeenCalled();
+});
 
 it("recovers the selected preferences across local profiles and leaves other data out", async () => {
   const wanted = {
@@ -153,6 +195,23 @@ it("retires all parts declared by a previous index even when some have not arriv
   expect(sync.set.mock.calls[0][0][latePart]).toBe("");
   expect(sync.remove).toHaveBeenCalledWith(expect.arrayContaining([latePart]));
   expect(await readSyncSnapshot("preferences")).toEqual({ content: "B" });
+});
+
+it("reclaims late fragments of a replaced snapshot on an identical save", async () => {
+  await writeSyncSnapshot("preferences", { content: "A".repeat(89000) });
+  const late = Object.fromEntries(Object.entries(sync.values).filter(([key]) => !key.includes(":index:")));
+  for (const key of Object.keys(late)) delete sync.values[key];
+  const current = { content: "B" };
+  await writeSyncSnapshot("preferences", current);
+  const unknown = "ChuchoTrizSyncV1:preferences:" + crypto.randomUUID() + ":0";
+  Object.assign(sync.values, late, { [unknown]: "pending" });
+  sync.set.mockClear();
+  await writeSyncSnapshot("preferences", current);
+  expect(sync.set).not.toHaveBeenCalled();
+  expect(Object.keys(late).every(key => !Object.hasOwn(sync.values, key))).toBe(true);
+  expect(sync.values[unknown]).toBe("pending");
+  await writeSyncSnapshot("preferences", { content: "C".repeat(14000) });
+  expect(await readSyncSnapshot("preferences")).toEqual({ content: "C".repeat(14000) });
 });
 
 it("resolves competing Monitor backups for one account across initialized seeds", async () => {

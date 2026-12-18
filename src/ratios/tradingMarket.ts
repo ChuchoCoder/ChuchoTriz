@@ -146,9 +146,10 @@ export function useRatioMarket(active: boolean, ids: string[], loadedScope: stri
       document.removeEventListener("visibilitychange", visibilityChanged);
     };
   }, [active, contextId, loadedScope, referenceKey]);
-  const verify = useCallback(async (expected: RatioContext) => {
-    if (!reader.current) throw Error("Lectura de ratios cerrada.");
-    const next = await reader.current.call<RatioContext>("ratioContext", { storageSalt: await positionStorageSalt() });
+  const verify = useCallback(async (expected: RatioContext, signal?: AbortSignal) => {
+    const client = reader.current;
+    if (!client) throw Error("Lectura de ratios cerrada.");
+    const next = await client.call<RatioContext>("ratioContext", { storageSalt: await positionStorageSalt() }, signal && { signal });
     if (current.current.context?.storageScope !== expected.storageScope || next.storageScope !== expected.storageScope || next.contextId !== expected.contextId) throw Error("Cambió la cuenta o conexión. Volvé a intentar el cambio.");
   }, []);
   const monitorSyncScopes = useCallback(async (expected: RatioContext, syncSalts: string[]) => {

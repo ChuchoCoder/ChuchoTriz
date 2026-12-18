@@ -1,6 +1,8 @@
 # ChuchoTriz
 
-ChuchoTriz agrega presets de cantidades al Mini Order Form de Matriz.
+ChuchoTriz Free integra en Matriz herramientas de mercado, seguimiento de
+operaciones y asistencia para el Mini Order Form. El [README](README.md)
+enumera las herramientas y sus puntos de entrada.
 
 ## Lenguaje
 
@@ -10,4 +12,6 @@ Formulario de Matriz al que pertenecen el ticket actual y la aplicación de sus 
 
 **Último preset elegido**
 
-Preset seleccionado explícitamente para un instrumento durante la sesión de la página. Se conserva al reemplazar el Mini Order Form y se olvida para ese instrumento con **Limpiar**.
+Preset que reemplaza la cantidad total y que se eligió explícitamente para un
+instrumento durante la sesión de la página. Se conserva al reemplazar el Mini
+Order Form y se olvida para ese instrumento con **Limpiar**.

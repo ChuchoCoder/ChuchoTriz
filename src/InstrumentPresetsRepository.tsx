@@ -22,18 +22,12 @@ const bookFrom = (value: unknown): PresetBook => {
   return value ? value as PresetBook : defaultBook;
 };
 
-const read = async (): Promise<PresetBook> => {
-  var storageValue = await chrome.storage.local.get(Key);
-  return bookFrom(storageValue?.[Key]);
+const readStored = async (): Promise<PresetBook | null> => {
+  const storageValue = await chrome.storage.local.get(Key);
+  return (storageValue?.[Key] as PresetBook | null | undefined) ?? null;
 };
 
-const save = async (presets: PresetBook): Promise<void> => {
-  //console.log("Save presets " + JSON.stringify(presets));
-  var allSettings = {
-    InstrumentPresets: presets,
-  };
-  await chrome.storage.local.set(allSettings);
-};
+const read = async (): Promise<PresetBook> => bookFrom(await readStored());
 
 const readSettings = async (): Promise<StoredSettings> => {
   const storageValue = await getMatchingStorage(chrome.storage.local,
@@ -77,7 +71,7 @@ const watch = (listener: (change: Partial<StoredSettings>) => void): (() => void
 
 export default {
   read,
-  save,
+  readStored,
   saveInstrumentAutocomplete,
   readSettings,
   watch,

@@ -104,8 +104,19 @@ export async function writeSyncSnapshot(name: string, value: unknown, aliases: s
     // Only retire a generation that was actually published. Chrome can deliver
     // parts of another device's new generation before delivering its index.
     const published = publishedIn(stored.values, prefixes), previous = published[0];
+    const replaced = new Set(published.flatMap(({ index }) => index.replaces ?? []));
+    const stale = Object.keys(stored.values).filter(key => {
+      const location = prefixes.find(current => key.startsWith(current));
+      if (!location) return false;
+      if (stored.values[key] === "") return true;
+      const [generation, part, extra] = key.slice(location.length).split(":");
+      return extra === undefined && /^\d+$/.test(part) && replaced.has(generation);
+    });
     if (published.length === 1 && previous.index.digest === digest &&
-        partsFor(stored.values, previous.prefix, previous.index).join("") === raw) return;
+        partsFor(stored.values, previous.prefix, previous.index).join("") === raw) {
+      if (stale.length) await sync.remove(stale).catch(() => {});
+      return;
+    }
     const generation = crypto.randomUUID();
     const update: Record<string, unknown> = {
       [prefix + "index:" + generation]: { generation, count: parts.length, digest,
@@ -116,8 +127,7 @@ export async function writeSyncSnapshot(name: string, value: unknown, aliases: s
     const retired = new Set(published.flatMap(({ prefix: location, index: { generation, count } }) => [
       location + "index:" + generation, ...Array.from({ length: count }, (_, i) => location + generation + ":" + i),
     ]));
-    const obsolete = [...new Set([...retired,
-      ...Object.keys(stored.values).filter(key => prefixes.some(p => key.startsWith(p)) && stored.values[key] === "")])];
+    const obsolete = [...new Set([...retired, ...stale])];
     for (const key of obsolete) update[key] = "";
     let { bytes, keyCount } = stored;
     for (const [key, value] of Object.entries(update)) {

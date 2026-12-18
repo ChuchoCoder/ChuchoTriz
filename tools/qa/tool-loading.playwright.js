@@ -6,6 +6,7 @@ async page => {
   const chunk = name => new RegExp('/assets/' + name + '-[\\w-]+\\.js$');
   const simulator = chunk('OptionsSimulator'), operations = chunk('OptionsOperations'), ratios = chunk('RatioOperations');
   const copyControls = chunk('SyncSnapshotControls'), copyStorage = chunk('chromeSyncSnapshot');
+  const preferenceWriter = chunk('preferencesStorage');
   const pnl = chunk('IntradayPnl'), heatmap = chunk('Heatmap');
   const presetEditor = chunk('InstrumentPresetsOptions');
   const count = pattern => seen.filter(url => pattern.test(url)).length;
@@ -42,7 +43,8 @@ async page => {
     await page.reload({ waitUntil: 'load' });
     await ticket.locator('.ButtonPreset').first().waitFor();
     assert(!hasTools(), 'The ticket becomes ready without requesting a tool module');
-    assert(!count(copyControls) && !count(copyStorage), 'The ticket does not request copy controls or Chrome Sync storage');
+    assert(!count(copyControls) && !count(copyStorage) && !count(preferenceWriter),
+      'The ticket does not request copy controls, the preference writer or Chrome Sync storage');
     assert(count(presetEditor) === 0 && await panel.locator('.options-window').count() === 0,
       'The ticket becomes ready without downloading or mounting the preset editor');
     let releaseEditor;

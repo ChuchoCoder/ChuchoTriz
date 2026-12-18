@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
 import { InstrumentPicker } from "./RatiosDashboard";
 import RatioOrderBook from "./RatioOrderBook";
 import RatioCloseHistory from "./RatioCloseHistory";
@@ -11,6 +11,8 @@ import { readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingSt
 import { GridActionIcon, GridColumnPicker, GridRowHandle, GridSortHeader, monitorColumns, operationColumns, useGridColumns, nextGridSort, reorderGridRows, sortGridRows, type GridSort, type GridValue } from "./RatioGrid";
 import { calculateRatio, currencyLabel, defaultRatioFormat, missingPriceFactor, numberLabel, pairKey, pairLabel, ratioLabel, ratioTimeLabel, ratioUpdatedAt, referenceCFormula, referenceCQuote, tradeLabel } from "./model";
 import { formatOptionInput } from "../optionsSimulator/format";
+import { preloadOrderTicket } from "../Matriz";
+import { validRatioQuantity } from "./quantity";
 import { OptionQuoteValue } from "../optionsSimulator/OptionQuoteValue";
 import { numeric } from "../optionsSimulator/model";
 import { useRatioMarket } from "./tradingMarket";
@@ -21,7 +23,7 @@ import { useMonitorCloseBands } from "./useMonitorCloseBands";
 import { spotId, useOfficialDollar } from "./officialDollar";
 import { observeTradingRegister, registerQuantityClose, updateReviewedClose, updateReviewedSecuritiesLoan, updateTradingRegister, type TradingRegisterSession, type TradingRegisterSnapshot } from "./tradingRegister";
 import { applyDefaultWatch, bestBookPrice, closeOperation, needsCloseReference, partialCloseQuantities, validateIndependentClose, closedQuantity, correctOperation, counterpart, createWatchGroup, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, invertWatchPair, isMonitorOnly, isRateInstrument, resolveDefaultWatch, resolveOperationFactor, resolveReferenceFactor,
-  canEstimateSecuritiesLoan, canTradeReference, closeMetrics, currentSpread, dollarFuturePesoLeg, earliestSecuritiesLoanDate, goalComparison, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, sameCurrency,
+  canEstimateSecuritiesLoan, canTradeReference, closeMetrics, currentSpread, dollarFuturePesoLeg, earliestSecuritiesLoanDate, formatGoalInput, goalComparison, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, sameCurrency,
   MAX_WATCH_GROUP_NAME, parseSpreadGoal, recordedCloses, reviseRecordedClose, securitiesLoanDays, spreadAt, spreadGoalInput, spreadGoalReached, suggestedReferenceQuantity, tradingLegNames, validateOperation, type CloseCorrection, type OperationReference, type SecuritiesLoan, type TradingLegIndex, type RatioOperation, type TradingBook, type TradingInstrument, type TradingLeg, type TradingPair, type TradingQuote } from "./trading";
 import styles from "./RatioOperations.css?inline";
 import { installToolStyles } from "../toolStyles";
@@ -65,10 +67,20 @@ interface ClosePriceDraft { key: string; prices: (ClosePrice | undefined)[]; ref
 type BookSide = "bid" | "ask";
 type Source = "last" | BookSide | "manual" | "saved" | `pending-${BookSide}`;
 interface Draft {
-  a?: TradingInstrument; b?: TradingInstrument; pa: string; pb: string; qa: string; fa: string; fb: string; sa: string; sb: string;
-  ddmma: string; ddmmb: string; commission: string; preservedB?: number; target: string; at: string; direction: 1 | -1; sourceA: Source; sourceB: Source;
+  a?: TradingInstrument; b?: TradingInstrument; pa: string; pb: string; qa: string; qb?: string; fa: string; fb: string; sa: string; sb: string;
+  ddmma: string; ddmmb: string; commission: string; preservedB?: number; target?: string; at: string; direction: 1 | -1; sourceA: Source; sourceB: Source;
   reference?: ReferenceDraft;
   explicitDate?: boolean;
+}
+interface EntryTicket {
+  leg: "a" | "b";
+  instrumentId: string;
+  side: 1 | -1;
+  price: number;
+  size: number;
+  step: number;
+  request: AbortController;
+  loaded?: Awaited<ReturnType<typeof preloadOrderTicket>>;
 }
 interface ReferenceDraft {
   instrument: TradingInstrument; price: string; copiedPrice?: boolean; goal: string;
@@ -85,7 +97,8 @@ function referenceDraft(instrument: TradingInstrument, saved?: OperationReferenc
 }
 const dateInput = (iso = new Date().toISOString()) => new Date(iso).toLocaleString("sv-SE", { timeZone: "America/Argentina/Buenos_Aires" }).slice(0, 16).replace(" ", "T");
 const openedAtLabel = (iso: string) => new Date(iso).toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hourCycle: "h23" });
-const emptyDraft = (): Draft => ({ pa: "", pb: "", qa: "100", fa: "", fb: "", sa: "1", sb: "1", ddmma: "", ddmmb: "", commission: "0", target: "", at: dateInput(), direction: 1, sourceA: "last", sourceB: "last" });
+const emptyDraft = (): Draft => ({ pa: "", pb: "", qa: "100", fa: "", fb: "", sa: "1", sb: "1", ddmma: "", ddmmb: "", commission: "0", at: dateInput(), direction: 1, sourceA: "last", sourceB: "last" });
+const defaultGoalPercent = 5;
 const input = (n?: number) => n === undefined ? "" : formatOptionInput(n);
 const comparisonSymbol = (comparison: ReturnType<typeof goalComparison>) => comparison === "above" ? "≥" : "≤";
 const sideLabel = (side: TradingLeg["side"]) => side === 1 ? "Long" : "Short";
@@ -137,6 +150,9 @@ const operationPair = (o: RatioOperation) => {
   const [a, b] = o.reference?.invertPair ? [o.legs[1], o.legs[0]] : o.legs;
   return { a: a.instrument, b: b.instrument, c: o.reference?.instrument };
 };
+const OperationIntradayButton = memo(function OperationIntradayButton({ a, b }: { a: TradingInstrument; b: TradingInstrument }) {
+  return <IntradayChartButton pair={{ a, b, format: defaultRatioFormat(a, b) }} />;
+});
 const monitorChartPair = (pair: TradingPair) => dollarFuturePesoLeg(pair.a, pair.b, pair.c) === 1
   ? { ...pair, a: pair.b, b: pair.a }
   : pair;
@@ -182,6 +198,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const [session, setSession] = useState<TradingRegisterSnapshot & { scope: string }>();
   const observation = useRef<ReturnType<typeof observeTradingRegister> | undefined>(undefined);
   const [view, setView] = useState<View>("monitor"), [draft, setDraft] = useState<Draft>(emptyDraft);
+  const entryTicket = useRef<EntryTicket | undefined>(undefined);
+  const [ticketNotice, setTicketNotice] = useState("");
   const [watchEdit, setWatchEdit] = useState<WatchEdit & { scope: string; revision: string; trigger: HTMLButtonElement }>();
   const watchDialog = useRef<HTMLDialogElement>(null);
   const watchDialogIssue = useRef<HTMLParagraphElement>(null);
@@ -239,6 +257,15 @@ export default function RatioOperations({ active }: { active: boolean }) {
       .flatMap(instrument => instrument && instrument.priceFactor === undefined ? [instrument.id] : []),
     [book.watch, book.operations]);
   const market = useRatioMarket(active, ids, session?.scope, legacyReferenceIds), scope = market.context?.storageScope;
+  const ticketContext = market.context?.contextId;
+  useEffect(() => {
+    setTicketNotice("");
+    return () => {
+      entryTicket.current?.request.abort();
+      entryTicket.current?.loaded?.discard();
+      entryTicket.current = undefined;
+    };
+  }, [active, view, scope, ticketContext]);
   const factors = market.referenceFactors, quotes = market.quotes;
   const watch = useMemo(() => book.watch.map(pair => {
     const c = resolveReferenceFactor(pair.c, factors, pair.c && quotes[pair.c.id]);
@@ -606,13 +633,15 @@ export default function RatioOperations({ active }: { active: boolean }) {
     };
   }
   function selectInstrument(key: "a" | "b", instrument?: TradingInstrument) {
+    if (draft[key]?.id === instrument?.id) return;
+    discardEntryTicket(key);
     setDraft(previous => {
-      if (!instrument) return { ...previous, [key]: undefined, preservedB: undefined };
-      const first = key === "a", changed = previous[key]?.id !== instrument.id;
-      return withMarketEntry(previous, { [key]: instrument, preservedB: undefined, [first ? "pa" : "pb"]: previous.explicitDate ? "" : input(quotes[instrument.id]?.last),
+      const first = key === "a";
+      if (!instrument) return { ...previous, [key]: undefined, preservedB: undefined, qb: first ? previous.qb : undefined };
+      return withMarketEntry(previous, { [key]: instrument, preservedB: undefined, qb: first ? previous.qb : undefined, [first ? "pa" : "pb"]: previous.explicitDate ? "" : input(quotes[instrument.id]?.last),
         [first ? "fa" : "fb"]: input(instrument.amountFactor), [first ? "sa" : "sb"]: input(instrument.quantityStep),
-        [first ? "ddmma" : "ddmmb"]: input(defaultMarketRights(instrument)), [first ? "sourceA" : "sourceB"]: previous.explicitDate ? "manual" : "last", target: changed ? "" : previous.target,
-        reference: changed && previous.reference ? { ...previous.reference, goal: "" } : previous.reference });
+        [first ? "ddmma" : "ddmmb"]: input(defaultMarketRights(instrument)), [first ? "sourceA" : "sourceB"]: previous.explicitDate ? "manual" : "last", target: edit ? "" : undefined,
+        reference: previous.reference ? { ...previous.reference, goal: "" } : undefined });
     });
   }
   function entryPrices(direction: Draft["direction"], a?: TradingInstrument, b?: TradingInstrument, waitForQuotes = false) {
@@ -633,9 +662,10 @@ export default function RatioOperations({ active }: { active: boolean }) {
   }
   function beginEdit(o: RatioOperation) {
     setEdit({ id: o.id, snapshot: JSON.stringify(o) }); setSelected(o.id);
-    setDraft({ a: o.legs[0].instrument, b: o.legs[1].instrument, pa: input(o.legs[0].entry), pb: input(o.legs[1].entry), qa: input(o.legs[0].quantity),
+    const [a, b] = o.legs;
+    setDraft({ a: a.instrument, b: b.instrument, pa: String(a.entry), pb: String(b.entry), qa: String(a.quantity),
       fa: input(o.legs[0].factor), fb: input(o.legs[1].factor), sa: input(o.legs[0].step), sb: input(o.legs[1].step), ddmma: input(o.legs[0].ddmm), ddmmb: input(o.legs[1].ddmm),
-      commission: input(o.commission), preservedB: !sameCurrency(o.legs[0].instrument, o.legs[1].instrument) && o.legs[0].quantity !== o.legs[1].quantity ? o.legs[1].quantity : undefined,
+      commission: input(o.commission), preservedB: b.quantity,
       target: goalInput(o), at: dateInput(o.openedAt), direction: o.direction, sourceA: "saved", sourceB: "saved",
       reference: o.reference && referenceDraft(o.reference.instrument, o.reference, o.legs[2]),
       explicitDate: !!o.reference || dateInput(o.openedAt) !== dateInput() });
@@ -643,7 +673,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   }
   const pa = numeric(draft.pa), pb = numeric(draft.pb), qa = numeric(draft.qa), fa = numeric(draft.fa), fb = numeric(draft.fb), sa = numeric(draft.sa), sb = numeric(draft.sb);
   const mixed = draft.a && draft.b && !sameCurrency(draft.a, draft.b);
-  const qb = mixed && draft.preservedB !== undefined ? draft.preservedB : draft.a && draft.b ? counterpart(qa, pa, pb, fa, fb, sb, draft.a, draft.b) : NaN;
+  const qb = draft.qb !== undefined ? numeric(draft.qb) : draft.preservedB ?? (draft.a && draft.b ? counterpart(qa, pa, pb, fa, fb, sb, draft.a, draft.b) : NaN);
   const draftReference = draft.reference;
   const ref = draftReference && { ...draftReference, instrument: resolveReferenceFactor(
     draftReference.instrument, factors, edited ? undefined : quotes[draftReference.instrument.id],
@@ -687,6 +717,18 @@ export default function RatioOperations({ active }: { active: boolean }) {
   ) : undefined;
   const referenceQuantity = ref?.quantity ?? input(suggestedC?.quantity || undefined);
   const sideB = draft.direction === 1 ? -1 : 1;
+  const instrumentA = draft.a?.id, instrumentB = draft.b?.id, sideA = draft.direction;
+  useEffect(() => {
+    const ticket = entryTicket.current;
+    if (!ticket) return;
+    const first = ticket.leg === "a";
+    if (ticket.instrumentId === (first ? instrumentA : instrumentB) && ticket.side === (first ? sideA : sideB) &&
+        ticket.price === (first ? pa : pb) && ticket.size === (first ? qa : qb) && ticket.step === (first ? sa : sb)) return;
+    entryTicket.current = undefined;
+    ticket.request.abort();
+    ticket.loaded?.discard();
+    setTicketNotice("");
+  }, [instrumentA, instrumentB, sideA, sideB, pa, pb, qa, qb, sa, sb]);
   const sameEditedPair = !!edited && edited.legs[0].instrument.id === draft.a?.id && edited.legs[1].instrument.id === draft.b?.id;
   const pesoLeg = dollarFuturePesoLeg(draft.a, draft.b, ref?.instrument);
   const invertSpread = (sameEditedPair ? edited?.reference?.invertPair : pesoLeg === 1) || undefined;
@@ -698,11 +740,21 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const spreadComparison = unchangedSpreadGoal?.comparison ?? directionComparison;
   const openReferenceQuote = ref && quotes[ref.instrument.id];
   const marketA = invertSpread ? draft.b : draft.a, marketB = invertSpread ? draft.a : draft.b;
-  const marketRatio = (!edit || ref) && marketA && marketB
+  const marketRatio = marketA && marketB
     ? calculateRatio(quotes[marketA.id], quotes[marketB.id], ref && referenceCQuote(quotes, { c: ref.instrument }))
     : undefined;
-  const formRatio = edit && !ref && pa > 0 && pb > 0 ? pa / pb : marketRatio?.ratio;
-  const formRatioLabel = ref ? "Brecha de mercado" : edit ? "Ratio de apertura" : "Ratio de mercado A/B";
+  const marketLabel = ref ? "Brecha de mercado" : "Ratio de mercado A/B";
+  const entryLabel = ref ? "Brecha de entrada" : "Ratio de entrada A/B";
+  const marketPriceRatio = marketRatio?.ratio;
+  const entryPriceRatio = pa > 0 && pb > 0 ? pa / pb : undefined;
+  const automaticGoal = view === "opening" && !ref && draft.target === undefined;
+  const { a: entryA, b: entryB, direction } = draft;
+  const suggestedGoal = useMemo(() => {
+    if (!automaticGoal || entryPriceRatio === undefined || !entryA || !entryB) return;
+    const raw = entryPriceRatio * (1 + direction * defaultGoalPercent / 100);
+    if (Number.isFinite(raw) && raw > 0) return { raw, input: formatGoalInput(raw, entryA, entryB) };
+  }, [automaticGoal, entryPriceRatio, entryA, entryB, direction]);
+  const entryGoal = draft.target ?? suggestedGoal?.input ?? "";
   function changeReference(change: Partial<ReferenceDraft>) {
     setDraft(previous => {
       if (!previous.reference) return previous;
@@ -715,18 +767,82 @@ export default function RatioOperations({ active }: { active: boolean }) {
     { price: draft.pb, source: draft.sourceB, symbol: draft.b?.symbol || "B" },
   ].flatMap(({ price, source, symbol }) => !price && (source === "bid" || source === "ask") ? [`${source === "ask" ? "Ask" : "Bid"} de ${symbol}`] : []) : [];
   const entryIssue = missingEntrySides.length
-    ? `Sin mejor punta publicada: ${missingEntrySides.join(" y ")}. Ingresá el precio manualmente o volvé a pulsar la dirección cuando esté disponible.`
+    ? `Sin mejor punta publicada: ${missingEntrySides.join(" y ")}. Ingresá el precio manualmente o pulsá Actualizar puntas cuando esté disponible.`
     : "";
   const currentIssue = issue || session?.error || entryIssue || market.issue;
 
   function selectDirection(direction: 1 | -1) {
     if (!available || partiallyClosed) return;
+    discardEntryTicket();
     setDraft(previous => previous.explicitDate ? { ...previous, direction }
       : withMarketEntry(previous, entryPrices(direction, previous.a, previous.b)));
     setIssue("");
   }
 
+  function reverseDirection() {
+    selectDirection(draft.direction === 1 ? -1 : 1);
+  }
+
+  function discardEntryTicket(leg?: EntryTicket["leg"]) {
+    const ticket = entryTicket.current;
+    if (leg && ticket?.leg !== leg) return;
+    entryTicket.current = undefined;
+    ticket?.request.abort();
+    ticket?.loaded?.discard();
+    setTicketNotice("");
+  }
+
+  async function chooseEntryLevel(leg: EntryTicket["leg"], side: BookSide, price: number, size: number) {
+    const instrument = draft[leg];
+    if (!available || draft.explicitDate || !instrument) return;
+    const first = leg === "a", priceKey = first ? "pa" : "pb", sourceKey = first ? "sourceA" : "sourceB";
+    if (edit) {
+      setDraft(p => withMarketEntry(p, { [priceKey]: String(price), [sourceKey]: side }));
+      return;
+    }
+    const step = instrument.quantityStep ?? (first ? sa : sb);
+    if (!validRatioQuantity(size) || !validRatioQuantity(step) || size % step !== 0) {
+      setIssue(`El volumen publicado de ${instrument.symbol} debe respetar el lote de ${numberLabel(step)}.`);
+      return;
+    }
+    discardEntryTicket();
+    setIssue("");
+    setDraft(p => withMarketEntry(p, { [priceKey]: String(price), [sourceKey]: side, ...(first
+      ? { qa: String(size), preservedB: undefined } : { qb: String(size) }) }));
+    const context = market.context;
+    if (!context?.connected) {
+      setTicketNotice("Pata cargada. El mini formulario necesita conexión con Matriz.");
+      return;
+    }
+    const position = first ? draft.direction : sideB;
+    const ticket: EntryTicket = { leg, instrumentId: instrument.id, side: position, price, size, step, request: new AbortController() };
+    const action = position === 1 ? "Comprar" : "Vender";
+    entryTicket.current = ticket;
+    setTicketNotice(`Cargando ${instrument.symbol} en el mini formulario…`);
+    try {
+      ticket.loaded = await preloadOrderTicket(instrument.symbol, price, size, ticket.request.signal, {
+        securityId: instrument.id,
+        verifyContext: verifySignal => market.verify(context, verifySignal),
+        onNativeEdit: () => {
+          if (entryTicket.current !== ticket) return;
+          entryTicket.current = undefined;
+          setTicketNotice("");
+        },
+      });
+      if (ticket.request.signal.aborted) {
+        ticket.loaded?.discard();
+        return;
+      }
+      setTicketNotice(`${instrument.symbol} · ${numberLabel(size)} a ${numberLabel(price)}. Revisá el mini formulario y elegí ${action}.`);
+    } catch (error) {
+      if (ticket.request.signal.aborted || entryTicket.current !== ticket) return;
+      entryTicket.current = undefined;
+      setTicketNotice(`Pata cargada. ${error instanceof Error ? error.message : "Revisá el mini formulario."}`);
+    }
+  }
+
   function changeEntryDate(at: string) {
+    discardEntryTicket();
     setDraft(previous => {
       const keepA = previous.sourceA === "manual" || previous.sourceA === "saved";
       const keepB = previous.sourceB === "manual" || previous.sourceB === "saved";
@@ -743,7 +859,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
     const a = draft.a, b = draft.b;
     if (!a || !b) { setIssue("Seleccioná ambos instrumentos, con coincidencia exacta o desde el catálogo."); return; }
     try {
-      const targetRatio = ref ? null : edited && draft.target === goalInput(edited) ? edited.targetRatio : parseGoal(draft.target, a, b);
+      const targetRatio = ref ? null : automaticGoal ? suggestedGoal?.raw ?? null
+        : edited && entryGoal === goalInput(edited) ? edited.targetRatio : parseGoal(entryGoal, a, b);
       const openedAt = edited && draft.at === dateInput(edited.openedAt) ? edited.openedAt : new Date(draft.at + ":00-03:00").toISOString();
       const makeLeg = (instrument: TradingInstrument, i: number): TradingLeg => ({ instrument, side: i === 0 ? draft.direction : sideB,
         quantity: i === 0 ? qa : qb, entry: i === 0 ? pa : pb, factor: i === 0 ? fa : fb, step: i === 0 ? sa : sb, ddmm: numeric(i === 0 ? draft.ddmma : draft.ddmmb), exits: [] });
@@ -771,7 +888,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
         const operations = old ? base.operations.map(o => o.id === old.id ? next : o) : [...base.operations, next];
         return { ...base, operations };
       });
-      if (ok) { setSelected(next.id); setEdit(undefined); setAll(isClosed(next)); setView("operations"); setNotice(wasEdit ? "Cambios guardados en la operación." : "Apertura registrada localmente. No se enviaron órdenes."); }
+      if (ok) {
+        setSelected(next.id); setEdit(undefined); setAll(isClosed(next)); setView("operations");
+        if (!ref && draft.target !== undefined) setDraft(previous => ({ ...previous, target: undefined }));
+        setNotice(wasEdit ? "Cambios guardados en la operación." : "Apertura registrada localmente. No se enviaron órdenes.");
+      }
     } catch (error) { setIssue(error instanceof Error ? error.message : "Revisá los datos de la apertura."); }
   }
   async function remove(o: RatioOperation) {
@@ -1002,19 +1123,55 @@ export default function RatioOperations({ active }: { active: boolean }) {
     const side = first ? draft.direction : -draft.direction, priceKey = first ? "pa" : "pb", factorKey = first ? "fa" : "fb", stepKey = first ? "sa" : "sb", sourceKey = first ? "sourceA" : "sourceB";
     const selectedPrice = numeric(draft[priceKey]), source = draft[sourceKey];
     const last = quote?.issue ? undefined : quote?.last, priceChange = dailyPriceChange(quote);
-    return <section className="ro-leg" aria-label={`Pata ${key.toUpperCase()}`} key={key}>
-      <header><div className="ro-leg-header-identity"><strong className="ro-leg-title">{instrument?.symbol || `Instrumento ${key.toUpperCase()}`}</strong><small className="ro-leg-label">Pata {key.toUpperCase()}</small><span className={`ro-chip ${side === 1 ? "buy" : "sell"}`}>{side === 1 ? "Compra · Long" : "Venta · Short"}</span></div>
-        <div className="ro-leg-header-quote"><button type="button" className="ro-header-last" disabled={!available || draft.explicitDate || last === undefined} title={draft.explicitDate ? "Ingresá el precio histórico" : "Usar este precio de mercado"} aria-label={`Usar último de ${key.toUpperCase()}`} onClick={() => { if (last !== undefined) setDraft(p => withMarketEntry(p, { [priceKey]: input(last), [sourceKey]: "last" })); }}><OptionQuoteValue key={instrument?.id || key} value={last} formatValue={numberLabel} /></button>
-          <span className={signed(priceChange)} aria-label={`Variación diaria de ${key.toUpperCase()}`} title={priceChange === undefined ? quote?.issue || "Sin referencia diaria del instrumento" : "(Precio actual / referencia diaria − 1) × 100"}>{priceChange === undefined ? "—" : dailyLabel(priceChange)}</span></div>
-        <small className="ro-leg-header-note">{!first ? draft.preservedB !== undefined ? "Cantidad registrada" : "Cantidad automática" : ""}</small></header>
+    const legLabel = `Pata ${key.toUpperCase()}`;
+    const position = side === 1 ? "Long" : "Short", action = side === 1 ? "Compra" : "Venta";
+    const opposite = side === 1 ? "Short" : "Long";
+    const ticker = instrument?.symbol || legLabel;
+    const identity = <div className="ro-leg-header-identity">
+      <div><strong className="ro-leg-title">{instrument?.symbol || `Instrumento ${key.toUpperCase()}`}</strong><small className="ro-leg-label">{legLabel}</small></div>
+      <button type="button" className="ro-leg-side" disabled={!available || partiallyClosed} onClick={reverseDirection}
+        title={`Invertir lados · ${ticker} pasa a ${opposite}`}
+        aria-label={`${ticker} ${position} ${action}. Invertir lados y pasar ${ticker} a ${opposite}`}>
+        <span><strong>{position}</strong><small>{action}</small></span><span aria-hidden="true">⇄</span>
+      </button>
+    </div>;
+    const marketSummary = <div className="ro-leg-header-market">
+      <div className="ro-leg-header-quote"><button type="button" className="ro-header-last" disabled={!available || draft.explicitDate || last === undefined} title={draft.explicitDate ? "Ingresá el precio histórico" : "Usar este precio de mercado"} aria-label={`Usar último de ${key.toUpperCase()}`} onClick={() => { if (last !== undefined) { discardEntryTicket(key); setDraft(p => withMarketEntry(p, { [priceKey]: input(last), [sourceKey]: "last" })); } }}><OptionQuoteValue key={instrument?.id || key} value={last} formatValue={numberLabel} /></button>
+        <span className={signed(priceChange)} aria-label={`Variación diaria de ${key.toUpperCase()}`} title={priceChange === undefined ? quote?.issue || "Sin referencia diaria del instrumento" : "(Precio actual / referencia diaria − 1) × 100"}>{priceChange === undefined ? "—" : dailyLabel(priceChange)}</span>
+      </div>
+    </div>;
+    return <section className="ro-leg" data-leg={key} aria-label={legLabel} key={key}>
+      <header data-position={side === 1 ? "long" : "short"}>
+        {first ? <>{marketSummary}{identity}</> : <>{identity}{marketSummary}</>}
+        {!first && <small className="ro-leg-header-note">{draft.qb !== undefined ? "Cantidad fijada" : draft.preservedB !== undefined ? "Cantidad registrada" : "Cantidad automática"}</small>}
+      </header>
       <div className="ro-entry-fields"><div className="ro-leg-instrument"><InstrumentPicker key={`${pickerSession}-${key}`} label={`Instrumento ${key.toUpperCase()}`} value={instrument} onChange={i => selectInstrument(key, i as TradingInstrument | undefined)} search={priceSearch} disabled={!available || partiallyClosed} /></div>
-        <label><span title={`Precio de entrada ${key.toUpperCase()}`}>Precio de entrada {key.toUpperCase()}</span><input aria-label={`Precio de entrada ${key.toUpperCase()}`} type="number" min="0" step="any" value={draft[priceKey]} disabled={!available} onChange={e => setDraft(p => ({ ...p, [priceKey]: e.target.value, [sourceKey]: "manual" }))} required /><small className="ro-price-source">{source === "pending-bid" || source === "pending-ask" ? "Esperando mejor punta…" : `Precio elegido: ${entrySourceLabels[source]}`}</small></label>
-        <label><span title={`${edit ? "Cantidad total" : "Cantidad"} ${key.toUpperCase()} · ${instrument?.quantityUnit || "unidades"}`}>{edit ? "Cantidad total" : "Cantidad"} {key.toUpperCase()} · {instrument?.quantityUnit || "unidades"}</span><input aria-label={`Cantidad ${key.toUpperCase()}`} type="number" min={first && Number.isFinite(sa) && sa > 0 ? sa : 1} step={first && Number.isFinite(sa) && sa > 0 ? sa : 1} value={first ? draft.qa : Number.isFinite(qb) ? qb : ""} readOnly={!first} disabled={!available}
-          onChange={e => setDraft(p => ({ ...p, qa: e.target.value, preservedB: undefined }))} /></label></div>
+        <label><span title={`Precio de entrada ${key.toUpperCase()}`}>Precio de entrada {key.toUpperCase()}</span><input aria-label={`Precio de entrada ${key.toUpperCase()}`} type="number" min="0" step="any" value={draft[priceKey]} disabled={!available}
+          onChange={e => { discardEntryTicket(key); const value = e.target.value; setDraft(p => ({ ...p, [priceKey]: value, [sourceKey]: "manual" })); }} required />
+          <small className="ro-price-source">{source === "pending-bid" || source === "pending-ask" ? "Esperando mejor punta…" : `Precio elegido: ${entrySourceLabels[source]}`}</small>
+        </label>
+        <div className="ro-entry-quantity">
+          <label><span title={`${edit ? "Cantidad total" : "Cantidad"} ${key.toUpperCase()} · ${instrument?.quantityUnit || "unidades"}`}>{edit ? "Cantidad total" : "Cantidad"} {key.toUpperCase()} · {instrument?.quantityUnit || "unidades"}</span>
+            <input aria-label={`Cantidad ${key.toUpperCase()}`} type="number" min={(first ? sa : sb) || 1} step={(first ? sa : sb) || 1}
+              value={first ? draft.qa : draft.qb ?? (Number.isFinite(qb) ? qb : "")} readOnly={!first && !!edit} disabled={!available}
+              onChange={e => {
+                discardEntryTicket(key);
+                const quantity = e.target.value;
+                setDraft(p => first ? { ...p, qa: quantity, preservedB: undefined } : { ...p, qb: quantity });
+              }} />
+          </label>
+          {!first && draft.qb !== undefined && <button type="button" className="ro-auto-b" disabled={!available}
+            onClick={() => { discardEntryTicket("b"); setDraft(p => ({ ...p, qb: undefined })); }}>Volver a automática</button>}
+        </div>
+      </div>
       <RatioOrderBook leg={first ? "A" : "B"} quote={quote} selectedPrice={selectedPrice} selectedSide={source === "bid" || source === "ask" ? source : undefined} disabled={!available || !!draft.explicitDate}
-        onChoose={(side, level) => setDraft(p => withMarketEntry(p, { [priceKey]: input(level.price), [sourceKey]: side }))} />
+        includeVolume={!edit} onChoose={(bookSide, level) => void chooseEntryLevel(key, bookSide, level.price, level.size)} />
       <div className="ro-leg-footer"><small>{instrument ? `${instrumentKind(instrument.cfi)} · ${currencyLabel(instrument.currency)} · ${instrument.amountFactor === .01 ? "precio por 100 nominales" : `monto = cantidad × precio × ${numberLabel(numeric(draft[factorKey]))}`}` : "Seleccioná el instrumento"}<br />Última operación: {tradeLabel(quote?.tradedAt)}</small></div>
-      {instrument && (!instrument.amountFactor || !instrument.quantityStep) && <div className="ro-manual-units"><label>Factor monetario por unidad<input type="number" min="0" step="any" value={draft[factorKey]} disabled={!available || partiallyClosed} required onChange={e => setDraft(p => ({ ...p, [factorKey]: e.target.value }))} /></label><label>Lote mínimo<input type="number" min="1" step="1" value={draft[stepKey]} disabled={!available || partiallyClosed} required onChange={e => setDraft(p => ({ ...p, [stepKey]: e.target.value }))} /></label></div>}
+      {instrument && (!instrument.amountFactor || !instrument.quantityStep) && <div className="ro-manual-units">
+        {!instrument.amountFactor && <label>Factor monetario por unidad<input type="number" min="0" step="any" value={draft[factorKey]} disabled={!available || partiallyClosed} required onChange={e => setDraft(p => ({ ...p, [factorKey]: e.target.value }))} /></label>}
+        {!instrument.quantityStep && <label>Lote mínimo<input type="number" min="1" step="1" value={draft[stepKey]} disabled={!available || partiallyClosed} required
+          onChange={e => { discardEntryTicket(key); const step = e.target.value; setDraft(p => ({ ...p, [stepKey]: step })); }} /></label>}
+      </div>}
       {ref && <div className="ro-leg-sizing">
         {sizing(key)}
         {!first && <small>{quantityHint}</small>}
@@ -1032,7 +1189,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
     </div>;
   }
 
-  const quantityHint = draft.preservedB !== undefined ? "Se conserva la cantidad B registrada. Cambiar A sincroniza ambos nominales."
+  const quantityHint = draft.qb !== undefined ? "Cantidad B fijada en la apertura." : draft.preservedB !== undefined ? "Se conserva la cantidad B registrada. Cambiar A sincroniza ambos nominales."
     : mixed ? "B copia los nominales de A, respetando el lote de ambas patas."
       : "B se ajusta al lote más cercano para igualar montos.";
   const entrySizing = view === "opening" && !ref && <div className="ro-sizing">{sizing("a")}{sizing("b")}<small>{quantityHint} DDMM y factores quedan guardados en cada pata.</small></div>;
@@ -1189,11 +1346,19 @@ export default function RatioOperations({ active }: { active: boolean }) {
     </div>}
     {view === "opening" && <form aria-label={edit ? "Editar operación de ratio" : "Abrir operación de ratio"} onSubmit={e => { e.preventDefault(); void saveEntry(); }}>
       {edit && <p className="ro-notice">Las cantidades son totales de apertura. Los cierres registrados se conservan; corregir precios o gastos recalcula el resultado.</p>}
-      <div className={ref ? "ro-entry-grid ro-entry-grid-with-reference" : "ro-entry-grid"}><div className="ro-direction"><button type="button" data-position="long" aria-pressed={draft.direction === 1} disabled={!available || partiallyClosed} onClick={() => selectDirection(1)}>Long {draft.a?.symbol || "A"} / Short {draft.b?.symbol || "B"}</button>
-        <div className="ro-opening-ratio" title={marketRatio && (marketRatio.issue || (ref ? "Calculada con los últimos precios de A, B y C." : "Calculado con los últimos precios de A y B."))}>
-          <small>{formRatioLabel}</small><output aria-label={formRatioLabel} aria-live={ref || !edit ? "off" : undefined}>{ref ? ratioLabel(formRatio, "percent") : draft.a && draft.b ? pairRatioLabel(formRatio, draft.a, draft.b) : "—"}</output>
+      <div className={ref ? "ro-entry-grid ro-entry-grid-with-reference" : "ro-entry-grid"}><div className="ro-direction">
+        <div className="ro-opening-ratio" title={marketRatio?.issue || (ref ? "Calculada con los últimos precios de A, B y C." : "Calculado con los últimos precios de A y B.")}>
+          <small>{marketLabel}</small><output aria-label={marketLabel} aria-live="off">{ref ? ratioLabel(marketPriceRatio, "percent") : draft.a && draft.b ? pairRatioLabel(marketPriceRatio, draft.a, draft.b) : "—"}</output>
         </div>
-        <button type="button" data-position="short" aria-pressed={draft.direction === -1} disabled={!available || partiallyClosed} onClick={() => selectDirection(-1)}>Long {draft.b?.symbol || "B"} / Short {draft.a?.symbol || "A"}</button></div>
+        <div className="ro-opening-ratio">
+          <small>{entryLabel}{ref && invertSpread && " · B/A vs C"}</small><output aria-label={entryLabel}>{ref ? ratioLabel(spreadAt(pa, pb, Number(ref.price), ref.instrument.priceFactor, invertSpread), "percent") : draft.a && draft.b ? pairRatioLabel(entryPriceRatio, draft.a, draft.b) : "—"}</output>
+        </div>
+        <div className="ro-direction-actions">
+          <button type="button" disabled={!available || partiallyClosed} onClick={reverseDirection}><span aria-hidden="true">⇄ </span>Invertir lados</button>
+          {!draft.explicitDate && <button type="button" disabled={!available || partiallyClosed} onClick={() => selectDirection(draft.direction)}>Actualizar puntas</button>}
+        </div>
+        {ticketNotice && <small className="ro-entry-ticket-status" role="status">{ticketNotice}</small>}
+      </div>
         {leg("a")}{leg("b")}
         {tradableReference && <div className="ro-reference-direction" role="group" aria-label="Posición de la pata C">
           {([[1, "Long C", "long"], [undefined, "Sin pata C", "neutral"], [-1, "Short C", "short"]] as const).map(([side, label, position]) =>
@@ -1213,9 +1378,6 @@ export default function RatioOperations({ active }: { active: boolean }) {
           {draft.explicitDate && <small>Ingresá los precios de la fecha elegida.</small>}
           {ref.instrument.priceFactor === undefined ? <small role="status">{missingPriceFactor}</small>
             : ref.instrument.priceFactor !== 1 && <small>Ingresá C tal como cotiza. Para la brecha se usa {referenceCFormula(ref.instrument)}.</small>}
-          <dl className="ro-reference-spread">
-            <dt>Brecha de entrada{invertSpread && " · B/A vs C"}</dt><dd><output>{ratioLabel(spreadAt(pa, pb, Number(ref.price), ref.instrument.priceFactor, invertSpread), "percent")}</output></dd>
-          </dl>
           <label>Objetivo de brecha para el desarme (%)<input type="number" step="any" value={ref.goal} disabled={!available} aria-describedby="ro-spread-goal-condition"
             onChange={e => changeReference({ goal: e.target.value })} /></label>
           <small id="ro-spread-goal-condition">{spreadComparison !== directionComparison ? "Condición guardada" : "Según el sentido A/B"} · Brecha {comparisonSymbol(spreadComparison)} objetivo</small>
@@ -1240,20 +1402,19 @@ export default function RatioOperations({ active }: { active: boolean }) {
             </small>}
           </div>}
         </section>}
-        {edit && entrySizing}
+        {entrySizing}
         <aside className="ro-entry-costs" aria-labelledby={ref ? "ro-entry-data-title" : undefined}>
           {ref && <h2 id="ro-entry-data-title">Datos de la operación</h2>}
           <label>Comisión % · compra y venta<input aria-label="Comisión %" type="number" min="0" max="100" step="any" value={draft.commission} disabled={!available} required onChange={e => setDraft(p => ({ ...p, commission: e.target.value }))} /></label><small>Un único porcentaje en cada compra y venta, al abrir y cerrar.</small>
           <label>Fecha/hora de apertura · Argentina<input type="datetime-local" value={draft.at} max={dateInput()} disabled={!available} required onChange={e => changeEntryDate(e.target.value)} /></label>
           {!ref && <>
-            <label>Ratio objetivo {draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(%)" : "(número)"} · opcional<input aria-label="Ratio objetivo" type="number" step="any" value={draft.target} disabled={!available} onChange={e => setDraft(p => ({ ...p, target: e.target.value }))} /></label><small>{draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(A/B − 1) × 100. Ej.: 1,065 → 6,50%." : "Cociente A/B sin conversiones."} Según el sentido A/B · Ratio {comparisonSymbol(directionComparison)} objetivo</small>
+            <label>Ratio objetivo {draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(%)" : "(número)"} · opcional<input aria-label="Ratio objetivo" aria-describedby="ro-ratio-goal-condition" type="number" step="any" value={entryGoal} disabled={!available} onChange={e => setDraft(p => ({ ...p, target: e.target.value }))} /></label>
+            <small id="ro-ratio-goal-condition">{automaticGoal ? `Automático · ${draft.direction === 1 ? "+" : "−"}${defaultGoalPercent}% sobre A/B de entrada. ` : ""}{draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(A/B − 1) × 100. Ej.: 1,065 → 6,50%." : "Cociente A/B sin conversiones."} Según el sentido A/B · Ratio {comparisonSymbol(directionComparison)} objetivo</small>
           </>}
-          {mixed && <small>{draft.preservedB !== undefined ? "Cantidad B histórica conservada hasta cambiar A." : "Distinta moneda: B copia los nominales de A."} El P&L se mantiene separado por moneda.</small>}
-          {(ref || edit) && entryActions}
+          {mixed && <small>{draft.qb !== undefined ? "Cantidad B fijada en la apertura." : draft.preservedB !== undefined ? "Cantidad B histórica conservada hasta cambiar A." : "Distinta moneda: B copia los nominales de A."} El P&L se mantiene separado por moneda.</small>}
+          {entryActions}
         </aside>
-        {!edit && entrySizing}
       </div>
-      {!ref && !edit && entryActions}
     </form>}
     {view === "operations" && <div className={`ro-operations-grid${op ? "" : " no-detail"}`}>
       <div><div className="ro-grid-tools"><GridColumnPicker label="Operaciones abiertas" columns={operationColumns} preferences={operationPreferences} /><small>Arrastrá ⠿ para mover · con foco, usá ↑/↓</small><button type="button" className="ro-manual-order" disabled={!operationsSort} onClick={() => changeGridSort("operations")}>Orden manual</button>
@@ -1268,7 +1429,15 @@ export default function RatioOperations({ active }: { active: boolean }) {
           return <tr key={o.id} data-row-id={o.id} {...rowDrop("operations", o.id)} onClick={event => { if (!(event.target as Element).closest("button,input,select,a")) setSelected(o.id); }} className={[selected === o.id ? "ro-selected" : "", dropTarget === `operations:${o.id}` ? "ro-drop-target" : gridDrag?.from === o.id ? "ro-dragging" : ""].filter(Boolean).join(" ")}>
           <td><div className="ro-pair-cell">{rowHandle("operations", o.id, `operación ${o.legs[0].instrument.symbol}/${o.legs[1].instrument.symbol}`, operationsRowIds)}<OperationLegs operation={o} /></div></td><td className="ro-state">{operationStatus(o)}</td>{showOperation("quantity") && <td>{o.legs.map(l => numberLabel(remaining(l))).join(" / ")}</td>}
           {showOperation("ratio") && <td>{operationSummary(o, true)}</td>}
-          {(["realized", "pending", "net"] as const).map(field => showOperation(field) && <td key={field}>{pnlLines(o, field)}</td>)}{showOperation("updated") && <td className="ro-updated" title={`Hora de mercado del ratio: ${tradeLabel(updatedAt)}`}>{ratioTimeLabel(updatedAt)}</td>}<td><div className="ro-actions"><RatioChartLink pair={pair} />{chartReference && <IntradayChartButton pair={{ ...pair, c: chartReference }} />}<button type="button" className="ro-action-icon" aria-label="Detalle" title="Ver detalle" onClick={() => { setSelected(o.id); setIssue(""); }}><GridActionIcon action="detail" /></button>{!closed && <button type="button" className="ro-action-icon" aria-label="Editar" title="Editar operación" disabled={!available} onClick={() => beginEdit(o)}><GridActionIcon action="edit" /></button>}<button type="button" className="ro-action-icon ro-danger" aria-label="Eliminar" title="Eliminar operación" aria-haspopup={closed ? undefined : "dialog"} disabled={!available} onClick={() => requestRemoval(o)}><GridActionIcon action="delete" /></button></div></td>
+          {(["realized", "pending", "net"] as const).map(field => showOperation(field) && <td key={field}>{pnlLines(o, field)}</td>)}{showOperation("updated") && <td className="ro-updated" title={`Hora de mercado del ratio: ${tradeLabel(updatedAt)}`}>{ratioTimeLabel(updatedAt)}</td>}
+          <td><div className="ro-actions">
+            <RatioChartLink pair={pair} />
+            {!closed && <OperationIntradayButton a={pair.a} b={pair.b} />}
+            {chartReference && <IntradayChartButton pair={{ ...pair, c: chartReference }} />}
+            <button type="button" className="ro-action-icon" aria-label="Detalle" title="Ver detalle" onClick={() => { setSelected(o.id); setIssue(""); }}><GridActionIcon action="detail" /></button>
+            {!closed && <button type="button" className="ro-action-icon" aria-label="Editar" title="Editar operación" disabled={!available} onClick={() => beginEdit(o)}><GridActionIcon action="edit" /></button>}
+            <button type="button" className="ro-action-icon ro-danger" aria-label="Eliminar" title="Eliminar operación" aria-haspopup={closed ? undefined : "dialog"} disabled={!available} onClick={() => requestRemoval(o)}><GridActionIcon action="delete" /></button>
+          </div></td>
         </tr>; })}</tbody></table></div>
         {ready && !book.operations.some(o => all || !isClosed(o)) && <p className="ro-empty">Sin operaciones en esta vista. Elegí un par en el Monitor y registrá su apertura.</p>}
       </div>

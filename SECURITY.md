@@ -40,6 +40,9 @@ issues públicos. Usar el canal privado habitual con el propietario.
   único worker MV3, no expuesto como recurso web, y acceso opcional a
   `https://api.bcra.gob.ar/*`. El worker construye la URL fija de la serie 5,
   recibe solo fechas cerradas y consulta sin credenciales ni redirecciones.
+  El mismo worker coordina las escrituras locales del editor y la recuperación
+  de preferencias. Acepta mensajes de la propia extensión, valida los campos
+  que se pueden escribir y no usa la red para esas escrituras.
   El resto del paquete no puede agregar otros permisos ni llamadas de red
   directas. El simulador usa dos lectores de página acotados.
   `options-market-reader.js` se limita al catálogo y las cotizaciones públicas

@@ -48,6 +48,37 @@ test('preserves displayed fallback quotes without confirming depth from an incom
   assert.equal(snapshot.instruments['option-0'].ask.depthUnverified, true);
   assert.equal(snapshot.instruments['option-0'].bid.depthUnverified, undefined);
 });
+test('projects only opted-in finite raw Gamma, Theta and Vega for options', async () => {
+  const f = fixture();
+  Object.assign(f.contracts[0].greeks, { ggg: 0, ggt: -.125, ggv: .002345, ggr: 99 });
+  Object.assign(f.contracts[1].greeks, { ggg: '0,001', ggt: NaN, ggv: Infinity });
+  f.underlying.greeks = { ggg: 1 };
+  const params = { underlyingId: 'GGAL', ids: ['GGAL', 'option-0', 'option-1'] };
+  const snapshot = async (options = {}) => (await f.call('snapshot', { ...params, ...options })).result.instruments;
+  assert.equal((await snapshot())['option-0'].nativeGreeks, undefined);
+  const enabled = await snapshot({ includeNativeGreeks: true });
+  assert.equal(enabled.GGAL.nativeGreeks, undefined);
+  assert.deepEqual({ ...enabled['option-0'].nativeGreeks }, { gamma: 0, theta: -.125, vega: .002345 });
+  assert.equal(enabled['option-1'].nativeGreeks, undefined);
+  f.contracts[0].greeks.ggt = -.25;
+  assert.equal((await snapshot({ includeNativeGreeks: true }))['option-0'].nativeGreeks.theta, -.25);
+  assert.deepEqual(f.subscriptions.map(s => s.topic), ['md', 'book']);
+});
+test('isolates unavailable native getters from other greeks and quotes', async () => {
+  const f = fixture();
+  const unavailable = () => { throw Error('Native value unavailable'); };
+  f.contracts[0].greeks = { ggd: .5, ggg: .002, get ggt() { return unavailable(); }, ggv: .33 };
+  f.contracts[1].greeks = { get ggd() { return unavailable(); }, ggg: .001, ggt: -.25, ggv: .2 };
+  Object.defineProperty(f.contracts[1], 'impliedVolatility', { get: unavailable });
+  const { result } = await f.call('snapshot', { underlyingId: 'GGAL', ids: ['option-0', 'option-1'], includeNativeGreeks: true });
+  const [call, put] = ['option-0', 'option-1'].map(id => result.instruments[id]);
+  assert.equal(call.delta, .5);
+  assert.deepEqual({ ...call.nativeGreeks }, { gamma: .002, theta: undefined, vega: .33 });
+  assert.equal(put.delta, undefined);
+  assert.equal(put.impliedVolatility, undefined);
+  assert.equal(put.bid.price, 5);
+  assert.deepEqual({ ...put.nativeGreeks }, { gamma: .001, theta: -.25, vega: .2 });
+});
 test('never exposes execution or arbitrary store methods', async () => {
   const f = fixture();
   for (const method of ['orders', 'sendOrder', 'cancelOrder', 'replaceOrder', 'hello', 'constructor', '__proto__', 'getSecurity'])

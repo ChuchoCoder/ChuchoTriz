@@ -1,8 +1,8 @@
 import { useId, useState, type CSSProperties } from "react";
 import { formatOptionAmount, formatOptionNumber, formatOptionVolatility } from "./format";
 import type { MetricCell, MetricScale } from "./marketMetrics";
-import { viGradeColor } from "./marketMetrics";
-import type { Contract as OptionContract } from "./market";
+import { finiteMetric, viGradeColor } from "./marketMetrics";
+import type { ChainGreek, Contract as OptionContract } from "./market";
 const tradeTimeFormat = new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires", dateStyle: "short", timeStyle: "medium", hour12: false });
 const fmt = (value: number, precision?: number) => formatOptionNumber(value === 0 ? 0 : value, precision);
 const formatSensitivity = (value: number) => value.toLocaleString("es-AR", value !== 0 && (value < .0001 || value >= 10000)
@@ -79,10 +79,27 @@ export const extraMetricLabels = {
   referencePrice: "Precio de referencia", intrinsic: "Valor intrínseco", gamma: "Gamma teórica", vega: "Vega teórica",
 };
 
-export function OptionMetricCell({ contract, field, cell, scale }: {
-  contract?: OptionContract; field: OptionMetricField; cell?: MetricCell; scale: MetricScale;
+export const nativeGreekLabels = {
+  gamma: "Gamma de Matriz", theta: "Theta de Matriz", vega: "Vega de Matriz",
+} satisfies Record<ChainGreek, string>;
+
+export function isChainGreek(field: OptionMetricField): field is ChainGreek {
+  return field === "gamma" || field === "theta" || field === "vega";
+}
+
+export function OptionMetricCell({ contract, field, cell, scale, useNativeGreeks }: {
+  contract?: OptionContract; field: OptionMetricField; cell?: MetricCell; scale: MetricScale; useNativeGreeks: boolean;
 }) {
   const symbol = contract?.symbol ?? "Contrato no disponible";
+  if (useNativeGreeks && isChainGreek(field)) {
+    const value = cell?.nativeGreeks?.[field];
+    const format = field === "theta" ? formatOptionAmount : formatSensitivity;
+    const text = finiteMetric(value) ? format(value === 0 ? 0 : value) : undefined;
+    return <td className="ct-opt-metric" aria-label={`${nativeGreekLabels[field]} ${symbol}`}
+      title={text === undefined ? `${nativeGreekLabels[field]} sin dato` : nativeGreekLabels[field]}>
+      {text ?? "—"}
+    </td>;
+  }
   if (field === "referencePrice" || field === "intrinsic" || field === "gamma" || field === "vega") {
     const value = cell?.[field];
     const format = field === "gamma" || field === "vega" ? formatSensitivity : fmt;
