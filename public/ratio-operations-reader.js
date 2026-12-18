@@ -595,10 +595,15 @@
       check(!reading, "Hay una lectura de cotizaciones pendiente.");
       check(Array.isArray(p.ids) && p.ids.length > 0 && p.ids.length <= 100 && new Set(p.ids).size === p.ids.length && p.ids.every(id => text(id)), "Selección de cotizaciones inválida (hasta 100 por lote).");
       quoteRead = reading = op;
-      const instruments = {}, catalog = new Map(c.ss.securities.map(s => [s?.id, s]));
+      const instruments = {};
       if (!c.connected) {
         p.ids.forEach(id => { instruments[id] = { issue: "Mercado desconectado." }; });
       } else {
+        const wanted = new Set(p.ids), catalog = new Map();
+        for (const security of c.ss.securities) {
+          const id = security?.id;
+          if (wanted.has(id)) catalog.set(id, security);
+        }
         subscribeQuotes(c, p.ids.map(id => descriptor(catalog.get(id))));
         for (const id of p.ids) {
           current(op);
