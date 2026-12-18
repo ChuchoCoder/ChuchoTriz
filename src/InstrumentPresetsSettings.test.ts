@@ -20,10 +20,12 @@ describe("instrument settings drafts", () => {
     const serialized = serializePresets(draft);
     expect(presetsFor(serialized, "GGAL")).toEqual(presetsFor(book, "GGAL"));
     expect(Object.keys(serialized)).toEqual(["GGALD", "GGALC"]);
-    const set = vi.fn().mockResolvedValue(undefined);
-    const get = vi.fn().mockResolvedValue({});
+    let stored = {};
+    const set = vi.fn(async (values: object) => { stored = values; });
+    const get = vi.fn(async () => stored);
     vi.stubGlobal("chrome", { storage: { local: { get, set } } });
-    await expect(requestPreferenceWrite({ type: "preferences:save-book", expected: null, book: serialized })).resolves.toBe(true);
+    await expect(requestPreferenceWrite({ type: "preferences:save-book", expected: null, book: serialized }))
+      .resolves.toEqual({ saved: true, book });
     expect(set).toHaveBeenCalledTimes(1);
     expect(set).toHaveBeenCalledWith({ InstrumentPresets: book });
   });

@@ -143,6 +143,7 @@
   "src/chromeSyncSnapshot.ts",
   "src/storageSelection.ts",
   "src/preferencesStorage.ts",
+  "src/presetPriority.ts",
   "src/preferencesSync.ts",
   "src/preferencesSync.test.ts",
   "src/SyncSnapshotControls.tsx",

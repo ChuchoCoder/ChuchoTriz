@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { IInstrumentPresets, randomDisplayRange } from "./InstrumentPresets";
 import repository from "./InstrumentPresetsRepository";
+import { samePresetPriority } from "./presetPriority";
 import { defaultBook, fallbackPresets, format, label, parse, presetTickerFor, type PresetBook } from "./PresetBook";
 import { DraftPreset, DraftPresets, PresetValidationError, draftPresetText, serializePresets, toDraft } from "./InstrumentPresetsSettings";
 import chuchotrizIcon from "../public/logo48.png?inline";
@@ -43,25 +44,9 @@ function displaySummary(preset: DraftPreset): { title: string; detail: string } 
 type EditorSettings = { presets: DraftPresets };
 function sameSettings(a: EditorSettings, b: EditorSettings, preservePriority = true): boolean {
   const entries = Object.entries(a.presets);
-  const keys = Object.keys(b.presets);
-  if (entries.length !== keys.length || !entries.every(([ticker, values]) =>
-    Object.hasOwn(b.presets, ticker) && JSON.stringify(values) === JSON.stringify(b.presets[ticker]))) return false;
-  const original = entries.map(([ticker]) => ticker);
-  if (!preservePriority || original.every((ticker, index) => keys[index] === ticker)) return true;
-  // Only the first ticker for an unconfigured short prefix depends on key order.
-  const firstMatches = (tickers: string[]) => {
-    const matches = new Map<string, string>();
-    for (const ticker of tickers) {
-      for (let length = 1; length < ticker.length; length++) {
-        const prefix = ticker.slice(0, length);
-        if (Object.hasOwn(a.presets, prefix)) break;
-        if (!matches.has(prefix)) matches.set(prefix, ticker);
-      }
-    }
-    return matches;
-  };
-  const nextMatches = firstMatches(keys);
-  return [...firstMatches(original)].every(([prefix, ticker]) => nextMatches.get(prefix) === ticker);
+  return entries.length === Object.keys(b.presets).length && entries.every(([ticker, values]) =>
+    Object.hasOwn(b.presets, ticker) && JSON.stringify(values) === JSON.stringify(b.presets[ticker])) &&
+    (!preservePriority || samePresetPriority(a.presets, b.presets));
 }
 const conflictMessage = "Los presets guardados cambiaron. Si tenés cambios sin guardar, copialos desde RAW antes de descartar el borrador.";
 const fallbackDraft = toDraft({ defaults: fallbackPresets }).defaults;
@@ -111,13 +96,17 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
   const effectivePresets = showingShortcut ? (sourceTicker ? saved.current.presets[sourceTicker] : fallbackDraft) : undefined;
   const rawErrors = editorMode === "raw" ? parse(rawText).errors : [];
 
+  function markConflict() {
+    conflicted.current = true; setConflict(true); setError(conflictMessage); setStatus("");
+  }
+
   function receiveSettings(next: EditorSettings) {
     if (sameSettings(next, saved.current)) return;
     saved.current = next;
     // Chrome also notifies this editor about its own write.
     if (pendingSave.current && sameSettings(next, pendingSave.current, false)) return;
     if (dirty.current || pendingSave.current) {
-      conflicted.current = true; setConflict(true); setError(conflictMessage); setStatus("");
+      markConflict();
       return;
     }
     setPresets(next.presets); setEditing(null);
@@ -342,20 +331,30 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
       return;
     }
     setSaving(true); setStatus("Guardando…");
-    const candidate = { presets: toDraft(parsed) };
-    pendingSave.current = candidate;
+    const base = saved.current;
     try {
       // Re-read as well: a storage notification may still be queued.
       const storedBook = await repository.readStored();
       const latest = { presets: toDraft(storedBook || defaultBook) };
-      if (!sameSettings(latest, saved.current)) {
-        receiveSettings(latest);
+      if (!sameSettings(saved.current, base)) {
+        markConflict();
         return;
       }
-      if (conflicted.current) return;
-      const base = saved.current;
+      if (!sameSettings(latest, base)) {
+        receiveSettings(latest);
+        if (!conflicted.current) markConflict();
+        return;
+      }
       const { requestPreferenceWrite } = await import("./preferencesStorage");
-      if (!await requestPreferenceWrite({ type: "preferences:save-book", expected: storedBook, book: parsed })) {
+      if (conflicted.current) return;
+      if (!sameSettings(saved.current, base)) {
+        markConflict();
+        return;
+      }
+      pendingSave.current = { presets: toDraft(parsed) };
+      const result = await requestPreferenceWrite({ type: "preferences:save-book", expected: storedBook, book: parsed });
+      if (!result.saved || !result.book) {
+        pendingSave.current = null;
         receiveSettings({ presets: toDraft(await repository.read()) });
         if (!conflicted.current) {
           setStatus("");
@@ -364,7 +363,7 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
         return;
       }
       if (!conflicted.current) {
-        if (saved.current === base) saved.current = candidate;
+        saved.current = { presets: toDraft(result.book) };
         setPresets(saved.current.presets); setRawText(rawTextFor(saved.current.presets));
         dirty.current = false; setEditing(null); setShortcut(undefined); setStatus("Cambios guardados");
       }
