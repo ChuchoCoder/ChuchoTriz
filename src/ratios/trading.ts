@@ -198,7 +198,10 @@ export function defaultMarketRights(i: Pick<TradingInstrument, "cfi" | "market">
   if (kind !== "Desconocido") return .01;
 }
 export const pairRatioLabel = (raw: number | undefined, a: RatioInstrument, b: RatioInstrument) => ratioLabel(raw, sameCurrency(a, b) ? "percent" : "number");
-export const goalInput = (o: RatioOperation): string => o.reference || o.targetRatio === null ? "" : String(sameCurrency(o.legs[0].instrument, o.legs[1].instrument) ? Number(((o.targetRatio - 1) * 100).toFixed(10)) : o.targetRatio);
+export const formatGoalInput = (raw: number, a: RatioInstrument, b: RatioInstrument): string =>
+  String(sameCurrency(a, b) ? Number(((raw - 1) * 100).toFixed(10)) : raw);
+export const goalInput = (o: RatioOperation): string =>
+  o.reference || o.targetRatio === null ? "" : formatGoalInput(o.targetRatio, o.legs[0].instrument, o.legs[1].instrument);
 export function parseGoal(value: string, a: RatioInstrument, b: RatioInstrument): number | null {
   if (value.trim() === "") return null;
   const n = Number(value.replace(",", ".")), raw = sameCurrency(a, b) ? 1 + n / 100 : n;
