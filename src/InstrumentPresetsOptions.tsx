@@ -1,7 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { IInstrumentPresets, randomDisplayRange } from "./InstrumentPresets";
 import repository from "./InstrumentPresetsRepository";
-import { requestPreferenceWrite } from "./preferencesStorage";
 import { defaultBook, fallbackPresets, format, label, parse, presetTickerFor, type PresetBook } from "./PresetBook";
 import { DraftPreset, DraftPresets, PresetValidationError, draftPresetText, serializePresets, toDraft } from "./InstrumentPresetsSettings";
 import chuchotrizIcon from "../public/logo48.png?inline";
@@ -355,6 +354,7 @@ function InstrumentPresetsOptions({ embedded = false, active = true, presetReque
       }
       if (conflicted.current) return;
       const base = saved.current;
+      const { requestPreferenceWrite } = await import("./preferencesStorage");
       if (!await requestPreferenceWrite({ type: "preferences:save-book", expected: storedBook, book: parsed })) {
         receiveSettings({ presets: toDraft(await repository.read()) });
         if (!conflicted.current) {
