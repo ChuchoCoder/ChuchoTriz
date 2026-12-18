@@ -647,8 +647,8 @@ El cierre/eliminación se hace por identidad exacta, sin usar la agrupación por
 instrumento de los widgets nativos vacíos. El ajuste de tamaño conserva las
 dimensiones de los otros widgets cuando Matriz redondea sus unidades de grilla.
 
-Disponible en los dominios admitidos por ChuchoTriz: `https://*.xoms.com.ar/*`
-y `https://remarkets.matriz.com.ar/*`. La integración comprueba la estructura del
+Disponible en `https://*.xoms.com.ar/*`, `https://remarkets.matriz.com.ar/*`
+y `https://matriz.maxcapital.matrizoms.com.ar/*`. La integración comprueba la estructura del
 dashboard, el catálogo y las funciones necesarias, sin lista de versiones
 admitidas. Un cambio del número de versión no desactiva Ratios. Si falta una
 función o dato necesario, sólo se informa el problema concreto de esa operación.

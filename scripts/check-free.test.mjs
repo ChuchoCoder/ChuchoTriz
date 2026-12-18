@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { assertAllowed, assertManifest, assertFreeText, checkFree } from './check-free.mjs';
 
 const manifest = () => ({ manifest_version: 3, permissions: ['storage'], content_scripts: [{
-  matches: ['https://*.xoms.com.ar/*', 'https://remarkets.matriz.com.ar/*'], js: ['src/main.tsx'], run_at: 'document_end',
+  matches: ['https://*.xoms.com.ar/*', 'https://matriz.maxcapital.matrizoms.com.ar/*', 'https://remarkets.matriz.com.ar/*'], js: ['src/main.tsx'], run_at: 'document_end',
 }] });
 
 test('rejects an extra source file, including an unused module', () => {
@@ -22,6 +22,21 @@ test('accepts the minimal manifest and rejects extra capabilities', () => {
     { content_scripts: [{ ...manifest().content_scripts[0], world: 'MAIN' }] },
     { content_scripts: [{ ...manifest().content_scripts[0], matches: ['<all_urls>'] }] }]) {
     assert.throws(() => assertManifest({ ...manifest(), ...change }));
+  }
+});
+test('requires the exact Max Capital origin in the content script and reader resources', () => {
+  const source = manifest();
+  const [script] = source.content_scripts;
+  const reader = { resources: ['options-market-reader.js', 'options-position-reader.js', 'options-executions-reader.js',
+    'ratios-reader.js', 'ratio-operations-reader.js'], matches: script.matches };
+  assert.doesNotThrow(() => assertManifest({ ...source, web_accessible_resources: [reader] }));
+  for (const pattern of ['https://*.matrizoms.com.ar/*', 'https://*.maxcapital.matrizoms.com.ar/*',
+    'http://matriz.maxcapital.matrizoms.com.ar/*']) {
+    const broaderMatches = script.matches.map(host => host === 'https://matriz.maxcapital.matrizoms.com.ar/*' ? pattern : host);
+    assert.throws(() => assertManifest({ ...source, content_scripts: [{ ...script, matches: broaderMatches }] }),
+      /Unexpected content-script hosts/);
+    assert.throws(() => assertManifest({ ...source, web_accessible_resources: [{ ...reader, matches: broaderMatches }] }),
+      /Only the reviewed Matriz resources/);
   }
 });
 test('permits only the BCRA optional origin and the reviewed worker without exposing it', () => {

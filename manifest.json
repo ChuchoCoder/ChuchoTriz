@@ -22,7 +22,7 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://*.xoms.com.ar/*", "https://remarkets.matriz.com.ar/*"],
+      "matches": ["https://*.xoms.com.ar/*", "https://matriz.maxcapital.matrizoms.com.ar/*", "https://remarkets.matriz.com.ar/*"],
       "js": ["src/main.tsx"],
       "media": [],
       "run_at": "document_end"
@@ -30,7 +30,7 @@
   ],
   "web_accessible_resources": [{
     "resources": ["options-market-reader.js", "options-position-reader.js", "options-executions-reader.js", "ratios-reader.js", "ratio-operations-reader.js", "ratio-chart-reader.js", "ticket-position.js", "mini-order-draft.js", "heatmap-reader.js"],
-    "matches": ["https://*.xoms.com.ar/*", "https://remarkets.matriz.com.ar/*"]
+    "matches": ["https://*.xoms.com.ar/*", "https://matriz.maxcapital.matrizoms.com.ar/*", "https://remarkets.matriz.com.ar/*"]
   }],
   "permissions": [
     "storage"

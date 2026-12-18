@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isMatrizHost } from "../matrizHost";
 import { MarketReader } from "../optionsSimulator/market";
 import { positionStorageSalt } from "../optionsSimulator/positionStorage";
 import type { DailyHistory, DailyHistoryRequest, ReadDailyHistory } from "./dailyRatioHistory";
@@ -6,7 +7,6 @@ import { validPriceFactor } from "./model";
 import type { TradingInstrument, TradingQuote } from "./trading";
 
 export interface RatioContext { contextId: string; storageScope: string; connected: boolean }
-const supportedHost = () => /^(?:.+\.)?xoms\.com\.ar$|^remarkets\.matriz\.com\.ar$|^127\.0\.0\.1$/.test(location.hostname);
 const noFactors: Record<string, number> = {};
 const noReferenceIds: string[] = [];
 // Public domain separator for the native reader. Chrome Sync seeds are used
@@ -31,7 +31,7 @@ export function useRatioMarket(active: boolean, ids: string[], loadedScope: stri
   current.current = market; wanted.current = [...new Set(ids)].sort(); bookScope.current = loadedScope;
   useEffect(() => {
     if (!active) { setMarket({ quotes: {} }); return; }
-    if (!supportedHost()) { setMarket({ quotes: {}, issue: "Abrí Ratios desde ChuchoTriz dentro de Matriz para leer cotizaciones y guardar el registro de la cuenta activa." }); return; }
+    if (!isMatrizHost(location.hostname)) { setMarket({ quotes: {}, issue: "Abrí Ratios desde ChuchoTriz dentro de Matriz para leer cotizaciones y guardar el registro de la cuenta activa." }); return; }
     const client = new MarketReader("ratio-operations-reader.js"); reader.current = client;
     let timer: ReturnType<typeof setTimeout>, polling: AbortController | undefined;
     let visible = !document.hidden;

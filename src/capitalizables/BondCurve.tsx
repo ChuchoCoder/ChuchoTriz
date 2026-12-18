@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { isMatrizHost } from "../matrizHost";
 import ToolbarIcon from "../ToolbarIcon";
 import { MarketReader } from "../optionsSimulator/market";
 import { bondCurrencies, bondGroups, bondMarkets, bondSeriesLabels, bonds, defaultMepPair, evaluateBond, evaluateMep, getBondSeries, quoteKey,
@@ -18,7 +19,6 @@ const changes = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maxim
 const bondOrder = new Intl.Collator("es-AR", { numeric: true, sensitivity: "base" });
 const amount = (value?: number, suffix = "") => value === undefined ? "—" : numbers.format(value) + suffix;
 const clock = new Intl.DateTimeFormat("es-AR", { timeStyle: "medium", timeZone: "America/Argentina/Buenos_Aires" });
-const supportedHost = /^(?:.+\.)?xoms\.com\.ar$|^remarkets\.matriz\.com\.ar$|^127\.0\.0\.1$/;
 type Snapshot = { key: string; quotes: Record<string, BondQuote>; at: number; attempt: number; issue?: string; referenceIssue?: string };
 const bondColumns = [
   ["show", "Gráfico"], ["ticker", "Especie"], ["price", "Precio por VNO 100"], ["change", "Var. diaria %"],
@@ -32,7 +32,7 @@ function useBondMarket(species: BondSpecies[], reference: MepPair | undefined, a
   const [result, setResult] = useState<Snapshot>();
   const [visible, setVisible] = useState(() => !document.hidden);
   const reader = useRef<MarketReader>(null);
-  const supported = supportedHost.test(location.hostname) && typeof globalThis.chrome?.runtime?.getURL === "function";
+  const supported = isMatrizHost(location.hostname) && typeof globalThis.chrome?.runtime?.getURL === "function";
   const key = JSON.stringify([species, reference]);
   useEffect(() => {
     const update = () => {

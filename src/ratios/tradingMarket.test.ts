@@ -29,6 +29,24 @@ const setHidden = (next: boolean) => act(async () => {
   hidden = next;
   document.dispatchEvent(new Event("visibilitychange"));
 });
+it.each([
+  ["matriz.maxcapital.matrizoms.com.ar", true],
+  ["otra.maxcapital.matrizoms.com.ar", false],
+  ["matriz.maxcapital.matrizoms.com.ar.example.com", false],
+])("reads Ratios quotes only on supported hosts (%s)", async (hostname, supported) => {
+  vi.stubGlobal("location", { hostname, origin: `https://${hostname}` });
+  const call = vi.mocked(MarketReader.prototype.call);
+  await act(async () => root.render(createElement(Probe)));
+  await tick();
+  if (supported) {
+    expect(call).toHaveBeenCalledWith("ratioQuotes", expect.anything(), expect.anything());
+    expect(state.quotes.BMA.last).toBe(100);
+  } else {
+    expect(call).not.toHaveBeenCalled();
+    expect(state.quotes).toEqual({});
+  }
+});
+
 it("starts only when visible and refreshes immediately on return with the same verified context", async () => {
   hidden = true;
   const call = vi.mocked(MarketReader.prototype.call);
