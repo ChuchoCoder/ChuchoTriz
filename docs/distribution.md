@@ -56,7 +56,8 @@ registrar el commit probado y vincular el reporte en el PR. Distinguir pruebas
 con fixture de integración con Matriz y declarar los casos pendientes.
 
 Para validar la copia entre equipos, usá dos perfiles de Chrome separados
-con la misma cuenta de Google. Comprobá que comparten el ID de la extensión
+con la misma cuenta de Google de prueba. Antes de guardar, comprobá que
+el espacio de Sync de ese ID esté vacío en ambos perfiles. Comprobá que comparten el ID de la extensión
 y que Chrome sincroniza **Extension settings** en ambos. Usá datos
 identificables de prueba y comprobá primero que aparecen en el destino
 sin escribir allí. Después recuperá la copia y verificá las preferencias,
