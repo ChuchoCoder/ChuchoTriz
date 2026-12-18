@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { caucionTradeExpiresAt, isRecentCaucionTrade, selectCaucionReference, type CaucionReference, type CaucionTrade } from "./caucionRate";
 
 const supportedMarketHost = /^(?:.+\.)?xoms\.com\.ar$|^remarkets\.matriz\.com\.ar$|^127\.0\.0\.1$/;
@@ -18,9 +18,11 @@ export function optionTicketRestriction(contract: Contract, contracts: readonly 
   }
 }
 type QuoteLevel = { price: number; size: number; depthUnverified?: true };
+export type ChainGreek = "gamma" | "theta" | "vega";
 export interface Quote {
   bid?: QuoteLevel; ask?: QuoteLevel;
   last?: number; referencePrice?: number; seq?: number; impliedVolatility?: number; delta?: number;
+  nativeGreeks?: Partial<Record<ChainGreek, number>>;
   nominalVolume?: number; changePercent?: number; lastTradeAt?: number;
 }
 export function lastTradedPremium(quote: Quote | undefined) {
@@ -141,9 +143,10 @@ export function useCaucionMarket(active: boolean) {
   return { supported, reference: active && reference && isRecentCaucionTrade(reference.tradedAt, Date.now()) ? reference : undefined };
 }
 
-export function useOptionMarket(active: boolean, underlyingId: string, ids: string[]) {
+export function useOptionMarket(active: boolean, underlyingId: string, ids: string[], includeNativeGreeks = false) {
   const [state, setState] = useState<{ catalog?: Catalog; data?: Snapshot; issue?: string; selectionKey?: string }>({});
   const sequence = useRef<{ context?: number; highest: Map<string, number> }>({ highest: new Map() });
+  const requestNativeGreeks = useEffectEvent(() => includeNativeGreeks);
   const selectionKey = JSON.stringify([...new Set(ids)].sort());
   useEffect(() => {
     if (!active) return;
@@ -162,11 +165,12 @@ export function useOptionMarket(active: boolean, underlyingId: string, ids: stri
         setState(previous => ({ catalog, selectionKey, ...(previous.catalog?.contextRevision === catalog.contextRevision && previous.catalog?.catalogRevision === catalog.catalogRevision ? { data: previous.data } : {}) }));
         if (underlyingId && ids.length && catalog.underlyings.some(item => item.id === underlyingId)) {
           const optionIds = (JSON.parse(selectionKey) as string[]).filter(id => id !== underlyingId);
+          const includeNativeGreeks = requestNativeGreeks();
           let data: Snapshot | undefined;
           // Same small sequential read groups as Premium; publish only a complete chain.
           for (let offset = 0; offset < Math.max(1, optionIds.length); offset += 23) {
             const batch = [underlyingId, ...optionIds.slice(offset, offset + 23)];
-            const next = await reader.call<Snapshot>("snapshot", { underlyingId, ids: batch });
+            const next = await reader.call<Snapshot>("snapshot", { underlyingId, ids: batch, includeNativeGreeks });
             if (closed) return;
             if (next.contextRevision !== catalog.contextRevision || next.catalogRevision !== catalog.catalogRevision || next.underlyingId !== underlyingId ||
               !Number.isFinite(next.capturedAt) || batch.some(id => !next.instruments?.[id])) throw Error("Cambió la selección o el contexto de mercado.");

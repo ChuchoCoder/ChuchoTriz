@@ -8,6 +8,9 @@
   const latestCaucionTrade = new Map();
   let previousContext, revision = 0, signature, catalogRevision = 0, active;
   const finite = value => typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  function computedNumber(source, field) {
+    try { return finite(source?.[field]); } catch { /* Native computed value unavailable. */ }
+  }
   const positive = value => finite(value) !== undefined && value > 0;
   const marketVersion = () => document.body?.innerText.match(/Versi[oó]n:\s*(\S+)/)?.[1] || "";
   function context() {
@@ -52,7 +55,7 @@
     if (next !== signature) { signature = next; catalogRevision++; }
     return { underlyings, contracts, catalogRevision, excluded: source.options.length - contracts.length };
   }
-  function snapshotOf(sec) {
+  function snapshotOf(sec, includeNativeGreeks) {
     const md = sec.md || {}, book = sec.book || {};
     const level = (side, size) => {
       const price = finite(book[side + "Book1"]), quantity = finite(book[size + "Book1"]);
@@ -62,11 +65,21 @@
       return { price: md[side], size: md[size],
         ...(price !== undefined || quantity !== undefined ? { depthUnverified: true } : {}) };
     };
-    let impliedVolatility, delta;
-    try { impliedVolatility = finite(sec.impliedVolatility); } catch { /* Native computed value unavailable. */ }
-    try { delta = finite(sec.greeks?.ggd); } catch { /* Native computed value unavailable. */ }
+    const impliedVolatility = computedNumber(sec, "impliedVolatility");
+    let greeks, nativeGreeks;
+    try { greeks = sec.greeks; } catch { /* Native computed values unavailable. */ }
+    if (includeNativeGreeks && greeks) {
+      const gamma = computedNumber(greeks, "ggg");
+      const theta = computedNumber(greeks, "ggt");
+      const vega = computedNumber(greeks, "ggv");
+      if (gamma !== undefined || theta !== undefined || vega !== undefined) {
+        nativeGreeks = { gamma, theta, vega };
+      }
+    }
     return { bid: level("bid", "bsz"), ask: level("ask", "asz"), last: finite(md.lst), referencePrice: finite(md.refp),
-      seq: finite(md.seq), impliedVolatility, delta, nominalVolume: finite(md.von), changePercent: finite(sec.change), lastTradeAt: tradeTimestamp(md.lstdStr) };
+      seq: finite(md.seq), impliedVolatility, delta: computedNumber(greeks, "ggd"),
+      ...(nativeGreeks && { nativeGreeks }),
+      nominalVolume: finite(md.von), changePercent: finite(sec.change), lastTradeAt: tradeTimestamp(md.lstdStr) };
   }
   function tradeTimestamp(raw) {
     const timestamp = typeof raw === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(raw) ? Date.parse(raw) : NaN;
@@ -128,7 +141,7 @@
       const sec = await ms.securityStore.getSecurity(id);
       assertCurrent(operation);
       if (!sec || sec.id !== id) throw Error("Instrumento no disponible en Matriz.");
-      instruments[id] = snapshotOf(sec);
+      instruments[id] = snapshotOf(sec, id !== underlying.id && params.includeNativeGreeks === true);
     }
     const final = sources(ms), finalOptions = new Map();
     for (const sec of final.options) {

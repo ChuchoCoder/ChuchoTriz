@@ -467,6 +467,14 @@ navegador y hoy usa una paleta oscura propia. Los tests del gráfico nativo
 comprueban los comandos sobre una API simulada. Revisá el gráfico renderizado
 en Matriz cuando el cambio afecte su aspecto.
 
+La validación del 17 de diciembre de 2026 pasó el foco de teclado y el contraste
+de la fuente de griegas en los dos temas. En claro, el selector midió 13,28:1 y
+la celda sin dato, 14,24:1. En oscuro, midieron 14,55:1 y 12,12:1 respectivamente.
+La repetición de la revisión pasó `columns` y `theme-controls` en ambos temas
+y confirmó el foco durante un guardado demorado y después de confirmar Matriz.
+Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
+`tool-loading` en claro y oscuro, con 282 comprobaciones en el fixture.
+
 ## Rendimiento
 
 1. Identificá qué trabajo cambia al cargar Matriz, con la herramienta cerrada, al usarla y al dejarla abierta. Revisá observadores del DOM, timers, suscripciones, lecturas, renders y memoria según las rutas tocadas. Comprobá quién inicia cada recurso, cuándo se pausa o libera y cómo recupera datos vigentes al reabrir, navegar o volver a la pestaña.
@@ -503,6 +511,39 @@ líneas de mercado en un lote y agregó una verificación inicial para tomar las
 cotizaciones. Las siguientes lecturas de precios usan el ciclo de verificación
 de contexto existente.
 
+### Fuente de griegas en la cadena
+
+Comparación inicial del 17 de diciembre de 2026 entre los builds de `d2c5985`
+y `4e4b0a2`, con CPU 4× en el perfil compartido. El fixture tenía 100 series, con
+las mismas columnas en los tres modos. Se alternaron tres corridas por modo.
+Las ventanas activas duraron entre 3,45 y 3,81 s.
+
+| Build y fuente | JavaScript, mediana (rango) en ms | Hilo principal, mediana (rango) en ms | Lecturas de mercado en Armado |
+| --- | ---: | ---: | ---: |
+| Base | 1.551 (1.275–1.820) | 1.774 (1.437–1.949) | 5–6 |
+| Candidato, Teórico BSM | 1.692 (1.279–1.804) | 1.966 (1.419–1.975) | 5–6 |
+| Candidato, Matriz | 1.348 (1.229–1.786) | 1.512 (1.359–1.932) | 5–7 |
+
+Todas las corridas registraron cero lecturas de catálogo y mercado con
+Análisis abierto después de salir de Armado. En el candidato, solo la fuente
+Matriz pidió los tres campos extra en las lecturas existentes. El módulo
+diferido del simulador pasó de 52,12 a 52,59 kB gzip. La variación entre corridas
+y entre ventanas de sondeo hace inconclusa la diferencia de CPU. El fixture
+mide el trabajo de la extensión con datos simulados.
+
+La revisión posterior comparó `4e4b0a2` con `c7888d8` en el mismo perfil con
+CPU 4× y 100 series simuladas. En tres corridas por build y configuración,
+Cotizaciones conservó cinco lotes por ronda. Con las tres griegas ocultas,
+los lotes que pedían campos nativos bajaron de cinco a cero. Con las columnas
+visibles se dejaron de transportar 50 objetos vacíos por ronda. Las medianas
+de JavaScript con columnas visibles fueron 1.246 y 1.232 ms, y con las columnas
+ocultas, 1.229 y 924 ms. Los rangos se solapan.
+
+En el build integrado de `9166463`, una lectura de 14 series y el subyacente
+pidió las griegas con Theta visible en Cotizaciones. Conservó los mismos
+15 instrumentos sin pedir las griegas al ocultar las tres columnas o al abrir
+Posición actual. Volvió a pedirlas al regresar a Cotizaciones con Theta visible.
+
 ### Préstamo de valores en Ratios
 
 Validación del 7 de diciembre de 2026 sobre el bundle candidato y el perfil compartido con fixture local.
@@ -536,6 +577,7 @@ Con CPU limitada a 4×, alternar el detalle de dos operaciones sintéticas con p
 | SM-04 | `quotes` | Calls/puts, selección y deselección, último operado como respaldo, prima ausente y bloqueo de precarga sin punta. |
 | SM-04-drag | `quotes` | Arrastre nativo en ambos sentidos, nueva prima y VI, origen cruzado, Escape y rechazo de destinos ocupados, sin punta o de otro tipo o lado. |
 | SM-05 | `columns` | Ocultar/mostrar/reordenar, persistencia, encabezados simétricos y columnas fijas. Extrínseco Bid/Ask: selección e intercambio, calls/puts ATM/ITM/OTM, puntas independientes, ceros/negativos, VI ausente, precio/tamaño inválidos y desconexión/recuperación. |
+| SM-05-greeks | `columns`, `theme-controls` | Fuente teórica predeterminada, activación por teclado, persistencia, actualización nativa, cero con signo y faltantes por campo. Con tasa manual elegida al inicio, comprueba las tres griegas al volver a Teórico BSM, además del resultado de Análisis, el foco durante el guardado y el contraste. |
 | SM-06 | `tooltip` | VI y griegas, ausencia de VI, Escape y clic exterior. |
 | SM-07, RG-08 | `analysis` | Vistas compartidas, 25 escenarios, vencimiento, zoom/Ajustar y cambio entre tasa automática/manual. Los tests de caución también cubren vencimiento y ausencia de referencia. |
 | SM-08 | `position` | Importación, primas desconocidas y conservación de ajustes al alternar vistas. |
@@ -627,6 +669,7 @@ con broker. Un caso sin posiciones o cotizaciones no cuenta como aprobado.
 | SM-04 | Abrir simulador; elegir subyacente/vencimiento. Seleccionar ASK de call y BID de put; volver a pulsar una punta. Probar una punta sin precio. | Compra/venta y cantidades firmadas correctas; segundo clic quita la pata. Sin punta usa último o exige prima manual; nunca inventa cero. |
 | SM-04-drag | Seleccionar un ASK o BID y arrastrarlo al strike central o a la misma punta de otra fila. Repetir en el otro sentido y cancelar un intento con Escape. | El destino válido se resalta. La pata conserva tipo, lado y cantidad y usa la prima y VI disponibles del destino. Al cancelar se conserva la pata de origen. |
 | SM-05 | Config. de cadena: ocultar una columna, reordenarla y cambiar otra desde el encabezado. Cerrar y reabrir; restaurar preferencias. | Calls/puts reflejan el cambio, BID/ASK/VI/Strike siguen fijos y la selección persiste. |
+| SM-05-greeks | En Análisis → Supuestos de valuación, elegir una tasa manual y registrar su valor. Volver a Armado en la misma pestaña. Elegir un vencimiento futuro, habilitar Gamma, Theta y Vega y probar Teórico BSM → Matriz → Teórico BSM. Probar ambos temas y volver a configurar la tasa manual si se recarga para comprobar la persistencia de la fuente. | La cadena toma las tres griegas de la fuente elegida, muestra un guion por cada valor nativo ausente y distingue el cero. Las tres griegas teóricas vuelven a mostrarse con datos válidos de spot, VI y plazo. Análisis y el detalle teórico de VI conservan sus supuestos. |
 | SM-06 | Abrir VI por clic; cerrar por Escape y por clic exterior. Probar una serie con y otra sin VI. | Tooltip identifica serie y datos disponibles; ausencia de VI no produce métricas ficticias ni impide cerrar. |
 | SM-07 | Con una pata válida alternar Armado/Análisis. Cambiar precio, VI y fecha; usar zoom y Ajustar. | Patas conservadas, resultados finitos cuando corresponde, máximo ilimitado explícito y gráficos consistentes. Sin datos, aviso claro. |
 | SM-08 | Abrir Posición actual y consultar Info. Alternar Cotizaciones y el check de incluir posición. | Estado de lectura claro; no mezcla ajustes con primas históricas; una posición vacía/fallo se distingue de una importación exitosa. |

@@ -8,8 +8,8 @@ let root: Root, container: HTMLDivElement, state: ReturnType<typeof useOptionMar
 let sequence: number, context: number, catalogRevision: number;
 let read: ReturnType<typeof vi.spyOn>;
 const catalog: Catalog = { contextRevision: 1, catalogRevision: 1, version: "4.24.4", excluded: 0, contracts: [], underlyings: [{ id: "GGAL", symbol: "GGAL", currency: "ARS" }] };
-function Probe({ active = true, ids = ["GGAL", "option"] }: { active?: boolean; ids?: string[] }) {
-  state = useOptionMarket(active, "GGAL", ids); return null;
+function Probe({ active = true, ids = ["GGAL", "option"], native = false }: { active?: boolean; ids?: string[]; native?: boolean }) {
+  state = useOptionMarket(active, "GGAL", ids, native); return null;
 }
 beforeEach(() => {
   vi.useFakeTimers(); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -25,12 +25,32 @@ beforeEach(() => {
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
-async function render(active = true, ids?: string[]) { await act(async () => root.render(createElement(Probe, { active, ids }))); }
+async function render(active = true, ids?: string[], native?: boolean) {
+  await act(async () => root.render(createElement(Probe, { active, ids, native })));
+}
 async function tick() { await act(async () => { await vi.advanceTimersByTimeAsync(1500); }); }
 it("stops polling when the panel is hidden", async () => {
   await render(); expect(state.data?.instruments.option.seq).toBe(10);
   await render(false); const calls = read.mock.calls.length;
   await tick(); expect(read.mock.calls).toHaveLength(calls); expect(state.data).toBeUndefined();
+});
+it("uses the committed greek source on the next regular poll while keeping current quotes", async () => {
+  const requests = () => read.mock.calls.filter(([method]: unknown[]) => method === "snapshot")
+    .map(([, params]: unknown[]) => (params as { includeNativeGreeks: boolean }).includeNativeGreeks);
+  await render();
+  const original = state.data;
+  expect(original?.instruments.option.last).toBe(100);
+  expect(requests()).toEqual([false]);
+
+  await render(true, undefined, true);
+  expect(state.data).toBe(original);
+  expect(requests()).toEqual([false]);
+  await tick();
+  expect(requests()).toEqual([false, true]);
+
+  await render(true, undefined, false);
+  await tick();
+  expect(requests()).toEqual([false, true, false]);
 });
 it("keeps sequence protection across selections and catalogue revisions", async () => {
   await render(); expect(state.data).toBeDefined();
