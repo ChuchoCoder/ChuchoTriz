@@ -69,8 +69,9 @@ ruedas con datos de al menos una pata, respectivamente. El rango incluye la
 rueda de hoy cuando hay datos. Las fechas del rango aparecen al lado de los
 botones y el gráfico omite el tiempo entre ruedas. Cuando falta una pata o la
 referencia en un intervalo, la serie correspondiente queda sin trazo. Cada
-botón se habilita cuando hay suficientes ruedas en el histórico cargado. El
-gráfico abre en **Hoy**, incluso cuando está vacío. En los popups con referencia C,
+botón se habilita cuando hay suficientes ruedas en el histórico cargado. Si hoy
+está vacío y solo hay una rueda anterior, **2D** permite verla. El gráfico
+abre en **Hoy**, incluso cuando está vacío. En los popups con referencia C,
 el rango se conserva al alternar entre **Comparación** y **Brecha %**.
 Los cierres históricos completados prevalecen
 sobre los ticks capturados de ese mismo minuto. Los faltantes quedan como
