@@ -128,21 +128,33 @@ async page => {
     await detail.getByText(/Matriz aún no entregó un monto confirmado/).waitFor();
     check(await detail.getByText('Monto sin dato · Sin dato').isVisible(), 'MERV sin monto en ETF explica la ausencia del dato');
     const capture = await page.evaluateHandle(() => {
-      const proto = CanvasRenderingContext2D.prototype, fillText = proto.fillText;
-      const labels = new Map();
+      const proto = CanvasRenderingContext2D.prototype;
+      const { clearRect, fillText, strokeText } = proto;
+      const frame = { labels: new Map(), strokes: 0 };
+      proto.clearRect = function (...args) {
+        if (this.canvas.closest('.ct-heat')) {
+          frame.labels.clear();
+          frame.strokes = 0;
+        }
+        return clearRect.apply(this, args);
+      };
       proto.fillText = function (label, ...args) {
-        if (this.canvas.closest('.ct-heat')) labels.set(label, this.fillStyle);
+        if (this.canvas.closest('.ct-heat')) frame.labels.set(label, this.fillStyle);
         return fillText.call(this, label, ...args);
       };
-      return { labels, restore: () => { proto.fillText = fillText; } };
+      proto.strokeText = function (...args) {
+        if (this.canvas.closest('.ct-heat')) frame.strokes++;
+        return strokeText.apply(this, args);
+      };
+      return { frame, restore: () => { Object.assign(proto, { clearRect, fillText, strokeText }); } };
     });
     try {
       await type.selectOption('/byma/cedears');
       await map.getByText('12 de 12 especies con área').waitFor();
-      await page.waitForFunction(({ labels }) => labels.has('Sin dato') && labels.has('+9,02 %'), capture);
-      const whiteLabels = await capture.evaluate(({ labels }) => labels.size === 24 &&
+      await page.waitForFunction(({ frame }) => frame.labels.has('Sin dato') && frame.labels.has('+9,02 %'), capture);
+      const whiteLabels = await capture.evaluate(({ frame: { labels, strokes } }) => labels.size === 24 && strokes === 0 &&
         [...labels.values()].every(ink => ink === '#ffffff'));
-      check(whiteLabels, 'Los 12 símbolos y sus variaciones o Sin dato se dibujan en blanco');
+      check(whiteLabels, 'Los 12 símbolos y sus variaciones o Sin dato se dibujan en blanco sin contorno');
       const contrasts = await map.locator('.ct-heat-scale i, .ct-heat-missing i').evaluateAll(swatches =>
         swatches.map(swatch => {
           const channels = getComputedStyle(swatch).backgroundColor.match(/\d+/g).slice(0, 3).map(value => Number(value) / 255);
