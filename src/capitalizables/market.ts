@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { isMatrizHost } from "../matrizHost";
 import { MarketReader } from "../optionsSimulator/market";
 import type { DailyHistory } from "../ratios/dailyRatioHistory";
 import { comparisonDates, currentSession, marketDay, type ComparisonMode } from "./calendar";
@@ -27,7 +28,7 @@ export function useCapitalizableMarket(preferences: Preference[], requestedDay: 
   const appliedRefresh = useRef(0);
   const reader = useRef<MarketReader | null>(null);
   const selectionKey = JSON.stringify(preferences.map(item => item.ticker));
-  const supported = /^(?:.+\.)?xoms\.com\.ar$|^remarkets\.matriz\.com\.ar$|^127\.0\.0\.1$/.test(location.hostname);
+  const supported = isMatrizHost(location.hostname);
 
   useEffect(() => {
     const update = () => {

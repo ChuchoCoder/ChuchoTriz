@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { isMatrizHost } from "../matrizHost";
 import ToolbarIcon from "../ToolbarIcon";
 import { averageDays, dayMilliseconds, marketDay, type ComparisonMode } from "./calendar";
 import { formatDate } from "./Configuration";
@@ -8,13 +9,12 @@ import { closeDates, dollarReferencePrefix, dollarReferenceSeries, futureRow, fu
   type DollarFuturesHistory, type DollarReferenceMode } from "./dollarFutures";
 import { openDollarFuturesHistoryReader } from "./dollarFuturesMarket";
 
-const supportedHost = /^(?:.+\.)?xoms\.com\.ar$|^remarkets\.matriz\.com\.ar$|^127\.0\.0\.1$/;
 const numbers = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const differences = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1, signDisplay: "exceptZero" });
 const display = (value?: number, suffix = "") => value === undefined ? "—" : numbers.format(value) + suffix;
 
 export default function DollarFuturesCurve() {
-  const supported = supportedHost.test(location.hostname) && typeof globalThis.chrome?.runtime?.getURL === "function";
+  const supported = isMatrizHost(location.hostname) && typeof globalThis.chrome?.runtime?.getURL === "function";
   const [visible, setVisible] = useState(() => !document.hidden);
   const [refresh, setRefresh] = useState(0);
   const appliedRefresh = useRef(0);

@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { isMatrizHost } from "../matrizHost";
 import { caucionTradeExpiresAt, isRecentCaucionTrade, selectCaucionReference, type CaucionReference, type CaucionTrade } from "./caucionRate";
 
-const supportedMarketHost = /^(?:.+\.)?xoms\.com\.ar$|^remarkets\.matriz\.com\.ar$|^127\.0\.0\.1$/;
 export interface Contract {
   id: string; symbol: string; underlyingId: string; kind: "call" | "put"; strike: number;
   expiration: string; currency: "ARS" | "USD"; strikeCurrency?: string; settlement: string; factor?: number; nominalsPerContract?: number;
@@ -106,7 +106,7 @@ export function useCaucionMarket(active: boolean) {
   const [supported, setSupported] = useState<boolean>();
   useEffect(() => {
     setReference(undefined);
-    if (!active || !supportedMarketHost.test(location.hostname)) return;
+    if (!active || !isMatrizHost(location.hostname)) return;
     const reader = new MarketReader();
     let closed = false, timer: ReturnType<typeof setTimeout>, expiryTimer: ReturnType<typeof setTimeout>;
     let trades: CaucionTrade[] = [];
@@ -150,7 +150,7 @@ export function useOptionMarket(active: boolean, underlyingId: string, ids: stri
   const selectionKey = JSON.stringify([...new Set(ids)].sort());
   useEffect(() => {
     if (!active) return;
-    if (!supportedMarketHost.test(location.hostname)) {
+    if (!isMatrizHost(location.hostname)) {
       setState({ issue: "Abrí el simulador desde el icono de ChuchoTriz dentro de Matriz para ver la cadena de mercado." }); return;
     }
     let closed = false, timer: ReturnType<typeof setTimeout>;

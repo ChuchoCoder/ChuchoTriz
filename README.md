@@ -83,8 +83,9 @@ Los presets, la acción **Usar** de tenencia, **Cargar Op.** del simulador y la
 selección de un nivel del book al armar una apertura de Ratios pueden completar
 campos del Mini Order Form. Revisá el ticket y confirmá la orden desde Matriz.
 
-La extensión funciona en `https://*.xoms.com.ar/*` y
-`https://remarkets.matriz.com.ar/*`. La disponibilidad de cada herramienta
+La extensión funciona en `https://*.xoms.com.ar/*`,
+`https://remarkets.matriz.com.ar/*` y `https://matriz.maxcapital.matrizoms.com.ar/*`.
+La disponibilidad de cada herramienta
 depende de los datos y métodos que ofrezca Matriz en la sesión.
 
 Para trasladar la configuración entre equipos, usá la copia de

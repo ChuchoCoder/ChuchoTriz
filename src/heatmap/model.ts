@@ -13,15 +13,15 @@ export function summarize(row: Instrument) {
 }
 export type Entry = ReturnType<typeof summarize>;
 export const heatScale = [
-  { value: -5.5, color: "#f23645", ink: "#101717" },
-  { value: -3.5, color: "#b22833", ink: "#fff" },
-  { value: -1.5, color: "#801922", ink: "#fff" },
-  { value: 0, color: "#263b31", ink: "#fff" },
-  { value: 1.5, color: "#214b36", ink: "#fff" },
-  { value: 3.5, color: "#056636", ink: "#fff" },
-  { value: 5.5, color: "#089950", ink: "#101717" },
+  { value: -5.5, color: "#db2b3b" },
+  { value: -3.5, color: "#b22833" },
+  { value: -1.5, color: "#801922" },
+  { value: 0, color: "#263b31" },
+  { value: 1.5, color: "#214b36" },
+  { value: 3.5, color: "#056636" },
+  { value: 5.5, color: "#078546" },
 ] as const;
-export const missingHeat = { color: "#465364", ink: "#fff" };
+export const missingHeat = { color: "#465364" };
 // The zero band starts at zero. Other boundaries use the midpoints between legend marks.
 const [nearZero, moderate, strong] = heatScale.slice(3, 6).map((band, i) => (band.value + heatScale[i + 4].value) / 2);
 export function heat(change?: number) {
