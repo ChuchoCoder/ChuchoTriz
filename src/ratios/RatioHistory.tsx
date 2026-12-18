@@ -7,7 +7,7 @@ import { installToolStyles } from "../toolStyles";
 import { missingPriceFactor, numberLabel, pairLabel, type RatioPair, type RatioQuote } from "./model";
 import {
   currentDailyPoint, dailyRatioPoints, datedSpotReference, dayMilliseconds, displayValue, historicalBands, marketDay, maxHistoryDays, monthRange, movingCloseCount,
-  type BandMode, type CloseBand, type DailyHistory, type DailyRange, type ReadDailyHistory,
+  type BandMode, type CloseBand, type DailyHistory, type DailyRange, type Deviation, type ReadDailyHistory,
 } from "./dailyRatioHistory";
 import { isoDay, officialDollarApi, officialDollarSource, officialDollarAt, referenceSourceLabels, saveOfficialDollar, spotId, useOfficialDollar, type OfficialDollar } from "./officialDollar";
 import { readRatioHistory } from "./tradingMarket";
@@ -73,6 +73,25 @@ type PlotPoints = ReturnType<typeof historicalBands>;
 type ChartPoint = PlotPoints[number] & { inProgress?: true };
 type HistoryReply = { key: string; history?: DailyHistory; error?: string };
 const limits = [-2, -1, 1, 2] as const;
+const descendingLimits = limits.toReversed();
+type SigmaLimit = typeof limits[number];
+const sigmaLabel = (limit: SigmaLimit) => `${limit > 0 ? "+" : "−"}${Math.abs(limit)}σ`;
+const bandValue = (band: Deviation, limit: SigmaLimit) => band.mean + limit * band.sigma;
+const preciseBandFormats = new Map<number, Intl.NumberFormat>();
+
+function bandLevels(band: Deviation, percent: boolean) {
+  let format = amount;
+  if (band.sigma > 0 && band.sigma < 0.000001) {
+    const digits = Math.min(20, Math.ceil(-Math.log10(band.sigma)) + 1);
+    format = preciseBandFormats.get(digits) ?? new Intl.NumberFormat("es-AR", { maximumFractionDigits: digits });
+    preciseBandFormats.set(digits, format);
+  }
+  return descendingLimits.map(sigma => {
+    const value = bandValue(band, sigma);
+    const formattedValue = format.format(value) + (percent ? "%" : "");
+    return { sigma, value, formattedValue, label: `${sigmaLabel(sigma)} ${formattedValue}` };
+  });
+}
 
 export function plotGeometry(points: ChartPoint[], width: number, height: number, percent: boolean) {
   const values = points.flatMap(({ value, band }) => [
@@ -89,10 +108,22 @@ export function plotGeometry(points: ChartPoint[], width: number, height: number
     return { value, label: axisValue.format(value) + (percent ? "%" : "") };
   });
   const top = 8, bottom = height - 21, left = 6;
-  const right = Math.max(left + 24, width - Math.max(...labels.map(({ label }) => label.length)) * 6 - 8);
+  const lastBand = points.at(-1)?.band;
+  const endBands = lastBand ? bandLevels(lastBand, percent) : [];
+  const labelWidth = Math.max(...[...labels, ...endBands].map(({ label }) => label.length)) * 6;
+  const labelOffset = lastBand ? 12 : 4;
+  const right = Math.max(left + 24, width - labelWidth - labelOffset - 4);
   const last = points.length - 1;
   const x = (index: number) => left + (right - left) * (last === 0 ? 0.5 : index / last);
   const y = (value: number) => bottom - (bottom - top) * (value - min) / (max - min);
+  const labelGap = 13;
+  let nextLabelY = top;
+  const bandLabels = endBands.map((band, index) => {
+    const limitY = bottom - (endBands.length - 1 - index) * labelGap;
+    const labelY = Math.max(nextLabelY, Math.min(y(band.value), limitY));
+    nextLabelY = labelY + labelGap;
+    return { ...band, labelY };
+  });
   const path = (valueFor: (point: PlotPoints[number]) => number | undefined) => {
     let continues = false;
     return points.map((point, index) => {
@@ -117,17 +148,20 @@ export function plotGeometry(points: ChartPoint[], width: number, height: number
   };
   const ticks = last === 0 ? [0] : right - left > 155 && last > 1 ? [0, Math.round(last / 2), last] : [0, last];
   return {
-    top, bottom, left, right, x, y, ticks, labels,
+    top, bottom, left, right, x, y, ticks, labelOffset, bandLabels,
+    labels: labels.map(tick => ({
+      ...tick, visible: bandLabels.every(({ labelY }) => Math.abs(labelY - y(tick.value)) >= labelGap),
+    })),
     actual: path(point => point.value),
     mean: referencePath(point => point.band?.mean),
-    bands: limits.map(sigma => ({ sigma, path: referencePath(point => point.band && point.band.mean + sigma * point.band.sigma) })),
+    bands: limits.map(sigma => ({ sigma, path: referencePath(point => point.band && bandValue(point.band, sigma)) })),
   };
 }
 
-const HistoryPlot = memo(function HistoryPlot({ points, percent, label, symbolA, symbolB, symbolC }: {
-  points: ChartPoint[]; percent: boolean; label: string; symbolA: string; symbolB: string; symbolC?: string;
+const HistoryPlot = memo(function HistoryPlot({ points, percent, mode, label, symbolA, symbolB, symbolC }: {
+  points: ChartPoint[]; percent: boolean; mode: BandMode; label: string; symbolA: string; symbolB: string; symbolC?: string;
 }) {
-  const tooltipId = useId();
+  const tooltipId = useId(), bandLabelsId = useId();
   const container = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 300, height: 128 });
   const [cursorDay, setCursorDay] = useState<number>();
@@ -143,7 +177,7 @@ const HistoryPlot = memo(function HistoryPlot({ points, percent, label, symbolA,
   const { width, height } = size;
   const geometry = useMemo(() => plotGeometry(points, width, height, percent),
     [points, width, height, percent]);
-  const { x, y, top, bottom, left, right } = geometry;
+  const { x, y, top, bottom, left, right, labelOffset, bandLabels } = geometry;
   const last = points.length - 1;
   const clampIndex = (index: number) => Math.min(last, Math.max(0, index));
   const cursorIndex = cursorDay === undefined ? -1 : points.findIndex(point => point.day === cursorDay);
@@ -152,10 +186,19 @@ const HistoryPlot = memo(function HistoryPlot({ points, percent, label, symbolA,
   const index = inspecting ? cursorIndex : latestIndex, shown = points[index], latest = points[latestIndex];
   const shownValue = shown.value === undefined ? "Sin cierre coincidente" : display(shown.value, percent);
   const source = shown.source && referenceSourceLabels[shown.source];
+  const inspectedBand = inspecting && mode === "moving" ? shown.band : undefined;
+  const describedBy = [bandLabels.length && !inspectedBand ? bandLabelsId : undefined, inspecting ? tooltipId : undefined]
+    .filter(Boolean).join(" ") || undefined;
+  const cursorX = x(index), tooltipGap = 8;
+  const maxWidth = Math.min(right - left, width / 2 - tooltipGap);
+  // Near the center of a narrow plot the tooltip can cross the cursor to keep the axis clear.
+  const tooltipPosition = cursorX - left > right - cursorX
+    ? { right: width - Math.max(left + maxWidth, cursorX - tooltipGap), maxWidth }
+    : { left: Math.min(right - maxWidth, cursorX + tooltipGap), maxWidth };
   return <>
     <div className="ct-ratio-history-plot" ref={container}>
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Gráfico diario de ${label}`} tabIndex={0}
-        aria-describedby={inspecting ? tooltipId : undefined}
+        aria-describedby={describedBy}
         onBlur={() => setCursorDay(undefined)} onPointerLeave={() => setCursorDay(undefined)}
         onPointerMove={event => {
           const box = event.currentTarget.getBoundingClientRect();
@@ -168,9 +211,12 @@ const HistoryPlot = memo(function HistoryPlot({ points, percent, label, symbolA,
           event.preventDefault();
           setCursorDay(points[clampIndex(index + (event.key === "ArrowLeft" ? -1 : 1))].day);
         }}>
-        {geometry.labels.map(({ value, label: tick }, index) => <g key={index}>
+        {bandLabels.length > 0 && <desc id={bandLabelsId}>
+          {mode === "moving" ? "Bandas del último punto. " : ""}{bandLabels.map(band => band.label).join(" · ")}
+        </desc>}
+        {geometry.labels.map(({ value, label: tick, visible }, index) => <g key={index}>
           <path className="ct-ratio-history-grid" d={`M${left},${y(value)}H${right}`} />
-          <text x={right + 4} y={y(value)} dominantBaseline="middle">{tick}</text>
+          {visible && <text x={right + labelOffset} y={y(value)} dominantBaseline="middle">{tick}</text>}
         </g>)}
         {geometry.ticks.map(tick => <text key={tick} x={x(tick)} y={bottom + 16}
           textAnchor={last === 0 ? "middle" : tick === 0 ? "start" : tick === last ? "end" : "middle"}>{shortDate.format(points[tick].day)}</text>)}
@@ -178,15 +224,19 @@ const HistoryPlot = memo(function HistoryPlot({ points, percent, label, symbolA,
           className={`ct-ratio-history-sigma-${Math.abs(sigma)}`} d={path} />)}
         {geometry.mean && <path className="ct-ratio-history-mean" d={geometry.mean} />}
         <path className="ct-ratio-history-line" d={geometry.actual} />
+        {bandLabels.map(({ sigma, value, label: text, labelY }) => <g key={sigma}
+          className={`ct-ratio-history-sigma-${Math.abs(sigma)}`}>
+          <path className="ct-ratio-history-band-guide" d={`M${right},${y(value)}L${right + 8},${labelY}`} />
+          <text data-band-label={sigma} x={right + labelOffset} y={labelY} dominantBaseline="middle">{text}</text>
+        </g>)}
         {latest.value !== undefined && <circle cx={x(latestIndex)} cy={y(latest.value)} r={latest.inProgress ? 4 : 2.5}
           className={latest.inProgress ? "ct-ratio-history-in-progress" : undefined} />}
         {inspecting && <>
-          <path className="ct-ratio-history-cursor" d={`M${x(index)},${top}V${bottom}`} />
-          {index !== latestIndex && shown.value !== undefined && <circle cx={x(index)} cy={y(shown.value)} r={3.5} />}
+          <path className="ct-ratio-history-cursor" d={`M${cursorX},${top}V${bottom}`} />
+          {index !== latestIndex && shown.value !== undefined && <circle cx={cursorX} cy={y(shown.value)} r={3.5} />}
         </>}
       </svg>
-      {inspecting && <div id={tooltipId} role="tooltip" className="ct-ratio-history-tooltip"
-        style={x(index) > width / 2 ? { right: width - x(index) + 8 } : { left: x(index) + 8 }}>
+      {inspecting && <div id={tooltipId} role="tooltip" className="ct-ratio-history-tooltip" style={tooltipPosition}>
         <strong><time dateTime={fieldDate(shown.day)}>{fullDate.format(shown.day)}</time>{shown.inProgress && " · En curso"}</strong>
         {shown.value === undefined ? <div>{shownValue}</div> : <dl>
           <dt>Ratio</dt><dd>{shownValue}</dd>
@@ -194,6 +244,12 @@ const HistoryPlot = memo(function HistoryPlot({ points, percent, label, symbolA,
           <dt>B · {symbolB}</dt><dd>{numberLabel(shown.priceB)}</dd>
           {symbolC && <><dt>C · {symbolC}</dt><dd>{numberLabel(shown.priceC)}</dd></>}
           {source && <><dt>Fuente C</dt><dd>{source}</dd></>}
+        </dl>}
+        {inspectedBand && <dl className="ct-ratio-history-tooltip-bands" aria-label="Bandas móviles">
+          {bandLevels(inspectedBand, percent).map(({ sigma, formattedValue }) => <div key={sigma}
+            className={`ct-ratio-history-sigma-${Math.abs(sigma)}`}>
+            <dt>{sigmaLabel(sigma)}</dt><dd>{formattedValue}</dd>
+          </div>)}
         </dl>}
       </div>}
     </div>
@@ -420,7 +476,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
         {hasBands && <><span><i className="ct-ratio-history-mean" />Media</span>
           <span><i className="ct-ratio-history-sigma-1" />±1σ</span><span><i className="ct-ratio-history-sigma-2" />±2σ</span></>}
       </div>
-      <HistoryPlot key={JSON.stringify([requestKey, from, to])} points={points} percent={percent} label={label}
+      <HistoryPlot key={JSON.stringify([requestKey, from, to])} points={points} percent={percent} mode={mode} label={label}
         symbolA={pair.a.symbol} symbolB={pair.b.symbol} symbolC={pair.c?.symbol} />
       {((history || closeWindow) && hasClosedDays || lastBand) && <p className="ct-ratio-history-summary">
         {hasClosedDays && `${count} ${count === 1 ? "cierre coincidente" : "cierres coincidentes"}`}

@@ -497,7 +497,9 @@ y el tipo de bandas activos quedan resaltados al pasar a otra fila.
   del rango visible. **Móviles** usa los 20 cierres coincidentes anteriores a
   cada punto. Si hace falta, busca cierres hasta un año antes del inicio del rango.
 - **±1σ** se dibuja en verde con línea discontinua y **±2σ** en amarillo
-  con línea punteada, con los colores del simulador de Opciones.
+  con línea punteada, con los colores del simulador de Opciones. El eje
+  derecho muestra el valor de cada banda. En modo móvil, muestra los niveles
+  del último punto y al recorrer el gráfico se ven los de la rueda elegida.
 - Cada día usa los cierres de la misma rueda para los instrumentos del par,
   incluida C cuando corresponde. El cálculo respeta la fórmula, el factor de
   conversión de C y el formato de la fila. Si el rango incluye hoy y hay
