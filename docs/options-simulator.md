@@ -370,7 +370,7 @@ datos de la simulación.
 Referencia de UI y métricas: ChuchoTriz Premium `7c2419d`, archivos
 `src/multileg/options/{OptionsView,OptionsMetrics,OptionQuoteValue,optionsMarketMetrics}`.
 Se adaptaron los componentes puros de métricas y cotizaciones y el estilo de la
-cadena; la lectura de Free tiene una API independiente de solo dos métodos.
+cadena. Free usa su propio [lector de mercado](#datos-nativos-y-aislamiento).
 
 `npm test` verifica resultados de spreads, straddle, mariposa, condor, cantidades,
 costos, colas, equilibrios, Black–Scholes y paridad, Theta, Extrínseco, validación y
@@ -378,8 +378,9 @@ cadena. También verifica la retirada de menús sin acceder al guardado anterior
 El lector real se ejecuta también en VM con stores controlados para verificar su
 protocolo, exclusión, cambios de contexto y rechazo de métodos ajenos al mercado.
 `npm run security:check` y `npm run package:free` verifican lint, políticas,
-distribución y el ZIP. El permiso de Chrome sigue siendo únicamente `storage`;
-el manifiesto expone solo el lector empaquetado a los dominios de Matriz existentes.
+distribución y el ZIP. El manifiesto expone los lectores empaquetados a los
+dominios de Matriz. Consultá los permisos de la extensión en la
+[guía de distribución](distribution.md#preparación-de-chrome-web-store).
 
 Para revisar el bundle sin broker: `node tools/preview-free.mjs`, abrir `/fixture`
 en la URL loopback impresa y entrar al simulador desde Configuración. El servidor
