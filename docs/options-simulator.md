@@ -27,6 +27,12 @@ VI y Strike quedan fijos. Entre las métricas opcionales están Mid, Spread %,
 fecha y hora de última operación, precio de referencia, valor intrínseco y
 Gamma y Vega teóricas.
 
+En **⚙ Config. → Fuente de Gamma, Theta y Vega**, **Teórico BSM** es la
+opción predeterminada. **Matriz** usa los valores numéricos de la terminal y
+muestra **—** para cada griega sin dato. Los valores pueden diferir de las celdas
+del panel nativo. La fuente se guarda por sitio y se aplica a la cadena. El
+detalle de VI y las curvas de **Análisis** usan los supuestos teóricos del simulador.
+
 Al abrir o cerrar el panel derecho de Matriz, la cadena se ajusta al espacio
 disponible. En modo compacto, BID y ASK muestran precio y cantidad en dos
 líneas. Si la selección de columnas supera el ancho disponible, la cadena
