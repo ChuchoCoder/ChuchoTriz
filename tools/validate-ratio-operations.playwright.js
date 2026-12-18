@@ -523,7 +523,7 @@ async page => {
   assert((await book()).operations[0].targetRatio === 2.05, 'Restarting the draft leaves the saved goal intact');
   await click(button('3 · Operaciones abiertas (1)'));
   assert((await page.locator('.ro-detail-ratio').innerText()).includes('Objetivo ≥ 105,00%'), 'Simple ratio monitoring shows the direction-derived condition');
-  for (const width of [1920, 1440, 1024, 420]) {
+  for (const width of [2048, 1920, 1440, 1024, 420]) {
     await page.setViewportSize({ width, height: 1000 });
     const layout = await page.locator('.ro-detail').evaluate(detail => {
       const rect = element => element.getBoundingClientRect();
@@ -534,10 +534,13 @@ async page => {
         const [last, bid, ask] = leg.querySelectorAll('.ro-close-quotes button');
         return rect(last).top === rect(bid).top && rect(bid).top === rect(ask).top && rect(last).right < rect(bid).left && rect(bid).right < rect(ask).left;
       });
-      return { fits, quotesInRows, legsSideBySide: rect(a).right < rect(b).left, summarySideBySide: rect(summary).right < rect(position).left };
+      return { fits, quotesInRows, legsSideBySide: rect(a).right < rect(b).left, summarySideBySide: rect(summary).right < rect(position).left,
+        contentWidth: rect(detail.querySelector('.ro-detail-summary')).width };
     });
     assert(layout.fits && layout.quotesInRows, 'Close fields fit and quotes run horizontally at ' + width);
-    if (width === 1920) assert(layout.legsSideBySide && layout.summarySideBySide, 'Wide detail lays out both legs and both summary sections side by side');
+    assert(layout.legsSideBySide === (layout.contentWidth >= 420), 'The closing legs reflow for the actual detail width at ' + width);
+    assert(layout.summarySideBySide === (layout.contentWidth >= 660), 'The summary reflows for the actual detail width at ' + width);
+    if (width === 2048) assert(layout.legsSideBySide && layout.summarySideBySide, 'Wide detail lays out both legs and both summary sections side by side');
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
   checks.push('Close uses horizontal quote rows on narrow and wide displays and lays out both legs and summaries side by side when space allows');
