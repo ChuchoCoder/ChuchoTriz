@@ -148,7 +148,10 @@ function installMarketFixture(regression) {
     draft.quantity = undefined;
     draft.displayQty = undefined;
   }
-  document.querySelector('#MiniOrderForm > .MiniOrderForm_buttonsBlock > .ButtonLimpiar').addEventListener('click', clearTicketFields);
+  document.addEventListener('click', event => {
+    if (event.target instanceof Element &&
+        event.target.closest('#MiniOrderForm > .MiniOrderForm_buttonsBlock > .ButtonLimpiar')) clearTicketFields();
+  });
   for (const id of ['precio', 'cantidad']) {
     const input = document.getElementById(id);
     input.addEventListener('input', () => {
