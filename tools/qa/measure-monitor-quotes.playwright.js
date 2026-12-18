@@ -11,18 +11,26 @@ async (shared, { before, after, pairs, reverse = false }) => {
       throw Error('Use the offline Ratios fixture.');
     }
     const page = await shared.context().newPage();
-    let session;
+    const fixtureStorageKey = 'ct-ratios-fixture-settings';
+    const storagePage = new URL('/__monitor_benchmark_storage', fixture.origin).href;
+    let session, originalFixtureSettings;
     try {
       session = await page.context().newCDPSession(page);
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
-      await page.route('**/*', route => new URL(route.request().url()).origin === fixture.origin ? route.continue() : route.abort());
+      await page.route('**/*', route => {
+        const url = new URL(route.request().url());
+        if (url.href === storagePage) return route.fulfill({ contentType: 'text/html', body: '<!doctype html>' });
+        return url.origin === fixture.origin ? route.continue() : route.abort();
+      });
       await session.send('Network.enable');
       await session.send('Network.setBlockedURLs', { urls: ['ws://*', 'wss://*'] });
       await session.send('Emulation.setFocusEmulationEnabled', { enabled: true });
       await session.send('Emulation.setCPUThrottlingRate', { rate });
       await session.send('Performance.enable');
       await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.goto(storagePage, { waitUntil: 'domcontentloaded' });
+      originalFixtureSettings = await page.evaluate(key => localStorage.getItem(key), fixtureStorageKey);
       await page.goto(fixture.href, { waitUntil: 'domcontentloaded' });
       await page.bringToFront();
       await page.evaluate(async ({ size, pairs }) => {
@@ -48,21 +56,34 @@ async (shared, { before, after, pairs, reverse = false }) => {
           ['OptionsPositionSaltV1:' + location.origin]: salt,
           ['RatioOperationsV1:' + scope]: { schema: 2, revision: crypto.randomUUID(), watchDefaults: 1, watch, operations: [] },
         });
-        const state = window.monitorQuoteBench = { samples: [], pending: new Map(), topics, measuring: false, serial: 0 };
+        const state = window.monitorQuoteBench = {
+          samples: [], pending: new Map(), topics, phase: 'warmup', warmupResponses: 0, firstId: undefined, serial: 0,
+        };
         window.addEventListener('message', event => {
           const { data } = event;
           if (event.source !== window || event.origin !== location.origin || !data?.channel?.startsWith('chuchotriz-ratio-operations-reader.js-')) return;
           if (data.kind === 'request' && data.method === 'ratioQuotes') {
-            if (state.measuring) {
-              const security = byId.get(data.params.ids[0]);
-              security.md.lst = 150 + ++state.serial;
+            const { ids } = data.params;
+            state.firstId ??= ids[0];
+            // Start on the first batch of a round, even if a warmup round is still running.
+            if (state.phase === 'waiting' && ids[0] === state.firstId) state.phase = 'measuring';
+            let expectedLast;
+            if (state.phase === 'measuring') {
+              const security = byId.get(ids[0]);
+              expectedLast = 150 + ++state.serial;
+              security.md.lst = expectedLast;
               security.md.seq++;
             }
-            state.pending.set(data.id, { at: performance.now(), ids: data.params.ids });
+            state.pending.set(data.id, { at: performance.now(), ids, expectedLast });
           } else if (data.kind === 'response' && state.pending.has(data.id)) {
             const request = state.pending.get(data.id);
             state.pending.delete(data.id);
-            state.samples.push({ ids: request.ids, ms: performance.now() - request.at, quotes: data.result?.instruments, error: data.error });
+            if (request.expectedLast === undefined) {
+              state.warmupResponses++;
+              return;
+            }
+            state.samples.push({ ids: request.ids, expectedLast: request.expectedLast, ms: performance.now() - request.at,
+              quotes: data.result?.instruments, error: data.error });
           }
         });
       }, { size: catalogSize, pairs });
@@ -72,7 +93,7 @@ async (shared, { before, after, pairs, reverse = false }) => {
       const expected = requestsPerRound * rounds;
       await page.waitForFunction(({ pairs, requestsPerRound }) => !document.hidden &&
         document.querySelectorAll('.ro-monitor-table tr[data-row-id]').length === pairs &&
-        window.monitorQuoteBench.samples.length >= requestsPerRound,
+        window.monitorQuoteBench.warmupResponses >= requestsPerRound,
       { pairs, requestsPerRound }, { polling: 30, timeout: 15000 });
 
       const metrics = async () => {
@@ -80,10 +101,7 @@ async (shared, { before, after, pairs, reverse = false }) => {
         return Object.fromEntries(metrics.map(({ name, value }) => [name, value]));
       };
       const start = await metrics();
-      await page.evaluate(() => {
-        window.monitorQuoteBench.samples.length = 0;
-        window.monitorQuoteBench.measuring = true;
-      });
+      await page.evaluate(() => { window.monitorQuoteBench.phase = 'waiting'; });
       await page.waitForFunction(expected => window.monitorQuoteBench.samples.length >= expected,
         expected, { polling: 20, timeout: 16000 });
       const end = await metrics();
@@ -91,7 +109,10 @@ async (shared, { before, after, pairs, reverse = false }) => {
         const { samples, topics } = window.monitorQuoteBench;
         return { samples: samples.slice(0, expected), topics: [...topics].sort(), visible: !document.hidden };
       }, expected);
-      if (errors.length || !data.visible || data.samples.some(sample => sample.error || !sample.quotes || sample.ids.length !== Object.keys(sample.quotes).length)) {
+      if (errors.length || !data.visible || data.samples.some(({ error, quotes, ids, expectedLast }) =>
+        error || !quotes || ids.length !== Object.keys(quotes).length ||
+        ids.some(id => !Object.hasOwn(quotes, id) || quotes[id]?.issue || !Number.isFinite(quotes[id]?.last)) ||
+        quotes[ids[0]]?.last !== expectedLast)) {
         throw Error('The Monitor benchmark did not finish with current quotes. ' + JSON.stringify(errors));
       }
       const perRound = data.samples.filter((_, i) => i % requestsPerRound === 0).map((_, i) =>
@@ -100,9 +121,19 @@ async (shared, { before, after, pairs, reverse = false }) => {
       return { scriptMs: ms('ScriptDuration'), mainThreadMs: ms('TaskDuration'), seconds: end.Timestamp - start.Timestamp,
         perRound, payload: data.samples.map(({ ids, quotes }) => ({ ids, quotes })), topics: data.topics };
     } finally {
-      await session?.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});
-      await session?.detach().catch(() => {});
-      await page.close();
+      try {
+        if (originalFixtureSettings !== undefined) {
+          await page.goto(storagePage, { waitUntil: 'domcontentloaded' });
+          await page.evaluate(({ key, value }) => {
+            if (value === null) localStorage.removeItem(key);
+            else localStorage.setItem(key, value);
+          }, { key: fixtureStorageKey, value: originalFixtureSettings });
+        }
+      } finally {
+        await session?.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});
+        await session?.detach().catch(() => {});
+        await page.close();
+      }
     }
   }
 
