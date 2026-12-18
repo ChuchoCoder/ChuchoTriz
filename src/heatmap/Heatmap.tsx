@@ -115,7 +115,7 @@ function MapCanvas({ entries, selected, onPick }: { entries: Entry[]; selected?:
       const font = Math.min(38, Math.floor(h / 3), Math.floor((w - 8) / (entry.name.length * .73)));
       if (font >= 10) {
         const showChange = h >= 42 && w >= 64;
-        ctx.fillStyle = band.ink; ctx.font = "bold " + font + "px system-ui";
+        ctx.fillStyle = "#fff"; ctx.font = "bold " + font + "px system-ui";
         ctx.fillText(entry.name, x + w / 2, y + h / 2 - (showChange ? 8 : 0), w - 6);
         if (showChange) { ctx.font = Math.min(18, font) + "px system-ui"; ctx.fillText(pct(entry.change), x + w / 2, y + h / 2 + font / 2 + 5, w - 6); }
       }
