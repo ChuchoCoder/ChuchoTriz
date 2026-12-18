@@ -454,13 +454,14 @@ navegador aislado en CI.
 
 ## Temas claro y oscuro
 
-El grupo `ratio-history` del 18 de diciembre de 2026 pasó 76 comprobaciones
-en claro y 76 en oscuro con datos simulados. Comprueba los cuatro niveles
+El grupo `ratio-history` del 18 de diciembre de 2026 pasó 77 comprobaciones
+en claro y 77 en oscuro con datos simulados. Comprueba los cuatro niveles
 de desvío en el eje derecho, el detalle de las bandas móviles al recorrer
 las ruedas con el teclado y que el tooltip deja las etiquetas visibles a
-420 px. También comprueba que la descripción accesible de las bandas
-estáticas se conserva al usar el teclado. El menor contraste de las
-etiquetas en el Monitor fue de 6,04:1 en claro y 9,43:1 en oscuro.
+420 px. Valida el redondeo a enteros para MEP AL30, el máximo de dos
+decimales para porcentajes y que la descripción accesible de las bandas
+estáticas se conserva al usar el teclado. El menor contraste de las etiquetas
+en el Monitor fue de 6,04:1 en claro y 9,43:1 en oscuro.
 
 El grupo `intraday` del 18 de diciembre de 2026 pasó 108 comprobaciones en
 claro y 108 en oscuro. En los popups de Ratio cubre las cinco ruedas, la rueda
@@ -532,6 +533,13 @@ fecha pasó de 3,60 a 4,75 ms (1,8–12,9 y 1,2–14,7 ms). La dispersión
 de ambas mediciones no permite atribuir una diferencia al cambio. En el
 widget, una ventana de reposo de 2,25 s por estado y build registró cero
 lecturas de histórico adicionales con el gráfico abierto o cerrado.
+
+El redondeo por magnitud se comparó contra `df3a06f` con el mismo fixture y
+CPU limitada a 4×. En seis aperturas por build, la mediana hasta el trazado
+de las bandas pasó de 161 a 90 ms (79–194 y 70–169 ms). En 120 movimientos
+de teclado por build, la mediana hasta actualizar la fecha pasó de 5,1 a
+4,7 ms. Las mediciones se solapan. El gráfico del widget registró cero
+lecturas de histórico en 2,25 s con el gráfico abierto y luego cerrado.
 
 Para reproducir el costo en reposo de Ratios y del ticket, levantá `tools/preview-free.mjs` con el build de cada revisión en puertos loopback distintos. En `browser_run_code_unsafe` del MCP compartido, envolvé el contenido de `tools/qa/measure-ratios-idle.playwright.js` como `async page => (<contenido>)(page, { before, after })`, usando las dos URLs completas de `/fixture?scenario=regression` como valores de `before` y `after`. El script cuenta trabajo de la extensión y mide el hilo principal con 12 widgets simulados.
 

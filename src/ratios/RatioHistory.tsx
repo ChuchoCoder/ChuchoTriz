@@ -18,6 +18,8 @@ installToolStyles(styles);
 const shortDate = new Intl.DateTimeFormat("es-AR", { day: "2-digit", month: "2-digit", timeZone: "UTC" });
 const fullDate = new Intl.DateTimeFormat("es-AR", { dateStyle: "medium", timeZone: "UTC" });
 const amount = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 6 });
+const bandAmounts = [0, 1, 2].map(maximumFractionDigits =>
+  new Intl.NumberFormat("es-AR", { maximumFractionDigits, signDisplay: "negative" }));
 const fieldDate = isoDay;
 const display = (value: number, percent: boolean) => amount.format(value) + (percent ? "%" : "");
 function missingA3500Dates(history: DailyHistory | undefined, a: string, b: string, from: number, to: number) {
@@ -77,18 +79,17 @@ const descendingLimits = limits.toReversed();
 type SigmaLimit = typeof limits[number];
 const sigmaLabel = (limit: SigmaLimit) => `${limit > 0 ? "+" : "−"}${Math.abs(limit)}σ`;
 const bandValue = (band: Deviation, limit: SigmaLimit) => band.mean + limit * band.sigma;
-const preciseBandFormats = new Map<number, Intl.NumberFormat>();
+
+function formatBandAmount(value: number) {
+  const magnitude = Math.abs(value);
+  const digits = magnitude >= 100 ? 0 : magnitude >= 10 ? 1 : 2;
+  return bandAmounts[digits].format(value);
+}
 
 function bandLevels(band: Deviation, percent: boolean) {
-  let format = amount;
-  if (band.sigma > 0 && band.sigma < 0.000001) {
-    const digits = Math.min(20, Math.ceil(-Math.log10(band.sigma)) + 1);
-    format = preciseBandFormats.get(digits) ?? new Intl.NumberFormat("es-AR", { maximumFractionDigits: digits });
-    preciseBandFormats.set(digits, format);
-  }
   return descendingLimits.map(sigma => {
     const value = bandValue(band, sigma);
-    const formattedValue = format.format(value) + (percent ? "%" : "");
+    const formattedValue = formatBandAmount(value) + (percent ? "%" : "");
     return { sigma, value, formattedValue, label: `${sigmaLabel(sigma)} ${formattedValue}` };
   });
 }
@@ -481,7 +482,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       {((history || closeWindow) && hasClosedDays || lastBand) && <p className="ct-ratio-history-summary">
         {hasClosedDays && `${count} ${count === 1 ? "cierre coincidente" : "cierres coincidentes"}`}
         {count < observed && ` de ${observed}`}
-        {lastBand && `${hasClosedDays ? " · " : ""}Media ${display(lastBand.mean, percent)} · σ ${amount.format(lastBand.sigma)}${percent ? " p.p." : ""}`}
+        {lastBand && `${hasClosedDays ? " · " : ""}Media ${formatBandAmount(lastBand.mean)}${percent ? "%" : ""} · σ ${formatBandAmount(lastBand.sigma)}${percent ? " p.p." : ""}`}
       </p>}
       {mode === "moving" && <p className="ct-ratio-history-summary">
         {needsOlder && !older ? "Buscando cierres previos…" : hasBands ? `Bandas de los ${movingCloseCount} cierres coincidentes previos.`
