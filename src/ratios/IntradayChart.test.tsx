@@ -48,7 +48,7 @@ it("opens the intraday view for A/B and the comparison and spread views for A/B 
   if (!showModal) Object.defineProperty(prototype, "showModal", { configurable: true, value(this: HTMLDialogElement) { this.open = true; } });
   if (!close) Object.defineProperty(prototype, "close", { configurable: true, value(this: HTMLDialogElement) { this.open = false; } });
   call.mockImplementation((method: string) => Promise.resolve(method === "ratioIntradayQuotes"
-    ? { revision: 1, start: first, connected: true, points: {} }
+    ? { revision: 1, start: Date.parse("2026-11-25T03:00:00Z"), connected: true, points: {} }
     : { revision: 1, series: history }));
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
@@ -141,6 +141,36 @@ it("keeps Hoy empty without quotes and shows available history in 2D", async () 
     expect(host.querySelector(".ct-intraday-legend .ct-intraday-line-ratio strong")?.textContent).toBe("—");
     expect(host.querySelector(".ct-intraday-legend .ct-intraday-line-spread strong")?.textContent).toBe("—");
     expect(host.querySelector(".ct-intraday-axis-left")).toBeNull();
+  } finally {
+    await act(async () => root.unmount()); host.remove();
+  }
+});
+
+it("keeps reference quotes outside A/B hours in selected comparison sessions", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const start = Date.parse("2026-11-25T03:00:00Z");
+  const day = 86400000;
+  const points = (times: number[], value: number) => ({ points: times.map(at => ({ at, value })) });
+  call.mockImplementation((method: string) => Promise.resolve(method === "ratioIntradayQuotes"
+    ? { revision: 1, start, connected: true, points: {} }
+    : { revision: 1, series: {
+      a: points([first - day, first], 80000),
+      b: points([first - day, first], 50),
+      c: { points: [
+        { at: first - day - 300000, value: 140000 }, { at: first, value: 150000 }, { at: next, value: 170000 },
+      ] },
+    } }));
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<IntradayChart pair={pair} view="comparison" />));
+    const latestReference = () => host.querySelector(".ct-intraday-legend .ct-intraday-line-reference strong")?.textContent;
+    expect(latestReference()).toBe("1.700,00");
+    const twoDays = [...host.querySelectorAll("button")].find(button => button.textContent === "2D")!;
+    await act(async () => twoDays.click());
+    expect(twoDays.getAttribute("aria-pressed")).toBe("true");
+    expect(latestReference()).toBe("1.700,00");
+    expect(host.querySelector("svg .ct-intraday-line-reference path")?.getAttribute("d")?.match(/[ML]/g)).toHaveLength(3);
   } finally {
     await act(async () => root.unmount()); host.remove();
   }

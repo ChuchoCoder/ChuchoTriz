@@ -17,7 +17,7 @@ const INTERVAL = 5 * MINUTE;
 const GAP_READ_SPACING = 10000;
 const MAX_GAP_RETRY_DELAY = 15 * MINUTE;
 const DAY = 86400000, ARGENTINA_MIDNIGHT = 3 * 3600000;
-const WIDGET_SESSION_LABELS = ["5D", "4D", "3D", "2D", "Hoy"];
+const SESSION_LABELS = ["5D", "4D", "3D", "2D", "Hoy"];
 const minute = (at: number) => Math.floor(at / MINUTE) * MINUTE;
 const bucket = (at: number) => Math.floor(at / INTERVAL) * INTERVAL;
 const sessionDay = (at: number) => Math.floor((at - ARGENTINA_MIDNIGHT) / DAY) * DAY + ARGENTINA_MIDNIGHT;
@@ -89,7 +89,7 @@ function subscribeQuotes(client: MarketReader, ids: readonly string[], listener:
   return subscribe(listener);
 }
 
-function useIntraday(ids: readonly string[], active: boolean, inWidget: boolean) {
+function useIntraday(ids: readonly string[], active: boolean) {
   const [history, setHistory] = useState<History>({}), [live, setLive] = useState<Live>({});
   const [session, setSession] = useState<{ start: number; revision: number }>(), [connected, setConnected] = useState<boolean>();
   const [loading, setLoading] = useState(true), [historyIssue, setHistoryIssue] = useState(""), [liveIssue, setLiveIssue] = useState("");
@@ -112,8 +112,7 @@ function useIntraday(ids: readonly string[], active: boolean, inWidget: boolean)
       const request = ++historyRequest;
       readingHistory = true;
       if (!gap) { setLoading(true); setHistoryIssue(""); }
-      const params = gap ? { ids: ids.slice(0, 2), gap }
-        : inWidget ? { ids, refresh, widget: true } : { ids, refresh };
+      const params = gap ? { ids: ids.slice(0, 2), gap } : { ids, refresh };
       return connection.client.call<HistoryResponse>("ratioIntradayHistory", params).then(result => {
         if (disposed || request !== historyRequest || result.revision !== revision) return;
         setHistory(previous => {
@@ -208,7 +207,7 @@ function useIntraday(ids: readonly string[], active: boolean, inWidget: boolean)
       syncPolling.current = () => {};
       connection?.release();
     };
-  }, [ids, inWidget]);
+  }, [ids]);
   return { history, live, session, connected, loading, historyIssue, liveIssue, historyGaps, retry: () => retryHistory.current() };
 }
 
@@ -437,10 +436,8 @@ function plotLayout(rows: ReturnType<typeof intradayPoints>, lines: Line[], dual
 export function IntradayChart({ pair, view = "ratio", inWidget = false, active = true }: { pair: IntradayPair; view?: View; inWidget?: boolean; active?: boolean }) {
   const [a, b, c] = [pair.a.id, pair.b.id, pair.c?.id];
   const ids = useMemo(() => [...new Set(c ? [a, b, c] : [a, b])], [a, b, c]);
-  const market = useIntraday(ids, active, inWidget);
-  const [chosenDay, setChosenDay] = useState<number>();
+  const market = useIntraday(ids, active);
   const [chosenRange, setChosenRange] = useState(1);
-  const past = useMemo(() => inWidget ? [] : intradayPoints(pair, market.history), [a, b, c, pair.c?.priceFactor, market.history, inWidget]);
   const { points, ratioInputs, ratioSessions } = useMemo(() => intradaySeries(pair, market.history, market.live),
     [a, b, c, pair.c?.priceFactor, market.history, market.live]);
   const ratio = pairLabel({ a: pair.a, b: pair.b });
@@ -451,20 +448,18 @@ export function IntradayChart({ pair, view = "ratio", inWidget = false, active =
       : view === "dollar-spread" ? [{ key: "spread" as const, label: `Brecha vs ${reference}` }] : [])];
   const available = points.filter(point => point.ratio !== undefined || point.reference !== undefined);
   const today = market.session?.start ?? sessionDay(Date.now());
-  const dates = inWidget ? [...ratioSessions.keys()].filter(day => day <= today).reverse()
-    : [...new Set([today, ...available.map(point => sessionDay(point.at))])].sort((x, y) => y - x);
-  const rangeStart = (range: number): number | undefined => range === 1 ? today : dates[range - 1];
+  const dates = [...ratioSessions.keys()].filter(day => day <= today).reverse();
+  // Keep the only archived session accessible when Hoy has no data.
+  const rangeStart = (range: number): number | undefined => {
+    if (range === 1) return today;
+    if (range === 2 && dates.length === 1 && dates[0] !== today) return dates[0];
+    return dates[range - 1];
+  };
   const activeStart = rangeStart(chosenRange);
   const activeRange = activeStart === undefined ? 1 : chosenRange;
-  const multiSession = inWidget && activeRange > 1;
-  const aligned = (row: ReturnType<typeof intradayPoints>[number]) => (pair.c ? row.spread : row.ratio) !== undefined;
-  const current = available.filter(point => sessionDay(point.at) === today && aligned(point));
-  // Charts opened from a Ratios row still look for a session with comparable history.
-  const latest = current.length > 1 ? current.at(-1) : past.findLast(aligned) ?? available.findLast(aligned) ?? available.at(-1);
-  const defaultDay = inWidget || !latest ? today : sessionDay(latest.at);
-  const activeDay = inWidget ? activeStart ?? today
-    : chosenDay !== undefined && dates.includes(chosenDay) ? chosenDay : defaultDay;
-  const endDay = multiSession ? dates[0] : activeDay;
+  const activeDay = activeStart ?? today;
+  const endDay = activeRange > 1 ? dates[0] : today;
+  const multiSession = activeDay !== endDay;
   const period = multiSession ? "este rango" : "esta rueda";
   const { historyGaps, session } = market;
   useEffect(() => {
@@ -473,10 +468,10 @@ export function IntradayChart({ pair, view = "ratio", inWidget = false, active =
     historyGaps.current = session && ranges.length ? { revision: session.revision, ranges } : undefined;
     return () => { historyGaps.current = undefined; };
   }, [endDay, historyGaps, inWidget, points, ratioInputs, session, today]);
-  const periodRows = multiSession ? points.filter(({ at }) => {
+  const periodRows = multiSession ? points.filter(({ at, reference }) => {
     if (at < activeDay || at >= endDay + DAY) return false;
     const bounds = ratioSessions.get(sessionDay(at));
-    return bounds && at >= bounds.first && at <= bounds.last;
+    return bounds && (view === "comparison" && reference !== undefined || at >= bounds.first && at <= bounds.last);
   })
     : available.filter(point => sessionDay(point.at) === activeDay);
   const rows = periodRows.filter(point => lines.some(line => point[line.key] !== undefined));
@@ -495,27 +490,23 @@ export function IntradayChart({ pair, view = "ratio", inWidget = false, active =
   });
   return <div className="ct-intraday-body NoDraggable" aria-busy={market.loading}>
     <div className="ct-intraday-legend">
-      {inWidget ? <div className="ct-intraday-series">{legend}</div> : legend}
-      {inWidget ? <div className="ct-intraday-days" role="group" aria-label="Rango de ruedas del gráfico">
+      <div className="ct-intraday-series">{legend}</div>
+      <div className="ct-intraday-days" role="group" aria-label="Rango de ruedas del gráfico">
         <span className="ct-intraday-range"><time dateTime={new Date(activeDay).toISOString().slice(0, 10)}>{date.format(activeDay)}</time>
           {endDay !== activeDay && <>–<time dateTime={new Date(endDay).toISOString().slice(0, 10)}>{date.format(endDay)}</time></>}</span>
-        {WIDGET_SESSION_LABELS.map((label, index) => {
-          const range = WIDGET_SESSION_LABELS.length - index;
+        {SESSION_LABELS.map((label, index) => {
+          const range = SESSION_LABELS.length - index;
           const start = rangeStart(range);
           const detail = start === undefined ? "Sin histórico disponible"
-            : range === 1 ? date.format(start) : `${date.format(start)}–${date.format(dates[0])}`;
+            : range === 1 || start === dates[0] ? date.format(start) : `${date.format(start)}–${date.format(dates[0])}`;
           return <button key={label} type="button" disabled={start === undefined} aria-pressed={range === activeRange}
             title={detail} onClick={() => setChosenRange(range)}>{label}</button>;
         })}
-      </div> : dates.length > 1 ? <label className="ct-intraday-session"><span>Rueda</span>
-        <select aria-label="Rueda del gráfico" value={activeDay} onChange={event => setChosenDay(Number(event.target.value))}>
-          {dates.map(day => <option key={day} value={day}>{date.format(day)}{day === today ? " · hoy" : ""}</option>)}
-        </select>
-      </label> : <time>{date.format(activeDay)}</time>}
+      </div>
     </div>
     {rows.length > 0 ? <Plot key={`${view}-${activeDay}-${activeRange}`} rows={multiSession ? periodRows : rows} lines={plotLines} dual={dual} label={description} ratioFormat={ratioFormat} multiSession={multiSession} />
       : <p className="ct-intraday-empty" role="status">{market.loading ? "Cargando histórico…"
-        : inWidget && view === "spread" && periodRows.some(row => row.ratio !== undefined)
+        : view === "spread" && periodRows.some(row => row.ratio !== undefined)
           ? `Sin cotizaciones coincidentes con ${reference} para calcular la brecha en ${period}.`
           : `Sin cotizaciones coincidentes para ${period}.`}</p>}
     {(view === "comparison" || view === "dollar-spread") && rows.length > 0 && !hasComparison && <small>El ratio y la referencia aún no coinciden en un intervalo de 5 min en {period}.</small>}

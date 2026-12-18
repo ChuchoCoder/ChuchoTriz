@@ -51,12 +51,9 @@
 .ct-intraday-series > span { min-width: 0; }
 .ct-intraday-series i, .ct-intraday-series strong { flex: none; white-space: nowrap; }
 .ct-intraday-series-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ct-intraday-legend time { margin-left: auto; }
-.ct-intraday-session { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
 .ct-intraday-days { display: flex; align-items: center; gap: 3px; margin-left: auto; }
 .ct-intraday-range { margin-right: 3px; white-space: nowrap; }
-.ct-intraday-range time { margin: 0; }
-.ct-intraday-days button, .ct-intraday-session select,
+.ct-intraday-days button,
 .ct-intraday-controls .ct-intraday-config, .ct-intraday-controls .ct-intraday-mode {
   border: 1px solid #8190a5;
   border-radius: 4px;
@@ -78,10 +75,6 @@
   text-underline-offset: 2px;
 }
 .ct-intraday-days button:disabled { opacity: .65; }
-.ct-intraday-days button:focus-visible {
-  outline: 2px solid var(--intraday-text);
-  outline-offset: 1px;
-}
 .ct-intraday-controls .ct-intraday-mode[aria-pressed=true] { background: #1378aa; border-color: #1378aa; color: white; }
 .ct-intraday-widget .ct-intraday-editor { padding-block: 4px; }
 .ct-intraday-editor .ct-ratios-editor-actions { justify-content: flex-end; margin-top: 3px; }
@@ -168,7 +161,7 @@ button.ct-intraday-chart-button:hover { background: #8190a52b; }
 .ct-intraday-views { padding: 9px 12px 3px; }
 .ct-intraday-views button { cursor: pointer; }
 .ct-intraday-views button[aria-pressed=true] { background: #1378aa; border-color: #1378aa; color: white; }
-.ct-intraday-dialog button:focus-visible, .ct-intraday-body svg:focus-visible,
-.ct-intraday-session select:focus-visible { outline: 2px solid #4bb9ec; outline-offset: 1px; }
+.ct-intraday-dialog button:focus-visible, .ct-intraday-body svg:focus-visible { outline: 2px solid #4bb9ec; outline-offset: 1px; }
 .ct-ratios .ct-intraday-chart-button:focus-visible,
-.ct-intraday-dialog :is(button, svg, select):focus-visible { outline-color: currentColor; }
+.ct-intraday-dialog :is(button, svg):focus-visible { outline-color: currentColor; }
+.ct-intraday-days button:focus-visible { outline: 2px solid var(--intraday-text); outline-offset: 1px; }

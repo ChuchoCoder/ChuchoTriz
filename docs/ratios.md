@@ -59,20 +59,21 @@ máximo de la brecha visible más un margen. La línea de igualdad se muestra si
 el cero queda dentro del eje. El ícono de gráfico nativo abre el gráfico de
 Matriz con la cotización original de C.
 
-El widget consulta los últimos once días calendario para cubrir fines de
-semana y feriados. Los gráficos abiertos desde una fila de Ratios consultan
-siete días. Ambos muestran los precios en vivo con su hora de mercado argentina.
+El widget y los gráficos abiertos desde una fila de Ratios consultan los últimos
+once días calendario para cubrir fines de semana y feriados. Ambos muestran los
+precios en vivo con su hora de mercado argentina.
 El cálculo usa el último dato de cada pata dentro del mismo intervalo de
-cinco minutos. La brecha requiere también C en ese intervalo. En el widget,
+cinco minutos. La brecha requiere también C en ese intervalo. En ambos gráficos,
 **5D**, **4D**, **3D** y **2D** muestran las últimas cinco, cuatro, tres o dos
 ruedas con datos de al menos una pata, respectivamente. El rango incluye la
 rueda de hoy cuando hay datos. Las fechas del rango aparecen al lado de los
 botones y el gráfico omite el tiempo entre ruedas. Cuando falta una pata o la
 referencia en un intervalo, la serie correspondiente queda sin trazo. Cada
-botón se habilita cuando hay suficientes ruedas en el histórico cargado. El
-widget abre en **Hoy**, incluso cuando está vacío. Los gráficos abiertos
-desde una fila de Ratios pueden priorizar una rueda anterior con histórico
-coincidente. Los cierres históricos completados prevalecen
+botón se habilita cuando hay suficientes ruedas en el histórico cargado. Si hoy
+está vacío y solo hay una rueda anterior, **2D** permite verla. El gráfico
+abre en **Hoy**, incluso cuando está vacío. En los popups con referencia C,
+el rango se conserva al alternar entre **Comparación** y **Brecha %**.
+Los cierres históricos completados prevalecen
 sobre los ticks capturados de ese mismo minuto. Los faltantes quedan como
 huecos. **Reintentar histórico** vuelve a consultar las series del broker.
 
