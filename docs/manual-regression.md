@@ -123,6 +123,19 @@ En claro y oscuro, comprobar que los botones junto a cada ticker y el botón
 el orden A/B. Verificar que cada encabezado centre la cotización y que los dos
 ratios y la inversión estén entre las patas en escritorio y arriba en ancho
 reducido. Verificar foco, contraste y ajuste a 420, 1024 y 1440 px.
+Comprobar que comisión, fecha de apertura y ratio objetivo entren en el
+panel derecho a 1024 y 1440 px. En formularios con referencia C, comprobar
+que C quede debajo de las patas y el panel de datos siga a la derecha.
+A 420 px, comprobar el orden de lectura de los campos apilados. Verificar
+que **Abrir operación** y **Volver al monitor** queden al pie del panel de
+datos y que el foco avance a ambos botones desde el último campo.
+La revisión del panel derecho pasó las 66 comprobaciones de Ratios en claro
+y las 66 en oscuro con el paquete compilado y el fixture local. El cambio
+de distribución se resuelve con CSS y reutiliza las lecturas de la apertura.
+Después de mover los botones al panel, pasaron las 10 comprobaciones
+focalizadas de apertura en cada tema, incluido el recorrido por teclado
+desde DDMM B hasta Comisión y desde Ratio objetivo hasta ambos botones.
+
 Probar los clics sobre el precio y el volumen, la precarga del instrumento
 por ID nativo, el lote por pata, la cantidad B automática y el borrador al
 invertir o volver al cálculo automático.
