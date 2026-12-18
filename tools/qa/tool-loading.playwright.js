@@ -66,7 +66,8 @@ async page => {
     assert(!hasTools(), 'The ticket shortcut opens presets without loading Ratios, the simulator, or options executions');
     assert(count(presetEditor) === 1, 'The first visit requests one preset editor module');
     await panel.locator('.ct-sync-snapshot summary').waitFor();
-    assert(count(copyControls) === 1 && !count(copyStorage), 'Opening presets loads the copy controls and leaves sync storage deferred');
+    assert(count(copyControls) === 1 && !count(copyStorage) && !count(preferenceWriter),
+      'Opening presets loads the copy controls and leaves both preference writes and Sync deferred');
     const savedPresets = () => page.evaluate(async () => (await chrome.storage.local.get('InstrumentPresets')).InstrumentPresets);
     const original = JSON.stringify(await savedPresets());
     await panel.getByText('AL30 usa la configuración de AL.', { exact: true }).waitFor();
