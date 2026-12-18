@@ -1080,16 +1080,25 @@ async (page, group) => {
       Object.assign(options.find(c => c.id === 'put-100').greeks, { ggt: -0, ggv: '1,25' });
     });
     await openSimulator();
+    const analysis = page.getByRole('tab', { name: 'Análisis', exact: true });
+    const build = page.getByRole('tab', { name: 'Armado', exact: true });
+    const selectManualRate = async () => {
+      await analysis.click();
+      await page.getByText('Supuestos de valuación', { exact: true }).click();
+      await label('Origen de la tasa').selectOption('manual');
+      equal(await label('Tasa anual continua %').inputValue(), '0', 'Manual rate for Greek comparison');
+      await build.click();
+    };
+    await selectManualRate();
     await b('Configurar cadena de opciones').click();
     const source = label('Fuente de Gamma, Theta y Vega');
     equal(await source.inputValue(), 'theoretical', 'Theoretical default');
     for (const name of ['Gamma teórica', 'Vega teórica']) await page.getByRole('checkbox', { name, exact: true }).check();
     await b('Listo').press('Enter');
-    const theoreticalTheta = await label('Theta teórico DEMO CALL 100').innerText();
-    assert(theoreticalTheta !== '—' && theoreticalTheta !== '-0,42', 'Theoretical Theta is calculated');
     await selectCall();
-    const analysis = page.getByRole('tab', { name: 'Análisis', exact: true });
-    const build = page.getByRole('tab', { name: 'Armado', exact: true });
+    const theoreticalLabels = ['Gamma teórica', 'Theta teórico', 'Vega teórica'].map(name => name + ' DEMO CALL 100');
+    const theoreticalValues = await Promise.all(theoreticalLabels.map(name => label(name).innerText()));
+    assert(theoreticalValues.every(value => value !== '—' && value !== ''), 'All three theoretical Greeks are calculated');
     await analysis.click();
     const before = await pnl();
     await build.click();
@@ -1106,13 +1115,14 @@ async (page, group) => {
     await analysis.click();
     equal(await pnl(), before, 'Analysis is unchanged by the source');
     await reloadColumns(await columns());
+    await selectManualRate();
     await b('Configurar cadena de opciones').click();
     equal(await source.inputValue(), 'matriz', 'Native source persists');
     await source.selectOption('theoretical');
     await page.getByRole('checkbox', { name: 'Gamma teórica', exact: true }).waitFor();
     await b('Listo').press('Enter');
-    await metric('Theta teórico DEMO CALL 100', theoreticalTheta);
-    pass('SM-05-greeks', 'Default and persisted source, raw numbers including zero, per-field missing data, updates and unchanged analysis');
+    for (const [index, name] of theoreticalLabels.entries()) await metric(name, theoreticalValues[index]);
+    pass('SM-05-greeks', 'Default and persisted source, raw numbers, zero, missing data, updates, unchanged analysis and all three BSM values with a manual rate');
   } else if (group === 'tooltip') {
     await openSimulator(); const trigger = b('VI 35,00 % · DEMO CALL 100');
     await trigger.click();
