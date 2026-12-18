@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
 import { InstrumentPicker } from "./RatiosDashboard";
 import RatioOrderBook from "./RatioOrderBook";
 import RatioCloseHistory from "./RatioCloseHistory";
@@ -147,6 +147,9 @@ const operationPair = (o: RatioOperation) => {
   const [a, b] = o.reference?.invertPair ? [o.legs[1], o.legs[0]] : o.legs;
   return { a: a.instrument, b: b.instrument, c: o.reference?.instrument };
 };
+const OperationIntradayButton = memo(function OperationIntradayButton({ a, b }: { a: TradingInstrument; b: TradingInstrument }) {
+  return <IntradayChartButton pair={{ a, b, format: defaultRatioFormat(a, b) }} />;
+});
 const monitorChartPair = (pair: TradingPair) => dollarFuturePesoLeg(pair.a, pair.b, pair.c) === 1
   ? { ...pair, a: pair.b, b: pair.a }
   : pair;
@@ -1376,7 +1379,15 @@ export default function RatioOperations({ active }: { active: boolean }) {
           return <tr key={o.id} data-row-id={o.id} {...rowDrop("operations", o.id)} onClick={event => { if (!(event.target as Element).closest("button,input,select,a")) setSelected(o.id); }} className={[selected === o.id ? "ro-selected" : "", dropTarget === `operations:${o.id}` ? "ro-drop-target" : gridDrag?.from === o.id ? "ro-dragging" : ""].filter(Boolean).join(" ")}>
           <td><div className="ro-pair-cell">{rowHandle("operations", o.id, `operación ${o.legs[0].instrument.symbol}/${o.legs[1].instrument.symbol}`, operationsRowIds)}<OperationLegs operation={o} /></div></td><td className="ro-state">{operationStatus(o)}</td>{showOperation("quantity") && <td>{o.legs.map(l => numberLabel(remaining(l))).join(" / ")}</td>}
           {showOperation("ratio") && <td>{operationSummary(o, true)}</td>}
-          {(["realized", "pending", "net"] as const).map(field => showOperation(field) && <td key={field}>{pnlLines(o, field)}</td>)}{showOperation("updated") && <td className="ro-updated" title={`Hora de mercado del ratio: ${tradeLabel(updatedAt)}`}>{ratioTimeLabel(updatedAt)}</td>}<td><div className="ro-actions"><RatioChartLink pair={pair} />{chartReference && <IntradayChartButton pair={{ ...pair, c: chartReference }} />}<button type="button" className="ro-action-icon" aria-label="Detalle" title="Ver detalle" onClick={() => { setSelected(o.id); setIssue(""); }}><GridActionIcon action="detail" /></button>{!closed && <button type="button" className="ro-action-icon" aria-label="Editar" title="Editar operación" disabled={!available} onClick={() => beginEdit(o)}><GridActionIcon action="edit" /></button>}<button type="button" className="ro-action-icon ro-danger" aria-label="Eliminar" title="Eliminar operación" aria-haspopup={closed ? undefined : "dialog"} disabled={!available} onClick={() => requestRemoval(o)}><GridActionIcon action="delete" /></button></div></td>
+          {(["realized", "pending", "net"] as const).map(field => showOperation(field) && <td key={field}>{pnlLines(o, field)}</td>)}{showOperation("updated") && <td className="ro-updated" title={`Hora de mercado del ratio: ${tradeLabel(updatedAt)}`}>{ratioTimeLabel(updatedAt)}</td>}
+          <td><div className="ro-actions">
+            <RatioChartLink pair={pair} />
+            {!closed && <OperationIntradayButton a={pair.a} b={pair.b} />}
+            {chartReference && <IntradayChartButton pair={{ ...pair, c: chartReference }} />}
+            <button type="button" className="ro-action-icon" aria-label="Detalle" title="Ver detalle" onClick={() => { setSelected(o.id); setIssue(""); }}><GridActionIcon action="detail" /></button>
+            {!closed && <button type="button" className="ro-action-icon" aria-label="Editar" title="Editar operación" disabled={!available} onClick={() => beginEdit(o)}><GridActionIcon action="edit" /></button>}
+            <button type="button" className="ro-action-icon ro-danger" aria-label="Eliminar" title="Eliminar operación" aria-haspopup={closed ? undefined : "dialog"} disabled={!available} onClick={() => requestRemoval(o)}><GridActionIcon action="delete" /></button>
+          </div></td>
         </tr>; })}</tbody></table></div>
         {ready && !book.operations.some(o => all || !isClosed(o)) && <p className="ro-empty">Sin operaciones en esta vista. Elegí un par en el Monitor y registrá su apertura.</p>}
       </div>
