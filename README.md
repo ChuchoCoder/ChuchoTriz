@@ -310,9 +310,11 @@ perfil de Chrome. Se conservan `InstrumentPresets` y las preferencias
 `AutocompleteInstrument:<ticker>`. La antigua clave global `Autocomplete` se
 ignora; el último preset elegido se mantiene en memoria durante la sesión.
 
-La extensión usa Manifest V3, pide solamente el permiso `storage` y no incorpora
-servidores propios, analítica ni pagos. No bloquea las solicitudes de telemetría
-de Matriz.
+La extensión usa Manifest V3 y requiere el permiso `storage`. Si activás la
+actualización automática del A 3500, Chrome solicita acceso opcional a
+`https://api.bcra.gob.ar/*`. La extensión conserva la serie guardada si retirás
+ese acceso. ChuchoTriz no incorpora servidores propios, analítica ni pagos.
+No bloquea las solicitudes de telemetría de Matriz.
 
 - [Privacidad](PRIVACY.md).
 - [Mantenimiento y distribución](docs/distribution.md).

@@ -35,7 +35,9 @@ publicar la [declaración de privacidad](../PRIVACY.md) en una URL accesible y
 completar las declaraciones de datos y permisos del panel de desarrollador.
 Confirmar también las condiciones de distribución y los avisos de dependencias.
 
-ChuchoTriz usa Manifest V3 y únicamente el permiso `storage`.
+ChuchoTriz usa Manifest V3 y requiere `storage`. Si el usuario activa la
+actualización automática del A 3500, Chrome solicita el permiso de host opcional
+`https://api.bcra.gob.ar/*`.
 Su código de ejecución se incluye en el paquete; no descarga funciones adicionales.
 Google exige declarar el manejo de datos incluso si ocurre solamente de forma
 local: [FAQ de datos de usuario](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq).
