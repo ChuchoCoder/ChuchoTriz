@@ -9,7 +9,6 @@ async page => {
   const legSide = leg => page.getByRole('region', { name: 'Pata ' + leg, exact: true }).getByRole('button', { name: /Invertir lados/ });
   const invert = button('Invertir lados'), refreshSides = button('Actualizar puntas');
   const entryActions = page.locator('.ro-entry-costs > .ro-entry-footer');
-  const openingActions = page.locator('.ro-entry-grid + .ro-entry-footer');
   const finishAnimations = () => page.evaluate(() => {
     for (const animation of document.getAnimations()) {
       if (animation.playbackRate && Number.isFinite(animation.effect?.getComputedTiming().endTime)) animation.finish();
@@ -56,16 +55,24 @@ async page => {
     assert(layout.afterControl && layout.fits && (!sizingPlacement || layout[sizingPlacement]),
       `Entry actions fit below "${previousControl}" at ${width}px`);
   }
-  async function checkOpeningActionsLayout() {
+  async function checkOpeningActionsLayout(previousControl) {
     for (const width of [420, 1024, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
-      const fits = await openingActions.evaluate(actions => {
-        const grid = actions.previousElementSibling.getBoundingClientRect();
-        const footer = actions.getBoundingClientRect();
-        return footer.top >= grid.bottom && [...actions.children].every(control =>
-          control.getBoundingClientRect().right <= footer.right && control.scrollWidth <= control.clientWidth);
+      await checkEntryActionsLayout(width, previousControl, width === 420 ? 'stacked' : 'right');
+      const layout = await entryActions.evaluate(actions => {
+        const panel = actions.parentElement;
+        const gridNode = panel.parentElement;
+        const grid = gridNode.getBoundingClientRect();
+        const leg = gridNode.querySelector('.ro-leg[data-leg=b]').getBoundingClientRect();
+        const data = panel.getBoundingClientRect();
+        return {
+          inputsFit: [...panel.querySelectorAll('input')].every(input => input.getBoundingClientRect().right <= data.right),
+          beside: data.left >= leg.right && data.top < leg.bottom && data.right <= grid.right + 1,
+          below: data.top >= leg.bottom,
+        };
       });
-      assert(fits, `Opening without C keeps both actions below the grid at ${width}px`);
+      assert(layout.inputsFit && (width === 420 ? layout.below : layout.beside),
+        `Commission, date and ratio target fit ${width === 420 ? 'below' : 'to the right of'} both legs at ${width}px (${JSON.stringify(layout)})`);
     }
   }
   async function choose(name, value) {
@@ -287,18 +294,20 @@ async page => {
   const openBmaGgal = bma.getByRole('button', { name: 'Abrir operación' });
   await click(openBmaGgal); await label('Precio de entrada A').waitFor();
   assert(await page.locator('.ro-entry-heading').count() === 0, 'No redundant opening title');
-  await checkOpeningActionsLayout();
+  await checkOpeningActionsLayout('Ratio ≥ objetivo');
   await label('DDMM B %').press('Tab');
-  const submitEntry = openingActions.getByRole('button', { name: 'Abrir operación', exact: true });
-  assert(await focusIs(submitEntry), 'Tab from the final DDMM field focuses the opening action');
+  assert(await focusIs(label('Comisión %')), 'Tab from the final DDMM field enters the data panel');
+  await label('Ratio objetivo').press('Tab');
+  const submitEntry = entryActions.getByRole('button', { name: 'Abrir operación', exact: true });
+  assert(await focusIs(submitEntry), 'Tab from the target ratio focuses the opening action');
   await checkControlColor(submitEntry, 'focus', '.ct-ratio-ops');
   await checkControlColor(submitEntry);
-  const backToMonitor = openingActions.getByRole('button', { name: 'Volver al monitor', exact: true });
+  const backToMonitor = entryActions.getByRole('button', { name: 'Volver al monitor', exact: true });
   await page.keyboard.press('Tab');
   assert(await focusIs(backToMonitor), 'Tab from the submit action focuses the return action');
   await checkControlColor(backToMonitor, 'focus', '.ct-ratio-ops');
   await checkControlColor(backToMonitor);
-  checks.push('Opening without C keeps both actions below the grid, with keyboard focus and contrast');
+  checks.push('Opening without C keeps both actions below the operation data, with keyboard focus and contrast');
   const sideA = legSide('A'), sideB = legSide('B');
   assert(await sideA.getAttribute('aria-label') === 'BMA Long Compra. Invertir lados y pasar BMA a Short' &&
     await sideB.getAttribute('aria-label') === 'GGAL Short Venta. Invertir lados y pasar GGAL a Long', 'Both controls name the actual ticker and side');
@@ -544,7 +553,7 @@ async page => {
   const cancelEdit = entryActions.getByRole('button', { name: 'Cancelar edición', exact: true });
   for (const width of [420, 1024, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
-    await checkEntryActionsLayout(width, 'Ratio ≥ objetivo', 'stacked');
+    await checkEntryActionsLayout(width, 'Ratio ≥ objetivo', width === 420 ? 'stacked' : 'right');
   }
   await checkControlColor(saveEdit);
   await checkControlColor(cancelEdit);
@@ -598,7 +607,7 @@ async page => {
   await page.evaluate(() => { mainStore.profileStore.activeAccount = 'DEMO-NO-BROKER'; });
   await wait(() => document.querySelectorAll('.ro-table-wrap tbody tr').length === 11); checks.push('Account switch clears old account, seeds defaults separately and restores original local book');
   const bond = page.locator('.ro-monitor-table tr').filter({ has: button('Invertir MEP AL30') }); await click(bond.getByRole('button', { name: 'Abrir operación' }));
-  await checkOpeningActionsLayout();
+  await checkOpeningActionsLayout('El P&L se mantiene separado por moneda.');
   assert(await label('DDMM A %').inputValue() === '0.01', 'Bond DDMM');
   assert(await label('Conversión para cantidades').count() === 0, 'Mixed currencies require no FX input');
   await wait(() => document.querySelector('[aria-label="Cantidad B"]').value === '100');
@@ -628,7 +637,7 @@ async page => {
   assert(await label('Cantidad B').inputValue() === '80', 'Historical B quantity retained on edit');
   for (const width of [420, 1024, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
-    await checkEntryActionsLayout(width, 'El P&L se mantiene separado por moneda.', 'stacked');
+    await checkEntryActionsLayout(width, 'El P&L se mantiene separado por moneda.', width === 420 ? 'stacked' : 'right');
   }
   await label('Comisión %').fill('0.25'); await click(button('Guardar cambios')); await mixedRow.getByRole('button', { name: 'Editar', exact: true }).waitFor();
   saved = await book(); assert(saved.operations[1].legs[1].quantity === 80 && saved.operations[1].fx === 1600, 'Unrelated correction does not rewrite historical sizing');
@@ -1260,7 +1269,8 @@ async page => {
     const sameRow = (x, y) => aligned(x.top, y.top);
     return {
       centered: a.right <= direction.left && direction.right <= b.left && sameRow(a, b) && sameRow(a, direction),
-      two: c.top >= Math.max(a.bottom, b.bottom) && c.right <= d.left && sameRow(c, d),
+      sidebar: c.top >= Math.max(a.bottom, b.bottom) && c.right <= d.left && b.right <= d.left &&
+        sameRow(d, direction) && d.top < b.bottom && [...data.querySelectorAll('input')].every(input => input.getBoundingClientRect().right <= d.right),
       stack: c.top >= Math.max(a.bottom, b.bottom) && d.top >= c.bottom,
       directionsAbove: aligned(direction.left, a.left) && aligned(direction.right, Math.max(a.right, b.right)) && direction.bottom <= a.top,
       inlineControls: !!data.querySelector('[type="submit"]') &&
@@ -1272,11 +1282,11 @@ async page => {
   });
   const desktop = await placement();
   await checkEntryActionsLayout(1440, 'El P&L se mantiene separado por moneda.');
-  assert(desktop.centered && desktop.two && desktop.inlineControls, 'The ratios sit between A and B, and the reference and data remain side by side below');
+  assert(desktop.centered && desktop.sidebar && desktop.inlineControls, 'The ratios sit between A and B with operation data to their right and C below');
   await page.setViewportSize({ width: 1024, height: 950 });
   const intermediate = await placement();
   await checkEntryActionsLayout(1024, 'El P&L se mantiene separado por moneda.');
-  assert(intermediate.two && intermediate.directionsAbove, 'At intermediate widths the ratios and direction controls span A and B');
+  assert(intermediate.sidebar && intermediate.directionsAbove, 'At intermediate widths ratios span A and B while operation data stays on the right');
   await page.setViewportSize({ width: 760, height: 950 });
   const narrow = await placement();
   await checkEntryActionsLayout(760, 'El P&L se mantiene separado por moneda.');
@@ -1608,7 +1618,7 @@ async page => {
       const [price, nominal] = [...panel.querySelectorAll('.ro-close-fields input')].map(input => input.getBoundingClientRect());
       return {
         directionAbove: direction.bottom <= card.top && Math.abs(direction.left - card.left) < 1,
-        costsAligned: Math.abs(costs.top - card.top) < 1,
+        costsBeside: card.right <= costs.left && costs.top < card.top,
         quantityBelow: nominal.top >= price.bottom && Math.abs(nominal.left - price.left) < 1,
       };
     });
@@ -1617,8 +1627,8 @@ async page => {
     if (ticker === 'D29E7') {
       await page.setViewportSize({ width: 1024, height: 950 });
       const mediumLayout = await referenceLayout();
-      assert(mediumLayout.directionAbove && mediumLayout.costsAligned && mediumLayout.quantityBelow,
-        'The button group stays above the reference and the cards align at 1024 px');
+      assert(mediumLayout.directionAbove && mediumLayout.costsBeside && mediumLayout.quantityBelow,
+        'The button group stays above the reference and costs stay on the right at 1024 px');
       await page.setViewportSize({ width: 420, height: 950 });
       await page.keyboard.press('Tab');
       const narrowLayout = await referenceLayout();
