@@ -170,6 +170,7 @@
   "src/main.tsx",
   "src/Matriz.test.ts",
   "src/Matriz.ts",
+  "src/matrizHost.ts",
   "src/pageStructure.ts",
   "src/ticketPosition.test.ts",
   "src/MiniOrderForm.ts",

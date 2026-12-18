@@ -6,7 +6,7 @@ import { assertVendoredPicomatch } from './security/vendored-picomatch.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
-const hosts = ['https://*.xoms.com.ar/*', 'https://remarkets.matriz.com.ar/*'];
+const hosts = ['https://*.xoms.com.ar/*', 'https://matriz.maxcapital.matrizoms.com.ar/*', 'https://remarkets.matriz.com.ar/*'];
 const matrizResources = ['options-market-reader.js', 'options-position-reader.js', 'options-executions-reader.js', 'ratios-reader.js', 'ratio-operations-reader.js', 'ratio-chart-reader.js', 'ticket-position.js', 'mini-order-draft.js', 'heatmap-reader.js'];
 const bcraHost = 'https://api.bcra.gob.ar/*';
 const sourceWorker = 'src/bcraA3500Worker.ts';
