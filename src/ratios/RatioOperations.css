@@ -173,7 +173,7 @@
 .ct-ratio-ops .ro-watch-tabs button{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:28px}
 .ro-watch-tabs>button{margin-block:3px}
 .ct-ratio-ops .ro-watch-tabs button[aria-pressed=true]{color:var(--ro-text);background:var(--ro-grid-selected);border-color:var(--ro-grid-accent);font-weight:700}
-.ct-ratio-ops .ro-watch-tabs button:focus-visible,.ct-ratio-ops .ro-watch-check:focus-visible{outline-color:var(--ro-grid-accent)}
+.ct-ratio-ops .ro-watch-tabs button:focus-visible,.ct-ratio-ops :is(.ro-watch-check,.ro-remove-group):focus-visible{outline-color:var(--ro-grid-accent)}
 .ro-watch-tabs small{font-variant-numeric:tabular-nums}
 .ro-watch-bulk{display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}
 .ct-ratio-ops .ro-watch-check{width:14px;height:14px;flex:none;margin:0;vertical-align:middle;accent-color:var(--ro-grid-accent)}

@@ -212,8 +212,30 @@ async (page, _group, peer) => {
     await page.bringToFront();
     await tab(/^Acciones 2$/).click();
     const remove = button('Eliminar grupo');
-    await remove.click();
+    await page.setViewportSize({ width: 420, height: 900 });
+    await button('Nuevo grupo').focus();
+    await page.keyboard.press('Tab');
+    await remove.and(page.locator(':focus-visible')).waitFor();
+    const outline = await remove.evaluate(element => {
+      const luminance = color => color.match(/\d+(?:\.\d+)?/g).slice(0, 3).reduce((total, channel, i) => {
+        const x = Number(channel) / 255;
+        return total + [.2126, .7152, .0722][i] * (x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
+      }, 0);
+      const style = getComputedStyle(element);
+      const color = luminance(style.outlineColor);
+      const background = luminance(getComputedStyle(element.closest('.ct-ratio-ops')).backgroundColor);
+      const contrast = (Math.max(color, background) + .05) / (Math.min(color, background) + .05);
+      return { contrast, width: Number.parseFloat(style.outlineWidth), style: style.outlineStyle };
+    });
+    assert(outline.contrast >= 3 && outline.width > 0 && !['none', 'hidden'].includes(outline.style),
+      `The keyboard focus outline on Eliminar grupo has ${outline.contrast.toFixed(2)}:1 contrast`);
+    await page.keyboard.press('Enter');
     await button('Cancelar', dialog).and(page.locator(':focus')).waitFor();
+    assert(await dialog.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight &&
+        element.scrollWidth <= element.clientWidth;
+    }), 'The keyboard confirmation fits at 420px');
     await dialog.getByText('Se eliminará el grupo «Acciones». Sus pares pasarán a Sin grupo.').waitFor();
     const dangerColor = await button('Eliminar grupo', dialog).evaluate(element => getComputedStyle(element).color);
     await page.keyboard.press('Escape');
@@ -221,6 +243,7 @@ async (page, _group, peer) => {
     assert(dangerColor === (theme === 'light' ? 'rgb(129, 38, 65)' : 'rgb(255, 141, 153)') &&
       await revision() === before.revision, 'The confirmation follows the theme and Escape cancels without a write');
 
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await remove.click();
     await button('Eliminar grupo', dialog).click();
     await dialog.waitFor({ state: 'hidden' });

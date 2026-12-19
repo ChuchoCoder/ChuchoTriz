@@ -1228,7 +1228,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
           onClick={event => openWatchEditor({ kind: "pair" }, event.currentTarget)}><ToolbarIcon name="plus" size={13} />Agregar ratio</button>
         <button type="button" aria-haspopup="dialog" disabled={!available}
           onClick={event => openWatchEditor({ kind: "group" }, event.currentTarget)}>Nuevo grupo</button>
-        {monitorFilter && <button type="button" aria-haspopup="dialog" disabled={!available}
+        {monitorFilter && <button type="button" className="ro-remove-group" aria-haspopup="dialog" disabled={!available}
           onClick={event => openWatchEditor({ kind: "remove-group", id: monitorFilter, name: watchGroupLabel(monitorFilter) }, event.currentTarget)}>
           Eliminar grupo
         </button>}
