@@ -505,7 +505,11 @@ async page => {
     await page.waitForFunction(() => document.querySelector('.ct-bond-curve').getBoundingClientRect().width < 500);
     check(await filtersOnOneLine(), 'Los cuatro filtros conservan la fila en un ancho intermedio');
     await page.setViewportSize({ width: 390, height: 850 });
-    await page.waitForFunction(() => document.querySelector('.ct-bond-curve').getBoundingClientRect().width < 400);
+    // The width can update before the chart finishes laying out its contents.
+    await page.waitForFunction(() => {
+      const tool = document.querySelector('.ct-curve');
+      return innerWidth === 390 && tool && tool.scrollWidth <= tool.clientWidth + 1;
+    });
     const narrow = await bondLayout();
     check(narrow.stacked && narrow.below && narrow.fits, 'Curva, detalle y tabla en orden vertical a 390 px');
     check(await filtersOnOneLine() && (await Promise.all([lawAr, lawNy, provinces, companies].map(button => buttonIcon(button).isVisible()))).every(Boolean),
