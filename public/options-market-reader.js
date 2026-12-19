@@ -7,6 +7,7 @@
   const channels = new Set([channel]), subscribed = new Set(), caucionSubscribed = new Set();
   const latestCaucionTrade = new Map();
   let previousContext, revision = 0, signature, catalogRevision = 0, active;
+  let observedQuotes = new Map(), retainedQuotes = new Map();
   const finite = value => typeof value === "number" && Number.isFinite(value) ? value : undefined;
   function computedNumber(source, field) {
     try { return finite(source?.[field]); } catch { /* Native computed value unavailable. */ }
@@ -17,8 +18,15 @@
     const ms = window.mainStore;
     if (!ms?.securityStore || typeof ms.securityStore.getSecurity !== "function" || !ms.dmaWebSocket || typeof ms.dmaWebSocket.addSubscription !== "function")
       throw Error("El catálogo de Matriz todavía no está disponible.");
-    const next = [ms, ms.securityStore, ms.dmaWebSocket, ms.profileStore?.activeAccount, ms.webSocketConnectionStatus];
+    const next = [ms, ms.securityStore, ms.profileStore?.activeAccount, ms.dmaWebSocket, ms.dmaWebSocket.socket, ms.webSocketConnectionStatus];
     if (!previousContext || next.some((value, i) => value !== previousContext[i])) {
+      if (!previousContext || next.slice(0, 3).some((value, i) => value !== previousContext[i])) {
+        observedQuotes.clear();
+        retainedQuotes.clear();
+      } else if (observedQuotes.size) {
+        retainedQuotes = observedQuotes;
+        observedQuotes = new Map();
+      }
       previousContext = next; revision++; subscribed.clear(); caucionSubscribed.clear(); latestCaucionTrade.clear();
     }
     if (!ms.webSocketConnectionStatus) throw Error("Market data desconectado. Esperando reconexión de Matriz.");
@@ -81,6 +89,24 @@
       ...(nativeGreeks && { nativeGreeks }),
       nominalVolume: finite(md.von), changePercent: finite(sec.change), lastTradeAt: tradeTimestamp(md.lstdStr) };
   }
+  function quoteAfterReconnect(id, quote) {
+    const retained = retainedQuotes.get(id);
+    if (!retained) return quote;
+    const observed = observedQuotes.get(id);
+    const sequenceChanged = quote.seq !== retained.seq;
+    // The native cache may have advanced since our last poll. Only a reset
+    // or a subsequent sequence change can establish the new watermark.
+    if (sequenceChanged && quote.seq !== undefined &&
+        (quote.seq < retained.seq || observed && quote.seq !== observed.seq)) {
+      retainedQuotes.delete(id);
+      return quote;
+    }
+    const sameLevel = side => quote[side]?.price === retained[side]?.price &&
+      quote[side]?.size === retained[side]?.size && quote[side]?.depthUnverified === retained[side]?.depthUnverified;
+    if (!sequenceChanged && sameLevel("bid") && sameLevel("ask") && quote.last === retained.last &&
+        quote.referencePrice === retained.referencePrice && quote.lastTradeAt === retained.lastTradeAt) return {};
+    return { ...quote, seq: undefined };
+  }
   function tradeTimestamp(raw) {
     const timestamp = typeof raw === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(raw) ? Date.parse(raw) : NaN;
     const canonical = typeof raw === "string" ? raw.replace(/(?:\.(\d{1,3}))?Z$/, (_, ms) => "." + (ms || "").padEnd(3, "0") + "Z") : "";
@@ -109,7 +135,8 @@
     return trades;
   }
   function assertCurrent(operation) {
-    if (!channels.has(operation.channel) || operation.retired || Date.now() > operation.deadline) throw Error("Lectura retirada o fuera de tiempo.");
+    if (document.hidden) throw Error("Lectura de mercado pausada mientras la pestaña esté oculta.");
+    if (!channels.has(operation.channel) || active !== operation || Date.now() > operation.deadline) throw Error("Lectura retirada o fuera de tiempo.");
     if (context().revision !== operation.revision) throw Error("Cambió el contexto de mercado durante la lectura.");
   }
   async function snapshot(params, operation, ms) {
@@ -151,17 +178,29 @@
     const finalUnderlying = final.underlyings.find(u => u.id === underlying.id);
     if (catalogOf(final).catalogRevision !== catalog.catalogRevision || params.ids.some(id => allowed.get(id) !== (id === underlying.id ? finalUnderlying : finalOptions.get(id))))
       throw Error("Cambió el catálogo durante la lectura.");
+    for (const id of params.ids) {
+      const quote = instruments[id];
+      instruments[id] = quoteAfterReconnect(id, quote);
+      observedQuotes.set(id, quote);
+    }
     return { instruments, underlyingId: underlying.id, capturedAt: Date.now(), contextRevision: operation.revision, catalogRevision: catalog.catalogRevision };
+  }
+  function retire(channel, id) {
+    if (!active || active.channel !== channel || (id !== undefined && active.id !== id)) return;
+    active.cancel(Error("Lectura retirada o fuera de tiempo."));
+    active = undefined;
   }
   window.addEventListener("message", async event => {
     const msg = event.data;
     if (event.source !== window || !msg || !channels.has(msg.channel)) return;
-    if (msg.kind === "detach") { channels.delete(msg.channel); if (active?.channel === msg.channel) active.retired = true; return; }
-    if (msg.kind === "retire") { if (active?.channel === msg.channel && active.id === msg.id) active.retired = true; return; }
+    if (msg.kind === "detach") { channels.delete(msg.channel); retire(msg.channel); return; }
+    if (msg.kind === "retire") { if (msg.id !== undefined) retire(msg.channel, msg.id); return; }
     if (msg.kind !== "request") return;
     const reply = payload => { if (channels.has(msg.channel)) window.postMessage({ channel: msg.channel, kind: "response", id: msg.id, ...payload }, location.origin); };
     let operation;
     try {
+      // A request posted before hiding can arrive before its retirement message.
+      if (document.hidden) throw Error("Lectura de mercado pausada mientras la pestaña esté oculta.");
       if (msg.method === "catalog") {
         const current = context();
         const version = marketVersion();
@@ -177,9 +216,11 @@
       } else if (msg.method === "snapshot") {
         if (active) throw Error("Hay una lectura de mercado pendiente. Esperando a que termine.");
         const current = context();
-        operation = { id: msg.id, channel: msg.channel, revision: current.revision, deadline: Date.now() + 4500 };
+        let cancel;
+        const cancelled = new Promise((_, reject) => { cancel = reject; });
+        operation = { id: msg.id, channel: msg.channel, revision: current.revision, deadline: Date.now() + 4500, cancel };
         active = operation;
-        const result = await snapshot(msg.params || {}, operation, current.ms);
+        const result = await Promise.race([snapshot(msg.params || {}, operation, current.ms), cancelled]);
         assertCurrent(operation); reply({ result });
       } else throw Error("Método no permitido por el lector de mercado.");
     } catch (error) {

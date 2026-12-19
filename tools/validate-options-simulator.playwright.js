@@ -76,8 +76,8 @@ async (page) => {
     }
 
     await apply('butterfly');
-    equal(await button('Subir cantidades de toda la estrategia').innerText(), '+', 'Global plus symbol');
-    equal(await button('Bajar cantidades de toda la estrategia').innerText(), '−', 'Global minus symbol');
+    assert(await button('Subir cantidades de toda la estrategia').locator('svg').isVisible(), 'Global plus icon');
+    assert(await button('Bajar cantidades de toda la estrategia').locator('svg').isVisible(), 'Global minus icon');
     await doubleClick(button('Subir cantidades de toda la estrategia'));
     equal(await quantities(), ['+11', '−22', '+11'], 'Global double click +10 ratio units');
     await doubleClick(button('Bajar cantidades de toda la estrategia'));
@@ -217,7 +217,12 @@ async (page) => {
     await page.evaluate(() => { window.mainStore.webSocketConnectionStatus = false; });
     await page.waitForFunction(() => document.querySelector('[aria-label="Comprar DEMO CALL 100 en simulación"]')?.disabled, null, { polling: 100, timeout: 12000 });
     assert(await button('Tomar precio Natural de la estrategia').isDisabled(), 'Disconnected feed disables native entry references');
-    await page.evaluate(() => { window.mainStore.webSocketConnectionStatus = true; });
+    await page.evaluate(() => {
+      const market = window.mainStore;
+      const { options, underlyingsForMatrix } = market.securityStore;
+      for (const security of [...options, ...underlyingsForMatrix]) security.md.seq = 0;
+      market.webSocketConnectionStatus = true;
+    });
     await page.waitForFunction(() => {
       const el = document.querySelector('[aria-label="Comprar DEMO CALL 100 en simulación"]');
       return el && !el.disabled;

@@ -1070,6 +1070,7 @@ async (page, group) => {
       const options = window.mainStore.securityStore.options;
       const call = options.find(c => c.id === 'call-100'); call.md.bsz = 100; call.md.seq++;
       const put = options.find(c => c.id === 'put-100'); put.md.ask = 8.1; put.md.seq++;
+      for (const underlying of window.mainStore.securityStore.underlyingsForMatrix) underlying.md.seq++;
     });
     await metric('Extrínseco Bid DEMO CALL 100', '7,9'); await metric('Extrínseco Ask DEMO PUT 100', '8,1');
     pass('SM-05-extrinsic-freshness', 'Invalid own price/size hides only that side; disconnect clears metrics and reconnect restores them');

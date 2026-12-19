@@ -108,6 +108,11 @@ function installMarketFixture(regression) {
   const dropdown = list.parentElement;
   const ticketFixture = { delays: {}, started: [], resolved: [], reportedId: null, rejectQuantity: false, quantityDelay: 0, pendingQuantities: 0, quantityCommits: [] };
   window.ctTicketFixture = ticketFixture;
+  function closeTicketList() {
+    instrument.setAttribute('aria-expanded', 'false');
+    dropdown.hidden = true;
+    dropdown.classList.add('ant-select-dropdown-hidden');
+  }
   instrument.addEventListener('input', () => {
     const symbol = instrument.value;
     const matches = [...options, ...(window.mainStore?.securityStore.securities ?? [])].filter(item => item.symbolStr === symbol);
@@ -123,9 +128,7 @@ function installMarketFixture(regression) {
       option.addEventListener('click', () => {
         const reportedId = ticketFixture.reportedId ?? security.id;
         ticketFixture.started.push(security.id);
-        instrument.setAttribute('aria-expanded', 'false');
-        dropdown.hidden = true;
-        dropdown.classList.add('ant-select-dropdown-hidden');
+        closeTicketList();
         setTimeout(() => {
           instrument.value = symbol;
           draft.security = { ...security, id: reportedId, refData: { sizePrecision: 2, ...security.refData } };
@@ -276,6 +279,7 @@ function installMarketFixture(regression) {
     quantity.__reactProps$fixture = { security };
     instrument.value = security.symbolStr;
     instrument.dispatchEvent(new Event('input', { bubbles: true }));
+    closeTicketList();
     return ticketReport.reads;
   };
 }

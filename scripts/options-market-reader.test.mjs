@@ -163,16 +163,106 @@ test('reads the displayed version only for catalog responses, even when it chang
   assert.equal((await f.call('catalog')).result.version, '99.0');
   assert.equal(versionReads, 2);
 });
-test('serializes native reads even if the client times out or detaches', async () => {
+test('serializes native reads until the matching client retires the pending snapshot', async () => {
   const f = fixture(); let release;
   const original = f.store.securityStore.getSecurity;
   f.store.securityStore.getSecurity = id => new Promise(resolve => { release = () => resolve(original(id)); });
   const first = f.call('snapshot', { underlyingId: 'GGAL', ids: ['option-0'] });
   assert.match((await f.call('snapshot', { underlyingId: 'GGAL', ids: ['option-1'] })).error, /pendiente/);
-  await f.listeners[0]({ source: f.window, data: { channel: 'test', kind: 'retire', id: 1 } });
+  const retire = id => f.listeners[0]({ source: f.window, data: { channel: 'test', kind: 'retire', id } });
+  await retire(2);
   assert.match((await f.call('snapshot', { underlyingId: 'GGAL', ids: ['option-1'] })).error, /pendiente/);
-  release(); await first;
-  assert.match(f.replies.find(reply => reply.id === 1).error, /retirada/);
+  await retire(1);
+  f.store.securityStore.getSecurity = original;
+  const next = await f.call('snapshot', { underlyingId: 'GGAL', ids: ['option-1'] });
+  assert.equal(next.result.instruments['option-1'].last, 5.5);
+  assert.match((await first).error, /retirada/);
+  release();
+  await Promise.resolve();
+  assert.equal(f.replies.filter(reply => reply.id === 1).length, 1);
+});
+test('detects a replaced socket on the same connection wrapper before the next snapshot', async () => {
+  const f = fixture();
+  const params = { underlyingId: 'GGAL', ids: ['option-0'] };
+  const prior = (await f.call('snapshot', params)).result;
+  f.store.dmaWebSocket.socket = {};
+  f.contracts[0].md.seq = 1;
+  const next = (await f.call('snapshot', params)).result;
+  assert.notEqual(next.contextRevision, prior.contextRevision);
+  assert.equal(next.instruments['option-0'].seq, 1);
+  assert.deepEqual(f.subscriptions.map(entry => entry.topic), ['md', 'book', 'md', 'book']);
+});
+test('does not seed a new connection with retained quotes before live data arrives', async () => {
+  const f = fixture();
+  const params = { underlyingId: 'GGAL', ids: ['option-0', 'option-1'] };
+  f.contracts[0].md.seq = 1000;
+  const read = async () => (await f.call('snapshot', params)).result;
+  const prior = await read();
+  f.store.webSocketConnectionStatus = false;
+  assert.match((await f.call('catalog')).error, /desconectado/);
+  f.store.dmaWebSocket.socket = {};
+  f.store.webSocketConnectionStatus = true;
+
+  const retained = await read();
+  assert.notEqual(retained.contextRevision, prior.contextRevision);
+  assert.equal(retained.instruments['option-0'].ask, undefined);
+  assert.equal(retained.instruments['option-0'].seq, undefined);
+
+  // Book updates can arrive before the market-data sequence changes.
+  f.contracts[0].book.askBook1 = 7;
+  const bookFirst = await read();
+  assert.equal(bookFirst.instruments['option-0'].ask.price, 7);
+  assert.equal(bookFirst.instruments['option-0'].seq, undefined);
+
+  f.contracts[0].book.askBook1 = 8;
+  f.contracts[0].md.seq = 1;
+  const live = await read();
+  assert.equal(live.instruments['option-0'].ask.price, 8);
+  assert.equal(live.instruments['option-0'].seq, 1);
+  assert.ok(live.instruments['option-1'], 'the chain includes instruments still awaiting fresh quotes');
+  assert.equal(live.instruments['option-1'].ask, undefined);
+});
+test('keeps a retained quote out of consecutive replacement connections', async () => {
+  const f = fixture();
+  const params = { underlyingId: 'GGAL', ids: ['option-0'] };
+  await f.call('snapshot', params);
+  for (let i = 0; i < 2; i++) {
+    f.store.dmaWebSocket.socket = {};
+    assert.equal((await f.call('snapshot', params)).result.instruments['option-0'].seq, undefined);
+  }
+  f.contracts[0].md.seq = 1;
+  assert.equal((await f.call('snapshot', params)).result.instruments['option-0'].seq, 1);
+});
+test('keeps a newer cached sequence provisional if the native store advanced while hidden', async () => {
+  const f = fixture();
+  const params = { underlyingId: 'GGAL', ids: ['option-0'] };
+  const read = async () => (await f.call('snapshot', params)).result.instruments['option-0'];
+  assert.equal((await read()).seq, 10);
+  f.contracts[0].md.seq = 1000;
+  f.store.dmaWebSocket.socket = {};
+  assert.equal((await read()).seq, undefined);
+  assert.equal((await read()).seq, undefined);
+  f.contracts[0].md.seq = 1;
+  assert.equal((await read()).seq, 1);
+});
+test('skips queued requests and stops an outstanding batch when the page is hidden', async () => {
+  const f = fixture();
+  const params = { underlyingId: 'GGAL', ids: ['option-0', 'option-1'] };
+  f.document.hidden = true;
+  assert.match((await f.call('catalog')).error, /pausada/);
+  assert.match((await f.call('snapshot', params)).error, /pausada/);
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(f.subscriptions, []);
+
+  f.document.hidden = false;
+  const original = f.store.securityStore.getSecurity;
+  f.store.securityStore.getSecurity = async id => {
+    const security = await original(id);
+    f.document.hidden = true;
+    return security;
+  };
+  assert.match((await f.call('snapshot', params)).error, /pausada/);
+  assert.deepEqual(f.calls, ['option-0']);
 });
 test('discards a response if account context changes during native getSecurity', async () => {
   const f = fixture(), original = f.store.securityStore.getSecurity;
