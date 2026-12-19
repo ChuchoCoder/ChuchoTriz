@@ -477,8 +477,9 @@ anterior cuando Hoy está vacío, los rangos deshabilitados, el foco de teclado,
 el ancho de 360 px y la selección al alternar Comparación y Brecha %.
 
 El grupo `ratio-groups` recorre el Monitor de Ratios en ambos temas. Valida
-**Todos** y **Sin grupo** con pares existentes, el grupo preseleccionado al
-agregar, la edición y cancelación, la asignación en lote, el orden manual
+los cuatro grupos iniciales y el borrado de uno de ellos tras recargar.
+Comprueba **Todos** y **Sin grupo** con pares existentes, el grupo
+preseleccionado al agregar, la edición y cancelación, la asignación en lote, el orden manual
 filtrado y la persistencia. También verifica el inicio de la tabla al cambiar
 de grupo, el conteo de movimientos efectivos y el destino de un predeterminado
 restaurado. En dos pestañas valida la cancelación, la eliminación de grupos
