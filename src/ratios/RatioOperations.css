@@ -8,8 +8,12 @@
 .ro-steps button{display:inline-flex;align-items:center;justify-content:center;gap:5px}
 .ro-steps .ct-tool-icon{width:14px;height:14px;flex:none}
 .ct-ratio-ops h2,.ct-ratio-ops h3{color:var(--ro-text)}
-.ro-monitor-toolbar .ro-primary{display:inline-flex;align-items:center;gap:5px}
+.ro-pair-actions,.ro-watch-group-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap;max-width:100%}
+.ct-ratio-ops :is(.ro-pair-actions,.ro-watch-group-actions)>button{
+  display:inline-flex;align-items:center;gap:5px;min-height:28px;max-width:100%;white-space:normal;text-align:left;
+}
 .ro-monitor-toolbar .ro-primary .ct-tool-icon path{stroke:currentColor}
+.ro-monitor-toolbar .ro-manual-order{margin-inline-start:auto}
 .ct-ratio-ops .ro-compare{display:flex;align-items:center;gap:6px;margin-top:24px;font-size:11px}
 .ro-compare input{width:auto;min-height:0}
 .ct-ratio-ops .ro-monitor-table{width:max-content;table-layout:auto;font-variant-numeric:tabular-nums}
@@ -168,12 +172,14 @@
 .ro-detail-position{max-width:100%;overflow-x:auto}
 .ct-ratio-ops{--ro-grid-head:#263f55;--ro-grid-head-text:#dfedf8;--ro-grid-alt:#1d2b38;--ro-grid-hover:#253e50;--ro-grid-selected:#203d55;--ro-grid-accent:#86c5ef;--ro-grid-border:#344b5e}
 .ct-free-settings-panel[data-color-scheme=light] .ct-ratio-ops{--ro-grid-head:#e2ecf5;--ro-grid-head-text:#25455f;--ro-grid-alt:#eef3f8;--ro-grid-hover:#e0edf7;--ro-grid-selected:#e1effb;--ro-grid-accent:#2a6e9f;--ro-grid-border:#c4d1dd}
-.ro-watch-tabs{display:flex;align-items:flex-start;gap:4px;max-width:100%;margin:0 0 5px}
+.ro-watch-group-row{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap;margin:0 0 5px}
+.ro-watch-tabs{display:flex;flex:1 1 300px;min-width:0;align-items:flex-start;gap:4px;max-width:100%}
 .ro-watch-group-scroll{display:flex;min-width:0;gap:4px;overflow-x:auto;padding:3px;scrollbar-width:thin}
 .ct-ratio-ops .ro-watch-tabs button{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:28px}
 .ro-watch-tabs>button{margin-block:3px}
 .ct-ratio-ops .ro-watch-tabs button[aria-pressed=true]{color:var(--ro-text);background:var(--ro-grid-selected);border-color:var(--ro-grid-accent);font-weight:700}
-.ct-ratio-ops .ro-watch-tabs button:focus-visible,.ct-ratio-ops :is(.ro-watch-check,.ro-remove-group):focus-visible{outline-color:var(--ro-grid-accent)}
+.ct-ratio-ops :is(.ro-watch-tabs,.ro-pair-actions,.ro-watch-group-actions) button:focus-visible,
+.ct-ratio-ops .ro-watch-check:focus-visible{outline-color:var(--ro-grid-accent)}
 .ro-watch-tabs small{font-variant-numeric:tabular-nums}
 .ro-watch-bulk{display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}
 .ct-ratio-ops .ro-watch-check{width:14px;height:14px;flex:none;margin:0;vertical-align:middle;accent-color:var(--ro-grid-accent)}
@@ -291,7 +297,7 @@
 .ro-remove-dialog::backdrop{background:rgb(0 0 0 / .5)}
 .ct-ratio-ops .ro-remove-dialog p{margin-top:8px}
 .ct-ratio-ops .ro-remove-dialog button:focus-visible{outline-color:var(--ro-grid-accent)}
-.ct-free-settings-panel[data-color-scheme=light] .ct-ratio-ops :is(.ro-remove-dialog,.ro-add-dialog) .ro-danger{color:#812641}
+.ct-free-settings-panel[data-color-scheme=light] .ct-ratio-ops :is(.ro-remove-dialog,.ro-add-dialog,.ro-watch-group-actions) .ro-danger{color:#812641}
 .ro-remove-dialog .ro-actions{justify-content:flex-end;margin-top:14px}
 .ct-ratio-ops .ro-add-dialog{
   width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 24px);padding:18px;

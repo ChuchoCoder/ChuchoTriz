@@ -6,6 +6,9 @@ async (page, _group, peer) => {
   const checks = [], assert = (ok, message) => { if (!ok) throw Error(message); checks.push(message); };
   const button = (name, root = page) => root.getByRole('button', { name, exact: true });
   const tabs = page.getByRole('group', { name: 'Filtrar ratios por grupo' });
+  const groupActions = page.getByRole('group', { name: 'Administrar grupos del Monitor' });
+  const pairActions = page.getByRole('group', { name: 'Agregar pares al Monitor' });
+  const remove = button('Eliminar grupo', groupActions);
   const tab = name => tabs.getByRole('button', { name });
   const rows = page.locator('.ro-monitor-table tbody tr');
   const dialog = page.getByRole('dialog');
@@ -38,6 +41,8 @@ async (page, _group, peer) => {
   assert(await tab(/^Todos /).getAttribute('aria-pressed') === 'true' &&
     (await tab(/^Sin grupo /).textContent()).trim() === `Sin grupo ${originalCount}`,
   'Todos and Sin grupo include existing pairs');
+  assert(await button('Nuevo grupo', groupActions).isVisible() && await remove.count() === 0,
+    'Nuevo grupo is available beside the filters and Todos does not offer group deletion');
   assert(await allVisible.evaluate(input => {
     const header = input.closest('th');
     const gear = header.querySelector('.ro-column-gear').getBoundingClientRect();
@@ -48,6 +53,40 @@ async (page, _group, peer) => {
   await tab(/^Dólar 0$/).click();
   await page.getByText('Todavía no hay ratios en este grupo.').waitFor();
   await tab(/^Dólar 0$/).and(page.locator(':focus')).waitFor();
+  await remove.waitFor();
+  const [selectedTabBox, createBox, removeBox, addBox, defaultsBox] = await Promise.all([
+    tab(/^Dólar 0$/).boundingBox(), button('Nuevo grupo', groupActions).boundingBox(), remove.boundingBox(),
+    button('Agregar ratio', pairActions).boundingBox(), button('Agregar pares predeterminados', pairActions).boundingBox(),
+  ]);
+  assert([selectedTabBox, createBox, removeBox, addBox, defaultsBox].every(Boolean) &&
+    Math.abs(selectedTabBox.y - createBox.y) <= 4 && createBox.x >= selectedTabBox.x + selectedTabBox.width &&
+    createBox.y === removeBox.y && Math.abs(removeBox.x - createBox.x - createBox.width) <= 8 &&
+    addBox.y === defaultsBox.y && Math.abs(defaultsBox.x - addBox.x - addBox.width) <= 8,
+  'Desktop groups the actions beside the tabs and keeps both add-pair actions together');
+  const actionColors = await page.getByRole('button', {
+    name: /^(Nuevo grupo|Eliminar grupo|Agregar pares predeterminados)$/,
+  }).evaluateAll(buttons => {
+    const luminance = color => color.match(/\d+(?:\.\d+)?/g).slice(0, 3).reduce((total, channel, i) => {
+      const x = Number(channel) / 255;
+      return total + [.2126, .7152, .0722][i] * (x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
+    }, 0);
+    const contrast = (color, background) => (Math.max(color, background) + .05) / (Math.min(color, background) + .05);
+    return buttons.map(button => {
+      const svg = button.querySelector('svg');
+      const path = svg?.querySelector('path');
+      if (!path) return null;
+      const style = getComputedStyle(button);
+      const box = svg.getBoundingClientRect();
+      const background = luminance(style.backgroundColor);
+      return { icon: path.getAttribute('d'), visible: box.width > 0 && box.height > 0 && svg.getAttribute('aria-hidden') === 'true',
+        iconContrast: contrast(luminance(getComputedStyle(path).stroke), background),
+        textContrast: contrast(luminance(style.color), background) };
+    });
+  });
+  assert(actionColors.length === 3 && new Set(actionColors.map(action => action?.icon)).size === 3 &&
+    actionColors.every(action => action?.visible && action.iconContrast >= 3 && action.textContrast >= 4.5),
+  'All three actions have distinct, visible icons and legible labels');
+  checks.push(`Minimum contrast: icons ${Math.min(...actionColors.map(action => action.iconContrast)).toFixed(2)}:1, labels ${Math.min(...actionColors.map(action => action.textContrast)).toFixed(2)}:1`);
   await button('Agregar ratio').click();
   const dollarId = await group.inputValue();
   assert(Boolean(dollarId), 'New ratio inherits the selected group');
@@ -151,8 +190,8 @@ async (page, _group, peer) => {
   await page.getByText('Se agregó un par predeterminado.', { exact: true }).waitFor();
   await button('Ver Sin grupo').click();
   await edit.waitFor();
-  assert(await tab(/^Sin grupo /).getAttribute('aria-pressed') === 'true',
-    'Restoring a default from a named group links to its row in Sin grupo');
+  assert(await tab(/^Sin grupo /).getAttribute('aria-pressed') === 'true' && await remove.count() === 0,
+    'Restoring a default links to Sin grupo, which does not offer group deletion');
 
   await page.setViewportSize({ width: 420, height: 900 });
   await create('Acciones internacionales');
@@ -229,8 +268,16 @@ async (page, _group, peer) => {
 
     await page.bringToFront();
     await tab(/^Acciones locales 2$/).click();
-    const remove = button('Eliminar grupo');
     await page.setViewportSize({ width: 420, height: 900 });
+    const narrowActions = await groupActions.evaluate(group => {
+      const [create, remove] = [...group.querySelectorAll('button')].map(button => button.getBoundingClientRect());
+      const row = group.getBoundingClientRect();
+      return { aligned: Math.abs(create.y - remove.y) <= 1, gap: remove.left - create.right,
+        left: create.left, right: remove.right, containerLeft: row.left, containerRight: row.right, viewport: innerWidth };
+    });
+    assert(narrowActions.aligned && narrowActions.gap >= 0 && narrowActions.left >= narrowActions.containerLeft - 1 &&
+      narrowActions.right <= narrowActions.containerRight + 1 && narrowActions.containerRight <= narrowActions.viewport,
+    `At 420px both group actions fit together without extending outside the viewport (${JSON.stringify(narrowActions)})`);
     await button('Nuevo grupo').focus();
     await page.keyboard.press('Tab');
     await remove.and(page.locator(':focus-visible')).waitFor();

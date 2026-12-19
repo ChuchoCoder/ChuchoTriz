@@ -1224,16 +1224,16 @@ export default function RatioOperations({ active }: { active: boolean }) {
     {notice && <div className="ro-notice" role="status">{notice}{deleted?.scope === scope && <button ref={undoRemovalButton} type="button" disabled={!available} onClick={() => void undo()}>Deshacer eliminación</button>}</div>}
     {view === "monitor" && <div className="ro-monitor">
       <div className="ro-grid-tools ro-monitor-toolbar">
-        <button type="button" className="ro-primary" aria-haspopup="dialog" disabled={!available}
-          onClick={event => openWatchEditor({ kind: "pair" }, event.currentTarget)}><ToolbarIcon name="plus" size={13} />Agregar ratio</button>
-        <button type="button" aria-haspopup="dialog" disabled={!available}
-          onClick={event => openWatchEditor({ kind: "group" }, event.currentTarget)}>Nuevo grupo</button>
-        {monitorFilter && <button type="button" className="ro-remove-group" aria-haspopup="dialog" disabled={!available}
-          onClick={event => openWatchEditor({ kind: "remove-group", id: monitorFilter, name: watchGroupLabel(monitorFilter) }, event.currentTarget)}>
-          Eliminar grupo
-        </button>}
+        <div className="ro-pair-actions" role="group" aria-label="Agregar pares al Monitor">
+          <button type="button" className="ro-primary" aria-haspopup="dialog" disabled={!available}
+            onClick={event => openWatchEditor({ kind: "pair" }, event.currentTarget)}>
+            <ToolbarIcon name="plus" size={14} />Agregar ratio
+          </button>
+          <button type="button" className="ro-defaults" disabled={!available} onClick={() => void loadDefaults(true)}>
+            <ToolbarIcon name="listPlus" size={14} />{loadingDefaults ? "Cargando pares…" : "Agregar pares predeterminados"}
+          </button>
+        </div>
         <button type="button" className="ro-manual-order" disabled={!monitorSort} onClick={() => changeGridSort("watch")}>Orden manual</button>
-        <button type="button" className="ro-defaults" disabled={!available} onClick={() => void loadDefaults(true)}>{loadingDefaults ? "Cargando pares…" : "Agregar pares predeterminados"}</button>
       </div>
       <SyncSnapshotControls key={scope} label="Copia de pares del Monitor en Chrome" disabled={!available || loadingDefaults}
         save={() => syncMonitor("save")} restore={() => syncMonitor("restore")} />
@@ -1259,16 +1259,28 @@ export default function RatioOperations({ active }: { active: boolean }) {
           setAlertChart(undefined);
           requestAnimationFrame(() => (trigger.isConnected ? trigger : alertSwitch.current)?.focus());
         }} />}
-      {ready && <div className="ro-watch-tabs" role="group" aria-label="Filtrar ratios por grupo" ref={watchTabs}>
-        <button type="button" aria-pressed={monitorFilter === undefined} onClick={() => changeWatchFilter()}>
-          Todos <small>{book.watch.length}</small>
-        </button>
-        <div className="ro-watch-group-scroll">
-          {book.watchGroups?.map(group => <button key={group.id} type="button" aria-pressed={monitorFilter === group.id}
-            onClick={() => changeWatchFilter(group.id)}>{group.name} <small>{watchGroupCounts.get(group.id) ?? 0}</small></button>)}
-          <button type="button" aria-pressed={monitorFilter === ""} onClick={() => changeWatchFilter("")}>
-            Sin grupo <small>{watchGroupCounts.get("") ?? 0}</small>
+      {ready && <div className="ro-watch-group-row">
+        <div className="ro-watch-tabs" role="group" aria-label="Filtrar ratios por grupo" ref={watchTabs}>
+          <button type="button" aria-pressed={monitorFilter === undefined} onClick={() => changeWatchFilter()}>
+            Todos <small>{book.watch.length}</small>
           </button>
+          <div className="ro-watch-group-scroll">
+            {book.watchGroups?.map(group => <button key={group.id} type="button" aria-pressed={monitorFilter === group.id}
+              onClick={() => changeWatchFilter(group.id)}>{group.name} <small>{watchGroupCounts.get(group.id) ?? 0}</small></button>)}
+            <button type="button" aria-pressed={monitorFilter === ""} onClick={() => changeWatchFilter("")}>
+              Sin grupo <small>{watchGroupCounts.get("") ?? 0}</small>
+            </button>
+          </div>
+        </div>
+        <div className="ro-watch-group-actions" role="group" aria-label="Administrar grupos del Monitor">
+          <button type="button" aria-haspopup="dialog" disabled={!available}
+            onClick={event => openWatchEditor({ kind: "group" }, event.currentTarget)}>
+            <ToolbarIcon name="folderPlus" size={14} />Nuevo grupo
+          </button>
+          {monitorFilter && <button type="button" className="ro-remove-group ro-danger" aria-haspopup="dialog" disabled={!available}
+            onClick={event => openWatchEditor({ kind: "remove-group", id: monitorFilter, name: watchGroupLabel(monitorFilter) }, event.currentTarget)}>
+            <ToolbarIcon name="clear" size={14} />Eliminar grupo
+          </button>}
         </div>
       </div>}
       {visibleWatchSelection.size > 0 && <div className="ro-watch-bulk">

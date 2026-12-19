@@ -44,6 +44,8 @@ const icons = {
     ["red", "M10.9 2h3.3v4.6h-3.3z"],
   ],
   clear: [["red", "M2.5 4h11M6 4V2h4v2M4 4l.8 10h6.4L12 4M6.5 7v4m3-4v4"]],
+  folderPlus: [["blue", "M2 5V3h5l2 2h5v8H2zM6 9h4m-2-2v4"]],
+  listPlus: [["gold", "M1.5 3.5h2m2 0h8m-12 4h2m2 0h8m-12 4h2m2 0h2m2.5 0h5m-2.5-2.5v5"]],
   new: [["green", "M9 2H3v12h10V6L9 2zm0 0v4h4M6 10h4m-2-2v4"]],
   refresh: [["cyan", "M13.5 2.5V6H10M2.5 13.5V10H6M2.8 6a5.5 5.5 0 0 1 9-2.3l1.7 2.2M13.2 10a5.5 5.5 0 0 1-9 2.3l-1.7-2.2"]],
   banknote: [["green", "M1.5 4h13v8h-13zM10 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM4 8h.1m7.8 0h.1"]],

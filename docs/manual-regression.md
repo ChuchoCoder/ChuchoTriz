@@ -488,6 +488,20 @@ referencia C, y el rechazo de una confirmación abierta sobre una revisión
 anterior. A 420 px comprueba el desplazamiento de las pestañas y el acceso a
 **Todos**.
 
+El 19 de diciembre de 2026, `ratio-groups` pasó 30 comprobaciones en claro y
+30 en oscuro en Chrome compartido con datos simulados. Valida **Nuevo grupo** y
+**Eliminar grupo** junto a las pestañas, la ausencia de **Eliminar grupo** en
+**Todos** y **Sin grupo**, y **Agregar pares predeterminados** junto a
+**Agregar ratio**. A 420 px verifica el ajuste, la navegación por teclado y
+el retorno del foco al cancelar. El menor contraste de los iconos fue 5,75:1
+en claro y 7,32:1 en oscuro. El contorno de foco de **Eliminar grupo** midió
+5,20:1 en claro y 8,51:1 en oscuro.
+
+La revisión de rendimiento cubrió el arranque, el reposo y la interacción.
+La redistribución usa CSS y tres iconos estáticos, con los mismos manejadores
+y ciclos de lectura del Monitor. El alcance visual se validó con el fixture
+en escritorio y a 420 px.
+
 Para la actualización del A 3500, `ratio-a3500` comprueba el histórico de Ratios
 con el BCRA simulado. Incluye carga bajo demanda, caché, reintento y las ruedas
 previas de las bandas móviles. `a3500-options` comprueba la pantalla de Opciones
