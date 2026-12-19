@@ -392,14 +392,28 @@ async page => {
       await buttonIcon(collapseFlows).locator('path').getAttribute('d') !== expandIcon,
       'El icono de pagos cambia al desplegar el flujo');
     await collapseFlows.click();
-    const filtersOnOneLine = () => bondFamilies.evaluate(group => {
-      const currency = group.parentElement.querySelector('select[aria-label="Cotización"]');
+    const filtersOnOneLine = width => {
+      if (width !== undefined && innerWidth !== width) return false;
+      const group = document.querySelector('.ct-bond-curve .ct-bond-types');
+      const currency = group?.parentElement.querySelector('select[aria-label="Cotización"]');
+      if (!currency) return false;
+      const buttons = [...group.querySelectorAll('button')];
       const center = node => { const rect = node.getBoundingClientRect(); return rect.top + rect.height / 2; };
-      return [...group.querySelectorAll('button')].every(button => Math.abs(center(button) - center(currency)) < 2);
-    });
+      return buttons.length === 4 && buttons.every(button => Math.abs(center(button) - center(currency)) < 2);
+    };
+    const waitForFilters = async width => {
+      try {
+        const result = await page.waitForFunction(filtersOnOneLine, width);
+        await result.dispose();
+        return true;
+      } catch (error) {
+        if (error.name !== 'TimeoutError') throw error;
+        return false;
+      }
+    };
     const yieldCurves = curve.locator('.ct-bond-curve .ct-curve-fit');
     await yieldCurves.last().waitFor();
-    check(await filtersOnOneLine() && await bondFamilies.getByRole('button', { pressed: true }).count() === 4,
+    check(await page.evaluate(filtersOnOneLine) && await bondFamilies.getByRole('button', { pressed: true }).count() === 4,
       'Los cuatro grupos arrancan activos en la misma línea que Cotización');
     check(JSON.stringify(await yieldCurves.evaluateAll(lines => lines.map(line => line.dataset.bondSeries))) ===
       JSON.stringify(['argentina', 'nueva-york', 'subsoberano', 'on']),
@@ -502,8 +516,7 @@ async page => {
       desktop.scheme === (light ? 'light' : 'dark'),
       'Tabla desplazable a la derecha de toda la altura, detalle bajo la curva y tema nativo en escritorio');
     await page.setViewportSize({ width: 500, height: 850 });
-    await page.waitForFunction(() => document.querySelector('.ct-bond-curve').getBoundingClientRect().width < 500);
-    check(await filtersOnOneLine(), 'Los cuatro filtros conservan la fila en un ancho intermedio');
+    check(await waitForFilters(500), 'Los cuatro filtros conservan la fila en un ancho intermedio');
     await page.setViewportSize({ width: 390, height: 850 });
     // The width can update before the chart finishes laying out its contents.
     await page.waitForFunction(() => {
@@ -512,7 +525,7 @@ async page => {
     });
     const narrow = await bondLayout();
     check(narrow.stacked && narrow.below && narrow.fits, 'Curva, detalle y tabla en orden vertical a 390 px');
-    check(await filtersOnOneLine() && (await Promise.all([lawAr, lawNy, provinces, companies].map(button => buttonIcon(button).isVisible()))).every(Boolean),
+    check(await waitForFilters(390) && (await Promise.all([lawAr, lawNy, provinces, companies].map(button => buttonIcon(button).isVisible()))).every(Boolean),
       'Los cuatro iconos, sus rótulos y Cotización comparten la línea a 390 px');
     await page.setViewportSize(viewport);
     const referenceButton = curve.getByRole('button', { name: /^Referencia MEP/ });
