@@ -267,6 +267,12 @@ async (page, group) => {
     await monitorSync.getByRole('button', { name: 'Confirmar guardado' }).click();
     await monitorSync.getByRole('status').filter({ hasText: 'Copia guardada' }).waitFor();
     const { watchKey } = storedWatch;
+    await monitorSync.getByRole('button', { name: 'Guardar en Chrome' }).click();
+    const confirmSave = monitorSync.getByRole('button', { name: 'Confirmar guardado' });
+    await confirmSave.waitFor();
+    await page.evaluate(key => chrome.storage.local.remove(key), watchKey);
+    await confirmSave.click();
+    await monitorSync.getByRole('alert').filter({ hasText: 'El registro local del Monitor ya no está disponible' }).waitFor();
     await page.evaluate(() => {
       window.ctMonitorCopySalts = [];
       window.addEventListener('message', event => {
@@ -275,10 +281,6 @@ async (page, group) => {
         }
       });
     });
-    await page.evaluate(async key => {
-      const values = await chrome.storage.local.get(key);
-      await chrome.storage.local.set({ [key]: { ...values[key], revision: crypto.randomUUID(), watch: [], watchGroups: [] } });
-    }, watchKey);
     await monitorSync.getByRole('button', { name: 'Recuperar de Chrome' }).click();
     const confirmMonitor = monitorSync.getByRole('button', { name: 'Confirmar recuperación' });
     await confirmMonitor.waitFor();
@@ -291,7 +293,7 @@ async (page, group) => {
     await confirmMonitor.click();
     await monitorSync.getByRole('alert').filter({ hasText: 'Cambió la cuenta o conexión de Matriz' }).waitFor();
     await page.evaluate(account => { window.mainStore.profileStore.activeAccount = account; }, originalAccount);
-    if (await page.evaluate(async key => (await chrome.storage.local.get(key))[key].watch.length, watchKey)) {
+    if (await page.evaluate(async key => (await chrome.storage.local.get(key))[key] !== undefined, watchKey)) {
       throw Error('Una confirmación de otra cuenta no debe recuperar el Monitor');
     }
     await monitorSync.getByRole('button', { name: 'Recuperar de Chrome' }).click();

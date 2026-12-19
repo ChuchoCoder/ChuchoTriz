@@ -83,7 +83,11 @@ async page => {
       !count(ratios) && !seen.includes('/ratio-operations-reader.js'),
       'General shows the copy controls without reading Matriz, loading Ratios or initializing Chrome Sync');
     const saltKey = 'OptionsPositionSaltV1:' + new URL(page.url()).origin;
-    await page.evaluate(key => chrome.storage.local.remove(key), saltKey);
+    await page.evaluate(async key => {
+      const store = window.mainStore.securityStore;
+      store.securities = [...store.underlyingsForMatrix, ...store.options];
+      await chrome.storage.local.remove(key);
+    }, saltKey);
     await copies.getByRole('button', { name: 'Recuperar de Chrome' }).click();
     await copies.getByRole('button', { name: 'Confirmar recuperación' }).waitFor();
     await copies.getByRole('button', { name: 'Cancelar' }).click();

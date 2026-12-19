@@ -1,7 +1,7 @@
 import { MarketReader } from "../optionsSimulator/market";
 import { positionStorageSalt, readPositionStorageSalt } from "../optionsSimulator/positionStorage";
 import { readRatioContext } from "./tradingMarket";
-import { decodeLocalTradingBook, readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
+import { decodeLocalTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
 import { emptyBook, tradingBookSchema, validateBook, type TradingBook, type TradingInstrument, type TradingPair,
   type WatchGroup } from "./trading";
 
@@ -35,6 +35,7 @@ export async function prepareMonitorSync(direction: "save" | "restore", signal: 
   return async () => {
     checkContext((await readRatioContext(client, monitorIdentitySalt, options)).contextId);
     const { monitorSyncSeeds } = await import("../chromeSyncSnapshot");
+    signal.throwIfAborted();
     const seeds = await monitorSyncSeeds(direction === "save");
     const scopes = await Promise.all(seeds.map(async salt => {
       const bytes = new TextEncoder().encode(JSON.stringify(["monitor-sync", location.origin, expected.storageScope, salt]));
@@ -54,7 +55,9 @@ export async function prepareMonitorSync(direction: "save" | "restore", signal: 
       await saveTradingBook(key, base, replaceMonitor(base, snapshot), verify);
       return;
     }
-    const book = await readTradingBook(key);
+    const value = (await chrome.storage.local.get(key))[key];
+    if (value === undefined) throw Error("El registro local del Monitor ya no está disponible. Volvé a iniciar la copia.");
+    const book = decodeLocalTradingBook(value);
     await verify();
     await backupMonitor(scopes, book);
   };
