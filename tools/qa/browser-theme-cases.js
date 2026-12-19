@@ -239,6 +239,9 @@ async (page, group) => {
       catalog.securities = [...catalog.underlyingsForMatrix, ...catalog.options];
     });
     await panel.getByRole('button', { name: 'Ratios', exact: true }).click();
+    const readyMonitor = panel.locator('.ro-monitor-toolbar button.ro-primary:enabled');
+    // The copy control is remounted when the Monitor resolves its account scope.
+    await readyMonitor.waitFor();
     const monitorSync = panel.locator('.ct-sync-snapshot').filter({ hasText: 'Copia de pares del Monitor en Chrome' });
     await contrast('TH-43', 'Control de copia del Monitor', monitorSync.locator('summary'));
     await monitorSync.locator('summary').click();
@@ -304,7 +307,7 @@ async (page, group) => {
       throw Error('El panel de Ratios debe empezar con la navegación');
     }
     const addRatio = panel.getByRole('button', { name: 'Agregar ratio', exact: true });
-    await panel.locator('.ro-monitor-toolbar button.ro-primary:enabled').waitFor();
+    await readyMonitor.waitFor();
     await contrast('TH-31', 'Agregar ratio arriba de la grilla', addRatio);
     await iconContrast('TH-31', 'Icono de Agregar ratio', addRatio.locator('svg'));
     const columns = panel.getByRole('button', { name: 'Columnas de Monitor', exact: true });
