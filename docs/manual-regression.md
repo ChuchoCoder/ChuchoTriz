@@ -540,6 +540,13 @@ la copia de un registro anterior, el rechazo al cambiar la cuenta activa y la
 restauración de los pares, el orden y los grupos. Cancelar la preparación
 conserva el almacenamiento local y deja Chrome Sync sin cargar.
 
+La corrección visual de **Copias en Chrome** pasó 135 casos de
+`theme-controls` y 33 de `tool-loading` por tema. El fixture simula estilos
+del sitio que antes volvían ilegibles el título y los botones. El texto de
+las acciones en reposo midió 14,79:1 en claro y 13,62:1 en oscuro.
+Se comprobó el contraste de las flechas, el foco, el estado deshabilitado,
+la confirmación y el ajuste con ambos bloques abiertos a 420 px.
+
 Los grupos `theme-controls` y `theme-widgets` miden el contraste de elementos
 visibles del bundle frente a su fondo efectivo. Los mínimos son 4,5:1 para
 texto normal y 3:1 para líneas de datos. [Contraste de texto](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) · [Contraste no textual](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)
@@ -580,6 +587,12 @@ Cantidades rápidas y Ratios conservan la carga diferida de las copias. General
 carga la interfaz al entrar y espera una acción del usuario para pedir el
 contexto de Matriz o cargar Chrome Sync. El lector que prepara la copia se
 libera al confirmar, cancelar o salir de General.
+
+El ajuste posterior de contraste agrega estilos y trazos estáticos. Frente
+al paquete anterior, el CSS compartido creció 206 bytes comprimidos y el
+JavaScript compartido 64 bytes. `tool-loading` conservó los resultados de
+carga diferida. La revisión de código cubrió el arranque, el reposo y la
+interacción de los botones de copia.
 
 Para las etiquetas de desvío del histórico diario se compararon seis aperturas
 de MEP AL30 por build contra `e339e6f`, con el mismo fixture y CPU limitada a
