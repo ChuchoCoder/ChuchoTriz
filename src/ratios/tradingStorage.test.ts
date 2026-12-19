@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createWatchGroup, emptyBook, invertWatchPair, type RatioOperation, type TradingInstrument } from "./trading";
+import { createWatchGroup, emptyBook, invertWatchPair, removeWatchGroup, type RatioOperation, type TradingInstrument } from "./trading";
 import { updateReviewedSecuritiesLoan } from "./tradingRegister";
 import { readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
 let stored: Record<string, unknown>, writes: number;
@@ -37,10 +37,10 @@ it("saves Monitor groups and pair assignments together without changing the lega
   const instrument = (id: string): TradingInstrument => ({ id, symbol: id, market: "bm", currency: "ARS", settlement: "2",
     cfi: "DBXXXX", quantityUnit: "nominales" });
   const pair = { id: "legacy", a: instrument("BMA"), b: instrument("GGAL") };
-  stored[key] = { ...emptyBook(), watch: [pair] };
+  stored[key] = { ...emptyBook(), watch: [pair], watchGroups: [] };
   const legacy = await readTradingBook(key);
   expect(legacy.watch).toEqual([pair]);
-  expect(legacy.watchGroups).toBeUndefined();
+  expect(legacy.watchGroups).toEqual([]);
   const group = createWatchGroup([], " Dólar ");
   expect(() => createWatchGroup([group], "dolar")).toThrow(/Ya existe/);
   expect(() => createWatchGroup([], "Sin grupo")).toThrow(/Ya existe/);
@@ -52,10 +52,33 @@ it("saves Monitor groups and pair assignments together without changing the lega
   expect((await readTradingBook(key)).watchGroups).toEqual([group]);
   expect(invertWatchPair(saved, pair.id).watch[0].groupId).toBe(group.id);
 });
+it("initializes groups only for books without a saved group list", async () => {
+  const initial = await readTradingBook(key);
+  const groups = initial.watchGroups ?? [];
+  expect(groups.map(group => group.name)).toEqual(["Acciones", "Bonos", "Dólar", "CEDEARs"]);
+  expect(initial.watch).toEqual([]);
+
+  const legacyValue = { ...emptyBook(), revision: "legacy", watchDefaults: 1 };
+  stored[key] = legacyValue;
+  const legacy = await readTradingBook(key);
+  expect(legacy.watchGroups).toEqual(groups);
+  expect(writes).toBe(0);
+
+  const custom = [createWatchGroup([], "Mi grupo")];
+  stored[key] = { ...legacy, watchGroups: custom };
+  expect((await readTradingBook(key)).watchGroups).toEqual(custom);
+
+  stored[key] = legacyValue;
+  const withoutGroups = groups.reduce((book, group) => removeWatchGroup(book, group.id), legacy);
+  const saved = await saveTradingBook(key, legacy, withoutGroups, async () => {});
+  expect(saved.watchGroups).toEqual([]);
+  expect((await readTradingBook(key)).watchGroups).toEqual([]);
+});
+
 it("persists revisions and isolates local books by opaque account scope", async () => {
   const b = await readTradingBook(key), saved = await saveTradingBook(key, b, b, async () => {});
   expect(saved.revision).not.toBe(""); expect(await readTradingBook(key)).toEqual(saved);
-  expect(await readTradingBook(tradingStorageKey("b".repeat(64)))).toEqual(emptyBook());
+  expect(await readTradingBook(tradingStorageKey("b".repeat(64)))).toMatchObject(emptyBook());
   expect(() => tradingStorageKey("raw-account")).toThrow();
 });
 it("serializes competing writers and rejects stale revisions without overwriting", async () => {
