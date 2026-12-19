@@ -1,4 +1,4 @@
-// Called by run.mjs through the shared Playwright MCP. Only the owned local fixture.
+// Called by run.mjs for the owned local fixture.
 async (page, group) => {
   if (!/^http:\/\/127\.0\.0\.1:\d+\/fixture\?scenario=regression$/.test(page.url())) throw Error('Local regression fixture required');
   const fixtureUrl = page.url();

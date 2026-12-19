@@ -5,6 +5,11 @@ on:
     branches: [main]
   merge_group:
   workflow_dispatch:
+    inputs:
+      full_regression:
+        description: Run the full Playwright regression
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -28,3 +33,32 @@ jobs:
       - run: npm test
       - run: npm run package:free
       - run: npm audit --audit-level=moderate
+  browser:
+    name: Playwright (light and dark)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm exec -- playwright install --with-deps --no-shell chromium
+      - name: Run browser tests
+        env:
+          QA_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.full_regression && 'regression' || 'smoke' }}
+        run: npm run "test:${QA_MODE}" -- --headless
+      - name: Upload fixture results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-results
+          path: |
+            test-results/qa-*/report.json
+            test-results/qa-*/report.md
+            test-results/qa-*/*.png
+          retention-days: 7
+          if-no-files-found: ignore

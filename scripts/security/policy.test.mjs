@@ -63,6 +63,7 @@ test('rejects mutable actions, persisted tokens, write permissions, privileged t
     w => { w.permissions = 'write-all'; },
     w => { w.jobs.scan.permissions = { contents: 'write' }; },
     w => { w.jobs.scan.steps[0].uses = 'actions/checkout@v7'; },
+    w => { w.jobs.scan.steps[0].uses = 'actions/upload-artifact@v7'; },
     w => { w.jobs.scan.steps[0].with['persist-credentials'] = true; },
     w => { w.jobs.scan.steps[1].run = 'echo "${{ github.event.pull_request.title }}"'; },
     w => { w.jobs.scan['runs-on'] = 'self-hosted'; },

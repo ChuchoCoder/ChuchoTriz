@@ -70,7 +70,7 @@ export function checkWorkflow(workflow) {
     if (job.container || job.services || job.uses) fail('Containers and reusable jobs need an explicit policy review');
     for (const step of job.steps || []) {
       if (step.uses) {
-        if (!/^actions\/(checkout|setup-node)@[a-f0-9]{40}$/.test(step.uses)) fail(`Unapproved or unpinned action: ${step.uses}`);
+        if (!/^actions\/(checkout|setup-node|upload-artifact)@[a-f0-9]{40}$/.test(step.uses)) fail(`Unapproved or unpinned action: ${step.uses}`);
         if (step.uses.startsWith('actions/checkout@') && step.with?.['persist-credentials'] !== false) fail('Checkout must discard credentials');
       }
       if (step.run?.includes('${{')) fail('Pass expressions through env, never interpolate them into shell scripts');

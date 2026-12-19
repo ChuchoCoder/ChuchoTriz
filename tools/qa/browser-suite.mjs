@@ -121,11 +121,99 @@ export async function recoverBrowserTab(client, { token, targetId, origin }) {
   return result.closed;
 }
 
-export function browserCode({ theme, groupArgument, focusEmulation = true }, { url, token, peerToken, validator, screenshot, receiver }) {
+async function checkBrowserPage(page, peer, validator, { url, screenshot, theme, themeAttribute, groupArgument, focusEmulation }, classify) {
+  const errors = [], blocked = [], origin = new URL(url).origin;
+  let session, checking = false, crashed = false;
+  try {
+    page.on('crash', () => { crashed = true; });
+    session = await page.context().newCDPSession(page);
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/*', route => {
+      const target = new URL(route.request().url()).origin;
+      if (target === origin) return route.continue();
+      blocked.push(target); return route.abort();
+    });
+    await session.send('Network.enable');
+    await session.send('Network.setBlockedURLs', { urls: ['ws://*', 'wss://*'] });
+    session.on('Network.webSocketCreated', event => blocked.push(new URL(event.url).origin));
+    // Install before navigation. routeWebSocket can stall while attaching to the blank CDP tab.
+    await page.addInitScript(ownedOrigin => {
+      if (location.origin !== ownedOrigin) return;
+      const attemptsKey = 'ct-qa-websocket-attempts';
+      const attempts = JSON.parse(sessionStorage.getItem(attemptsKey) ?? '[]');
+      Object.defineProperty(window, '__ctQaWebSocketAttempts', { value: attempts });
+      window.WebSocket = new Proxy(window.WebSocket, { construct(_target, [url]) {
+        attempts.push(new URL(url, location.href).origin);
+        sessionStorage.setItem(attemptsKey, JSON.stringify(attempts));
+        throw Error('WebSocket blocked in the QA fixture.');
+      } });
+      if (sessionStorage.getItem('ct-qa-started')) return;
+      localStorage.clear(); sessionStorage.setItem('ct-qa-started', '1');
+    }, origin);
+    if (focusEmulation) await session.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.emulateMedia({ colorScheme: theme });
+    page.setDefaultTimeout(6000);
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 15000 });
+    await page.bringToFront();
+    const actual = await page.evaluate(() => ({
+      fixture: document.documentElement.dataset.theme,
+      scheme: getComputedStyle(document.documentElement).colorScheme,
+      media: matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark',
+    }));
+    if (actual.fixture !== themeAttribute || actual.scheme !== theme || actual.media !== theme) {
+      throw Error('Unexpected fixture theme: ' + JSON.stringify(actual));
+    }
+    checking = true;
+    const result = await validator(page, groupArgument, peer);
+    blocked.push(...await page.evaluate(() => window.__ctQaWebSocketAttempts ?? []));
+    if (errors.length) throw Error('Uncaught page errors: ' + errors.join('; '));
+    if (blocked.length) throw Error('Unexpected external requests were blocked: ' + blocked.join(', '));
+    if (result?.cases?.some(entry => entry.status === 'FAIL')) {
+      await page.screenshot({ path: screenshot, timeout: 5000 }).catch(() => {});
+    }
+    return { status: 'COMPLETED', result };
+  } catch (error) {
+    const detail = error?.message ?? String(error);
+    if (!crashed && !page.isClosed() && new URL(page.url()).origin === origin) {
+      await page.screenshot({ path: screenshot, timeout: 5000 }).catch(() => {});
+    }
+    return classify(detail, checking, crashed || page.isClosed());
+  } finally {
+    if (session) await session.detach().catch(() => {});
+  }
+}
+
+function pageOptions({ theme, groupArgument, focusEmulation = true }, { url, screenshot }) {
+  return { theme, themeAttribute: fixtureTheme(theme).attribute, groupArgument, focusEmulation, url, screenshot };
+}
+
+export async function runHeadlessSuite(browser, suite, options, validator) {
+  const origin = new URL(options.url).origin;
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  let timer;
+  try {
+    // Enforce the fixture boundary for newly opened tabs before their first request.
+    await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await context.routeWebSocket('**/*', socket => socket.close());
+    const page = await context.newPage();
+    const peer = suite.peer ? await context.newPage() : undefined;
+    const outcome = checkBrowserPage(page, peer, validator, pageOptions(suite, options), browserFailure);
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Error(`Browser suite timed out: ${suite.id}`)), suite.mcpTimeoutMs ?? 180000);
+    });
+    return await Promise.race([outcome, deadline]);
+  } finally {
+    clearTimeout(timer);
+    await context.close();
+  }
+}
+
+export function browserCode(suite, { url, token, peerToken, validator, screenshot, receiver }) {
   return `async currentPage => {
-    const errors = [], blocked = [], origin = ${JSON.stringify(new URL(url).origin)};
     const classify = ${browserFailure.toString()};
-    let page, peer, session, checking = false, crashed = false, outcome;
+    const check = ${checkBrowserPage.toString()};
+    let page, peer, outcome;
     const peerMarker = ${JSON.stringify(peerToken ? tabMarker(peerToken) : null)};
     try {
       const context = currentPage.context(), marker = ${JSON.stringify(tabMarker(token))};
@@ -133,60 +221,10 @@ export function browserCode({ theme, groupArgument, focusEmulation = true }, { u
         context.waitForEvent('page', { predicate: tab => tab.url() === expected, timeout: 6000 });
       page = await findTab(marker);
       if (peerMarker) peer = await findTab(peerMarker);
-      page.on('crash', () => { crashed = true; });
-      session = await page.context().newCDPSession(page);
-      page.on('pageerror', error => errors.push(error.message));
-      await page.route('**/*', route => {
-        const target = new URL(route.request().url()).origin;
-        if (target === origin) return route.continue();
-        blocked.push(target); return route.abort();
-      });
-      await session.send('Network.enable');
-      await session.send('Network.setBlockedURLs', { urls: ['ws://*', 'wss://*'] });
-      session.on('Network.webSocketCreated', event => blocked.push(new URL(event.url).origin));
-      // Install before navigation. routeWebSocket can stall while attaching to the blank CDP tab.
-      await page.addInitScript(ownedOrigin => {
-        if (location.origin !== ownedOrigin) return;
-        const attemptsKey = 'ct-qa-websocket-attempts';
-        const attempts = JSON.parse(sessionStorage.getItem(attemptsKey) ?? '[]');
-        Object.defineProperty(window, '__ctQaWebSocketAttempts', { value: attempts });
-        window.WebSocket = new Proxy(window.WebSocket, { construct(_target, [url]) {
-          attempts.push(new URL(url, location.href).origin);
-          sessionStorage.setItem(attemptsKey, JSON.stringify(attempts));
-          throw Error('WebSocket blocked in the QA fixture.');
-        } });
-        if (sessionStorage.getItem('ct-qa-started')) return;
-        localStorage.clear(); sessionStorage.setItem('ct-qa-started', '1');
-      }, origin);
-      if (${focusEmulation}) await session.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-      await page.setViewportSize({ width: 1440, height: 1000 });
-      await page.emulateMedia({ colorScheme: ${JSON.stringify(theme)} });
-      page.setDefaultTimeout(6000);
-      await page.goto(${JSON.stringify(url)}, { waitUntil: 'domcontentloaded', timeout: 15000 });
-      await page.bringToFront();
-      const actual = await page.evaluate(() => ({
-        fixture: document.documentElement.dataset.theme,
-        scheme: getComputedStyle(document.documentElement).colorScheme,
-        media: matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark',
-      }));
-      if (actual.fixture !== ${JSON.stringify(fixtureTheme(theme).attribute)} ||
-          actual.scheme !== ${JSON.stringify(theme)} || actual.media !== ${JSON.stringify(theme)}) {
-        throw Error('Unexpected fixture theme: ' + JSON.stringify(actual));
-      }
-      checking = true;
-      const result = await (${validator})(page, ${JSON.stringify(groupArgument) ?? 'undefined'}, peer);
-      blocked.push(...await page.evaluate(() => window.__ctQaWebSocketAttempts ?? []));
-      if (errors.length) throw Error('Uncaught page errors: ' + errors.join('; '));
-      if (blocked.length) throw Error('Unexpected external requests were blocked: ' + blocked.join(', '));
-      outcome = { status: 'COMPLETED', result };
+      outcome = await check(page, peer, (${validator}), ${JSON.stringify(pageOptions(suite, { url, screenshot }))}, classify);
     } catch (error) {
-      const detail = error?.message ?? String(error);
-      outcome = classify(detail, checking, crashed || !page || page.isClosed());
-      if (page && !crashed && !page.isClosed() && new URL(page.url()).origin === origin) {
-        await page.screenshot({ path: ${JSON.stringify(screenshot)}, timeout: 5000 }).catch(() => {});
-      }
+      outcome = classify(error?.message ?? String(error), false, true);
     } finally {
-      if (session) await session.detach().catch(() => {});
       if (!page || (peerMarker && !peer)) outcome.cleanupError = 'Could not identify every prepared QA tab.';
       for (const tab of [peer, page]) {
         if (!tab || tab.isClosed()) continue;

@@ -394,8 +394,8 @@ Los tests usan el bundle recién generado y los lectores reales sobre APIs exter
 ficticias. **No prueban por sí solos que Chrome haya instalado ese bundle ni que
 la versión actual de Matriz mantenga el contrato simulado.**
 
-Requisitos de navegador: Windows, PowerShell 7 (`pwsh` en PATH), Node compatible
-con `package.json` y el perfil compartido ChuchoTriz abierto. El ejecutor usa el
+Para ejecutar con el perfil compartido se requiere Windows, PowerShell 7 (`pwsh`
+en PATH), Node compatible con `package.json` y el perfil ChuchoTriz abierto. El ejecutor usa el
 servidor MCP del launcher `Start-Browser.ps1 -Mcp`; verifica el perfil mediante
 ese launcher, sin crear otro navegador. Si está cerrado o no se puede conectar,
 falla y registra el motivo. Abrilo explícitamente con el launcher compartido.
@@ -453,11 +453,19 @@ Para depurar un grupo sin repetir todo:
 npm.cmd run test:regression -- --group=scope
 ```
 
-Ese reporte ejecuta el grupo en ambos temas y se marca **PARTIAL**, aun si el grupo aprueba. Los grupos disponibles
-son los de la tabla siguiente. CI ejecuta automáticamente los tests unitarios,
-de lectores, del plan de temas y del transporte/parseo MCP mediante `npm test`. La suite de navegador
-se ejecuta localmente porque requiere el perfil compartido. No se lanza un
-navegador aislado en CI.
+Ese reporte ejecuta el grupo en ambos temas y se marca **PARTIAL**, aun si el grupo aprueba.
+
+### GitHub Actions
+
+El workflow **Extension validation** ejecuta el smoke de Playwright en claro y oscuro
+en cada PR, en la cola de merge y en `main`. Usa Chromium headless con un contexto
+nuevo por suite y los mismos fixtures del paquete Free, con datos simulados en loopback.
+El job **Playwright (light and dark)** guarda los reportes por tema y las capturas
+de errores en el artefacto `playwright-results` durante siete días.
+
+Para ejecutar todas las suites, abrí **Actions → Extension validation → Run workflow**,
+elegí la rama y activá **Run the full Playwright regression**. También podés
+ejecutarlas localmente con `npm run test:regression` en el perfil compartido.
 
 ## Temas claro y oscuro
 
