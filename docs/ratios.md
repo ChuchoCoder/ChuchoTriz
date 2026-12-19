@@ -255,10 +255,11 @@ Después de actualizar la extensión, recargá las pestañas de Matriz.
 
 ### Copia del Monitor en Chrome
 
-Abrí **Ratios → Monitor → Copia de pares del Monitor en Chrome** y usá
+Abrí **Configuración de ChuchoTriz → General → Copias en Chrome → Copia de pares del Monitor en Chrome** y usá
 **Guardar en Chrome** o **Recuperar de Chrome**. La copia incluye los
 pares, sus referencias, el orden manual, los grupos y sus asignaciones.
 Usá el mismo sitio y cuenta de Matriz para recuperar el Monitor.
+Para guardar la primera copia de una cuenta, abrí su Monitor una vez.
 Las instalaciones deben compartir el ID de extensión y la cuenta de Google.
 El registro de aperturas y cierres se conserva en el equipo donde se guardó.
 [Requisitos de Chrome Sync](ticket.md#copia-de-preferencias-en-chrome)

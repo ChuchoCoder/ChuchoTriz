@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { positionProjectionKey, quickQuantitiesKey, sidebarShortcutsKey, useBooleanPreference } from "./GeneralPreferences";
 
 type Preference = ReturnType<typeof useBooleanPreference>;
@@ -26,7 +26,7 @@ function SidebarPreference() {
   return <PreferenceCheckbox preference={sidebar} label="Mostrar herramientas en la barra izquierda" />;
 }
 
-export default function GeneralSettings({ sidebar }: { sidebar?: Preference }) {
+export default function GeneralSettings({ sidebar, children }: { sidebar?: Preference; children: ReactNode }) {
   const quickQuantities = useBooleanPreference(quickQuantitiesKey, true);
   const projection = useBooleanPreference(positionProjectionKey, true);
   return <div className="ct-general-settings">
@@ -35,5 +35,6 @@ export default function GeneralSettings({ sidebar }: { sidebar?: Preference }) {
       description="Controla los botones y Autocompletar en todos los instrumentos del ticket." />
     <PreferenceCheckbox preference={projection} label="Mostrar proyección de tenencia"
       description="Muestra los saldos estimados de compra y venta en el ticket, junto a la tenencia actual." />
+    {children}
   </div>;
 }
