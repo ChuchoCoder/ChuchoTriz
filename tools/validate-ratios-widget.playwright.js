@@ -81,16 +81,16 @@ async (page) => {
   await b('Panel de ratios - ChuchoTriz').waitFor({ state: 'detached' });
   await page.locator('.ToolContentHeaderText span').evaluate(label => { label.textContent = 'Nuevo widget'; });
   await idle();
-  const drawer = page.locator('#ToolPanel');
+  const menuChoices = page.locator('#ToolPanel .ct-ratios-add');
   const widgetChoices = [
     'Panel de ratios - ChuchoTriz',
     'Grafico intradiario de ratio - ChuchoTriz',
     'Calculadora de ratios - ChuchoTriz',
   ];
   for (const name of widgetChoices) {
-    await drawer.getByRole('button', { name, exact: true, disabled: false }).waitFor({ state: 'visible' });
+    await menuChoices.and(page.getByRole('button', { name, exact: true, disabled: false })).waitFor({ state: 'visible' });
   }
-  assert(await drawer.locator('.ct-ratios-add').count() === widgetChoices.length,
+  assert(await menuChoices.count() === widgetChoices.length,
     'A nested drawer title change exposes the Ratios panel, intraday chart and calculator');
   await page.locator('.ToolContentHeaderText span').evaluate(label => { label.textContent = 'Otro panel'; });
   await b('Panel de ratios - ChuchoTriz').waitFor({ state: 'detached' });
