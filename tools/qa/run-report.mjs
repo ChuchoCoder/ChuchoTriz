@@ -44,9 +44,11 @@ function suiteCases(suite, outcome) {
   if (outcome?.status === 'FAIL' && typeof outcome.detail === 'string') {
     return [{ id: group, group, theme, status: 'FAIL', detail: outcome.detail }];
   }
-  if (outcome?.cleanupError) throw Error([outcome.detail, outcome.cleanupError].filter(Boolean).join(' · '));
-  if (outcome?.status === 'BLOCKED' && typeof outcome.detail === 'string') throw Error(outcome.detail);
-  if (outcome?.status !== 'COMPLETED') throw Error('Missing confirmed browser outcome.');
+  if (outcome?.status !== 'COMPLETED') {
+    if (outcome?.cleanupError) throw Error([outcome.detail, outcome.cleanupError].filter(Boolean).join(' · '));
+    if (outcome?.status === 'BLOCKED' && typeof outcome.detail === 'string') throw Error(outcome.detail);
+    throw Error('Missing confirmed browser outcome.');
+  }
   const { result } = outcome;
   if (expectedChecks && (result?.checks?.length !== expectedChecks || result.passed !== expectedChecks)) {
     throw Error('Incomplete baseline result.');
@@ -55,6 +57,7 @@ function suiteCases(suite, outcome) {
     id: `${group}-${i + 1}`, status: 'PASS', detail,
   })));
   if (!Array.isArray(cases) || !cases.length || !cases.every(completedCase)) throw Error('Incomplete case result.');
+  if (outcome.cleanupError && cases.every(entry => entry.status === 'PASS')) throw Error(outcome.cleanupError);
   return cases.map(entry => ({ ...entry, group, theme }));
 }
 

@@ -191,22 +191,29 @@ function pageOptions({ theme, groupArgument, focusEmulation = true }, { url, scr
 export async function runHeadlessSuite(browser, suite, options, validator) {
   const origin = new URL(options.url).origin;
   const context = await browser.newContext({ serviceWorkers: 'block' });
-  let timer;
+  let timer, outcome;
   try {
     // Enforce the fixture boundary for newly opened tabs before their first request.
     await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await context.routeWebSocket('**/*', socket => socket.close());
     const page = await context.newPage();
     const peer = suite.peer ? await context.newPage() : undefined;
-    const outcome = checkBrowserPage(page, peer, validator, pageOptions(suite, options), browserFailure);
+    const check = checkBrowserPage(page, peer, validator, pageOptions(suite, options), browserFailure);
     const deadline = new Promise((_, reject) => {
       timer = setTimeout(() => reject(Error(`Browser suite timed out: ${suite.id}`)), suite.mcpTimeoutMs ?? 180000);
     });
-    return await Promise.race([outcome, deadline]);
+    outcome = await Promise.race([check, deadline]);
+  } catch (error) {
+    outcome = { status: 'BLOCKED', detail: error?.message ?? String(error) };
   } finally {
     clearTimeout(timer);
-    await context.close();
+    try {
+      await context.close();
+    } catch (error) {
+      outcome.cleanupError = 'Could not close the QA browser context: ' + (error?.message ?? String(error));
+    }
   }
+  return outcome;
 }
 
 export function browserCode(suite, { url, token, peerToken, validator, screenshot, receiver }) {
