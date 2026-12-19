@@ -31,6 +31,10 @@ async (page, _group, peer) => {
   }
   await open();
   const originalCount = await rows.count();
+  const presetNames = ['Acciones 0', 'Bonos 0', 'Dólar 0', 'CEDEARs 0', `Sin grupo ${originalCount}`];
+  const groupLabels = () => tabs.locator('.ro-watch-group-scroll button').evaluateAll(buttons => buttons.map(item => item.textContent.trim()));
+  assert(JSON.stringify(await groupLabels()) === JSON.stringify(presetNames),
+    'A new Monitor starts with the four empty preset groups in order');
   assert(await tab(/^Todos /).getAttribute('aria-pressed') === 'true' &&
     (await tab(/^Sin grupo /).textContent()).trim() === `Sin grupo ${originalCount}`,
   'Todos and Sin grupo include existing pairs');
@@ -41,7 +45,7 @@ async (page, _group, peer) => {
     return input.getBoundingClientRect().right < gear.left && gear.right <= sort.left;
   }), 'The selection checkbox, columns menu and sort control fit in the same header');
 
-  await create('Dólar');
+  await tab(/^Dólar 0$/).click();
   await page.getByText('Todavía no hay ratios en este grupo.').waitFor();
   await tab(/^Dólar 0$/).and(page.locator(':focus')).waitFor();
   await button('Agregar ratio').click();
@@ -96,13 +100,13 @@ async (page, _group, peer) => {
   await name.fill('dolar');
   await button('Mover ratios', dialog).click();
   await dialog.getByRole('alert').filter({ hasText: 'Ya existe un grupo con ese nombre.' }).waitFor();
-  await name.fill('Acciones');
+  await name.fill('Acciones locales');
   await button('Mover ratios', dialog).click();
   await dialog.waitFor({ state: 'hidden' });
   await page.getByText('Todavía no hay ratios en este grupo.').waitFor();
-  await button('Ver Acciones').click();
+  await button('Ver Acciones locales').click();
   await waitForCount(2);
-  assert(await tab(/^Acciones 2$/).getAttribute('aria-pressed') === 'true', 'Bulk assignment updates both groups and links to the destination');
+  assert(await tab(/^Acciones locales 2$/).getAttribute('aria-pressed') === 'true', 'Bulk assignment updates both groups and links to the destination');
 
   await edit.click();
   await group.selectOption('');
@@ -111,7 +115,7 @@ async (page, _group, peer) => {
   await edit.waitFor();
   await page.reload();
   await open();
-  await tab(/^Acciones 1$/).click();
+  await tab(/^Acciones locales 1$/).click();
   await button('Editar BBAR/GGAL').waitFor();
   assert(await rows.count() === 1 && await tab(/^Dólar 0$/).count() === 1, 'Group membership and empty groups survive reload');
 
@@ -121,7 +125,7 @@ async (page, _group, peer) => {
   const beforeNoop = await revision();
   await allVisible.check();
   await button('Mover a grupo').click();
-  await group.selectOption({ label: 'Acciones' });
+  await group.selectOption({ label: 'Acciones locales' });
   await button('Mover ratios', dialog).click();
   await dialog.waitFor({ state: 'hidden' });
   await page.getByText('La selección ya está en el grupo elegido.', { exact: true }).waitFor();
@@ -132,15 +136,15 @@ async (page, _group, peer) => {
   await page.getByRole('checkbox', { name: 'Seleccionar BBAR/GGAL', exact: true }).check();
   await page.getByRole('checkbox', { name: 'Seleccionar BMA/GGAL', exact: true }).check();
   await button('Mover a grupo').click();
-  await group.selectOption({ label: 'Acciones' });
+  await group.selectOption({ label: 'Acciones locales' });
   await button('Mover ratios', dialog).click();
   await dialog.waitFor({ state: 'hidden' });
   const moveNotice = page.getByText('Ratio movido.', { exact: true });
   await moveNotice.waitFor();
-  assert(await tab(/^Acciones 2$/).isVisible(),
+  assert(await tab(/^Acciones locales 2$/).isVisible(),
     'A mixed selection only counts the pairs that actually move');
 
-  await tab(/^Acciones 2$/).click();
+  await tab(/^Acciones locales 2$/).click();
   await button('Quitar par BMA/GGAL').click();
   await waitForCount(1);
   await button('Agregar pares predeterminados').click();
@@ -158,6 +162,20 @@ async (page, _group, peer) => {
     const strip = element.lastElementChild;
     return [all.left >= 0 && all.right <= innerWidth, strip.scrollWidth > strip.clientWidth, element.getBoundingClientRect().right <= innerWidth];
   });
+  const cedears = tab(/^CEDEARs 0$/);
+  await tab(/^Dólar 0$/).focus();
+  await page.keyboard.press('Tab');
+  await cedears.and(page.locator(':focus-visible')).waitFor();
+  await page.keyboard.press('Enter');
+  await page.getByText('Todavía no hay ratios en este grupo.').waitFor();
+  assert(await cedears.evaluate(button => {
+    const focus = getComputedStyle(button);
+    const bounds = button.getBoundingClientRect();
+    const strip = button.parentElement.getBoundingClientRect();
+    return button.getAttribute('aria-pressed') === 'true' && button.matches(':focus-visible') &&
+      focus.outlineStyle !== 'none' && Number.parseFloat(focus.outlineWidth) > 0 &&
+      bounds.left >= strip.left - 1 && bounds.right <= strip.right + 1;
+  }), 'A preset group scrolls into view and can be selected with Tab and Enter at 420px');
   await tab(/^Todos /).click();
   await waitForCount(originalCount + 1);
   assert(geometry.every(Boolean), 'Todos stays visible while group tabs scroll on a narrow screen');
@@ -167,12 +185,12 @@ async (page, _group, peer) => {
   if (!reference) throw Error('The fixture needs a pair with reference C.');
   await rows.and(page.locator(`tr[data-row-id="${reference.id}"]`))
     .getByRole('button', { name: /^Editar / }).click();
-  await group.selectOption({ label: 'Acciones' });
+  await group.selectOption({ label: 'Acciones locales' });
   await button('Guardar cambios', dialog).click();
   await dialog.waitFor({ state: 'hidden' });
-  await tab(/^Acciones 2$/).waitFor();
+  await tab(/^Acciones locales 2$/).waitFor();
   const before = await book();
-  const removedId = before.watchGroups.find(item => item.name === 'Acciones').id;
+  const removedId = before.watchGroups.find(item => item.name === 'Acciones locales').id;
   const expectedWatch = before.watch.map(pair => {
     if (pair.groupId !== removedId) return pair;
     const { groupId: _, ...withoutGroup } = pair;
@@ -205,12 +223,12 @@ async (page, _group, peer) => {
 
     const peerTabs = peer.getByRole('group', { name: 'Filtrar ratios por grupo' });
     const peerDialog = peer.getByRole('dialog', { name: 'Eliminar grupo' });
-    await peerTabs.getByRole('button', { name: /^Acciones 2$/ }).click();
+    await peerTabs.getByRole('button', { name: /^Acciones locales 2$/ }).click();
     await button('Eliminar grupo', peer).click();
     await peerDialog.waitFor();
 
     await page.bringToFront();
-    await tab(/^Acciones 2$/).click();
+    await tab(/^Acciones locales 2$/).click();
     const remove = button('Eliminar grupo');
     await page.setViewportSize({ width: 420, height: 900 });
     await button('Nuevo grupo').focus();
@@ -236,7 +254,7 @@ async (page, _group, peer) => {
       return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight &&
         element.scrollWidth <= element.clientWidth;
     }), 'The keyboard confirmation fits at 420px');
-    await dialog.getByText('Se eliminará el grupo «Acciones». Sus pares pasarán a Sin grupo.').waitFor();
+    await dialog.getByText('Se eliminará el grupo «Acciones locales». Sus pares pasarán a Sin grupo.').waitFor();
     const dangerColor = await button('Eliminar grupo', dialog).evaluate(element => getComputedStyle(element).color);
     await page.keyboard.press('Escape');
     await remove.and(page.locator(':focus')).waitFor();
@@ -256,7 +274,7 @@ async (page, _group, peer) => {
       'Deleting the group keeps all pairs in order, preserves reference C and leaves operations intact');
 
     await peer.bringToFront();
-    await peer.locator('.ro-watch-group-scroll button').filter({ hasText: /^Acciones 2$/ }).waitFor({ state: 'detached' });
+    await peer.locator('.ro-watch-group-scroll button').filter({ hasText: /^Acciones locales 2$/ }).waitFor({ state: 'detached' });
     await button('Eliminar grupo', peerDialog).click();
     await peerDialog.getByRole('alert').filter({ hasText: 'El registro cambió.' }).waitFor();
     await button('Cancelar', peerDialog).click();
@@ -274,6 +292,12 @@ async (page, _group, peer) => {
     assert(JSON.stringify(final.watch) === JSON.stringify(expectedWatch) &&
       JSON.stringify(final.operations) === JSON.stringify(before.operations),
       'Deleting an empty group updates the other tab without changing any pair');
+    await page.reload();
+    await open();
+    const afterReload = await groupLabels();
+    assert(!afterReload.some(label => label.startsWith('Dólar ')) &&
+      ['Acciones 0', 'Bonos 0', 'CEDEARs 0'].every(label => afterReload.includes(label)),
+      'Reload keeps the deleted preset group absent and preserves the other preset groups');
     assert(!errors.length && !external.length, 'Both tabs stayed on the offline fixture without page errors');
   } finally {
     await session.detach().catch(() => {});
