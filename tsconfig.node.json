@@ -4,6 +4,8 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "allowSyntheticDefaultImports": true,
+    "types": ["chrome", "node"],
+    "strict": false,
     "resolveJsonModule": true
   },
   "include": ["vite.config.ts", "manifest.json"]
