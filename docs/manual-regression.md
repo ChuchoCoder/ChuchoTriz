@@ -481,7 +481,10 @@ El grupo `ratio-groups` recorre el Monitor de Ratios en ambos temas. Valida
 agregar, la edición y cancelación, la asignación en lote, el orden manual
 filtrado y la persistencia. También verifica el inicio de la tabla al cambiar
 de grupo, el conteo de movimientos efectivos y el destino de un predeterminado
-restaurado. A 420 px comprueba el desplazamiento de las pestañas y el acceso a
+restaurado. En dos pestañas valida la cancelación, la eliminación de grupos
+vacíos y con pares, la mudanza a **Sin grupo** conservando el orden y la
+referencia C, y el rechazo de una confirmación abierta sobre una revisión
+anterior. A 420 px comprueba el desplazamiento de las pestañas y el acceso a
 **Todos**.
 
 Para la actualización del A 3500, `ratio-a3500` comprueba el histórico de Ratios

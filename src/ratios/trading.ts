@@ -92,6 +92,17 @@ export function createWatchGroup(groups: readonly WatchGroup[], rawName: string)
   return { id: crypto.randomUUID(), name };
 }
 
+export function removeWatchGroup(book: TradingBook, id: string): TradingBook {
+  const groups = book.watchGroups ?? [];
+  if (!groups.some(group => group.id === id)) throw Error("El grupo ya no está en el Monitor.");
+  const watch = book.watch.map(pair => {
+    if (pair.groupId !== id) return pair;
+    const { groupId: _, ...ungrouped } = pair;
+    return ungrouped;
+  });
+  return { ...book, watch, watchGroups: groups.filter(group => group.id !== id) };
+}
+
 function validateWatchGroups(groups: unknown, watch: readonly TradingPair[]) {
   if (groups === undefined && watch.every(pair => pair.groupId === undefined)) return;
   if (!Array.isArray(groups) || groups.length > MAX_WATCH) throw Error("Los grupos del Monitor no son válidos.");
