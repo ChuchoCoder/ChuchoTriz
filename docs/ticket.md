@@ -106,7 +106,7 @@ volver al editor visual. **Guardar cambios**, **Restablecer valores** y
 
 ### Copia de preferencias en Chrome
 
-En **Cantidades rápidas → Copia de preferencias en Chrome**, elegí
+En **Configuración de ChuchoTriz → General → Copias en Chrome → Copia de preferencias en Chrome**, elegí
 **Guardar en Chrome** y confirmá. La copia incluye los presets,
 Autocompletar por ticker, la visibilidad de la franja de tenencia, los
 accesos de la barra izquierda y los formatos de fecha y números.

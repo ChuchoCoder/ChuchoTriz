@@ -6,6 +6,7 @@ async page => {
   const chunk = name => new RegExp('/assets/' + name + '-[\\w-]+\\.js$');
   const simulator = chunk('OptionsSimulator'), operations = chunk('OptionsOperations'), ratios = chunk('RatioOperations');
   const copyControls = chunk('SyncSnapshotControls'), copyStorage = chunk('chromeSyncSnapshot');
+  const monitorSync = chunk('monitorSync');
   const preferenceWriter = chunk('preferencesStorage');
   const pnl = chunk('IntradayPnl'), heatmap = chunk('Heatmap');
   const presetEditor = chunk('InstrumentPresetsOptions');
@@ -65,9 +66,8 @@ async page => {
     await panel.locator('input[role="searchbox"]:enabled').waitFor();
     assert(!hasTools(), 'The ticket shortcut opens presets without loading Ratios, the simulator, or options executions');
     assert(count(presetEditor) === 1, 'The first visit requests one preset editor module');
-    await panel.locator('.ct-sync-snapshot summary').waitFor();
-    assert(count(copyControls) === 1 && !count(copyStorage) && !count(preferenceWriter),
-      'Opening presets loads the copy controls and leaves both preference writes and Sync deferred');
+    assert(!count(copyControls) && !count(copyStorage) && !count(preferenceWriter),
+      'Opening presets leaves all Chrome copy modules deferred');
     const savedPresets = () => page.evaluate(async () => (await chrome.storage.local.get('InstrumentPresets')).InstrumentPresets);
     const original = JSON.stringify(await savedPresets());
     await panel.getByText('AL30 usa la configuración de AL.', { exact: true }).waitFor();
@@ -77,6 +77,22 @@ async page => {
 
     await tab('General').click();
     await panel.getByRole('checkbox', { name: 'Habilitar cantidades rápidas' }).and(panel.locator('input:enabled')).waitFor();
+    const copies = panel.getByRole('region', { name: 'Copias en Chrome' });
+    await copies.getByText('Copia de pares del Monitor en Chrome', { exact: true }).click();
+    assert(count(copyControls) === 1 && !count(copyStorage) && !count(monitorSync) && !count(preferenceWriter) &&
+      !count(ratios) && !seen.includes('/ratio-operations-reader.js'),
+      'General shows the copy controls without reading Matriz, loading Ratios or initializing Chrome Sync');
+    const saltKey = 'OptionsPositionSaltV1:' + new URL(page.url()).origin;
+    await page.evaluate(async key => {
+      const store = window.mainStore.securityStore;
+      store.securities = [...store.underlyingsForMatrix, ...store.options];
+      await chrome.storage.local.remove(key);
+    }, saltKey);
+    await copies.getByRole('button', { name: 'Recuperar de Chrome' }).click();
+    await copies.getByRole('button', { name: 'Confirmar recuperación' }).waitFor();
+    await copies.getByRole('button', { name: 'Cancelar' }).click();
+    assert(!count(copyStorage) && !await page.evaluate(async key => (await chrome.storage.local.get(key))[key], saltKey),
+      'Preparing and cancelling a Monitor restore starts no Chrome Sync and creates no local account salt');
     await tab('Cantidades rápidas').click();
     assert(await quantity.inputValue() === '234567' && count(presetEditor) === 1,
       'Visiting General keeps the draft and reuses the preset editor');
@@ -166,6 +182,8 @@ async page => {
     await panel.locator('.ro-monitor-table').waitFor();
     assert(count(presetEditor) === 0 && await panel.locator('.options-window').count() === 0,
       'Opening Configuración on Ratios leaves the preset editor unmounted and undownloaded');
+    assert(!count(copyControls) && !count(copyStorage) && !count(monitorSync),
+      'Ratios starts without loading the copy controls or Chrome Sync');
     await tab('General').click();
     await panel.getByRole('checkbox', { name: 'Habilitar cantidades rápidas' }).and(panel.locator('input:enabled')).waitFor();
     assert(count(presetEditor) === 0 && await panel.locator('.options-window').count() === 0,

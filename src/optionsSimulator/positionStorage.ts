@@ -10,14 +10,25 @@ const locked = async <T>(key: string, work: () => Promise<T>): Promise<T> =>
 
 /** A random local salt partitions accounts without storing their raw identifiers. */
 export function positionStorageSalt(): Promise<string> {
-  const key = `OptionsPositionSaltV1:${location.origin}`;
+  const key = positionStorageSaltKey();
   return locked(key, async () => {
-    const stored = (await chrome.storage.local.get(key))[key];
-    if (typeof stored === "string" && /^[a-f0-9]{64}$/.test(stored)) return stored;
+    const stored = await readStorageSalt(key);
+    if (stored) return stored;
     const salt = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
     await chrome.storage.local.set({ [key]: salt });
     return salt;
   });
+}
+
+const positionStorageSaltKey = () => `OptionsPositionSaltV1:${location.origin}`;
+
+async function readStorageSalt(key: string): Promise<string | undefined> {
+  const stored = (await chrome.storage.local.get(key))[key];
+  return typeof stored === "string" && /^[a-f0-9]{64}$/.test(stored) ? stored : undefined;
+}
+
+export function readPositionStorageSalt(): Promise<string | undefined> {
+  return readStorageSalt(positionStorageSaltKey());
 }
 
 export function positionStorageKey(scope: string, contract: Contract): string {

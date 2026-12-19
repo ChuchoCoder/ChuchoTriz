@@ -154,7 +154,11 @@ async (page, group) => {
     await panel.getByRole('button', { name: 'Cantidades rápidas' }).click();
     await iconContrast('TH-36', 'Cantidades rápidas seleccionada', panel.getByRole('button', { name: 'Cantidades rápidas', pressed: true }).locator('svg.ct-tool-icon'));
     await contrast('TH-06', 'Instrumento del editor de presets', panel.locator('#selected-instrument'));
-    const prefsSync = panel.locator('.ct-sync-snapshot').filter({ hasText: 'Copia de preferencias en Chrome' });
+    if (await panel.locator('.ct-sync-snapshot').count()) throw Error('Cantidades rápidas no debe mostrar controles de copia');
+    const general = panel.getByRole('button', { name: 'General', exact: true });
+    const chromeCopies = panel.getByRole('region', { name: 'Copias en Chrome' });
+    await general.click();
+    const prefsSync = chromeCopies.locator('.ct-sync-snapshot').filter({ hasText: 'Copia de preferencias en Chrome' });
     await contrast('TH-40', 'Control de copia de preferencias', prefsSync.locator('summary'));
     await prefsSync.locator('summary').press('Enter');
     await prefsSync.getByRole('button', { name: 'Guardar en Chrome' }).evaluate(button => button.click());
@@ -178,7 +182,7 @@ async (page, group) => {
     await prefsSync.getByRole('status').filter({ hasText: 'Copia recuperada' }).waitFor();
     if (await format() !== 'en-US') throw Error('La recuperación debe actualizar el formato de fecha');
     await page.evaluate(() => chrome.storage.local.remove('OptionsOperationsDateLocale'));
-    await prefsSync.locator('summary').click();
+    await panel.getByRole('button', { name: 'Cantidades rápidas', exact: true }).click();
     const footer = panel.locator('.options-footer');
     const restore = footer.getByRole('button', { name: 'Restablecer valores' });
     const discard = footer.getByRole('button', { name: 'Descartar cambios' });
@@ -240,11 +244,9 @@ async (page, group) => {
     });
     await panel.getByRole('button', { name: 'Ratios', exact: true }).click();
     const readyMonitor = panel.locator('.ro-monitor-toolbar button.ro-primary:enabled');
-    // The copy control is remounted when the Monitor resolves its account scope.
+    // Wait for the account-backed Monitor before seeding its stored pairs.
     await readyMonitor.waitFor();
-    const monitorSync = panel.locator('.ct-sync-snapshot').filter({ hasText: 'Copia de pares del Monitor en Chrome' });
-    await contrast('TH-43', 'Control de copia del Monitor', monitorSync.locator('summary'));
-    await monitorSync.locator('summary').click();
+    if (await panel.locator('.ct-sync-snapshot').count()) throw Error('Ratios no debe mostrar controles de copia');
     const saltKey = 'OptionsPositionSaltV1:' + new URL(page.url()).origin;
     await page.waitForFunction(async key => !!(await chrome.storage.local.get(key))[key], saltKey);
     const storedWatch = await page.evaluate(async key => {
@@ -259,16 +261,26 @@ async (page, group) => {
       const group = { id: crypto.randomUUID(), name: 'Bonos simulados' };
       const watch = [{ id: 'second', a, b, c, groupId: group.id }, { id: 'first', a: b, b: a }];
       await chrome.storage.local.set({ [watchKey]: {
-        schema: 2, revision: crypto.randomUUID(), watchDefaults: 1, watch, watchGroups: [group], operations: [],
+        schema: 2, revision: "", watchDefaults: 1, watch, watchGroups: [group], operations: [],
       } });
       return { watchKey, rowIds: watch.map(pair => pair.id), group };
     }, saltKey);
     const groupFilter = panel.getByRole('group', { name: 'Filtrar ratios por grupo' });
     await groupFilter.getByRole('button', { name: 'Todos 2', exact: true }).waitFor();
+    await general.click();
+    const monitorSync = chromeCopies.locator('.ct-sync-snapshot').filter({ hasText: 'Copia de pares del Monitor en Chrome' });
+    await contrast('TH-43', 'Control de copia del Monitor en General', monitorSync.locator('summary'));
+    await monitorSync.locator('summary').click();
     await monitorSync.getByRole('button', { name: 'Guardar en Chrome' }).click();
     await monitorSync.getByRole('button', { name: 'Confirmar guardado' }).click();
     await monitorSync.getByRole('status').filter({ hasText: 'Copia guardada' }).waitFor();
     const { watchKey } = storedWatch;
+    await monitorSync.getByRole('button', { name: 'Guardar en Chrome' }).click();
+    const confirmSave = monitorSync.getByRole('button', { name: 'Confirmar guardado' });
+    await confirmSave.waitFor();
+    await page.evaluate(key => chrome.storage.local.remove(key), watchKey);
+    await confirmSave.click();
+    await monitorSync.getByRole('alert').filter({ hasText: 'El registro local del Monitor ya no está disponible' }).waitFor();
     await page.evaluate(() => {
       window.ctMonitorCopySalts = [];
       window.addEventListener('message', event => {
@@ -277,13 +289,23 @@ async (page, group) => {
         }
       });
     });
-    await page.evaluate(async key => {
-      const values = await chrome.storage.local.get(key);
-      await chrome.storage.local.set({ [key]: { ...values[key], revision: crypto.randomUUID(), watch: [], watchGroups: [] } });
-    }, watchKey);
-    await groupFilter.getByRole('button', { name: 'Todos 0', exact: true }).waitFor();
     await monitorSync.getByRole('button', { name: 'Recuperar de Chrome' }).click();
-    await monitorSync.getByRole('button', { name: 'Confirmar recuperación' }).click();
+    const confirmMonitor = monitorSync.getByRole('button', { name: 'Confirmar recuperación' });
+    await confirmMonitor.waitFor();
+    const originalAccount = await page.evaluate(() => {
+      const profile = window.mainStore.profileStore;
+      const account = profile.activeAccount;
+      profile.activeAccount = 'fixture-other-monitor-account';
+      return account;
+    });
+    await confirmMonitor.click();
+    await monitorSync.getByRole('alert').filter({ hasText: 'Cambió la cuenta o conexión de Matriz' }).waitFor();
+    await page.evaluate(account => { window.mainStore.profileStore.activeAccount = account; }, originalAccount);
+    if (await page.evaluate(async key => (await chrome.storage.local.get(key))[key] !== undefined, watchKey)) {
+      throw Error('Una confirmación de otra cuenta no debe recuperar el Monitor');
+    }
+    await monitorSync.getByRole('button', { name: 'Recuperar de Chrome' }).click();
+    await confirmMonitor.click();
     await monitorSync.getByRole('status').filter({ hasText: 'Copia recuperada' }).waitFor();
     const hiddenSeed = await page.evaluate(async () => {
       const seed = (await chrome.storage.sync.getKeys()).find(key => key.startsWith('ChuchoTrizSyncV1:ratioSeed:'))?.split(':').at(-1);
@@ -297,10 +319,10 @@ async (page, group) => {
     if (JSON.stringify(restored.rowIds) !== JSON.stringify(storedWatch.rowIds)) throw Error('La recuperación debe respetar el orden de los pares');
     if (restored.group?.name !== storedWatch.group.name || restored.groupId !== storedWatch.group.id ||
         restored.group.id !== storedWatch.group.id) throw Error('La recuperación debe restablecer los grupos y la pertenencia de los pares');
+    await panel.getByRole('button', { name: 'Ratios', exact: true }).click();
     await groupFilter.getByRole('button', { name: 'Bonos simulados 1', exact: true }).click();
     await groupFilter.getByRole('button', { name: 'Todos 2', exact: true }).click();
-    cases.push({ id: 'TH-43', status: 'PASS', detail: 'Restauración del orden, grupos y pertenencia de los pares' });
-    await monitorSync.locator('summary').click();
+    cases.push({ id: 'TH-43', status: 'PASS', detail: 'Copia de un registro anterior, rechazo al cambiar de cuenta y restauración del orden y los grupos' });
     const ratioSteps = panel.getByRole('navigation', { name: 'Pasos de ratios' });
     await contrast('TH-08', 'Pestaña Monitor seleccionada', ratioSteps.getByRole('button', { name: '1 · Monitor', exact: true, pressed: true }));
     if (!await ratioSteps.evaluate(nav => nav === nav.parentElement.firstElementChild)) {
