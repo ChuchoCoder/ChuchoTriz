@@ -162,6 +162,20 @@ async (page, _group, peer) => {
     const strip = element.lastElementChild;
     return [all.left >= 0 && all.right <= innerWidth, strip.scrollWidth > strip.clientWidth, element.getBoundingClientRect().right <= innerWidth];
   });
+  const cedears = tab(/^CEDEARs 0$/);
+  await tab(/^Dólar 0$/).focus();
+  await page.keyboard.press('Tab');
+  await cedears.and(page.locator(':focus-visible')).waitFor();
+  await page.keyboard.press('Enter');
+  await page.getByText('Todavía no hay ratios en este grupo.').waitFor();
+  assert(await cedears.evaluate(button => {
+    const focus = getComputedStyle(button);
+    const bounds = button.getBoundingClientRect();
+    const strip = button.parentElement.getBoundingClientRect();
+    return button.getAttribute('aria-pressed') === 'true' && button.matches(':focus-visible') &&
+      focus.outlineStyle !== 'none' && Number.parseFloat(focus.outlineWidth) > 0 &&
+      bounds.left >= strip.left - 1 && bounds.right <= strip.right + 1;
+  }), 'A preset group scrolls into view and can be selected with Tab and Enter at 420px');
   await tab(/^Todos /).click();
   await waitForCount(originalCount + 1);
   assert(geometry.every(Boolean), 'Todos stays visible while group tabs scroll on a narrow screen');
