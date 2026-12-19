@@ -23,7 +23,7 @@ import { useMonitorCloseBands } from "./useMonitorCloseBands";
 import { spotId, useOfficialDollar } from "./officialDollar";
 import { observeTradingRegister, registerQuantityClose, updateReviewedClose, updateReviewedSecuritiesLoan, updateTradingRegister, type TradingRegisterSession, type TradingRegisterSnapshot } from "./tradingRegister";
 import { applyDefaultWatch, bestBookPrice, closeOperation, needsCloseReference, partialCloseQuantities, validateIndependentClose, closedQuantity, correctOperation, counterpart, createWatchGroup, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, invertWatchPair, isMonitorOnly, isRateInstrument, resolveDefaultWatch, resolveOperationFactor, resolveReferenceFactor,
-  canEstimateSecuritiesLoan, canTradeReference, closeMetrics, currentSpread, dollarFuturePesoLeg, earliestSecuritiesLoanDate, formatGoalInput, goalComparison, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, sameCurrency,
+  canEstimateSecuritiesLoan, canTradeReference, closeMetrics, currentSpread, dollarFuturePesoLeg, earliestSecuritiesLoanDate, formatGoalInput, goalComparison, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, removeWatchGroup, sameCurrency,
   MAX_WATCH_GROUP_NAME, parseSpreadGoal, recordedCloses, reviseRecordedClose, securitiesLoanDays, spreadAt, spreadGoalInput, spreadGoalReached, suggestedReferenceQuantity, tradingLegNames, validateOperation, type CloseCorrection, type OperationReference, type SecuritiesLoan, type TradingLegIndex, type RatioOperation, type TradingBook, type TradingInstrument, type TradingLeg, type TradingPair, type TradingQuote } from "./trading";
 import styles from "./RatioOperations.css?inline";
 import { installToolStyles } from "../toolStyles";
@@ -51,7 +51,8 @@ function focusHistoryWhenChipIsRemoved(chip: HTMLButtonElement | null) {
   };
 }
 interface GridDrag { kind: GridKind; scope: string; revision: string; ids: string[]; from: string }
-type WatchEdit = { kind: "pair"; pairId?: string } | { kind: "group" } | { kind: "move"; ids: ReadonlySet<string> };
+type WatchEdit = { kind: "pair"; pairId?: string } | { kind: "group" } | { kind: "move"; ids: ReadonlySet<string> }
+  | { kind: "remove-group"; id: string; name: string };
 const newWatchGroup = "+";
 interface CloseDraft { id: string; snapshot: string; leg: TradingLegIndex; value: string }
 interface LoanDraft {
@@ -487,6 +488,19 @@ export default function RatioOperations({ active }: { active: boolean }) {
     const staleMessage = "El registro cambió. Cerrá el formulario y volvé a abrirlo.";
     if (book.revision !== edit.revision) {
       setIssue(staleMessage);
+      return;
+    }
+    if (edit.kind === "remove-group") {
+      const destination = watchGroupCounts.get(edit.id) ? "" : undefined;
+      const saved = await runBookWrite(({ scope, book: base, verifyAccount }) => {
+        if (base.revision !== edit.revision) throw Error(staleMessage);
+        return saveTradingBook(tradingStorageKey(scope), base, removeWatchGroup(base, edit.id), verifyAccount);
+      });
+      if (saved) {
+        changeWatchFilter(destination);
+        setWatchNotice({ message: "Grupo eliminado." });
+        dismissWatchDialog(true);
+      }
       return;
     }
     const pair = edit.kind === "pair" && watchA && watchB && (!compare || watchC) ?
@@ -1109,10 +1123,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
   });
   const monitorRowIds = monitorRows.map(row => row.id), operationsRowIds = operationsRows.map(row => row.id);
   const allVisibleSelected = monitorRows.length > 0 && visibleWatchSelection.size === monitorRows.length;
-  const watchDialogLabel = watchEditor?.kind === "group" ? "Nuevo grupo" : watchEditor?.kind === "move" ? "Mover a grupo" :
-    watchEditor?.pairId ? "Editar ratio" : "Nuevo ratio";
-  const watchSubmitLabel = watchEditor?.kind === "group" ? "Crear grupo" : watchEditor?.kind === "move" ? "Mover ratios" :
-    watchEditor?.pairId ? "Guardar cambios" : "Agregar ratio";
+  const removingWatchGroup = watchEditor?.kind === "remove-group";
+  const watchDialogLabel = removingWatchGroup ? "Eliminar grupo" : watchEditor?.kind === "group" ? "Nuevo grupo" :
+    watchEditor?.kind === "move" ? "Mover a grupo" : watchEditor?.pairId ? "Editar ratio" : "Nuevo ratio";
+  const watchSubmitLabel = removingWatchGroup ? "Eliminar grupo" : watchEditor?.kind === "group" ? "Crear grupo" :
+    watchEditor?.kind === "move" ? "Mover ratios" : watchEditor?.pairId ? "Guardar cambios" : "Agregar ratio";
   const enteringWatchGroup = watchEditor?.kind === "group" || watchGroup === newWatchGroup;
   const operationsHeader = (label: string, column: string) => <GridSortHeader label={label} column={column} sort={operationsSort} disabled={!ready}
     description={column === "quantity" ? "Ordenar por la cantidad abierta de A" : ["realized", "pending", "net"].includes(column) ? `Ordenar importes en ${currencyLabel(sortCurrency)}; sin valor al final` : undefined}
@@ -1213,6 +1228,10 @@ export default function RatioOperations({ active }: { active: boolean }) {
           onClick={event => openWatchEditor({ kind: "pair" }, event.currentTarget)}><ToolbarIcon name="plus" size={13} />Agregar ratio</button>
         <button type="button" aria-haspopup="dialog" disabled={!available}
           onClick={event => openWatchEditor({ kind: "group" }, event.currentTarget)}>Nuevo grupo</button>
+        {monitorFilter && <button type="button" aria-haspopup="dialog" disabled={!available}
+          onClick={event => openWatchEditor({ kind: "remove-group", id: monitorFilter, name: watchGroupLabel(monitorFilter) }, event.currentTarget)}>
+          Eliminar grupo
+        </button>}
         <button type="button" className="ro-manual-order" disabled={!monitorSort} onClick={() => changeGridSort("watch")}>Orden manual</button>
         <button type="button" className="ro-defaults" disabled={!available} onClick={() => void loadDefaults(true)}>{loadingDefaults ? "Cargando pares…" : "Agregar pares predeterminados"}</button>
       </div>
@@ -1558,6 +1577,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
       </aside>}
     </div>}
     {watchEditor && <dialog ref={watchDialog} className="ro-add-dialog" aria-labelledby={watchDialogTitle} data-ct-inline-editor
+      aria-describedby={removingWatchGroup ? `${watchDialogTitle}-description` : undefined}
       onCancel={event => { event.preventDefault(); if (!busy) dismissWatchDialog(); }}>
       <h2 id={watchDialogTitle}>{watchDialogLabel}</h2>
       <form onSubmit={event => { event.preventDefault(); void saveWatchEditor(); }}>
@@ -1573,7 +1593,10 @@ export default function RatioOperations({ active }: { active: boolean }) {
           search={market.search} disabled={!available} autoFocus={focusReference} onAutoFocus={() => setFocusReference(false)} escapeClosesParent />}
         </>}
         {watchEditor.kind === "move" && <p>Elegí el destino para {watchEditor.ids.size} {watchEditor.ids.size === 1 ? "ratio" : "ratios"}.</p>}
-        {watchEditor.kind !== "group" && <label>Grupo
+        {watchEditor.kind === "remove-group" && <p id={`${watchDialogTitle}-description`}>
+          Se eliminará el grupo «{watchEditor.name}». Sus pares pasarán a Sin grupo.
+        </p>}
+        {(watchEditor.kind === "pair" || watchEditor.kind === "move") && <label>Grupo
           <select className="ro-watch-group-select" ref={watchGroupSelect} value={watchGroup} disabled={!available}
             onChange={event => { setWatchGroup(event.target.value); setIssue(""); }}>
             <option value="">Sin grupo</option>
@@ -1587,8 +1610,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
         </label>}
         {issue && <p ref={watchDialogIssue} className="ro-issue" role="alert" tabIndex={-1}>{issue}</p>}
         <div className="ro-actions">
-          <button type="button" disabled={busy} onClick={() => dismissWatchDialog()}>Cancelar</button>
-          <button type="submit" className="ro-primary" disabled={!available || enteringWatchGroup && !watchGroupName.trim() ||
+          <button type="button" autoFocus={removingWatchGroup} disabled={busy} onClick={() => dismissWatchDialog()}>Cancelar</button>
+          <button type="submit" className={removingWatchGroup ? "ro-danger" : "ro-primary"} disabled={!available || enteringWatchGroup && !watchGroupName.trim() ||
             watchEditor.kind === "pair" && (!watchA || !watchB || (compare && !watchC))}>
             {busy ? "Guardando…" : watchSubmitLabel}
           </button>

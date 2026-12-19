@@ -13,10 +13,26 @@ const main = files.find(p => /^assets\/src-main\.tsx-[\w-]+\.js$/.test(p));
 const a3500Worker = files.find(p => /^assets\/bcraA3500Worker\.ts-[\w-]+\.js$/.test(p));
 const styles = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8')).content_scripts[0].css.map(p => `<link rel="stylesheet" href="/${p}">`).join('');
 function install() {
-  const listeners = new Set(), readStorage = () => JSON.parse(localStorage.getItem('ct-ratios-fixture-settings') || '{}');
+  const storageKey = 'ct-ratios-fixture-settings';
+  const listeners = new Set(), readStorage = () => JSON.parse(localStorage.getItem(storageKey) || '{}');
+  const publishStorage = (before, after) => {
+    const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+    const changes = Object.fromEntries([...keys].filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+      .map(key => [key, { oldValue: before[key], newValue: after[key] }]));
+    if (Object.keys(changes).length) listeners.forEach(fn => fn(changes, 'local'));
+  };
+  window.addEventListener('storage', event => {
+    if (event.storageArea === localStorage && event.key === storageKey) {
+      publishStorage(JSON.parse(event.oldValue || '{}'), JSON.parse(event.newValue || '{}'));
+    }
+  });
   window.chrome = { runtime: { getURL: path => '/' + path }, storage: { local: {
     get: async key => { const data = readStorage(); return typeof key === 'string' ? { [key]: data[key] } : data; },
-    set: async value => { localStorage.setItem('ct-ratios-fixture-settings', JSON.stringify({ ...readStorage(), ...value })); listeners.forEach(fn => fn(Object.fromEntries(Object.entries(value).map(([key, newValue]) => [key, { newValue }])), 'local')); },
+    set: async value => {
+      const before = readStorage(), after = { ...before, ...value };
+      localStorage.setItem(storageKey, JSON.stringify(after));
+      publishStorage(before, after);
+    },
   }, onChanged: { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) } } };
   const clone = x => JSON.parse(JSON.stringify(x));
   let counter = 0;

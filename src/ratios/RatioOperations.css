@@ -291,7 +291,7 @@
 .ro-remove-dialog::backdrop{background:rgb(0 0 0 / .5)}
 .ct-ratio-ops .ro-remove-dialog p{margin-top:8px}
 .ct-ratio-ops .ro-remove-dialog button:focus-visible{outline-color:var(--ro-grid-accent)}
-.ct-free-settings-panel[data-color-scheme=light] .ct-ratio-ops .ro-remove-dialog .ro-danger{color:#812641}
+.ct-free-settings-panel[data-color-scheme=light] .ct-ratio-ops :is(.ro-remove-dialog,.ro-add-dialog) .ro-danger{color:#812641}
 .ro-remove-dialog .ro-actions{justify-content:flex-end;margin-top:14px}
 .ct-ratio-ops .ro-add-dialog{
   width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 24px);padding:18px;

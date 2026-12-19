@@ -269,8 +269,10 @@ Usá **Nuevo grupo** para crear una lista de pares. Las pestañas **Todos**,
 **Sin grupo** y las de cada grupo filtran el Monitor y muestran cuántos pares
 hay en cada vista. Podés asignar un grupo al agregar o editar un par. Para
 mover varios juntos, marcá las filas visibles y elegí **Mover a grupo**.
-Elegí **Sin grupo** como destino para quitarles la asignación. Los grupos y
-sus pares se guardan con el Monitor de la cuenta y el sitio activos.
+Elegí **Sin grupo** como destino para quitarles la asignación. Para borrar un
+grupo, seleccionalo y elegí **Eliminar grupo**. Sus pares pasan a **Sin grupo**
+y conservan su posición en **Todos** y su configuración. Los grupos y sus pares
+se guardan con el Monitor de la cuenta y el sitio activos.
 
 Los pares del mismo instrumento y plazo aparecen como **MEP AL30** para
 AL30/AL30D, **CCL AL30** para AL30/AL30C y **CANJE AL30** para AL30D/AL30C.
