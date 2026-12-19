@@ -76,8 +76,8 @@ async (page) => {
     }
 
     await apply('butterfly');
-    equal(await button('Subir cantidades de toda la estrategia').innerText(), '+', 'Global plus symbol');
-    equal(await button('Bajar cantidades de toda la estrategia').innerText(), '−', 'Global minus symbol');
+    assert(await button('Subir cantidades de toda la estrategia').locator('svg').isVisible(), 'Global plus icon');
+    assert(await button('Bajar cantidades de toda la estrategia').locator('svg').isVisible(), 'Global minus icon');
     await doubleClick(button('Subir cantidades de toda la estrategia'));
     equal(await quantities(), ['+11', '−22', '+11'], 'Global double click +10 ratio units');
     await doubleClick(button('Bajar cantidades de toda la estrategia'));
