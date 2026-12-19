@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { isMatrizHost } from "./matrizHost";
+import ToolbarIcon from "./ToolbarIcon";
 
 type CopyDirection = "save" | "restore";
 type ApplyCopy = () => Promise<void>;
@@ -89,20 +90,26 @@ function SyncSnapshotControls({ label, item, description, prepare, disabled = fa
   }}>
     <summary ref={summary}>{label}</summary>
     {description && <p>{description}</p>}
-    {confirm ? <>
-      <p>{confirm.direction === "save" ? `Vas a reemplazar la copia de Chrome con ${item} de este equipo.`
-        : `Vas a reemplazar ${item} de este equipo con la copia de Chrome.`}</p>
-      <button ref={confirmation} type="button" disabled={disabled || busy} onClick={event => {
-        if (event.isTrusted) void apply();
-      }}>Confirmar {confirm.direction === "save" ? "guardado" : "recuperación"}</button>
-      <button type="button" disabled={busy} onClick={() => {
-        operation.current?.abort(); operation.current = null;
-        summary.current?.focus(); setConfirm(undefined);
-      }}>Cancelar</button>
-    </> : <>
-      <button type="button" disabled={disabled || busy} onClick={event => { if (event.isTrusted) void start("save"); }}>Guardar en Chrome</button>
-      <button type="button" disabled={disabled || busy} onClick={event => { if (event.isTrusted) void start("restore"); }}>Recuperar de Chrome</button>
-    </>}
+    {confirm && <p>{confirm.direction === "save" ? `Vas a reemplazar la copia de Chrome con ${item} de este equipo.`
+      : `Vas a reemplazar ${item} de este equipo con la copia de Chrome.`}</p>}
+    <div className="ct-sync-actions">
+      {confirm ? <>
+        <button ref={confirmation} type="button" disabled={disabled || busy} onClick={event => {
+          if (event.isTrusted) void apply();
+        }}><ToolbarIcon name="check" size={14} />Confirmar {confirm.direction === "save" ? "guardado" : "recuperación"}</button>
+        <button type="button" disabled={busy} onClick={() => {
+          operation.current?.abort(); operation.current = null;
+          summary.current?.focus(); setConfirm(undefined);
+        }}>Cancelar</button>
+      </> : <>
+        <button type="button" disabled={disabled || busy} onClick={event => { if (event.isTrusted) void start("save"); }}>
+          <ToolbarIcon name="cloudUpload" size={14} />Guardar en Chrome
+        </button>
+        <button type="button" disabled={disabled || busy} onClick={event => { if (event.isTrusted) void start("restore"); }}>
+          <ToolbarIcon name="cloudDownload" size={14} />Recuperar de Chrome
+        </button>
+      </>}
+    </div>
     {busy && !confirm && <p role="status">Preparando la copia…</p>}
     {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
   </details>;

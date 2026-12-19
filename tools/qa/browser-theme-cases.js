@@ -159,8 +159,48 @@ async (page, group) => {
     const chromeCopies = panel.getByRole('region', { name: 'Copias en Chrome' });
     await general.click();
     const prefsSync = chromeCopies.locator('.ct-sync-snapshot').filter({ hasText: 'Copia de preferencias en Chrome' });
+    const monitorSync = chromeCopies.locator('.ct-sync-snapshot').filter({ hasText: 'Copia de pares del Monitor en Chrome' });
+    const hostCopyStyles = await page.addStyleTag({ content: `
+      body .ct-general-sync h2 { color: #000; }
+      body .ct-general-sync button { background: #eee; color: #ececec; }
+    ` });
+    await contrast('TH-40', 'Título Copias en Chrome con estilos del sitio', chromeCopies.getByRole('heading', { name: 'Copias en Chrome' }));
     await contrast('TH-40', 'Control de copia de preferencias', prefsSync.locator('summary'));
     await prefsSync.locator('summary').press('Enter');
+    await monitorSync.locator('summary').press('Enter');
+    for (const [label, copy] of [['Preferencias', prefsSync], ['Monitor', monitorSync]]) {
+      const saveCopy = copy.getByRole('button', { name: 'Guardar en Chrome', exact: true });
+      const restoreCopy = copy.getByRole('button', { name: 'Recuperar de Chrome', exact: true });
+      for (const [action, control] of [['Guardar', saveCopy], ['Recuperar', restoreCopy]]) {
+        if (!(await control.isEnabled())) throw Error(`${label}: ${action} debe estar habilitado`);
+        await contrast('TH-40', `${label}: ${action} con estilos del sitio`, control);
+        await iconContrast('TH-40', `${label}: icono de ${action}`, control.locator('svg[aria-hidden="true"]'));
+        await control.hover();
+        await contrast('TH-40', `${label}: ${action} al pasar el puntero`, control);
+      }
+      const arrow = control => control.locator('svg path').last().getAttribute('d');
+      if (await arrow(saveCopy) === await arrow(restoreCopy)) throw Error(`${label}: las flechas deben distinguir las dos acciones`);
+    }
+    const prefsSave = prefsSync.getByRole('button', { name: 'Guardar en Chrome', exact: true });
+    await prefsSync.locator('summary').focus();
+    await page.keyboard.press('Tab');
+    if (!await prefsSave.evaluate(button => button.matches(':focus-visible') && getComputedStyle(button).outlineStyle !== 'none')) {
+      throw Error('Guardar en Chrome debe ser enfocable con teclado');
+    }
+    await contrast('TH-40', 'Contorno de foco de Guardar en Chrome', prefsSave, { foreground: 'outline-color', minimum: 3 });
+    await prefsSave.evaluate(button => { button.disabled = true; });
+    await contrast('TH-40', 'Guardar en Chrome deshabilitado', prefsSave);
+    await prefsSave.evaluate(button => { button.disabled = false; });
+    const previousViewport = page.viewportSize();
+    await page.setViewportSize({ width: 420, height: 900 });
+    if (!await chromeCopies.locator('.ct-sync-actions').evaluateAll(rows => rows.every(row =>
+      row.scrollWidth <= row.clientWidth + 1 && [...row.querySelectorAll('button')].every(button => button.scrollWidth <= button.clientWidth + 1)))) {
+      throw Error('Los botones de copia deben caber completos a 420 px');
+    }
+    cases.push({ id: 'TH-40', status: 'PASS', detail: 'Ambas filas de acciones caben a 420 px' });
+    await page.setViewportSize(previousViewport);
+    await monitorSync.locator('summary').click();
+    await hostCopyStyles.evaluate(style => style.remove());
     await prefsSync.getByRole('button', { name: 'Guardar en Chrome' }).evaluate(button => button.click());
     if (await prefsSync.getByRole('button', { name: 'Confirmar guardado' }).count()) {
       throw Error('Un clic sintético no puede iniciar la copia');
@@ -170,6 +210,8 @@ async (page, group) => {
     await contrast('TH-41', 'Aviso de copia inexistente', prefsSync.getByRole('alert'));
     await page.evaluate(() => chrome.storage.local.set({ OptionsOperationsDateLocale: 'en-US' }));
     await prefsSync.getByRole('button', { name: 'Guardar en Chrome' }).click();
+    await contrast('TH-42', 'Botón Confirmar guardado', prefsSync.getByRole('button', { name: 'Confirmar guardado' }));
+    await contrast('TH-42', 'Botón Cancelar la copia', prefsSync.getByRole('button', { name: 'Cancelar' }));
     await prefsSync.getByRole('button', { name: 'Confirmar guardado' }).click();
     await contrast('TH-42', 'Confirmación de copia de preferencias', prefsSync.getByRole('status'));
     await page.evaluate(() => chrome.storage.local.set({ OptionsOperationsDateLocale: 'es-AR' }));
@@ -268,7 +310,6 @@ async (page, group) => {
     const groupFilter = panel.getByRole('group', { name: 'Filtrar ratios por grupo' });
     await groupFilter.getByRole('button', { name: 'Todos 2', exact: true }).waitFor();
     await general.click();
-    const monitorSync = chromeCopies.locator('.ct-sync-snapshot').filter({ hasText: 'Copia de pares del Monitor en Chrome' });
     await contrast('TH-43', 'Control de copia del Monitor en General', monitorSync.locator('summary'));
     await monitorSync.locator('summary').click();
     await monitorSync.getByRole('button', { name: 'Guardar en Chrome' }).click();

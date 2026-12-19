@@ -14,13 +14,33 @@
 .ct-tools button:focus-visible, .ct-tools-tabs a:focus-visible, .ct-tools input:focus-visible, .ct-tools select:focus-visible, .ct-tools summary:focus-visible { outline: 2px solid #c8a9ff; outline-offset: 2px; }
 .ct-tool-icon-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .ct-tool-status { margin: 0; padding: 12px; }
-.ct-general-sync { display: grid; gap: 8px; border-top: 1px solid currentColor; padding-top: 12px; }
-.ct-general-sync h2 { margin: 0; font-size: 14px; }
+.ct-general-sync {
+  display: grid; gap: 8px; border-top: 1px solid var(--settings-border, #64748b); padding-top: 12px;
+  color-scheme: dark;
+  --copy-button-bg: light-dark(#fff, #192230);
+  --copy-button-text: light-dark(#202837, #e8edf6);
+  --copy-button-border: light-dark(#7b8494, #8291a7);
+  --copy-button-hover: light-dark(#eef2f8, #344257);
+  --copy-button-disabled: light-dark(#526074, #acb7c7);
+  --copy-focus: light-dark(#643792, #c8a9ff);
+}
+.ct-free-settings-panel[data-color-scheme="light"] .ct-general-sync { color-scheme: light; }
+.ct-tools .ct-general-sync > h2 { margin: 0; color: inherit; font-size: 14px; font-weight: 600; }
 .ct-general-sync p { margin: 0; font-size: 12px; }
 .ct-sync-snapshot summary { cursor: pointer; }
 .ct-sync-snapshot[open] summary { margin-bottom: 6px; }
 .ct-sync-snapshot p { margin: 6px 0; }
-.ct-sync-snapshot button { margin: 0 8px 4px 0; }
+.ct-sync-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ct-tools .ct-sync-actions button {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 30px; max-width: 100%;
+  padding: 4px 9px; border: 1px solid var(--copy-button-border); border-radius: 4px;
+  background: var(--copy-button-bg); color: var(--copy-button-text);
+  font: inherit; font-size: 12px; text-align: left; white-space: normal; cursor: pointer;
+}
+.ct-tools .ct-sync-actions button:hover:not(:disabled) { background: var(--copy-button-hover); }
+.ct-tools .ct-sync-actions button:disabled { color: var(--copy-button-disabled); cursor: default; }
+.ct-sync-actions button:disabled .ct-tool-icon path { stroke: currentColor; }
+.ct-tools .ct-general-sync :is(summary, button):focus-visible { outline-color: var(--copy-focus); }
 .ct-sync-snapshot [role="alert"] { color: var(--general-error); }
 .ct-general-settings { display: grid; align-content: start; gap: 16px; padding: 16px; overflow-y: auto;
   background: var(--settings-header, #212936); color: var(--settings-text, #ededed); --general-error: #ffb1ba; }
