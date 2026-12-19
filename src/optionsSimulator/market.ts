@@ -101,6 +101,46 @@ export class MarketReader {
   }
 }
 
+type VisibleRead = { signal: AbortSignal; canDispatch: () => boolean };
+
+function pollWhileVisible(delay: number, read: (options: VisibleRead) => Promise<void>, onHide: () => void) {
+  let timer: ReturnType<typeof setTimeout>, running: AbortController | undefined;
+  const pause = () => {
+    clearTimeout(timer);
+    running?.abort();
+    running = undefined;
+  };
+  const tick = async () => {
+    if (document.hidden || running) return;
+    const controller = running = new AbortController();
+    const canDispatch = () => !controller.signal.aborted && !document.hidden;
+    try {
+      await read({ signal: controller.signal, canDispatch });
+    } finally {
+      if (running === controller) {
+        running = undefined;
+        if (!document.hidden) timer = setTimeout(() => void tick(), delay);
+      }
+    }
+  };
+  let visible = !document.hidden;
+  const visibilityChanged = () => {
+    if (visible === !document.hidden) return;
+    visible = !document.hidden;
+    if (visible) void tick();
+    else {
+      pause();
+      onHide();
+    }
+  };
+  document.addEventListener("visibilitychange", visibilityChanged);
+  void tick();
+  return () => {
+    document.removeEventListener("visibilitychange", visibilityChanged);
+    pause();
+  };
+}
+
 export function useCaucionMarket(active: boolean) {
   const [reference, setReference] = useState<CaucionReference>();
   const [supported, setSupported] = useState<boolean>();
@@ -108,7 +148,7 @@ export function useCaucionMarket(active: boolean) {
     setReference(undefined);
     if (!active || !isMatrizHost(location.hostname)) return;
     const reader = new MarketReader();
-    let closed = false, timer: ReturnType<typeof setTimeout>, expiryTimer: ReturnType<typeof setTimeout>;
+    let expiryTimer: ReturnType<typeof setTimeout>;
     let trades: CaucionTrade[] = [];
     const refreshReference = () => {
       clearTimeout(expiryTimer);
@@ -117,27 +157,27 @@ export function useCaucionMarket(active: boolean) {
       setReference(previous => previous?.days === next?.days && previous?.tradedAt === next?.tradedAt && previous?.tna === next?.tna ? previous : next);
       if (next) expiryTimer = setTimeout(refreshReference, caucionTradeExpiresAt(next.tradedAt) - now);
     };
-    const tick = async () => {
+    const stop = pollWhileVisible(5000, async options => {
       try {
-        const response = await reader.call<{ supported: boolean; trades: CaucionTrade[] }>("caucion");
-        if (closed) return;
+        const response = await reader.call<{ supported: boolean; trades: CaucionTrade[] }>("caucion", {}, options);
+        if (!options.canDispatch()) return;
         const eligibleVersion = response?.supported === true;
         setSupported(eligibleVersion);
         trades = eligibleVersion && Array.isArray(response.trades) && response.trades.length <= 5 ? response.trades : [];
       } catch {
-        trades = [];
+        if (options.canDispatch()) trades = [];
       } finally {
-        if (!closed) {
-          refreshReference();
-          timer = setTimeout(() => void tick(), 5000);
-        }
+        if (options.canDispatch()) refreshReference();
       }
-    };
-    document.addEventListener("visibilitychange", refreshReference);
-    void tick();
+    }, () => {
+      trades = [];
+      clearTimeout(expiryTimer);
+      setReference(undefined);
+    });
     return () => {
-      closed = true; clearTimeout(timer); clearTimeout(expiryTimer);
-      document.removeEventListener("visibilitychange", refreshReference); reader.dispose();
+      stop();
+      clearTimeout(expiryTimer);
+      reader.dispose();
     };
   }, [active]);
   return { supported, reference: active && reference && isRecentCaucionTrade(reference.tradedAt, Date.now()) ? reference : undefined };
@@ -149,16 +189,17 @@ export function useOptionMarket(active: boolean, underlyingId: string, ids: stri
   const requestNativeGreeks = useEffectEvent(() => includeNativeGreeks);
   const selectionKey = JSON.stringify([...new Set(ids)].sort());
   useEffect(() => {
+    const clearQuotes = () => setState(previous => previous.data || previous.issue ? { catalog: previous.catalog } : previous);
+    clearQuotes();
     if (!active) return;
     if (!isMatrizHost(location.hostname)) {
       setState({ issue: "Abrí el simulador desde el icono de ChuchoTriz dentro de Matriz para ver la cadena de mercado." }); return;
     }
-    let closed = false, timer: ReturnType<typeof setTimeout>;
     const reader = new MarketReader();
-    const tick = async () => {
+    const stop = pollWhileVisible(1500, async options => {
       try {
-        const catalog = await reader.call<Catalog>("catalog");
-        if (closed) return;
+        const catalog = await reader.call<Catalog>("catalog", {}, options);
+        if (!options.canDispatch()) return;
         if (!catalog || !Array.isArray(catalog.contracts) || !Array.isArray(catalog.underlyings) || !Number.isSafeInteger(catalog.contextRevision)) throw Error("Catálogo inválido.");
         if (sequence.current.context !== catalog.contextRevision) sequence.current = { context: catalog.contextRevision, highest: new Map() };
         const highest = sequence.current.highest;
@@ -170,8 +211,8 @@ export function useOptionMarket(active: boolean, underlyingId: string, ids: stri
           // Same small sequential read groups as Premium; publish only a complete chain.
           for (let offset = 0; offset < Math.max(1, optionIds.length); offset += 23) {
             const batch = [underlyingId, ...optionIds.slice(offset, offset + 23)];
-            const next = await reader.call<Snapshot>("snapshot", { underlyingId, ids: batch, includeNativeGreeks });
-            if (closed) return;
+            const next = await reader.call<Snapshot>("snapshot", { underlyingId, ids: batch, includeNativeGreeks }, options);
+            if (!options.canDispatch()) return;
             if (next.contextRevision !== catalog.contextRevision || next.catalogRevision !== catalog.catalogRevision || next.underlyingId !== underlyingId ||
               !Number.isFinite(next.capturedAt) || batch.some(id => !next.instruments?.[id])) throw Error("Cambió la selección o el contexto de mercado.");
             for (const id of batch) {
@@ -183,11 +224,14 @@ export function useOptionMarket(active: boolean, underlyingId: string, ids: stri
           }
           setState({ catalog, data, selectionKey });
         }
-      } catch (error) { if (!closed) setState(previous => ({ catalog: previous.catalog, issue: error instanceof Error ? error.message : "Lectura de mercado no disponible." })); }
-      finally { if (!closed) timer = setTimeout(() => void tick(), 1500); }
+      } catch (error) {
+        if (options.canDispatch()) setState(previous => ({ catalog: previous.catalog, issue: error instanceof Error ? error.message : "Lectura de mercado no disponible." }));
+      }
+    }, clearQuotes);
+    return () => {
+      stop();
+      reader.dispose();
     };
-    setState(previous => ({ catalog: previous.catalog })); void tick();
-    return () => { closed = true; clearTimeout(timer); reader.dispose(); };
   }, [active, underlyingId, selectionKey]);
   return { ...state, data: active && state.selectionKey === selectionKey ? state.data : undefined };
 }

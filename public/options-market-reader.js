@@ -17,7 +17,7 @@
     const ms = window.mainStore;
     if (!ms?.securityStore || typeof ms.securityStore.getSecurity !== "function" || !ms.dmaWebSocket || typeof ms.dmaWebSocket.addSubscription !== "function")
       throw Error("El catálogo de Matriz todavía no está disponible.");
-    const next = [ms, ms.securityStore, ms.dmaWebSocket, ms.profileStore?.activeAccount, ms.webSocketConnectionStatus];
+    const next = [ms, ms.securityStore, ms.dmaWebSocket, ms.dmaWebSocket.socket, ms.profileStore?.activeAccount, ms.webSocketConnectionStatus];
     if (!previousContext || next.some((value, i) => value !== previousContext[i])) {
       previousContext = next; revision++; subscribed.clear(); caucionSubscribed.clear(); latestCaucionTrade.clear();
     }
@@ -109,7 +109,8 @@
     return trades;
   }
   function assertCurrent(operation) {
-    if (!channels.has(operation.channel) || operation.retired || Date.now() > operation.deadline) throw Error("Lectura retirada o fuera de tiempo.");
+    if (document.hidden) throw Error("Lectura de mercado pausada mientras la pestaña esté oculta.");
+    if (!channels.has(operation.channel) || active !== operation || Date.now() > operation.deadline) throw Error("Lectura retirada o fuera de tiempo.");
     if (context().revision !== operation.revision) throw Error("Cambió el contexto de mercado durante la lectura.");
   }
   async function snapshot(params, operation, ms) {
@@ -138,7 +139,7 @@
     const instruments = {};
     for (const id of params.ids) {
       assertCurrent(operation);
-      const sec = await ms.securityStore.getSecurity(id);
+      const sec = await Promise.race([ms.securityStore.getSecurity(id), operation.cancelled]);
       assertCurrent(operation);
       if (!sec || sec.id !== id) throw Error("Instrumento no disponible en Matriz.");
       instruments[id] = snapshotOf(sec, id !== underlying.id && params.includeNativeGreeks === true);
@@ -153,15 +154,22 @@
       throw Error("Cambió el catálogo durante la lectura.");
     return { instruments, underlyingId: underlying.id, capturedAt: Date.now(), contextRevision: operation.revision, catalogRevision: catalog.catalogRevision };
   }
+  function retire(channel, id) {
+    if (!active || active.channel !== channel || (id !== undefined && active.id !== id)) return;
+    active.cancel(Error("Lectura retirada o fuera de tiempo."));
+    active = undefined;
+  }
   window.addEventListener("message", async event => {
     const msg = event.data;
     if (event.source !== window || !msg || !channels.has(msg.channel)) return;
-    if (msg.kind === "detach") { channels.delete(msg.channel); if (active?.channel === msg.channel) active.retired = true; return; }
-    if (msg.kind === "retire") { if (active?.channel === msg.channel && active.id === msg.id) active.retired = true; return; }
+    if (msg.kind === "detach") { channels.delete(msg.channel); retire(msg.channel); return; }
+    if (msg.kind === "retire") { if (msg.id !== undefined) retire(msg.channel, msg.id); return; }
     if (msg.kind !== "request") return;
     const reply = payload => { if (channels.has(msg.channel)) window.postMessage({ channel: msg.channel, kind: "response", id: msg.id, ...payload }, location.origin); };
     let operation;
     try {
+      // A request posted before hiding can arrive before its retirement message.
+      if (document.hidden) throw Error("Lectura de mercado pausada mientras la pestaña esté oculta.");
       if (msg.method === "catalog") {
         const current = context();
         const version = marketVersion();
@@ -177,7 +185,9 @@
       } else if (msg.method === "snapshot") {
         if (active) throw Error("Hay una lectura de mercado pendiente. Esperando a que termine.");
         const current = context();
-        operation = { id: msg.id, channel: msg.channel, revision: current.revision, deadline: Date.now() + 4500 };
+        let cancel;
+        const cancelled = new Promise((_, reject) => { cancel = reject; });
+        operation = { id: msg.id, channel: msg.channel, revision: current.revision, deadline: Date.now() + 4500, cancelled, cancel };
         active = operation;
         const result = await snapshot(msg.params || {}, operation, current.ms);
         assertCurrent(operation); reply({ result });

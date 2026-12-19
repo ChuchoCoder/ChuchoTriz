@@ -259,6 +259,7 @@
   "tools/qa/browser-theme-cases.js",
   "tools/qa/measure-monitor-quotes.playwright.js",
   "tools/qa/measure-ratios-idle.playwright.js",
+  "tools/qa/measure-simulator-visibility.playwright.js",
   "tools/qa/measure-tools-startup.playwright.js",
   "tools/qa/tool-loading.playwright.js",
   "tools/qa/widget-startup.playwright.js",
