@@ -6,8 +6,7 @@ import { RatioChartLink } from "./RatioChart";
 import { RatioHistory } from "./RatioHistory";
 import { IntradayChartButton, IntradayDialog } from "./IntradayChart";
 import ToolbarIcon from "../ToolbarIcon";
-import { SyncSnapshotControls } from "../SyncSnapshotControls";
-import { readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
+import { saveTradingBook, tradingStorageKey } from "./tradingStorage";
 import { GridActionIcon, GridColumnPicker, GridRowHandle, GridSortHeader, monitorColumns, operationColumns, useGridColumns, nextGridSort, reorderGridRows, sortGridRows, type GridSort, type GridValue } from "./RatioGrid";
 import { calculateRatio, currencyLabel, defaultRatioFormat, missingPriceFactor, numberLabel, pairKey, pairLabel, ratioLabel, ratioTimeLabel, ratioUpdatedAt, referenceCFormula, referenceCQuote, tradeLabel } from "./model";
 import { formatOptionInput } from "../optionsSimulator/format";
@@ -571,36 +570,6 @@ export default function RatioOperations({ active }: { active: boolean }) {
     } finally { if (generation === defaultsGeneration.current) setLoadingDefaults(false); }
   }
 
-  async function syncMonitor(direction: "save" | "restore") {
-    const source = current.current.session, market = marketRef.current, context = market.context;
-    const owner = observation.current;
-    if (!owner || !current.current.active || pending.current || !source || source.error || source.scope !== context?.storageScope) {
-      throw Error("Esperá a que se cargue el Monitor de la cuenta activa.");
-    }
-    pending.current = true; setBusy(true);
-    try {
-      const [{ monitorSyncSeeds }, { backupMonitor, readMonitor, replaceMonitor }] =
-        await Promise.all([import("../chromeSyncSnapshot"), import("./monitorSync")]);
-      const seeds = await monitorSyncSeeds(direction === "save");
-      const scopes = await market.monitorSyncScopes(context, seeds);
-      const key = tradingStorageKey(source.scope);
-      if (direction === "save") {
-        const book = await readTradingBook(key);
-        await market.verify(context);
-        await backupMonitor(scopes, book);
-      } else {
-        const snapshot = await readMonitor(scopes);
-        const saved = await saveTradingBook(key, source.book, replaceMonitor(source.book, snapshot), () => market.verify(context));
-        if (observation.current === owner && current.current.active && marketRef.current.context?.contextId === context.contextId) {
-          owner.confirmWrite(source.book, saved);
-          changeGridSort("watch");
-          changeWatchFilter();
-        }
-      }
-    } finally {
-      pending.current = false; setBusy(false);
-    }
-  }
   function clearGridDrag() { gridDragRef.current = undefined; setGridDrag(undefined); setDropTarget(undefined); }
   function changeGridSort(kind: GridKind, column?: string) {
     gridSortVersion.current[kind]++; clearGridDrag();
@@ -1235,8 +1204,6 @@ export default function RatioOperations({ active }: { active: boolean }) {
         </div>
         <button type="button" className="ro-manual-order" disabled={!monitorSort} onClick={() => changeGridSort("watch")}>Orden manual</button>
       </div>
-      <SyncSnapshotControls key={scope} label="Copia de pares del Monitor en Chrome" disabled={!available || loadingDefaults}
-        save={() => syncMonitor("save")} restore={() => syncMonitor("restore")} />
       <div className="ro-alert-controls" role="group" aria-label="Alertas dinámicas">
         <label><input ref={alertSwitch} type="checkbox" role="switch" checked={alertPreferences.enabled} disabled={alertPreferences.disabled}
           onChange={event => void alertPreferences.change("enabled", event.target.checked)} />Detectar saltos intradiarios</label>

@@ -14,7 +14,7 @@ const loadOptionsSimulator = () => import("./optionsSimulator/OptionsSimulator")
 const loadHeatmap = () => import("./heatmap/Heatmap");
 const loadCapitalizables = () => import("./capitalizables/Capitalizables");
 const loadRatioOperations = () => import("./ratios/RatioOperations");
-const loadPreferenceSync = () => import("./SyncSnapshotControls").then(module => ({ default: module.PreferenceSyncControls }));
+const loadSyncControls = () => import("./SyncSnapshotControls");
 const loadInstrumentPresets = () => import("./InstrumentPresetsOptions");
 
 const loadError = <p className="ct-tool-status" role="alert">No se pudo cargar esta herramienta. Recargá la página para volver a intentarlo.</p>;
@@ -129,12 +129,13 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
       <DeferredTool active={active && tab === "pnl"} load={loadIntradayPnl} toolProps={{ embedded }} />
     </div>
     <div id={`${id}-presets`} className="ct-tools-content" hidden={tab !== "presets"}>
-      <DeferredTool active={active && tab === "presets"} loading={null} load={loadPreferenceSync} toolProps={{}} />
       <DeferredTool active={active && tab === "presets"} keepMounted load={loadInstrumentPresets}
         toolProps={{ embedded, active: active && tab === "presets", presetRequest }} />
     </div>
     <div id={`${id}-general`} className="ct-tools-content" hidden={tab !== "general"}>
-      {active && tab === "general" && <GeneralSettings sidebar={sidebarPreference} />}
+      {active && tab === "general" && <GeneralSettings sidebar={sidebarPreference}>
+        <DeferredTool active loading={null} load={loadSyncControls} toolProps={{}} />
+      </GeneralSettings>}
     </div>
   </div>;
 }

@@ -522,6 +522,13 @@ la geometría, comprobá también que etiquetas y controles entren en su espacio
 El reporte debe incluir el resultado de claro y oscuro. Si una comprobación
 queda bloqueada, anotá el motivo y el estado pendiente de ese tema.
 
+El 19 de diciembre de 2026, la mudanza de **Copias en Chrome** a **General**
+pasó en claro y oscuro con datos simulados. Por tema, aprobaron 113 casos de
+`theme-controls`, 32 de `tool-loading` y 30 de `ratio-groups`. Se comprobó el
+acceso por teclado, la ausencia de las copias en Cantidades rápidas y Ratios,
+el rechazo de una confirmación del Monitor al cambiar la cuenta activa y la
+restauración de los pares, el orden y los grupos.
+
 Los grupos `theme-controls` y `theme-widgets` miden el contraste de elementos
 visibles del bundle frente a su fondo efectivo. Los mínimos son 4,5:1 para
 texto normal y 3:1 para líneas de datos. [Contraste de texto](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) · [Contraste no textual](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)
@@ -549,6 +556,19 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 2. Si el cambio toca una ruta de arranque o interacción frecuente, agrega trabajo recurrente o altera una lectura, compará builds del commit base y del candidato con el mismo fixture, secuencia y tamaño de datos. Usá el perfil compartido con CPU limitada (4× como punto de partida). Incluí reposo y uso activo cuando apliquen. Reproducí varias pestañas si el costo puede multiplicarse por pestaña.
 3. Elegí una métrica que capture el riesgo. Para trabajo recurrente, contá solicitudes, suscripciones, callbacks o renders y medí tiempo de JavaScript y del hilo principal por separado. Para una interacción, medí desde la entrada hasta la actualización visible. Para carga inicial o memoria, registrá respectivamente el volumen y la latencia de arranque o las muestras tras abrir y cerrar la herramienta. Repetí las corridas y registrá mediana y variación.
 4. Verificá que el ahorro conserve el comportamiento del recorrido afectado, incluida la frescura de datos al reanudar y la respuesta del ticket si comparte la página. Anotá en el PR los commits, escenario, CPU, resultados y límites del fixture. Si una métrica empeora, investigá la causa o documentá la decisión con los datos. Si la comparación resulta inconclusa, registrala así.
+
+Para **Copias en Chrome**, se comparó `923e842` con el cambio en el mismo fixture
+oscuro, con CPU 4× y caché desactivada. En seis arranques por build, los bytes
+de JavaScript hasta que el ticket estuvo listo pasaron de 378.300 a 378.246.
+Las medianas del mismo paso fueron 1.346,5 y 1.265,5 ms, con rangos superpuestos.
+En tres primeras aperturas por build, las medianas fueron 28 y 37 ms para
+**General** (24–30 y 25–45), 515 y 551 ms para **Cantidades rápidas**
+(481–525 y 426–579), y 640 y 495 ms para **Ratios** (599–729 y 494–593).
+La muestra de aperturas es reducida. `tool-loading` confirmó que el ticket,
+Cantidades rápidas y Ratios conservan la carga diferida de las copias. General
+carga la interfaz al entrar y espera una acción del usuario para pedir el
+contexto de Matriz o cargar Chrome Sync. El lector que prepara la copia se
+libera al confirmar, cancelar o salir de General.
 
 Para las etiquetas de desvío del histórico diario se compararon seis aperturas
 de MEP AL30 por build contra `e339e6f`, con el mismo fixture y CPU limitada a
