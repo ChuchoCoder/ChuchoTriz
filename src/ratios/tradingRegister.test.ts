@@ -5,7 +5,8 @@ import { tradingStorageKey } from "./tradingStorage";
 
 const accountA = "a".repeat(64), accountB = "b".repeat(64);
 const keyA = tradingStorageKey(accountA), keyB = tradingStorageKey(accountB);
-const book = (revision: string): TradingBook => ({ ...emptyBook(), revision });
+const book = (revision: string): TradingBook => ({ ...emptyBook(), revision, watchGroups: [] });
+const initialGroups = ["Acciones", "Bonos", "Dólar", "CEDEARs"].map(name => expect.objectContaining({ name }));
 type Listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => void;
 const listeners = new Set<Listener>();
 const get = vi.fn<(key: string) => Promise<Record<string, unknown>>>();
@@ -63,7 +64,7 @@ it("ignores a superseded initial failure and still reports invalid and removed s
   stored.delete(keyA);
   emit(keyA, invalid, undefined);
   await flushReads();
-  expect(publish).toHaveBeenLastCalledWith({ book: emptyBook() });
+  expect(publish).toHaveBeenLastCalledWith({ book: { ...emptyBook(), watchGroups: initialGroups } });
 });
 
 it("leaves a retired account silent and loads its current revision when observed again", async () => {
@@ -117,7 +118,25 @@ it("distinguishes a stored legacy book with an empty revision from a missing boo
   stored.set(keyA, legacy);
   emit(keyA, undefined, legacy);
   await flushReads();
-  expect(publish).toHaveBeenLastCalledWith({ book: legacy });
+  expect(publish).toHaveBeenLastCalledWith({ book: { ...legacy, watchGroups: initialGroups } });
+});
+
+it("decodes initial groups from a linked legacy notification and respects an explicit empty list", async () => {
+  const publish = vi.fn(), first = book("first");
+  stored.set(keyA, first);
+  observers.push(observeTradingRegister(accountA, publish));
+  await flushReads();
+
+  const legacy = { ...emptyBook(), revision: "legacy" };
+  stored.set(keyA, legacy);
+  emit(keyA, first, legacy);
+  expect(publish).toHaveBeenLastCalledWith({ book: { ...legacy, watchGroups: initialGroups } });
+
+  const cleared = book("cleared");
+  stored.set(keyA, cleared);
+  emit(keyA, legacy, cleared);
+  expect(publish).toHaveBeenLastCalledWith({ book: cleared });
+  expect(get).toHaveBeenCalledTimes(1);
 });
 
 it("acknowledges a saved revision before its notification and never displaces a subsequent change", async () => {

@@ -265,6 +265,10 @@ El registro de aperturas y cierres se conserva en el equipo donde se guardó.
 
 ## Pares del monitor
 
+Si la cuenta todavía no tiene una lista de grupos guardada, el Monitor muestra
+**Acciones**, **Bonos**, **Dólar** y **CEDEARs** vacíos. Podés borrar cualquiera
+de estos grupos. El Monitor conserva la lista que dejes guardada, aunque quede vacía.
+
 Usá **Nuevo grupo** para crear una lista de pares. Las pestañas **Todos**,
 **Sin grupo** y las de cada grupo filtran el Monitor y muestran cuántos pares
 hay en cada vista. Podés asignar un grupo al agregar o editar un par. Para

@@ -1,8 +1,8 @@
 import { possibleSettlementDay } from "../capitalizables/calendar";
 import { canEstimateSecuritiesLoan, closeOperationByQuantity, closeOperationIndependently, earliestSecuritiesLoanDate, emptyBook,
-  isClosed, resolveOperationFactor, resolveReferenceFactor, validateBook,
+  isClosed, resolveOperationFactor, resolveReferenceFactor,
   type RatioOperation, type SecuritiesLoan, type TradingBook, type TradingLegIndex } from "./trading";
-import { readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
+import { decodeLocalTradingBook, readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
 
 export interface TradingRegisterSnapshot {
   book: TradingBook;
@@ -41,7 +41,7 @@ export function observeTradingRegister(scope: string, publish: (snapshot: Tradin
 
     let next: TradingRegisterSnapshot;
     try {
-      next = { book: change.newValue === undefined ? emptyBook() : validateBook(change.newValue) };
+      next = { book: decodeLocalTradingBook(change.newValue) };
     } catch {
       next = { book: snapshot.book, error: "El registro cambió a un formato inválido; no se reemplazó el guardado." };
     }
