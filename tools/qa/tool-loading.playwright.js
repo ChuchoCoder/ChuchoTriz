@@ -82,6 +82,13 @@ async page => {
     assert(count(copyControls) === 1 && !count(copyStorage) && !count(monitorSync) && !count(preferenceWriter) &&
       !count(ratios) && !seen.includes('/ratio-operations-reader.js'),
       'General shows the copy controls without reading Matriz, loading Ratios or initializing Chrome Sync');
+    const saltKey = 'OptionsPositionSaltV1:' + new URL(page.url()).origin;
+    await page.evaluate(key => chrome.storage.local.remove(key), saltKey);
+    await copies.getByRole('button', { name: 'Recuperar de Chrome' }).click();
+    await copies.getByRole('button', { name: 'Confirmar recuperación' }).waitFor();
+    await copies.getByRole('button', { name: 'Cancelar' }).click();
+    assert(!count(copyStorage) && !await page.evaluate(async key => (await chrome.storage.local.get(key))[key], saltKey),
+      'Preparing and cancelling a Monitor restore starts no Chrome Sync and creates no local account salt');
     await tab('Cantidades rápidas').click();
     assert(await quantity.inputValue() === '234567' && count(presetEditor) === 1,
       'Visiting General keeps the draft and reuses the preset editor');

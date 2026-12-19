@@ -1,7 +1,7 @@
 import { MarketReader } from "../optionsSimulator/market";
-import { positionStorageSalt } from "../optionsSimulator/positionStorage";
+import { positionStorageSalt, readPositionStorageSalt } from "../optionsSimulator/positionStorage";
 import { readRatioContext } from "./tradingMarket";
-import { readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
+import { decodeLocalTradingBook, readTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
 import { emptyBook, tradingBookSchema, validateBook, type TradingBook, type TradingInstrument, type TradingPair,
   type WatchGroup } from "./trading";
 
@@ -14,40 +14,49 @@ export async function prepareMonitorSync(direction: "save" | "restore", signal: 
   const client = new MarketReader("ratio-operations-reader.js");
   signal.addEventListener("abort", () => client.dispose(), { once: true });
   const options = { signal, canDispatch: () => !document.hidden };
-  const storageSalt = await positionStorageSalt();
-  const expected = await readRatioContext(client, storageSalt, options);
-  const key = tradingStorageKey(expected.storageScope);
-  const base = await readTradingBook(key);
-  if (direction === "save" && !base.revision) {
-    throw Error("Abrí el Monitor de la cuenta activa antes de guardar su primera copia.");
-  }
-  const verify = async () => {
-    const current = await readRatioContext(client, storageSalt, options);
-    if (current.storageScope !== expected.storageScope || current.contextId !== expected.contextId) {
-      throw Error("Cambió la cuenta o conexión de Matriz. Volvé a iniciar la copia.");
-    }
+  const expected = await readRatioContext(client, monitorIdentitySalt, options);
+  const checkContext = (contextId: string) => {
+    if (contextId !== expected.contextId) throw Error("Cambió la cuenta o conexión de Matriz. Volvé a iniciar la copia.");
     signal.throwIfAborted();
   };
+  const localKey = async (salt: string) => {
+    const context = await readRatioContext(client, salt, options);
+    checkContext(context.contextId);
+    return tradingStorageKey(context.storageScope);
+  };
+  const initialSalt = await readPositionStorageSalt();
+  const initialKey = initialSalt && await localKey(initialSalt);
+  const stored = initialKey ? (await chrome.storage.local.get(initialKey))[initialKey] : undefined;
+  if (direction === "save" && stored === undefined) {
+    throw Error("Abrí el Monitor de la cuenta activa antes de guardar su primera copia.");
+  }
+  const base = decodeLocalTradingBook(stored);
+
   return async () => {
-    await verify();
-    const identity = await readRatioContext(client, monitorIdentitySalt, options);
-    if (identity.contextId !== expected.contextId) throw Error("Cambió la cuenta de Matriz. Volvé a iniciar la copia.");
+    checkContext((await readRatioContext(client, monitorIdentitySalt, options)).contextId);
     const { monitorSyncSeeds } = await import("../chromeSyncSnapshot");
-    await verify();
     const seeds = await monitorSyncSeeds(direction === "save");
     const scopes = await Promise.all(seeds.map(async salt => {
-      const bytes = new TextEncoder().encode(JSON.stringify(["monitor-sync", location.origin, identity.storageScope, salt]));
+      const bytes = new TextEncoder().encode(JSON.stringify(["monitor-sync", location.origin, expected.storageScope, salt]));
       const digest = await crypto.subtle.digest("SHA-256", bytes);
       return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
     }));
-    if (direction === "save") {
-      const book = await readTradingBook(key);
-      await verify();
-      await backupMonitor(scopes, book);
-    } else {
-      const snapshot = await readMonitor(scopes);
+    const snapshot = direction === "restore" ? await readMonitor(scopes) : undefined;
+    checkContext((await readRatioContext(client, monitorIdentitySalt, options)).contextId);
+    const salt = initialSalt ?? await positionStorageSalt();
+    const key = initialKey ?? await localKey(salt);
+    const verify = async () => {
+      if (await readPositionStorageSalt() !== salt || await localKey(salt) !== key) {
+        throw Error("Cambió el registro local de Matriz. Volvé a iniciar la copia.");
+      }
+    };
+    if (snapshot) {
       await saveTradingBook(key, base, replaceMonitor(base, snapshot), verify);
+      return;
     }
+    const book = await readTradingBook(key);
+    await verify();
+    await backupMonitor(scopes, book);
   };
 }
 

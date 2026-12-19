@@ -253,7 +253,7 @@ async (page, group) => {
       const group = { id: crypto.randomUUID(), name: 'Bonos simulados' };
       const watch = [{ id: 'second', a, b, c, groupId: group.id }, { id: 'first', a: b, b: a }];
       await chrome.storage.local.set({ [watchKey]: {
-        schema: 2, revision: crypto.randomUUID(), watchDefaults: 1, watch, watchGroups: [group], operations: [],
+        schema: 2, revision: "", watchDefaults: 1, watch, watchGroups: [group], operations: [],
       } });
       return { watchKey, rowIds: watch.map(pair => pair.id), group };
     }, saltKey);
@@ -312,7 +312,7 @@ async (page, group) => {
     await panel.getByRole('button', { name: 'Ratios', exact: true }).click();
     await groupFilter.getByRole('button', { name: 'Bonos simulados 1', exact: true }).click();
     await groupFilter.getByRole('button', { name: 'Todos 2', exact: true }).click();
-    cases.push({ id: 'TH-43', status: 'PASS', detail: 'Copia desde General, rechazo al cambiar de cuenta y restauración del orden y los grupos' });
+    cases.push({ id: 'TH-43', status: 'PASS', detail: 'Copia de un registro anterior, rechazo al cambiar de cuenta y restauración del orden y los grupos' });
     const ratioSteps = panel.getByRole('navigation', { name: 'Pasos de ratios' });
     await contrast('TH-08', 'Pestaña Monitor seleccionada', ratioSteps.getByRole('button', { name: '1 · Monitor', exact: true, pressed: true }));
     if (!await ratioSteps.evaluate(nav => nav === nav.parentElement.firstElementChild)) {

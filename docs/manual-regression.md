@@ -524,10 +524,11 @@ queda bloqueada, anotá el motivo y el estado pendiente de ese tema.
 
 El 19 de diciembre de 2026, la mudanza de **Copias en Chrome** a **General**
 pasó en claro y oscuro con datos simulados. Por tema, aprobaron 113 casos de
-`theme-controls`, 32 de `tool-loading` y 30 de `ratio-groups`. Se comprobó el
+`theme-controls`, 33 de `tool-loading` y 30 de `ratio-groups`. Se comprobó el
 acceso por teclado, la ausencia de las copias en Cantidades rápidas y Ratios,
-el rechazo de una confirmación del Monitor al cambiar la cuenta activa y la
-restauración de los pares, el orden y los grupos.
+la copia de un registro anterior, el rechazo al cambiar la cuenta activa y la
+restauración de los pares, el orden y los grupos. Cancelar la preparación
+conserva el almacenamiento local y deja Chrome Sync sin cargar.
 
 Los grupos `theme-controls` y `theme-widgets` miden el contraste de elementos
 visibles del bundle frente a su fondo efectivo. Los mínimos son 4,5:1 para
