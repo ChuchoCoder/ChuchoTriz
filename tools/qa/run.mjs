@@ -16,11 +16,11 @@ import { newReport, packagePath, runSuites, saveReport } from './run-report.mjs'
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const { values } = parseArgs({ options: {
   smoke: { type: 'boolean' }, group: { type: 'string' }, resume: { type: 'string' }, build: { type: 'boolean' },
-  headless: { type: 'boolean' },
+  headless: { type: 'boolean' }, theme: { type: 'string' },
 } });
 const mode = values.smoke ? 'smoke' : 'regression';
 const browserMode = values.headless ? 'headless' : 'shared';
-const suites = testPlan(mode, values.group);
+const suites = testPlan(mode, values.group, values.theme);
 const launcher = process.env.CHUCHOTRIZ_BROWSER_LAUNCHER ?? join(process.env.LOCALAPPDATA ?? '', 'AgentBrowsers/ChuchoTriz/Start-Browser.ps1');
 const reports = join(root, 'test-results');
 mkdirSync(reports, { recursive: true });
@@ -28,8 +28,8 @@ const output = mkdtempSync(join(reports, `qa-${new Date().toISOString().replace(
 const fixtureDist = join(output, 'dist');
 const metadata = { mode, browserMode, startedAt: new Date().toISOString(), commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
   dirty: !!execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim(),
-  version: JSON.parse(readFileSync(join(root, 'manifest.json'))).version, selectedGroup: values.group,
-  expectedSuites: testPlan(mode).map(suite => suite.id),
+  version: JSON.parse(readFileSync(join(root, 'manifest.json'))).version, selectedGroup: values.group, selectedTheme: values.theme,
+  expectedSuites: testPlan(mode, undefined, values.theme).map(suite => suite.id),
   manual: 'See docs/manual-regression.md: installed Matriz, live freshness and human visual review.' };
 let report = newReport(metadata, suites);
 const lock = join(tmpdir(), 'chuchotriz-free-qa.lock');
@@ -59,7 +59,7 @@ const planFiles = [...new Set([...suites.map(suite => suite.file), 'preview-free
   'qa/run.mjs', 'qa/test-plan.mjs', 'qa/mcp-stdio.mjs', 'qa/browser-suite.mjs', 'qa/run-report.mjs', '../scripts/check-free.mjs',
   '../scripts/security/vendored-picomatch.mjs', '../free-files.json', '../package-lock.json'])].sort();
 const readPlan = () => new Map(planFiles.map(file => [file, readFileSync(join(root, 'tools', file))]));
-const planHash = sources => sha256(JSON.stringify([mode, browserMode, values.group, suites, [...sources].map(([file, bytes]) => [file, sha256(bytes)])]));
+const planHash = sources => sha256(JSON.stringify([mode, browserMode, values.group, values.theme, suites, [...sources].map(([file, bytes]) => [file, sha256(bytes)])]));
 
 function fixtureUrl(kind, theme) {
   const key = `${theme}/${kind}`;
@@ -183,6 +183,7 @@ for (const { theme, group, status, detail } of report.cases) {
   if (status !== 'PASS') console.error(`${status} ${[theme, group].filter(Boolean).join('/')}: ${detail}`);
 }
 if ((report.pendingSuites.length || report.activeTab) && report.zipSHA256) {
-  console.log(`Resume: npm run test:${mode} -- ${values.headless ? '--headless ' : ''}${values.group ? '--group=' + values.group + ' ' : ''}--resume="${join(output, 'report.json')}"`);
+  const flags = [values.headless && '--headless', values.theme && `--theme=${values.theme}`, values.group && `--group=${values.group}`].filter(Boolean);
+  console.log(`Resume: npm run test:${mode} -- ${[...flags, `--resume="${join(output, 'report.json')}"`].join(' ')}`);
 }
 process.exitCode = report.failed || report.blocked || report.pendingSuites.length || report.activeTab ? 1 : 0;

@@ -458,10 +458,10 @@ Ese reporte ejecuta el grupo en ambos temas y se marca **PARTIAL**, aun si el gr
 ### GitHub Actions
 
 El workflow **Extension validation** ejecuta el smoke de Playwright en claro y oscuro
-en cada PR, en la cola de merge y en `main`. Usa Chromium headless con un contexto
-nuevo por suite y los mismos fixtures del paquete Free, con datos simulados en loopback.
-El job **Playwright (light and dark)** guarda los reportes por tema y las capturas
-de errores en el artefacto `playwright-results` durante siete días.
+en cada PR, en la cola de merge y en `main`. Corre ambos temas en paralelo con Chromium
+headless, un contexto nuevo por suite y los mismos fixtures del paquete Free, con datos
+simulados en loopback. Los jobs **Playwright (light)** y **Playwright (dark)** guardan su
+reporte y las capturas de errores en `playwright-light` y `playwright-dark` durante siete días.
 
 Para ejecutar todas las suites, abrí **Actions → Extension validation → Run workflow**,
 elegí la rama y activá **Run the full Playwright regression**. También podés

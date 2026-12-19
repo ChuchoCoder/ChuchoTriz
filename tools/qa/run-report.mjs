@@ -93,6 +93,7 @@ export function saveReport(output, report) {
   writeFileSync(join(output, 'report.md'), `# ChuchoTriz ${report.version} — ${report.mode}${report.selectedGroup ? ' (PARTIAL: ' + report.selectedGroup + ')' : ''}\n\n` +
     `Commit: ${report.commit}${report.dirty ? ' (working tree modified)' : ''}\n\n` +
     (report.browserMode ? `Browser: ${report.browserMode}\n\n` : '') +
+    (report.selectedTheme ? `Theme: ${report.selectedTheme}\n\n` : '') +
     `${report.passed} PASS / ${report.failed} FAIL / ${report.blocked} BLOCKED. Synthetic data only.\n\n` +
     `Expected: ${report.plannedSuites.join(', ')}.\nCompleted: ${report.completedSuites.join(', ')}.\nPending: ${report.pendingSuites.join(', ')}.\n` +
     (report.activeTab ? 'The interrupted QA tabs will be checked on resume.\n' : '') +

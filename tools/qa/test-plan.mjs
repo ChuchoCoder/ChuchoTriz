@@ -30,8 +30,9 @@ const dedicated = [
 ];
 const baseline = { group: 'baseline', file: 'validate-options-simulator.playwright.js', fixture: 'preview', expectedChecks: 34 };
 
-export function testPlan(mode, selected) {
+export function testPlan(mode, selected, selectedTheme) {
   if (mode !== 'smoke' && mode !== 'regression') throw Error(`Unknown browser QA mode ${mode}`);
+  if (selectedTheme !== undefined && !themes.includes(selectedTheme)) throw Error(`Unknown theme: ${selectedTheme}`);
   const builtIn = [...smoke, ...(mode === 'regression' ? regression : [])]
     .map(group => ({ group, file: 'qa/browser-cases.js', fixture: 'preview' }));
   // Only the grouped suites take a group name. Standalone validators own their optional arguments.
@@ -43,6 +44,6 @@ export function testPlan(mode, selected) {
   ];
   const suites = mode === 'smoke' ? common : [baseline, ...common, ...dedicated];
   if (selected && !suites.some(suite => suite.group === selected)) throw Error(`Unknown group: ${selected}`);
-  return themes.flatMap(theme => suites.filter(suite => !selected || suite.group === selected)
+  return (selectedTheme ? [selectedTheme] : themes).flatMap(theme => suites.filter(suite => !selected || suite.group === selected)
     .map(suite => ({ ...suite, theme, id: `${theme}/${suite.group}` })));
 }

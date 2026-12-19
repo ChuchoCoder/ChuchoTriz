@@ -21,6 +21,14 @@ test('a selected group still runs in both themes and rejects unknown groups', ()
   assert.throws(() => testPlan('regression', 'typo'), /Unknown group/);
 });
 
+test('independent CI theme plans cover the entire smoke and regression', () => {
+  for (const mode of ['smoke', 'regression']) {
+    assert.deepEqual([...testPlan(mode, undefined, 'dark'), ...testPlan(mode, undefined, 'light')], testPlan(mode));
+  }
+  assert.deepEqual(testPlan('smoke', 'presets', 'light').map(suite => suite.id), ['light/presets']);
+  assert.throws(() => testPlan('smoke', undefined, 'unknown'), /Unknown theme/);
+});
+
 test('group names are passed only to suites that dispatch multiple groups', () => {
   for (const suite of testPlan('regression', 'mini-layout')) assert.equal(suite.groupArgument, 'mini-layout');
   for (const suite of testPlan('regression', 'theme-controls')) assert.equal(suite.groupArgument, 'theme-controls');

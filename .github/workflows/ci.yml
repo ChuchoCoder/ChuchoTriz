@@ -34,9 +34,13 @@ jobs:
       - run: npm run package:free
       - run: npm audit --audit-level=moderate
   browser:
-    name: Playwright (light and dark)
+    name: Playwright (${{ matrix.theme }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: [light, dark]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,12 +54,13 @@ jobs:
       - name: Run browser tests
         env:
           QA_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.full_regression && 'regression' || 'smoke' }}
-        run: npm run "test:${QA_MODE}" -- --headless
+          QA_THEME: ${{ matrix.theme }}
+        run: npm run "test:${QA_MODE}" -- --headless --theme="${QA_THEME}"
       - name: Upload fixture results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-results
+          name: playwright-${{ matrix.theme }}
           path: |
             test-results/qa-*/report.json
             test-results/qa-*/report.md
