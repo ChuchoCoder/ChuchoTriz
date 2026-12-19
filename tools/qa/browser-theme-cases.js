@@ -12,16 +12,21 @@ async (page, group) => {
   const cases = [];
   const contrast = async (id, name, locator, { foreground = 'color', minimum = 4.5, state = 'visible' } = {}) => {
     await locator.waitFor({ state });
-    const result = await locator.evaluate(async (element, property) => {
-      const style = getComputedStyle(element);
+    await locator.evaluate(async (element, property) => {
       // Force style resolution before waiting for the CSS transition.
-      void style.getPropertyValue(property);
+      void getComputedStyle(element).getPropertyValue(property);
       await Promise.allSettled(element.getAnimations().map(animation => animation.finished));
+    }, foreground);
+    // Resolve the locator again in case React replaced the element while its transition ended.
+    const result = await locator.evaluate((element, { property, control }) => {
+      const style = getComputedStyle(element);
       const rgb = value => {
         const srgb = value.match(/^color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)$/);
         if (srgb) return [...srgb.slice(1, 4).map(channel => Number(channel) * 255), Number(srgb[4] ?? 1)];
         const parts = value.match(/^rgba?\(([^)]+)\)$/)?.[1].split(',').map(Number);
-        if (!parts || parts.length < 3 || parts.some(x => !Number.isFinite(x))) throw Error('Unsupported computed color ' + value);
+        if (!parts || parts.length < 3 || parts.some(x => !Number.isFinite(x))) {
+          throw Error(`Unsupported computed color ${JSON.stringify(value)} for ${control}`);
+        }
         return [parts[0], parts[1], parts[2], parts[3] ?? 1];
       };
       const overlay = (front, back) => front.slice(0, 3).map((value, channel) => value * front[3] + back[channel] * (1 - front[3]));
@@ -36,7 +41,7 @@ async (page, group) => {
       const a = luminance(text), b = luminance(background);
       return { ratio: (Math.max(a, b) + .05) / (Math.min(a, b) + .05), text, background,
         alpha: rgb(style.backgroundColor)[3], border: style.borderTopColor };
-    }, foreground);
+    }, { property: foreground, control: name });
     const detail = `${name}: ${result.ratio.toFixed(2)}:1 (mínimo ${minimum}:1)`;
     if (result.ratio < minimum) throw Error(`${detail}. RGB ${result.text} sobre ${result.background}.`);
     cases.push({ id, status: 'PASS', detail });
@@ -238,6 +243,9 @@ async (page, group) => {
       catalog.securities = [...catalog.underlyingsForMatrix, ...catalog.options];
     });
     await panel.getByRole('button', { name: 'Ratios', exact: true }).click();
+    const readyMonitor = panel.locator('.ro-monitor-toolbar button.ro-primary:enabled');
+    // Wait for the account-backed Monitor before seeding its stored pairs.
+    await readyMonitor.waitFor();
     if (await panel.locator('.ct-sync-snapshot').count()) throw Error('Ratios no debe mostrar controles de copia');
     const saltKey = 'OptionsPositionSaltV1:' + new URL(page.url()).origin;
     await page.waitForFunction(async key => !!(await chrome.storage.local.get(key))[key], saltKey);
@@ -321,7 +329,7 @@ async (page, group) => {
       throw Error('El panel de Ratios debe empezar con la navegación');
     }
     const addRatio = panel.getByRole('button', { name: 'Agregar ratio', exact: true });
-    await panel.locator('.ro-monitor-toolbar button.ro-primary:enabled').waitFor();
+    await readyMonitor.waitFor();
     await contrast('TH-31', 'Agregar ratio arriba de la grilla', addRatio);
     await iconContrast('TH-31', 'Icono de Agregar ratio', addRatio.locator('svg'));
     const columns = panel.getByRole('button', { name: 'Columnas de Monitor', exact: true });

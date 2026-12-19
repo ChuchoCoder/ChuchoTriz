@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { browserFailure, openBrowserResults } from './browser-suite.mjs';
+import { browserFailure, openBrowserResults, runHeadlessSuite } from './browser-suite.mjs';
 import { StdioClient } from './mcp-stdio.mjs';
+import { newReport, runSuites } from './run-report.mjs';
 
 test('a completed browser outcome survives loss of its MCP reply', async () => {
   const results = await openBrowserResults();
@@ -54,4 +55,57 @@ test('browser and setup interruptions stay pending while assertions fail the sui
   assert.equal(browserFailure('locator wait timed out', true, true).status, 'BLOCKED');
   assert.equal(browserFailure('Unexpected fixture theme', false, false).status, 'BLOCKED');
   assert.equal(browserFailure('locator wait timed out', true, false).status, 'FAIL');
+});
+
+test('a Chromium context close failure preserves confirmed assertions and blocks passing suites', async () => {
+  const suite = { id: 'dark/opening', theme: 'dark', group: 'opening' };
+  const url = 'http://127.0.0.1:41001/fixture';
+  const cleanupMessage = 'Could not close the QA browser context: transport closed';
+  const context = {
+    async route() {},
+    async routeWebSocket() {},
+    async newCDPSession() { return { async send() {}, on() {}, async detach() {} }; },
+    async close() { throw Error('transport closed'); },
+    async newPage() {
+      let themeChecked = false;
+      return {
+        on() {}, context: () => context, isClosed: () => false, url: () => url,
+        async route() {}, async addInitScript() {}, async setViewportSize() {}, async emulateMedia() {},
+        setDefaultTimeout() {}, async goto() {}, async bringToFront() {}, async screenshot() {},
+        async evaluate() {
+          if (themeChecked) return [];
+          themeChecked = true;
+          return { fixture: 'dma_night', scheme: 'dark', media: 'dark' };
+        },
+      };
+    },
+  };
+  const browser = { async newContext() { return context; } };
+  const run = async validator => {
+    const report = newReport({}, [suite]);
+    await runSuites(report, [suite], () => runHeadlessSuite(browser, suite, { url }, validator), () => {});
+    return report;
+  };
+
+  for (const validator of [
+    async () => { throw Error('assertion failed'); },
+    async () => ({ cases: [{ id: 'check', status: 'FAIL', detail: 'assertion failed' }] }),
+  ]) {
+    const report = await run(validator);
+    assert.deepEqual(report.completedSuites, [suite.id]);
+    assert.deepEqual(report.cases.map(({ status, detail }) => [status, detail]), [
+      ['FAIL', 'assertion failed'], ['BLOCKED', `${suite.id}: ${cleanupMessage}`],
+    ]);
+  }
+
+  const report = await run(async () => ({ checks: ['fixture finished'] }));
+  assert.deepEqual(report.completedSuites, []);
+  assert.deepEqual(report.cases.map(({ status, detail }) => [status, detail]), [['BLOCKED', cleanupMessage]]);
+
+  context.route = async () => { throw Error('fixture route unavailable'); };
+  const setup = await run(async () => assert.fail('the validator should not run'));
+  assert.deepEqual(setup.completedSuites, []);
+  assert.deepEqual(setup.cases.map(({ status, detail }) => [status, detail]), [
+    ['BLOCKED', `fixture route unavailable · ${cleanupMessage}`],
+  ]);
 });
