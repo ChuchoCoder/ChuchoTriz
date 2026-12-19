@@ -7,6 +7,7 @@
   const channels = new Set([channel]), subscribed = new Set(), caucionSubscribed = new Set();
   const latestCaucionTrade = new Map();
   let previousContext, revision = 0, signature, catalogRevision = 0, active;
+  let observedQuotes = new Map(), retainedQuotes = new Map();
   const finite = value => typeof value === "number" && Number.isFinite(value) ? value : undefined;
   function computedNumber(source, field) {
     try { return finite(source?.[field]); } catch { /* Native computed value unavailable. */ }
@@ -17,8 +18,15 @@
     const ms = window.mainStore;
     if (!ms?.securityStore || typeof ms.securityStore.getSecurity !== "function" || !ms.dmaWebSocket || typeof ms.dmaWebSocket.addSubscription !== "function")
       throw Error("El catálogo de Matriz todavía no está disponible.");
-    const next = [ms, ms.securityStore, ms.dmaWebSocket, ms.dmaWebSocket.socket, ms.profileStore?.activeAccount, ms.webSocketConnectionStatus];
+    const next = [ms, ms.securityStore, ms.profileStore?.activeAccount, ms.dmaWebSocket, ms.dmaWebSocket.socket, ms.webSocketConnectionStatus];
     if (!previousContext || next.some((value, i) => value !== previousContext[i])) {
+      if (!previousContext || next.slice(0, 3).some((value, i) => value !== previousContext[i])) {
+        observedQuotes.clear();
+        retainedQuotes.clear();
+      } else if (observedQuotes.size) {
+        retainedQuotes = observedQuotes;
+        observedQuotes = new Map();
+      }
       previousContext = next; revision++; subscribed.clear(); caucionSubscribed.clear(); latestCaucionTrade.clear();
     }
     if (!ms.webSocketConnectionStatus) throw Error("Market data desconectado. Esperando reconexión de Matriz.");
@@ -81,6 +89,24 @@
       ...(nativeGreeks && { nativeGreeks }),
       nominalVolume: finite(md.von), changePercent: finite(sec.change), lastTradeAt: tradeTimestamp(md.lstdStr) };
   }
+  function quoteAfterReconnect(id, quote) {
+    const retained = retainedQuotes.get(id);
+    if (!retained) return quote;
+    const observed = observedQuotes.get(id);
+    const sequenceChanged = quote.seq !== retained.seq;
+    // The native cache may have advanced since our last poll. Only a reset
+    // or a subsequent sequence change can establish the new watermark.
+    if (sequenceChanged && quote.seq !== undefined &&
+        (quote.seq < retained.seq || observed && quote.seq !== observed.seq)) {
+      retainedQuotes.delete(id);
+      return quote;
+    }
+    const sameLevel = side => quote[side]?.price === retained[side]?.price &&
+      quote[side]?.size === retained[side]?.size && quote[side]?.depthUnverified === retained[side]?.depthUnverified;
+    if (!sequenceChanged && sameLevel("bid") && sameLevel("ask") && quote.last === retained.last &&
+        quote.referencePrice === retained.referencePrice && quote.lastTradeAt === retained.lastTradeAt) return {};
+    return { ...quote, seq: undefined };
+  }
   function tradeTimestamp(raw) {
     const timestamp = typeof raw === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(raw) ? Date.parse(raw) : NaN;
     const canonical = typeof raw === "string" ? raw.replace(/(?:\.(\d{1,3}))?Z$/, (_, ms) => "." + (ms || "").padEnd(3, "0") + "Z") : "";
@@ -139,7 +165,7 @@
     const instruments = {};
     for (const id of params.ids) {
       assertCurrent(operation);
-      const sec = await Promise.race([ms.securityStore.getSecurity(id), operation.cancelled]);
+      const sec = await ms.securityStore.getSecurity(id);
       assertCurrent(operation);
       if (!sec || sec.id !== id) throw Error("Instrumento no disponible en Matriz.");
       instruments[id] = snapshotOf(sec, id !== underlying.id && params.includeNativeGreeks === true);
@@ -152,6 +178,11 @@
     const finalUnderlying = final.underlyings.find(u => u.id === underlying.id);
     if (catalogOf(final).catalogRevision !== catalog.catalogRevision || params.ids.some(id => allowed.get(id) !== (id === underlying.id ? finalUnderlying : finalOptions.get(id))))
       throw Error("Cambió el catálogo durante la lectura.");
+    for (const id of params.ids) {
+      const quote = instruments[id];
+      instruments[id] = quoteAfterReconnect(id, quote);
+      observedQuotes.set(id, quote);
+    }
     return { instruments, underlyingId: underlying.id, capturedAt: Date.now(), contextRevision: operation.revision, catalogRevision: catalog.catalogRevision };
   }
   function retire(channel, id) {
@@ -187,9 +218,9 @@
         const current = context();
         let cancel;
         const cancelled = new Promise((_, reject) => { cancel = reject; });
-        operation = { id: msg.id, channel: msg.channel, revision: current.revision, deadline: Date.now() + 4500, cancelled, cancel };
+        operation = { id: msg.id, channel: msg.channel, revision: current.revision, deadline: Date.now() + 4500, cancel };
         active = operation;
-        const result = await snapshot(msg.params || {}, operation, current.ms);
+        const result = await Promise.race([snapshot(msg.params || {}, operation, current.ms), cancelled]);
         assertCurrent(operation); reply({ result });
       } else throw Error("Método no permitido por el lector de mercado.");
     } catch (error) {
