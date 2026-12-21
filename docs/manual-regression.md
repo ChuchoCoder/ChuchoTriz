@@ -294,6 +294,27 @@ Después de mover los botones al panel, pasaron las 10 comprobaciones
 focalizadas de apertura en cada tema, incluido el recorrido por teclado
 desde DDMM B hasta Comisión y desde Ratio objetivo hasta ambos botones.
 
+En **Registrar cierre**, la botonera muestra **Compra**, **Último** y
+**Venta** en ese orden para cada pata. La prueba verificó el orden visual
+a 420, 1024, 1440, 1920 y 2048 px con el paquete Free en el perfil
+compartido. `ratio-operations` pasó 68 comprobaciones en claro y 68 en
+oscuro. La botonera usa las cotizaciones que ya recibe el cierre.
+
+Los valores iniciales de **Registrar cierre** pasaron 70 comprobaciones en
+claro y 70 en oscuro. El fixture verificó la fecha y hora de Argentina, el
+último de cada pata y de la referencia C, las cantidades remanentes y su
+registro con la acción principal. También verificó la edición manual, la
+fecha histórica y el nuevo remanente después de un cierre parcial.
+
+El orden inicial por variación diaria absoluta y la recuperación del
+criterio elegido pasaron 71 comprobaciones en claro y 71 en oscuro en
+`ratio-operations`. Se comprobó la navegación entre tabs, la recarga, el
+orden manual y los valores faltantes al final. `ratio-groups` pasó 30
+comprobaciones por tema, incluido el reordenamiento de un grupo.
+En `theme-controls` pasaron 151 verificaciones por tema. El caso TH-45
+comprueba el contraste del aviso cuando falla el guardado y que el Monitor
+recupere el orden que tenía antes de la edición.
+
 El 18 de diciembre de 2026, `ratio-operations` pasó 67 comprobaciones en
 claro y 67 en oscuro con el paquete Free compilado y el fixture local en
 el perfil compartido. El objetivo automático multiplica el A/B de entrada
@@ -794,6 +815,29 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 3. Elegí una métrica que capture el riesgo. Para trabajo recurrente, contá solicitudes, suscripciones, callbacks o renders y medí tiempo de JavaScript y del hilo principal por separado. Para una interacción, medí desde la entrada hasta la actualización visible. Para carga inicial o memoria, registrá respectivamente el volumen y la latencia de arranque o las muestras tras abrir y cerrar la herramienta. Repetí las corridas y registrá mediana y variación.
 4. Verificá que el ahorro conserve el comportamiento del recorrido afectado, incluida la frescura de datos al reanudar y la respuesta del ticket si comparte la página. Anotá en el PR los commits, escenario, CPU, resultados y límites del fixture. Si una métrica empeora, investigá la causa o documentá la decisión con los datos. Si la comparación resulta inconclusa, registrala así.
 
+Para los valores iniciales de **Registrar cierre** se alternaron cuatro
+corridas por paquete con una operación abierta y referencia C en el mismo
+fixture oscuro, CPU a 4× y caché deshabilitada. La apertura hasta ver el
+precio pasó de una mediana de 1.248,5 a 1.198 ms (1.153–1.252 y 1.141–1.232).
+En 3,65 s con cambios de cotización simulados, cada paquete hizo dos
+lecturas de cotizaciones y cuatro de contexto. Las medianas de JavaScript
+fueron 305,5 y 309,5 ms, y las del hilo principal, 471,5 y 546 ms. Los
+rangos se superpusieron y la muestra es inconclusa para tiempo de CPU.
+
+Para el orden inicial del Monitor se alternaron tres corridas por paquete
+con 22 pares ficticios, tema oscuro, CPU a 4× y caché deshabilitada en el perfil
+compartido. Las medianas base y candidata fueron 471 y 494 ms hasta el ticket,
+1.681 y 1.798 ms hasta ver la variación de los 22 pares, y 575 y 527 ms hasta
+mostrar un orden ascendente elegido. Los rangos se superpusieron en los tres casos.
+Con el panel cerrado hubo cero lecturas en ambos paquetes. En 3,65 s con el
+Monitor visible, ambos hicieron dos lecturas medianas de cotizaciones
+(1–2 en la base y 2 en el candidato). Las medianas de JavaScript fueron
+685 y 860 ms (371–774 y 640–903), y las del hilo principal, 900 y 1.156 ms
+(590–1.127 y 863–1.243). La base conserva las filas en orden manual,
+mientras que el orden inicial nuevo puede reubicarlas al cambiar la
+variación. El candidato reutiliza el cálculo que muestra cada fila para
+ordenarla. La muestra no aísla cuánto del tiempo corresponde al reordenamiento.
+
 Para los ajustes locales de widgets se comparó `ed5e464` con el candidato en el
 fixture oscuro, con un gráfico y una calculadora, Chrome compartido, CPU 4×,
 caché HTTP desactivada y tres pasadas alternadas por build. La mediana desde
@@ -1096,6 +1140,7 @@ En el cálculo aislado de 50 operaciones con 20 cierres parciales cada una, el p
 | TH-39 | `a3500-options` | Contraste, foco de teclado y activación de A 3500 en Opciones, incluida la denegación y el reintento tras errores. |
 | TH-40–TH-43 | `theme-controls` | Controles de copia de Chrome, apertura por teclado, aviso cuando falta una copia, cancelación, recuperación del formato de fecha y restauración del orden manual, grupos y pertenencia de los pares del Monitor. Chrome Sync está simulado en el fixture. |
 | TH-44 | `theme-controls` | Copia de operaciones abiertas con cierre parcial, conservación de registros locales, error ante una revisión concurrente, recuperación repetida y contraste de los controles y mensajes. |
+| TH-45 | `theme-controls` | Contraste del aviso si falla el guardado del orden del Monitor y recuperación del orden anterior. |
 | Cadena de opciones | `options-grid` | Densidad, geometría y scroll mientras cargan las cotizaciones. |
 | Ratios | `ratio-operations`, `ratios-widget`, `ratio-quantity`, `ratio-history`, `ratio-chart`, `ratio-futures`, `intraday` | Recorridos dedicados en ambos temas. `ratio-quantity` cubre los dos sentidos, la elección de precios por pata, factores, lotes, desconexión, foco y contraste. `ratio-operations` verifica los niveles de encabezado en la apertura, el detalle, el cierre, el historial y el diálogo de eliminación. Comprueba la ubicación de las acciones de apertura con y sin C y las acciones de edición a 420, 1024 y 1440 px con moneda común o monedas distintas. También cubre el contraste del foco por teclado, el guardado y la cancelación. El histórico cubre el Monitor y el botón **1D** del widget, la fuente A 3500, los huecos, la selección, los rangos, las bandas y la recuperación sin datos. |
 | Préstamo de valores en Ratios | `ratio-loan` | En ambos temas, comprobar el 2% TNA automático desde el siguiente día hábil, abrir la edición con teclado, validar la fecha de inicio, cambiar la TNA y el precio base, y recargar después de quitar la estimación. Registrar cierres parcial y total retroactivos y comprobar los días, el importe negativo y su contraste. |

@@ -108,6 +108,7 @@ async (page, _group, peer) => {
   await group.selectOption(dollarId);
   await button('Guardar cambios', dialog).click();
   await dialog.waitFor({ state: 'hidden' });
+  await button('Orden manual').click();
   const globalOrder = await ids();
   const tableWrap = page.locator('.ro-monitor-wrap');
   const scrolled = await tableWrap.evaluate(element => {

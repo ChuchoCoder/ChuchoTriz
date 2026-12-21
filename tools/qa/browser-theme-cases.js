@@ -292,6 +292,25 @@ async (page, group) => {
     const readyMonitor = panel.locator('.ro-monitor-toolbar button.ro-primary:enabled');
     // Wait for the account-backed Monitor before seeding its stored pairs.
     await readyMonitor.waitFor();
+    const dailySort = panel.getByRole('button', { name: 'Ordenar por Var. diaria', exact: true });
+    const absoluteSort = dailySort.locator('..').and(page.locator('th[aria-sort="other"]'));
+    await absoluteSort.waitFor();
+    await dailySort.and(panel.locator('button:enabled')).waitFor();
+    await page.evaluate(() => {
+      const storage = chrome.storage.local;
+      const set = storage.set;
+      storage.set = async values => {
+        if (Object.keys(values).some(key => key.startsWith('RatioMonitorSortV1:'))) {
+          storage.set = set;
+          throw Error('Falla simulada de guardado');
+        }
+        return set.call(storage, values);
+      };
+    });
+    await dailySort.press('Enter');
+    await contrast('TH-45', 'Error al guardar el orden del Monitor',
+      panel.getByRole('alert').filter({ hasText: 'No se pudo guardar el orden del Monitor' }));
+    await absoluteSort.waitFor();
     if (await panel.locator('.ct-sync-snapshot').count()) throw Error('Ratios no debe mostrar controles de copia');
     const saltKey = 'OptionsPositionSaltV1:' + new URL(page.url()).origin;
     await page.waitForFunction(async key => !!(await chrome.storage.local.get(key))[key], saltKey);

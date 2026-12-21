@@ -106,6 +106,85 @@ export function GridColumnPicker({ label, columns, preferences, iconOnly = false
 }
 
 export interface GridSort { column: string; direction: "asc" | "desc" | "absolute" }
+const defaultMonitorSort: GridSort = { column: "daily", direction: "absolute" };
+
+export function storedMonitorSort(value: unknown): GridSort | undefined {
+  if (value === null) return undefined;
+  const sort = value as Partial<GridSort> | undefined;
+  if (!sort?.column || (sort.column !== "pair" && !monitorColumns.some(([column]) => column === sort.column))) {
+    return defaultMonitorSort;
+  }
+  if (sort.direction === "asc" || sort.direction === "desc" || (sort.direction === "absolute" && sort.column === "daily")) {
+    return { column: sort.column, direction: sort.direction };
+  }
+  return defaultMonitorSort;
+}
+
+const monitorSortWrites = new Map<string, Promise<void>>();
+
+export function useMonitorSort(scope?: string) {
+  const key = scope && `RatioMonitorSortV1:${scope}`;
+  const [stored, setStored] = useState<{ key: string; sort?: GridSort; confirmed?: GridSort; error?: string }>();
+  const currentKey = useRef(key), pending = useRef(new Map<string, Promise<void>>());
+  currentKey.current = key;
+  useEffect(() => {
+    if (!key) return;
+    let closed = false, changed = false;
+    const publish = (value: unknown, error?: string) => {
+      if (closed || pending.current.has(key)) return;
+      const sort = storedMonitorSort(value);
+      setStored({ key, sort, confirmed: sort, error });
+    };
+    const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === "local" && key in changes && !pending.current.has(key)) {
+        changed = true;
+        publish(changes[key].newValue);
+      }
+    };
+    chrome.storage.onChanged.addListener(listener);
+    const read = async () => {
+      await monitorSortWrites.get(key)?.catch(() => {});
+      const values = await chrome.storage.local.get(key);
+      if (!changed) publish(values[key]);
+    };
+    void read().catch(() => { if (!changed) publish(undefined, "No se pudo recuperar el orden del Monitor."); });
+    return () => { closed = true; chrome.storage.onChanged.removeListener(listener); };
+  }, [key]);
+
+  const state = stored?.key === key ? stored : undefined;
+  async function change(sort?: GridSort) {
+    if (!key || !state) return;
+    // Keep quick successive selections ordered, even when the panel is closed during a save.
+    const previous = monitorSortWrites.get(key) ?? Promise.resolve();
+    const write = previous.catch(() => {}).then(() => chrome.storage.local.set({ [key]: sort ?? null }));
+    monitorSortWrites.set(key, write);
+    pending.current.set(key, write);
+    setStored(previous => previous?.key === key ? { ...previous, sort, error: undefined } : previous);
+    let error: string | undefined;
+    try {
+      await write;
+      if (currentKey.current === key) {
+        setStored(previous => previous?.key === key ? { ...previous, confirmed: sort } : previous);
+      }
+    }
+    catch { error = "No se pudo guardar el orden del Monitor. Volvé a intentar."; }
+    if (monitorSortWrites.get(key) === write) monitorSortWrites.delete(key);
+    if (pending.current.get(key) !== write) return;
+    const values = await chrome.storage.local.get(key).catch(() => undefined);
+    if (pending.current.get(key) !== write) return;
+    pending.current.delete(key);
+    if (currentKey.current === key) {
+      setStored(previous => {
+        const confirmed = values ? storedMonitorSort(values[key]) :
+          !error ? sort : previous?.key === key ? previous.confirmed : state.confirmed;
+        return { key, sort: confirmed, confirmed, error };
+      });
+    }
+  }
+  const sort = state ? state.sort : defaultMonitorSort;
+  return { sort, isDefault: sort === defaultMonitorSort, ready: !!state, error: state?.error, change };
+}
+
 export type GridValue = string | number | undefined;
 const collator = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
 const usable = (value: GridValue) => typeof value === "number" && !Number.isFinite(value) ? undefined : value;

@@ -408,8 +408,10 @@ movimiento reducido se usa una marca estática breve.
   realizado descuenta el interés hasta la fecha de cada cierre, y el pendiente
   descuenta el interés del saldo hasta la fecha actual. Cambiar la TNA o el
   precio recalcula el período completo. Los cargos del boleto quedan fuera de
-  la estimación. En **Registrar
-  cierre**, ingresá la cantidad de cualquiera de las patas. Las demás se calculan
+  la estimación. **Registrar cierre** propone la fecha y hora actuales de
+  Argentina, el saldo abierto completo de cada pata y los últimos precios
+  disponibles. Revisá los datos antes de guardar. Para un cierre parcial,
+  cambiá la cantidad de cualquiera de las patas. Las demás se calculan
   con la proporción que queda abierta, al lote más cercano. Debajo de cada campo
   se ve la cantidad abierta y la que quedaría después. Los precios de cierre no
   modifican esas cantidades. Completar todo el remanente de una pata toma
@@ -418,7 +420,8 @@ movimiento reducido se usa una marca estática breve.
   los cierres anteriores y congela el resultado realizado. También se mantienen
   los accesos **Cerrar 25%**, **Cerrar 50%** y **Cerrar todo**. Cantidades inválidas,
   mayores al remanente o que no alcanzan un lote impiden el cierre. Si la operación
-  cambia mientras se completa el borrador, hay que volver a ingresar la cantidad.
+  cambia mientras se completa el borrador, **Actualizar datos del cierre**
+  vuelve a cargar los valores sugeridos para que se puedan revisar antes de guardar.
 - Para registrar un cierre anterior, cargá la fecha, hora y precios efectivos.
   Si la operación tiene referencia, ingresá también **Precio C al cerrar**. Si C
   se cierra como pata, se usa su precio de cierre. Cada cierre guarda los precios
@@ -447,8 +450,9 @@ mostrar u ocultar campos opcionales. En Operaciones abiertas, usá **Columnas**.
 **Restablecer columnas** recupera la configuración inicial de cada grilla.
 Par y Acciones permanecen visibles; en Operaciones también permanece Estado,
 separado de los chips Long/Short para mantenerlos centrados en la fila. Las preferencias se guardan por cuenta/sitio
-y por grilla, independientemente del registro de operaciones. Ocultar una columna
-por la que se está ordenando vuelve al orden manual.
+y por grilla, independientemente del registro de operaciones. Al ocultar
+una columna que elegiste para ordenar, la grilla muestra el orden manual. En el Monitor, mostrar
+de nuevo esa columna recupera el orden elegido.
 
 **Últ. valor** muestra `HH:mm:ss` de Argentina: la hora de mercado más reciente
 de los precios que forman el ratio (A/B, incluyendo C si se usa una referencia).
@@ -467,15 +471,19 @@ en pantallas angostas la grilla tiene desplazamiento horizontal propio.
   los valores numéricos publicados. Los valores ausentes siempre quedan al
   final. Ratio/brecha usa el valor mostrado y la columna de cantidad ordena por
   la cantidad abierta de A.
-- En **Var. diaria**, el tercer clic activa **|%|** y muestra los mayores
-  movimientos arriba, conservando los signos. El cuarto vuelve al orden manual.
+- El Monitor abre por defecto con **Var. diaria** en **|%|**. Los mayores
+  movimientos quedan arriba y los porcentajes conservan su signo. Este orden
+  inicial también se aplica si la columna ya estaba oculta.
+  Desde el orden manual, **Var. diaria** recorre ascendente, descendente,
+  valor absoluto y manual.
 - Arrastrá el agarre ⠿ hasta otra fila para guardar su posición. También podés
   enfocarlo y usar ↑/↓ varias veces seguidas. Si partís de una vista ordenada,
   ese orden visible, con el movimiento aplicado, pasa a ser el nuevo orden manual.
-- El orden manual se guarda por cuenta/sitio y sobrevive a la recarga. Con el
-  filtro Abiertas, las operaciones cerradas conservan sus posiciones ocultas.
-  Ordenar por columna sólo cambia la vista durante la sesión, sin escribir el
-  registro; **Orden manual** recupera las posiciones guardadas.
+- El Monitor guarda localmente el criterio elegido por cuenta y sitio, incluso
+  **Orden manual**, y lo recupera al volver al tab, reabrir la página o
+  recargarla. **Orden manual** recupera las posiciones guardadas. En
+  Operaciones abiertas, con el filtro Abiertas, las cerradas conservan sus
+  posiciones ocultas y la selección de columna dura la sesión.
 - Para ordenar Realizado/Pendiente/Neto con varias monedas, elegí **P&L en**.
   Se compara sólo esa moneda, sin sumar ARS, USD o USD C; los registros sin
   importe en la moneda elegida quedan al final.
