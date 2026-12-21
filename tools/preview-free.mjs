@@ -262,10 +262,11 @@ function installMarketFixture(regression) {
     panel.style.marginInline = '50px 190px'; // Match the space between the two simulated sidebars.
     host.id = 'tv_chart_container';
     host.__reactFiberFixture = { stateNode: { props: { security }, widget: { activeChart: () => chart } } };
-    const today = Math.floor((Date.now() / 1000 - 10800) / 86400) * 86400;
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(Date.now());
+    const open = Date.parse(day + 'T10:30:00-03:00') / 1000;
     const view = window.pnlChart = {
       studies: ['Ratio', 'Compare', 'VWAP', 'Volume'], interval: '60', type: 9, cleans: 0, fits: 0,
-      open: today - 3 * 86400 + 48600, last: today + 51300,
+      open: open - 3 * 86400, last: open + 2700,
     };
     const chart = {
       symbol: () => security.symbol, resolution: () => view.interval,

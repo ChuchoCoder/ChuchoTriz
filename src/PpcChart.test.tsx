@@ -112,6 +112,37 @@ it.each(["dma_day", "dma_night"])("waits for the exact chart and respects manual
   await act(async () => root.unmount());
 });
 
+it.each(["dma_day", "dma_night"])("claims setup once even when interrupted during a study or history load in %s", async theme => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("chrome", { runtime: { sendMessage: async () => true } });
+  document.documentElement.dataset.theme = theme;
+  const path = "/security/" + id;
+  window.history.replaceState({}, "", path);
+  const panel = document.createElement("div");
+  panel.className = "SecurityPanel-TradingView";
+  panel.appendChild(document.createElement("div")).id = "tv_chart_container";
+  document.body.append(panel);
+  const root = createRoot(document.createElement("div"));
+  let release!: () => void, preparations = 0;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  call.mockImplementation(async (method, params) => {
+    if (method === "ppcChart") {
+      if (params.prepare) { preparations++; await pending; }
+      return { ready: true, canPrepare: !params.update };
+    }
+    if (method === "intradayExecutions") return report([[100, 10]]);
+    return { marks: [mark], connected: true, changed: false };
+  });
+  await act(async () => root.render(<PpcChart path={path}/>));
+  expect(preparations).toBe(1);
+  await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+  await act(async () => { release(); });
+  expect(preparations).toBe(1);
+  expect(panel.textContent).toContain("↑ Long · 100 VN");
+  expect(call.mock.calls.filter(([method]) => method === "intradayExecutions")).toHaveLength(1);
+  await act(async () => root.unmount());
+});
+
 it.each(["dma_day","dma_night"])("opens only on demand, updates prices, detects fills and retires on account change in %s", async theme => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   document.documentElement.dataset.theme = theme;

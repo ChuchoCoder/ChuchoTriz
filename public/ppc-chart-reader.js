@@ -23,12 +23,18 @@
     const day = time => Math.floor((time - 10800) / 86400);
     const today = day(Date.now() / 1000);
     const bars = async () => {
-      const { data } = await chart.exportData({ includeStudies: false });
-      check();
-      return data.map(row => row[0]).filter(Number.isFinite).sort((a, b) => a - b);
+      // A resolution change can temporarily leave the new series empty. Retry
+      // only the read, within prepareView's deadline, without resetting any studies.
+      for (;;) {
+        check();
+        const { data } = await chart.exportData({ includeStudies: false });
+        check();
+        const times = data.map(row => row[0]).filter(Number.isFinite).sort((a, b) => a - b);
+        if (times.length) return times;
+        await new Promise(resolve => setTimeout(() => resolve(), 500));
+      }
     };
     let times = await bars();
-    if (!times.length) return;
     const range = (from, to) => chart.setVisibleRange({ from, to }, { percentRightMargin: 4, rejectByTimeout: 3000 });
     // A saved close-up may have loaded only today's bars or part of the previous session.
     const previous = times.findLast(t => day(t) < today);
@@ -37,7 +43,6 @@
       check();
       times = await bars();
     }
-    if (!times.length) return;
     const last = times.at(-1);
     const startDay = day(times.findLast(t => day(t) < today) ?? times[0]);
     const first = times.find(t => day(t) === startDay);
@@ -161,8 +166,12 @@
     }
     let bound = binding(id);
     if (bound && initialId === id) {
-      dataDeadline ??= Date.now() + 5000;
-      if (Date.now() < dataDeadline && bound.chart.dataReady?.() === false) return { ready: false };
+      if (params.prepare !== true) {
+        // Leave time for setup inside the 30 s startup window, even on an illiquid symbol.
+        dataDeadline ??= Date.now() + 18000;
+        if (Date.now() < dataDeadline && bound.chart.dataReady?.() === false) return { ready: false };
+        return { ready: false, canPrepare: true };
+      }
       initialId = undefined;
       await prepareView(id, bound.chart);
       if (detached) return { ready: false };

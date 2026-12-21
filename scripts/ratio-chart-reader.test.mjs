@@ -225,21 +225,21 @@ function pnlFixture(auto = true) {
   let result;
   const window = { postMessage: m => { result = m.result; },
     addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) };
-  const monday = Date.parse('2026-12-21T16:00:00Z');
+  let monday = Date.parse('2026-12-21T16:00:00Z');
   runInNewContext(code, { window, document, location, setTimeout, clearTimeout, Date: { now: () => monday },
     requestAnimationFrame: fn => fn() });
-  const sync = async () => {
-    const data = { channel: 'pnl', kind: 'request', method: 'ppcChart', params: { id: 'a', initialPnlChart: 'a' } };
+  const sync = async (prepare = false) => {
+    const data = { channel: 'pnl', kind: 'request', method: 'ppcChart', params: { id: 'a', prepare } };
     await listeners.get('message')({ origin: location.origin, source: window, data });
     return result;
   };
   f.chart.setVisibleRange = ({ from, to }) => ranges.push([from, to]);
-  return { ...f, ranges, sync, location };
+  return { ...f, ranges, sync, location, advance(ms) { monday += ms; } };
 }
 
 test('only a new P/L tab can change the initial view, even if messages request it', async () => {
   const f = pnlFixture(false);
-  assert.ok((await f.sync()).ready);
+  assert.ok((await f.sync(true)).ready);
   assert.equal(f.chart.resolution(), 'D');
   assert.equal(f.chart.getAllStudies()[0].name, 'Ratio');
 });
@@ -249,16 +249,22 @@ test('P/L waits for the chart, expands partial history and fits Friday through M
   const fri = Date.parse('2026-12-18T13:30:00Z') / 1000, mon = fri + 3 * 86400;
   f.chart.dataReady = () => false;
   assert.equal((await f.sync()).ready, false);
+  f.advance(6000);
+  assert.equal((await f.sync()).canPrepare, undefined);
   assert.equal(f.chart.resolution(), 'D');
   f.chart.dataReady = () => true;
-  f.chart.exportData = () => ({ data: f.ranges.length ? [[fri - 86400], [fri], [fri + 300], [mon]] : [[fri + 300], [mon]] });
-  assert.equal((await f.sync()).warning, undefined);
+  assert.equal((await f.sync()).canPrepare, true);
+  assert.equal(f.chart.resolution(), 'D');
+  let reads = 0;
+  f.chart.exportData = () => ({ data: !reads++ ? [] : f.ranges.length ? [[fri - 86400], [fri], [fri + 300], [mon]] : [[fri + 300], [mon]] });
+  assert.equal((await f.sync(true)).warning, undefined);
+  assert.equal(reads, 3);
   assert.equal(f.chart.resolution(), '5');
   assert.deepEqual(f.ranges[1], [fri, mon]);
   assert.deepEqual(f.chart.getAllStudies().map(s => s.name), ['Volume']);
   assert.ok(f.shapes.has('inherited-drawing'));
   f.add('VWAP', {});
-  await f.sync();
+  await f.sync(true);
   assert.equal(f.ranges.length, 2);
   assert.equal(f.studies.size, 2);
 });
@@ -266,11 +272,11 @@ test('P/L waits for the chart, expands partial history and fits Friday through M
 test('P/L stops setup on navigation and can still show the position if the chart lacks layout APIs', async () => {
   const f = pnlFixture();
   f.chart.setResolution = async () => { f.location.pathname = '/security/b'; };
-  assert.equal((await f.sync()).ready, false);
+  assert.equal((await f.sync(true)).ready, false);
   assert.equal(f.chart.getAllStudies()[0].name, 'Ratio');
   const old = pnlFixture();
   old.chart.removeAllStudies = undefined;
-  const status = await old.sync();
+  const status = await old.sync(true);
   assert.ok(status.ready);
   assert.match(status.warning, /vista inicial/);
   assert.equal(old.chart.getAllStudies()[0].name, 'Ratio');
