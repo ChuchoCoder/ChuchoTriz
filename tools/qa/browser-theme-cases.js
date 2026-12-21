@@ -160,6 +160,7 @@ async (page, group) => {
     await general.click();
     const prefsSync = chromeCopies.locator('.ct-sync-snapshot').filter({ hasText: 'Copia de preferencias en Chrome' });
     const monitorSync = chromeCopies.locator('.ct-sync-snapshot').filter({ hasText: 'Copia de pares del Monitor en Chrome' });
+    const operationsSync = chromeCopies.locator('.ct-sync-snapshot').filter({ hasText: 'Copia de operaciones abiertas de Ratios en Chrome' });
     const hostCopyStyles = await page.addStyleTag({ content: `
       body .ct-general-sync h2 { color: #000; }
       body .ct-general-sync button { background: #eee; color: #ececec; }
@@ -168,7 +169,9 @@ async (page, group) => {
     await contrast('TH-40', 'Control de copia de preferencias', prefsSync.locator('summary'));
     await prefsSync.locator('summary').press('Enter');
     await monitorSync.locator('summary').press('Enter');
-    for (const [label, copy] of [['Preferencias', prefsSync], ['Monitor', monitorSync]]) {
+    await contrast('TH-44', 'Control de copia de operaciones en General', operationsSync.locator('summary'));
+    await operationsSync.locator('summary').press('Enter');
+    for (const [label, copy] of [['Preferencias', prefsSync], ['Monitor', monitorSync], ['Operaciones', operationsSync]]) {
       const saveCopy = copy.getByRole('button', { name: 'Guardar en Chrome', exact: true });
       const restoreCopy = copy.getByRole('button', { name: 'Recuperar de Chrome', exact: true });
       for (const [action, control] of [['Guardar', saveCopy], ['Recuperar', restoreCopy]]) {
@@ -197,9 +200,10 @@ async (page, group) => {
       row.scrollWidth <= row.clientWidth + 1 && [...row.querySelectorAll('button')].every(button => button.scrollWidth <= button.clientWidth + 1)))) {
       throw Error('Los botones de copia deben caber completos a 420 px');
     }
-    cases.push({ id: 'TH-40', status: 'PASS', detail: 'Ambas filas de acciones caben a 420 px' });
+    cases.push({ id: 'TH-40', status: 'PASS', detail: 'Las filas de acciones caben a 420 px' });
     await page.setViewportSize(previousViewport);
     await monitorSync.locator('summary').click();
+    await operationsSync.locator('summary').click();
     await hostCopyStyles.evaluate(style => style.remove());
     await prefsSync.getByRole('button', { name: 'Guardar en Chrome' }).evaluate(button => button.click());
     if (await prefsSync.getByRole('button', { name: 'Confirmar guardado' }).count()) {
@@ -364,6 +368,85 @@ async (page, group) => {
     await groupFilter.getByRole('button', { name: 'Bonos simulados 1', exact: true }).click();
     await groupFilter.getByRole('button', { name: 'Todos 2', exact: true }).click();
     cases.push({ id: 'TH-43', status: 'PASS', detail: 'Copia de un registro anterior, rechazo al cambiar de cuenta y restauración del orden y los grupos' });
+
+    const operationsFixture = await page.evaluate(async key => {
+      const book = (await chrome.storage.local.get(key))[key];
+      const { a, b } = book.watch[0];
+      const openedAt = '2026-01-01T13:00:00.000Z', at = '2026-01-02T13:00:00.000Z';
+      const leg = (instrument, side, closedQuantity) => ({
+        instrument, side, quantity: 10, entry: 100, factor: 1, step: 1, ddmm: 0,
+        exits: closedQuantity ? [{ quantity: closedQuantity, price: 102, at, closeId: 'fixture-close' }] : [],
+      });
+      const operation = (id, closedQuantity) => ({
+        id, openedAt, direction: 1, commission: .3, fx: 1, targetRatio: 1.05,
+        legs: [leg(a, 1, closedQuantity), leg(b, -1, closedQuantity)],
+      });
+      const partial = operation('partial-source', 5);
+      await chrome.storage.local.set({ [key]: { ...book, revision: crypto.randomUUID(),
+        operations: [partial, operation('later-closed', 0), operation('closed-source', 10)],
+      } });
+      return { partial, closed: operation('later-closed', 10), existing: operation('local-open', 0) };
+    }, watchKey);
+    await general.click();
+    await operationsSync.locator('summary').press('Enter');
+    await operationsSync.getByRole('button', { name: 'Guardar en Chrome' }).click();
+    const confirmOperationsSave = operationsSync.getByRole('button', { name: 'Confirmar guardado' });
+    await contrast('TH-44', 'Confirmación de guardado de operaciones', confirmOperationsSave);
+    await confirmOperationsSave.click();
+    await contrast('TH-44', 'Resultado del guardado de operaciones', operationsSync.getByRole('status').filter({ hasText: 'Copia guardada' }));
+
+    await page.evaluate(async ({ key, closed, existing }) => {
+      const book = (await chrome.storage.local.get(key))[key];
+      await chrome.storage.local.set({ [key]: { ...book, revision: crypto.randomUUID(), operations: [closed, existing] } });
+    }, { key: watchKey, ...operationsFixture });
+    const restoreOperations = operationsSync.getByRole('button', { name: 'Recuperar de Chrome' });
+    const confirmOperationsRestore = operationsSync.getByRole('button', { name: 'Confirmar recuperación' });
+    await restoreOperations.click();
+    await contrast('TH-44', 'Aviso de recuperación de operaciones', operationsSync.getByText('Vas a agregar las operaciones', { exact: false }));
+    await page.evaluate(async key => {
+      const book = (await chrome.storage.local.get(key))[key];
+      await chrome.storage.local.set({ [key]: { ...book, revision: crypto.randomUUID() } });
+    }, watchKey);
+    await confirmOperationsRestore.click();
+    await contrast('TH-44', 'Error por actualización concurrente', operationsSync.getByRole('alert').filter({ hasText: 'Otra pestaña actualizó' }));
+
+    await restoreOperations.click();
+    await confirmOperationsRestore.click();
+    await contrast('TH-44', 'Resultado de la recuperación de operaciones',
+      operationsSync.getByRole('status').filter({ hasText: 'Se recuperó 1 operación abierta' }));
+    const operationsRestored = await page.evaluate(async key => (await chrome.storage.local.get(key))[key], watchKey);
+    const { partial, closed, existing } = operationsFixture;
+    const expectedOperations = [closed, existing, partial];
+    if (JSON.stringify(operationsRestored.operations) !== JSON.stringify(expectedOperations) ||
+        operationsRestored.watch.map(pair => pair.id).join() !== storedWatch.rowIds.join() ||
+        operationsRestored.watchGroups[0]?.id !== storedWatch.group.id) {
+      throw Error('La recuperación debe agregar la operación parcial y conservar las operaciones y los pares locales');
+    }
+    await restoreOperations.click();
+    await confirmOperationsRestore.click();
+    await operationsSync.getByRole('status').filter({ hasText: 'La copia no agregó operaciones' }).waitFor();
+    if (await page.evaluate(async key => (await chrome.storage.local.get(key))[key].revision, watchKey) !== operationsRestored.revision) {
+      throw Error('La recuperación repetida debe conservar la revisión del registro');
+    }
+    await restoreOperations.click();
+    await confirmOperationsRestore.waitFor();
+    await page.evaluate(async key => {
+      const book = (await chrome.storage.local.get(key))[key];
+      await chrome.storage.local.set({ [key]: { ...book, revision: crypto.randomUUID(),
+        operations: book.operations.filter(operation => operation.id !== 'partial-source') } });
+    }, watchKey);
+    await confirmOperationsRestore.click();
+    await operationsSync.getByRole('alert').filter({ hasText: 'Otra pestaña actualizó' }).waitFor();
+    await restoreOperations.click();
+    await confirmOperationsRestore.click();
+    await operationsSync.getByRole('status').filter({ hasText: 'Se recuperó 1 operación abierta' }).waitFor();
+    await panel.getByRole('button', { name: 'Ratios', exact: true }).click();
+    await panel.getByRole('button', { name: '3 · Operaciones abiertas (2)', exact: true }).waitFor();
+    await page.evaluate(async key => {
+      const book = (await chrome.storage.local.get(key))[key];
+      await chrome.storage.local.set({ [key]: { ...book, revision: crypto.randomUUID(), operations: [] } });
+    }, watchKey);
+    cases.push({ id: 'TH-44', status: 'PASS', detail: 'Recuperación de una operación parcial, conservación de registros locales y repetición sin duplicados' });
     const ratioSteps = panel.getByRole('navigation', { name: 'Pasos de ratios' });
     await contrast('TH-08', 'Pestaña Monitor seleccionada', ratioSteps.getByRole('button', { name: '1 · Monitor', exact: true, pressed: true }));
     if (!await ratioSteps.evaluate(nav => nav === nav.parentElement.firstElementChild)) {

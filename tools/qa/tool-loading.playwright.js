@@ -78,7 +78,11 @@ async page => {
     await tab('General').click();
     await panel.getByRole('checkbox', { name: 'Habilitar cantidades rápidas' }).and(panel.locator('input:enabled')).waitFor();
     const copies = panel.getByRole('region', { name: 'Copias en Chrome' });
-    await copies.getByText('Copia de pares del Monitor en Chrome', { exact: true }).click();
+    const copiesOf = name => copies.locator('details').filter({ has: page.getByText(name, { exact: true }) });
+    const monitorCopy = copiesOf('Copia de pares del Monitor en Chrome');
+    const operationsCopy = copiesOf('Copia de operaciones abiertas de Ratios en Chrome');
+    await monitorCopy.locator('summary').click();
+    await operationsCopy.locator('summary').click();
     assert(count(copyControls) === 1 && !count(copyStorage) && !count(monitorSync) && !count(preferenceWriter) &&
       !count(ratios) && !seen.includes('/ratio-operations-reader.js'),
       'General shows the copy controls without reading Matriz, loading Ratios or initializing Chrome Sync');
@@ -88,11 +92,14 @@ async page => {
       store.securities = [...store.underlyingsForMatrix, ...store.options];
       await chrome.storage.local.remove(key);
     }, saltKey);
-    await copies.getByRole('button', { name: 'Recuperar de Chrome' }).click();
-    await copies.getByRole('button', { name: 'Confirmar recuperación' }).waitFor();
-    await copies.getByRole('button', { name: 'Cancelar' }).click();
-    assert(!count(copyStorage) && !await page.evaluate(async key => (await chrome.storage.local.get(key))[key], saltKey),
-      'Preparing and cancelling a Monitor restore starts no Chrome Sync and creates no local account salt');
+    for (const copy of [monitorCopy, operationsCopy]) {
+      await copy.getByRole('button', { name: 'Recuperar de Chrome' }).click();
+      await copy.getByRole('button', { name: 'Confirmar recuperación' }).waitFor();
+      await copy.getByRole('button', { name: 'Cancelar' }).click();
+    }
+    assert(!count(copyStorage) && !count(ratios) &&
+      !await page.evaluate(async key => (await chrome.storage.local.get(key))[key], saltKey),
+      'Preparing and cancelling a Monitor or operations restore loads neither Sync nor Ratios and creates no local account salt');
     await tab('Cantidades rápidas').click();
     assert(await quantity.inputValue() === '234567' && count(presetEditor) === 1,
       'Visiting General keeps the draft and reuses the preset editor');

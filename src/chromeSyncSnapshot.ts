@@ -164,14 +164,14 @@ export async function readSyncSnapshot(name: string, aliases: string[] = []): Pr
 
 const ratioSeedPrefix = snapshotPrefix + "ratioSeed:";
 
-export async function monitorSyncSeeds(create: boolean): Promise<string[]> {
+export async function ratioSyncSeeds(create: boolean): Promise<string[]> {
   const sync = area();
   const load = async () => {
     const values = await getMatchingStorage(sync, key => key.startsWith(ratioSeedPrefix));
     const seeds = Object.keys(values).sort().filter(key => key.startsWith(ratioSeedPrefix) && values[key] === true)
       .map(key => key.slice(ratioSeedPrefix.length)).filter(seed => hexDigest.test(seed));
     if (seeds.length) return seeds;
-    if (!create) throw Error("Todavía no hay una copia del Monitor para recuperar.");
+    if (!create) throw Error("Todavía no hay una copia para recuperar.");
     const salt = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
     // Different devices may initialize separately before their data arrives.
     // Publish an immutable seed entry so both account namespaces can be found.

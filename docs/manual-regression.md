@@ -707,6 +707,14 @@ las acciones en reposo midió 14,79:1 en claro y 13,62:1 en oscuro.
 Se comprobó el contraste de las flechas, el foco, el estado deshabilitado,
 la confirmación y el ajuste con ambos bloques abiertos a 420 px.
 
+La copia de **operaciones abiertas de Ratios** pasó 150 verificaciones de
+`theme-controls` y 33 de `tool-loading` en claro, y las mismas 183 en oscuro.
+El caso TH-44 recuperó una operación con cierre parcial, conservó las
+operaciones locales y rechazó una confirmación con el registro actualizado
+por otra pestaña. También verificó una segunda recuperación sin duplicados.
+El error midió 6,35:1 en claro y 7,11:1 en oscuro. Se usó el paquete Free
+en el fixture local con Chrome Sync simulado.
+
 Los grupos `theme-controls` y `theme-widgets` miden el contraste de elementos
 visibles del bundle frente a su fondo efectivo. Los mínimos son 4,5:1 para
 texto normal y 3:1 para líneas de datos. [Contraste de texto](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) · [Contraste no textual](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)
@@ -803,6 +811,14 @@ al paquete anterior, el CSS compartido creció 206 bytes comprimidos y el
 JavaScript compartido 64 bytes. `tool-loading` conservó los resultados de
 carga diferida. La revisión de código cubrió el arranque, el reposo y la
 interacción de los botones de copia.
+
+La copia de operaciones abiertas agrega un control en el módulo diferido de
+**General**. La revisión de código confirmó que el lector de Matriz y la
+lectura del registro local solo se activan al preparar la acción. El acceso
+a Chrome Sync empieza al confirmar, sin sondeo. En ambos temas,
+`tool-loading` verificó que abrir los bloques queda libre de esas lecturas
+y que cancelar una preparación deja sin cargar el módulo de Sync y el
+panel de Ratios.
 
 Para las etiquetas de desvío del histórico diario se compararon seis aperturas
 de MEP AL30 por build contra `e339e6f`, con el mismo fixture y CPU limitada a
@@ -1028,6 +1044,7 @@ En el cálculo aislado de 50 operaciones con 20 cierres parciales cada una, el p
 | TH-38 | `theme-widgets` | Contraste de los iconos de agregar, editar, invertir y cerrar en Ratios, del engranaje de columnas en reposo y al pasar el puntero, y del cierre del aviso del gráfico. |
 | TH-39 | `a3500-options` | Contraste, foco de teclado y activación de A 3500 en Opciones, incluida la denegación y el reintento tras errores. |
 | TH-40–TH-43 | `theme-controls` | Controles de copia de Chrome, apertura por teclado, aviso cuando falta una copia, cancelación, recuperación del formato de fecha y restauración del orden manual, grupos y pertenencia de los pares del Monitor. Chrome Sync está simulado en el fixture. |
+| TH-44 | `theme-controls` | Copia de operaciones abiertas con cierre parcial, conservación de registros locales, error ante una revisión concurrente, recuperación repetida y contraste de los controles y mensajes. |
 | Cadena de opciones | `options-grid` | Densidad, geometría y scroll mientras cargan las cotizaciones. |
 | Ratios | `ratio-operations`, `ratios-widget`, `ratio-quantity`, `ratio-history`, `ratio-chart`, `ratio-futures`, `intraday` | Recorridos dedicados en ambos temas. `ratio-quantity` cubre los dos sentidos, la elección de precios por pata, factores, lotes, desconexión, foco y contraste. `ratio-operations` verifica los niveles de encabezado en la apertura, el detalle, el cierre, el historial y el diálogo de eliminación. Comprueba la ubicación de las acciones de apertura con y sin C y las acciones de edición a 420, 1024 y 1440 px con moneda común o monedas distintas. También cubre el contraste del foco por teclado, el guardado y la cancelación. El histórico cubre el Monitor y el botón **1D** del widget, la fuente A 3500, los huecos, la selección, los rangos, las bandas y la recuperación sin datos. |
 | Préstamo de valores en Ratios | `ratio-loan` | En ambos temas, comprobar el 2% TNA automático desde el siguiente día hábil, abrir la edición con teclado, validar la fecha de inicio, cambiar la TNA y el precio base, y recargar después de quitar la estimación. Registrar cierres parcial y total retroactivos y comprobar los días, el importe negativo y su contraste. |

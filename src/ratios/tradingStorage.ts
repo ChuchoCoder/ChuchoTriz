@@ -22,12 +22,15 @@ export async function readTradingBook(key: string): Promise<TradingBook> {
   const value = (await chrome.storage.local.get(key))[key];
   return decodeLocalTradingBook(value);
 }
+export async function verifyTradingBookRevision(key: string, revision: string): Promise<void> {
+  const current = await readTradingBook(key);
+  if (current.revision !== revision) throw Error("Otra pestaña actualizó este registro. Revisá los datos actualizados antes de repetir el cambio.");
+}
 export async function saveTradingBook(key: string, base: TradingBook, next: TradingBook, verify: () => Promise<void>): Promise<TradingBook> {
   if (!navigator.locks) throw Error("El navegador no permite coordinar el guardado del registro. Recargá Matriz.");
   return navigator.locks.request(key, async () => {
     await verify();
-    const current = await readTradingBook(key);
-    if (current.revision !== base.revision) throw Error("Otra pestaña actualizó este registro. Revisá los datos actualizados antes de repetir el cambio.");
+    await verifyTradingBookRevision(key, base.revision);
     const updated = decodeLocalTradingBook({ ...next, schema: tradingBookSchema(next.watch, next.operations), revision: crypto.randomUUID() });
     await verify();
     await chrome.storage.local.set({ [key]: updated });

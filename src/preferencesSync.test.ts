@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { monitorSyncSeeds, readSyncSnapshot, writeSyncSnapshot } from "./chromeSyncSnapshot";
+import { ratioSyncSeeds, readSyncSnapshot, writeSyncSnapshot } from "./chromeSyncSnapshot";
 import { backupPreferences, restorePreferences } from "./preferencesSync";
 import { applyPreferenceWrite, requestPreferenceWrite, type PreferenceWrite } from "./preferencesStorage";
-import { backupMonitor, readMonitor, replaceMonitor } from "./ratios/monitorSync";
+import { backupMonitor, backupOpenOperations, mergeOpenOperations, readMonitor, readOpenOperations, replaceMonitor } from "./ratios/monitorSync";
 import { defaultBook, parse } from "./PresetBook";
-import { emptyBook, type TradingBook, type TradingInstrument } from "./ratios/trading";
+import { closeOperation, emptyBook, MAX_OPERATIONS, type RatioOperation, type TradingBook, type TradingInstrument } from "./ratios/trading";
 
 function storage(initial: Record<string, unknown> = {}) {
   const values = { ...initial };
@@ -183,15 +183,15 @@ it("requires an explicit new publication to resolve distinct copies, independent
 });
 
 it("retains both initial Monitor seeds when two replicas publish independently", async () => {
-  const [firstSeed] = await monitorSyncSeeds(true);
+  const [firstSeed] = await ratioSyncSeeds(true);
   const first = sync, second = storage();
   vi.stubGlobal("chrome", { storage: { local, sync: second } });
-  const [secondSeed] = await monitorSyncSeeds(true);
+  const [secondSeed] = await ratioSyncSeeds(true);
   expect(secondSeed).not.toBe(firstSeed);
   await backupMonitor([secondSeed], { watch: [] });
   const delivered = storage({ ...first.values, ...second.values });
   vi.stubGlobal("chrome", { storage: { local, sync: delivered } });
-  const seeds = await monitorSyncSeeds(false);
+  const seeds = await ratioSyncSeeds(false);
   expect(seeds).toEqual([firstSeed, secondSeed].sort());
   expect(await readMonitor(seeds)).toEqual({ watch: [], watchGroups: [] });
 });
@@ -288,4 +288,49 @@ it("rejects a Monitor snapshot when a row references an absent group", async () 
     watchGroups: [],
   })).rejects.toThrow("grupo inexistente");
   expect(sync.set).not.toHaveBeenCalled();
+});
+
+it("copies open ratios with their partial closes and merges only operations missing locally", async () => {
+  const a: TradingInstrument =
+    { id: "AL30", symbol: "AL30", market: "bm", currency: "ARS", settlement: "2", cfi: "ESXXXX", quantityUnit: "nominales" };
+  const b = { ...a, id: "GD30", symbol: "GD30" };
+  const at = "2026-01-02T13:00:00.000Z";
+  const open: RatioOperation = {
+    id: "open", openedAt: "2026-01-01T13:00:00.000Z", direction: 1, commission: .3, fx: 1,
+    targetRatio: 1.05, legs: [
+      { instrument: a, side: 1, quantity: 10, entry: 100, factor: 1, step: 1, ddmm: 0, exits: [] },
+      { instrument: b, side: -1, quantity: 10, entry: 100, factor: 1, step: 1, ddmm: 0, exits: [],
+        securitiesLoan: { startDate: "2026-01-02", annualRate: 25 } },
+    ],
+  };
+  const partial = closeOperation({ ...open, id: "partial" }, .5, [102, 98], at);
+  const { securitiesLoan: _loan, ...short } = open.legs[1];
+  const disabled: RatioOperation = { ...open, id: "loan-disabled",
+    legs: [open.legs[0], { ...short, securitiesLoanDisabled: true }] };
+  const closed = closeOperation({ ...open, id: "closed-source" }, 1, [102, 98], at);
+  const scope = "a".repeat(64), otherScope = "b".repeat(64);
+  const watch = [{ id: "pair", a, b }];
+  const unknownField = { ...open, unexpected: "outside-copy" };
+  await backupOpenOperations([scope], { ...emptyBook(), watch, operations: [unknownField, partial, disabled, closed] });
+  const snapshot = await readOpenOperations([scope]);
+  expect(snapshot).toEqual([open, partial, disabled]);
+  expect(JSON.stringify(sync.values)).not.toMatch(/outside-copy|closed-source|"pair"/);
+  await expect(readOpenOperations([otherScope])).rejects.toThrow("Todavía no hay una copia");
+  await expect(readMonitor([scope])).rejects.toThrow("Todavía no hay una copia");
+
+  const localClose = closeOperation(open, 1, [99, 101], at);
+  const book = { ...emptyBook(), watch, operations: [{ ...open, id: "local-only" }, localClose] };
+  const merged = mergeOpenOperations(book, snapshot);
+  expect(merged.operations).toEqual([...book.operations, partial, disabled]);
+  expect(merged.watch).toBe(watch);
+  expect(merged.schema).toBe(6);
+  expect(mergeOpenOperations(merged, snapshot)).toBe(merged);
+  expect(() => mergeOpenOperations({ ...book,
+    operations: Array.from({ length: MAX_OPERATIONS }, (_, i) => ({ ...open, id: String(i) })),
+  }, snapshot)).toThrow("límite");
+
+  await writeSyncSnapshot("ratio-operations-" + scope, [closed]);
+  await expect(readOpenOperations([scope])).rejects.toThrow("formato inválido");
+  await backupOpenOperations([scope], { ...emptyBook(), operations: [closed] });
+  await expect(readOpenOperations([scope])).resolves.toEqual([]);
 });
