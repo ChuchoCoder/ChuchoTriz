@@ -304,13 +304,16 @@ it("copies open ratios with their partial closes and merges only operations miss
     ],
   };
   const partial = closeOperation({ ...open, id: "partial" }, .5, [102, 98], at);
+  const { securitiesLoan: _loan, ...short } = open.legs[1];
+  const disabled: RatioOperation = { ...open, id: "loan-disabled",
+    legs: [open.legs[0], { ...short, securitiesLoanDisabled: true }] };
   const closed = closeOperation({ ...open, id: "closed-source" }, 1, [102, 98], at);
   const scope = "a".repeat(64), otherScope = "b".repeat(64);
   const watch = [{ id: "pair", a, b }];
   const unknownField = { ...open, unexpected: "outside-copy" };
-  await backupOpenOperations([scope], { ...emptyBook(), watch, operations: [unknownField, partial, closed] });
+  await backupOpenOperations([scope], { ...emptyBook(), watch, operations: [unknownField, partial, disabled, closed] });
   const snapshot = await readOpenOperations([scope]);
-  expect(snapshot).toEqual([open, partial]);
+  expect(snapshot).toEqual([open, partial, disabled]);
   expect(JSON.stringify(sync.values)).not.toMatch(/outside-copy|closed-source|"pair"/);
   await expect(readOpenOperations([otherScope])).rejects.toThrow("Todavía no hay una copia");
   await expect(readMonitor([scope])).rejects.toThrow("Todavía no hay una copia");
@@ -318,7 +321,7 @@ it("copies open ratios with their partial closes and merges only operations miss
   const localClose = closeOperation(open, 1, [99, 101], at);
   const book = { ...emptyBook(), watch, operations: [{ ...open, id: "local-only" }, localClose] };
   const merged = mergeOpenOperations(book, snapshot);
-  expect(merged.operations).toEqual([...book.operations, partial]);
+  expect(merged.operations).toEqual([...book.operations, partial, disabled]);
   expect(merged.watch).toBe(watch);
   expect(merged.schema).toBe(6);
   expect(mergeOpenOperations(merged, snapshot)).toBe(merged);

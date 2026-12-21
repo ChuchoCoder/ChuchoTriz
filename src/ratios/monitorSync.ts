@@ -1,7 +1,7 @@
 import { MarketReader } from "../optionsSimulator/market";
 import { positionStorageSalt, readPositionStorageSalt } from "../optionsSimulator/positionStorage";
 import { readRatioContext } from "./tradingMarket";
-import { decodeLocalTradingBook, saveTradingBook, tradingStorageKey } from "./tradingStorage";
+import { decodeLocalTradingBook, saveTradingBook, tradingStorageKey, verifyTradingBookRevision } from "./tradingStorage";
 import { emptyBook, isClosed, MAX_OPERATIONS, tradingBookSchema, validateBook, type RatioOperation,
   type TradingBook, type TradingInstrument, type TradingLeg, type TradingPair, type WatchGroup } from "./trading";
 
@@ -50,7 +50,13 @@ export async function prepareRatioSync(kind: CopyKind, direction: "save" | "rest
         : mergeOpenOperations(base, await readOpenOperations(scopes));
     }
     checkContext((await readRatioContext(client, ratioIdentitySalt, options)).contextId);
-    if (next === base) return "La copia no agregó operaciones al registro local.";
+    if (next === base) {
+      if (await readPositionStorageSalt() !== initialSalt) {
+        throw Error("Cambió el registro local de Matriz. Volvé a iniciar la copia.");
+      }
+      if (initialKey) await verifyTradingBookRevision(initialKey, base.revision);
+      return "La copia no agregó operaciones al registro local.";
+    }
     const salt = initialSalt ?? await positionStorageSalt();
     const key = initialKey ?? await localKey(salt);
     const verify = async () => {
@@ -155,12 +161,14 @@ function cleanOpenOperations(value: unknown): RatioOperation[] {
   }));
 }
 
-function copyLeg({ instrument: asset, side, quantity, entry, factor, step, ddmm, exits, securitiesLoan }: TradingLeg): TradingLeg {
+function copyLeg({ instrument: asset, side, quantity, entry, factor, step, ddmm, exits, securitiesLoan,
+  securitiesLoanDisabled }: TradingLeg): TradingLeg {
   return {
     instrument: instrument(asset), side, quantity, entry, factor, step, ddmm,
     exits: exits.map(({ quantity, price, at, closeId, referencePrice }) => ({ quantity, price, at, closeId, referencePrice })),
-    ...(securitiesLoan && { securitiesLoan: {
+    securitiesLoanDisabled, ...(securitiesLoan && { securitiesLoan: {
       startDate: securitiesLoan.startDate, annualRate: securitiesLoan.annualRate, basePrice: securitiesLoan.basePrice,
+      automatic: securitiesLoan.automatic,
     } }),
   };
 }

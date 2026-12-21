@@ -273,6 +273,8 @@ operaciones abiertas de Ratios en Chrome**, elegí **Guardar en Chrome** y
 confirmá. Se guardan las operaciones abiertas de la cuenta y el sitio
 activos, con sus cierres parciales y los datos necesarios para seguirlas.
 La copia refleja el registro al momento de guardar.
+Las copias comparten la cuota de Chrome Sync. Si el guardado supera el
+espacio disponible, se conserva la copia anterior y el registro local.
 
 En el otro equipo, abrí la misma cuenta y sitio de Matriz y elegí
 **Recuperar de Chrome**. Se agregan las operaciones que falten y se conserva

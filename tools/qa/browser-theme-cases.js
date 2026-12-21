@@ -428,6 +428,18 @@ async (page, group) => {
     if (await page.evaluate(async key => (await chrome.storage.local.get(key))[key].revision, watchKey) !== operationsRestored.revision) {
       throw Error('La recuperación repetida debe conservar la revisión del registro');
     }
+    await restoreOperations.click();
+    await confirmOperationsRestore.waitFor();
+    await page.evaluate(async key => {
+      const book = (await chrome.storage.local.get(key))[key];
+      await chrome.storage.local.set({ [key]: { ...book, revision: crypto.randomUUID(),
+        operations: book.operations.filter(operation => operation.id !== 'partial-source') } });
+    }, watchKey);
+    await confirmOperationsRestore.click();
+    await operationsSync.getByRole('alert').filter({ hasText: 'Otra pestaña actualizó' }).waitFor();
+    await restoreOperations.click();
+    await confirmOperationsRestore.click();
+    await operationsSync.getByRole('status').filter({ hasText: 'Se recuperó 1 operación abierta' }).waitFor();
     await panel.getByRole('button', { name: 'Ratios', exact: true }).click();
     await panel.getByRole('button', { name: '3 · Operaciones abiertas (2)', exact: true }).waitFor();
     await page.evaluate(async key => {
