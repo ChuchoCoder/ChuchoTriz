@@ -420,7 +420,8 @@ movimiento reducido se usa una marca estática breve.
   los cierres anteriores y congela el resultado realizado. También se mantienen
   los accesos **Cerrar 25%**, **Cerrar 50%** y **Cerrar todo**. Cantidades inválidas,
   mayores al remanente o que no alcanzan un lote impiden el cierre. Si la operación
-  cambia mientras se completa el borrador, hay que volver a ingresar la cantidad.
+  cambia mientras se completa el borrador, **Actualizar datos del cierre**
+  vuelve a cargar los valores sugeridos para que se puedan revisar antes de guardar.
 - Para registrar un cierre anterior, cargá la fecha, hora y precios efectivos.
   Si la operación tiene referencia, ingresá también **Precio C al cerrar**. Si C
   se cierra como pata, se usa su precio de cierre. Cada cierre guarda los precios
@@ -449,8 +450,8 @@ mostrar u ocultar campos opcionales. En Operaciones abiertas, usá **Columnas**.
 **Restablecer columnas** recupera la configuración inicial de cada grilla.
 Par y Acciones permanecen visibles; en Operaciones también permanece Estado,
 separado de los chips Long/Short para mantenerlos centrados en la fila. Las preferencias se guardan por cuenta/sitio
-y por grilla, independientemente del registro de operaciones. Al ocultar la
-columna activa, la grilla muestra el orden manual. En el Monitor, mostrar
+y por grilla, independientemente del registro de operaciones. Al ocultar
+una columna que elegiste para ordenar, la grilla muestra el orden manual. En el Monitor, mostrar
 de nuevo esa columna recupera el orden elegido.
 
 **Últ. valor** muestra `HH:mm:ss` de Argentina: la hora de mercado más reciente
@@ -471,7 +472,8 @@ en pantallas angostas la grilla tiene desplazamiento horizontal propio.
   final. Ratio/brecha usa el valor mostrado y la columna de cantidad ordena por
   la cantidad abierta de A.
 - El Monitor abre por defecto con **Var. diaria** en **|%|**. Los mayores
-  movimientos quedan arriba y los porcentajes conservan su signo.
+  movimientos quedan arriba y los porcentajes conservan su signo. Este orden
+  inicial también se aplica si la columna ya estaba oculta.
   Desde el orden manual, **Var. diaria** recorre ascendente, descendente,
   valor absoluto y manual.
 - Arrastrá el agarre ⠿ hasta otra fila para guardar su posición. También podés

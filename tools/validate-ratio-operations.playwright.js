@@ -249,6 +249,16 @@ async page => {
   await gd30.getByText('—', { exact: true }).waitFor();
   assert(await dailyTop() === '-12,00%' && await monitorRows.nth(1).locator('.ro-daily').innerText() === '+8,00%',
     'With the default active, the largest positive and negative daily moves are ranked by magnitude');
+  const monitorColumns = page.getByRole('dialog', { name: 'Columnas de Monitor', exact: true });
+  const dailyColumn = monitorColumns.getByRole('checkbox', { name: 'Var. diaria', exact: true });
+  await button('Columnas de Monitor').click();
+  await dailyColumn.uncheck();
+  await dailyHeader.waitFor({ state: 'hidden' });
+  assert(await monitorRows.first().locator('strong').textContent() === 'BMA/GGAL',
+    'An account that already hid daily variation still gets the absolute initial order');
+  await dailyColumn.check();
+  await dailyHeader.waitFor();
+  await page.keyboard.press('Escape');
   await click(button('Orden manual'));
   await dailyHeader.press('Enter');
   assert(await dailyHeader.locator('..').getAttribute('aria-sort') === 'ascending' && await dailyTop() === '-12,00%', 'Daily sort starts with signed ascending order');
@@ -865,6 +875,23 @@ async page => {
   await wait(() => !!document.querySelector('.ro-row-handle') && document.querySelector('.ro-row-handle').getAttribute('aria-disabled') === 'false');
   assert(JSON.stringify(await rowIds('.ro-monitor-table')) === JSON.stringify(keyboardOrder), 'Manual monitor order survives reload');
   checks.push('Real drag from sorted view and keyboard ordering persist by account without changing operation data');
+  const lastAHeader = button('Ordenar por Último A');
+  const lastAColumn = monitorColumns.getByRole('checkbox', { name: 'Último A', exact: true });
+  await click(lastAHeader);
+  await button('Columnas de Monitor').click();
+  await lastAColumn.uncheck();
+  await lastAHeader.waitFor({ state: 'hidden' });
+  await page.keyboard.press('Escape');
+  const movedWhileHidden = page.locator('.ro-monitor-table tbody tr').first();
+  const movedWhileHiddenId = await movedWhileHidden.getAttribute('data-row-id');
+  await movedWhileHidden.locator('.ro-row-handle').press('ArrowDown');
+  await wait(id => document.querySelector('.ro-monitor-table tbody tr:nth-child(2)')?.dataset.rowId === id, movedWhileHiddenId);
+  await button('Columnas de Monitor').click();
+  await lastAColumn.check();
+  await lastAHeader.locator('..').and(page.locator('th[aria-sort="ascending"]')).waitFor();
+  await page.keyboard.press('Escape');
+  await click(button('Orden manual'));
+  checks.push('Moving a row in the manual projection keeps the chosen sort of a hidden column');
   await click(page.getByRole('button',{name:/^3 · Operaciones abiertas/})); await click(button('Todas'));
   await page.getByLabel('Moneda para ordenar P&L',{exact:true}).selectOption('USD');
   await click(button('Ordenar por Neto total'));
@@ -1046,7 +1073,10 @@ async page => {
     }
   }, manualId);
   await wait(()=>document.querySelector('.ro-close-issue')?.textContent.includes('operación cambió'));
-  assert(await button('Registrar cierre').isDisabled()&&await label('Cantidad cierre A').inputValue()==='','External operation change invalidates the old close draft');
+  assert(await button('Registrar cierre').isDisabled() && await button('Cerrar todo').isDisabled() &&
+    await label('Cantidad cierre B').inputValue() === '20', 'An external edit keeps the old close visible and blocks registration');
+  await click(button('Actualizar datos del cierre'));
+  await label('Precio cierre A').fill('110'); await label('Precio cierre B').fill('45');
   await label('Cantidad cierre A').fill('60');assert(await label('Cantidad cierre B').inputValue()==='120','Full remaining source takes the exact other remainder');
   await click(button('Registrar cierre'));
   await wait(()=>!document.querySelector('[aria-label="Cantidad cierre A"]'));
@@ -1478,6 +1508,22 @@ async page => {
     await label('Precio C al cerrar').inputValue() === '', 'Historical close requires its own C and disables market quote copying');
   await label('Precio cierre A').fill('79000'); await label('Precio cierre B').fill('50');
   assert(await button('Cerrar todo').isDisabled(), 'Missing closing C blocks saving a close');
+  await label('Precio C al cerrar').fill('1580');
+  await label('Cantidad cierre A').fill('25');
+  assert(await button('Registrar cierre').isEnabled(), 'A reviewed historical partial close is ready to save');
+  await page.evaluate(async id => {
+    const entries = Object.entries(await chrome.storage.local.get(null));
+    const [key, book] = entries.find(([, value]) => value?.operations?.some(operation => operation.id === id));
+    book.operations.find(operation => operation.id === id).commission += .01;
+    await chrome.storage.local.set({ [key]: { ...book, revision: crypto.randomUUID() } });
+  }, spotOp.id);
+  await button('Actualizar datos del cierre').waitFor();
+  assert(await button('Registrar cierre').isDisabled() && await button('Cerrar todo').isDisabled() &&
+    await closeDate.inputValue() === '2026-01-05T10:00' && await label('Cantidad cierre A').inputValue() === '25',
+    'An externally edited operation with C never converts a historical partial draft into a current full close');
+  await click(button('Actualizar datos del cierre'));
+  await closeDate.fill('2026-01-05T10:00');
+  await label('Precio cierre A').fill('79000'); await label('Precio cierre B').fill('50');
   await label('Precio C al cerrar').fill('1580');
   await click(button('Cerrar todo')); await history.waitFor();
   await spreadGoalStatus('Objetivo de brecha ≤ 1,10%');

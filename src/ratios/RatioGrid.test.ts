@@ -108,6 +108,20 @@ describe("scoped grid preferences", () => {
     expect(sorting.sort).toEqual({ column: "daily", direction: "absolute" });
     expect(sorting.error).toMatch(/guardar/);
   });
+  it("restores the last confirmed sort after consecutive failed writes and a failed read", async () => {
+    await render("a");
+    let rejectFirst!: (error: Error) => void;
+    set.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectFirst = reject; }))
+      .mockRejectedValueOnce(Error("disk"));
+    let first!: Promise<void>, second!: Promise<void>;
+    await act(async () => { first = sorting.change({ column: "pair", direction: "asc" }); });
+    await act(async () => { second = sorting.change({ column: "pair", direction: "desc" }); });
+    expect(sorting.sort).toEqual({ column: "pair", direction: "desc" });
+    get.mockRejectedValueOnce(Error("disk"));
+    await act(async () => { rejectFirst(Error("disk")); await Promise.all([first, second]); });
+    expect(sorting.sort).toEqual({ column: "daily", direction: "absolute" });
+    expect(sorting.error).toMatch(/guardar/);
+  });
   it("responds immediately and restores confirmed columns when persistence fails", async () => {
     await render("a");
     let rejectSave!: (error: Error) => void;

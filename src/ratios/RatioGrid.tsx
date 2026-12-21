@@ -124,14 +124,16 @@ const monitorSortWrites = new Map<string, Promise<void>>();
 
 export function useMonitorSort(scope?: string) {
   const key = scope && `RatioMonitorSortV1:${scope}`;
-  const [stored, setStored] = useState<{ key: string; sort?: GridSort; error?: string }>();
+  const [stored, setStored] = useState<{ key: string; sort?: GridSort; confirmed?: GridSort; error?: string }>();
   const currentKey = useRef(key), pending = useRef(new Map<string, Promise<void>>());
   currentKey.current = key;
   useEffect(() => {
     if (!key) return;
     let closed = false, changed = false;
     const publish = (value: unknown, error?: string) => {
-      if (!closed && !pending.current.has(key)) setStored({ key, sort: storedMonitorSort(value), error });
+      if (closed || pending.current.has(key)) return;
+      const sort = storedMonitorSort(value);
+      setStored({ key, sort, confirmed: sort, error });
     };
     const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
       if (area === "local" && key in changes && !pending.current.has(key)) {
@@ -157,9 +159,14 @@ export function useMonitorSort(scope?: string) {
     const write = previous.catch(() => {}).then(() => chrome.storage.local.set({ [key]: sort ?? null }));
     monitorSortWrites.set(key, write);
     pending.current.set(key, write);
-    setStored({ key, sort });
+    setStored(previous => previous?.key === key ? { ...previous, sort, error: undefined } : previous);
     let error: string | undefined;
-    try { await write; }
+    try {
+      await write;
+      if (currentKey.current === key) {
+        setStored(previous => previous?.key === key ? { ...previous, confirmed: sort } : previous);
+      }
+    }
     catch { error = "No se pudo guardar el orden del Monitor. Volvé a intentar."; }
     if (monitorSortWrites.get(key) === write) monitorSortWrites.delete(key);
     if (pending.current.get(key) !== write) return;
@@ -167,10 +174,15 @@ export function useMonitorSort(scope?: string) {
     if (pending.current.get(key) !== write) return;
     pending.current.delete(key);
     if (currentKey.current === key) {
-      setStored({ key, sort: values ? storedMonitorSort(values[key]) : error ? state.sort : sort, error });
+      setStored(previous => {
+        if (previous?.key !== key) return previous;
+        const confirmed = values ? storedMonitorSort(values[key]) : previous.confirmed;
+        return { key, sort: confirmed, confirmed, error };
+      });
     }
   }
-  return { sort: state ? state.sort : defaultMonitorSort, ready: !!state, error: state?.error, change };
+  const sort = state ? state.sort : defaultMonitorSort;
+  return { sort, isDefault: sort === defaultMonitorSort, ready: !!state, error: state?.error, change };
 }
 
 export type GridValue = string | number | undefined;
