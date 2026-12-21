@@ -1,6 +1,6 @@
 import { currentPriceFactor, pairKey, ratioLabel, referencePrice, tickerKey, validPriceFactor, type RatioInstrument, type RatioQuote, type RatioReference } from "./model";
 import { formatOptionInput } from "../optionsSimulator/format";
-import { dayMilliseconds, marketDay, possibleSettlementDay, validDate } from "../capitalizables/calendar";
+import { calendarEnd, calendarStart, dayMilliseconds, marketDay, possibleSettlementDay, validDate } from "../capitalizables/calendar";
 import { sameCurrency, validRatioQuantity as quantity } from "./quantity";
 
 export { counterpart, sameCurrency } from "./quantity";
@@ -27,6 +27,7 @@ export interface SecuritiesLoan {
   startDate: string;
   annualRate: number;
   basePrice?: number;
+  automatic?: true;
 }
 export interface TradingLeg {
   instrument: TradingInstrument; side: 1 | -1; quantity: number; entry: number;
@@ -190,9 +191,7 @@ export function canEstimateSecuritiesLoan({ side, instrument }: Pick<TradingLeg,
   return side === -1 && instrument.market === "bm" && /^[12]$/.test(instrument.settlement) &&
     /^[ED]/.test(instrument.cfi);
 }
-export function earliestSecuritiesLoanDate(openedAt: string, settlement: string) {
-  const day = marketDay(Date.parse(openedAt));
-  if (settlement !== "2" || !validDate(day)) return day;
+function nextPossibleSettlementDay(day: string) {
   let next = Date.parse(day) + dayMilliseconds;
   let candidate = new Date(next).toISOString().slice(0, 10);
   while (validDate(candidate) && !possibleSettlementDay(candidate)) {
@@ -202,13 +201,20 @@ export function earliestSecuritiesLoanDate(openedAt: string, settlement: string)
   return candidate;
 }
 
-const defaultSecuritiesLoans = new WeakMap<RatioOperation, SecuritiesLoan>();
-export function defaultSecuritiesLoan(operation: RatioOperation): SecuritiesLoan {
-  let loan = defaultSecuritiesLoans.get(operation);
-  if (!loan) {
-    loan = { startDate: earliestSecuritiesLoanDate(operation.openedAt, "2"), annualRate: 2 };
-    defaultSecuritiesLoans.set(operation, loan);
-  }
+export function earliestSecuritiesLoanDate(openedAt: string, settlement: string) {
+  const day = marketDay(Date.parse(openedAt));
+  return settlement === "2" && validDate(day) ? nextPossibleSettlementDay(day) : day;
+}
+
+export const DEFAULT_SECURITIES_LOAN_RATE = 2;
+const defaultSecuritiesLoans = new WeakMap<RatioOperation, SecuritiesLoan | null>();
+export function defaultSecuritiesLoan(operation: RatioOperation): SecuritiesLoan | undefined {
+  const cached = defaultSecuritiesLoans.get(operation);
+  if (cached !== undefined) return cached ?? undefined;
+  const openingDay = marketDay(Date.parse(operation.openedAt));
+  const startDate = openingDay >= calendarStart && openingDay <= calendarEnd ? nextPossibleSettlementDay(openingDay) : undefined;
+  const loan = startDate && startDate <= calendarEnd ? { startDate, annualRate: DEFAULT_SECURITIES_LOAN_RATE } : undefined;
+  defaultSecuritiesLoans.set(operation, loan ?? null);
   return loan;
 }
 
@@ -290,7 +296,8 @@ export function validateOperation(o: RatioOperation): void {
         (l.instrument.settlement === "2" && loan.startDate === openingDay)) {
         throw Error("Ingresá la fecha de inicio del préstamo. Para 24 h, debe ser posterior al día de apertura.");
       }
-      if (!finite(loan.annualRate) || loan.annualRate < 0 || loan.annualRate > Number.MAX_SAFE_INTEGER ||
+      if (loan.automatic !== undefined && loan.automatic !== true ||
+        !finite(loan.annualRate) || loan.annualRate < 0 || loan.annualRate > Number.MAX_SAFE_INTEGER ||
         (loan.basePrice !== undefined && !positive(loan.basePrice)) ||
         l.quantity * (loan.basePrice ?? l.entry) * l.factor > 1e15) {
         throw Error("Revisá la TNA y el precio base del préstamo.");
@@ -337,7 +344,7 @@ export function correctOperation(previous: RatioOperation, next: RatioOperation)
     }
     return corrected;
   }) as TradingLegs;
-  const result = retainSecuritiesLoansAtClose(previous, { ...next, legs });
+  const result = reconcileSecuritiesLoansAtClose(previous, { ...next, legs });
   validateOperation(result);
   preservePairedCloses(previous, result);
   return result;
@@ -400,7 +407,7 @@ function recordClose(o: RatioOperation, quantities: number[], prices: number[], 
     const exit = { quantity: q, price: prices[i], at, closeId, ...(i === referenceLeg ? { referencePrice } : {}) };
     return { ...l, exits: [...l.exits, exit].sort((a, b) => a.at.localeCompare(b.at)) };
   }) as TradingLegs;
-  const result = retainSecuritiesLoansAtClose(o, { ...o, legs });
+  const result = reconcileSecuritiesLoansAtClose(o, { ...o, legs });
   validateOperation(result);
   preservePairedCloses(o, result);
   return result;
@@ -491,18 +498,26 @@ export function reviseRecordedClose(o: RatioOperation, key: string, corrections:
         !exit.closeId && exit.at === close.at ? { ...exit, closeId: crypto.randomUUID() } : exit) };
     });
   }
-  const result = retainSecuritiesLoansAtClose(o, { ...o, legs });
+  const result = reconcileSecuritiesLoansAtClose(o, { ...o, legs });
   validateOperation(result);
   preservePairedCloses(o, result);
   return result;
 }
 
-function retainSecuritiesLoansAtClose(previous: RatioOperation, next: RatioOperation): RatioOperation {
-  if (!isClosed(next) || isClosed(previous)) return next;
-  // Freeze the estimate in the history when the operation leaves the open register.
+function reconcileSecuritiesLoansAtClose(previous: RatioOperation, next: RatioOperation): RatioOperation {
+  const closed = isClosed(next);
+  if (closed === isClosed(previous)) return next;
+  const defaultLoan = closed ? defaultSecuritiesLoan(next) : undefined;
   const legs = next.legs.map(leg => {
-    if (leg.securitiesLoan || leg.securitiesLoanDisabled || !canEstimateSecuritiesLoan(leg)) return leg;
-    return { ...leg, securitiesLoan: defaultSecuritiesLoan(next) };
+    // Freeze automatic estimates in history and resume the default rule if a close is reversed.
+    if (defaultLoan && !leg.securitiesLoan && !leg.securitiesLoanDisabled && canEstimateSecuritiesLoan(leg)) {
+      return { ...leg, securitiesLoan: { ...defaultLoan, automatic: true as const } };
+    }
+    if (!closed && leg.securitiesLoan?.automatic) {
+      const { securitiesLoan: _, ...position } = leg;
+      return position;
+    }
+    return leg;
   }) as TradingLegs;
   return { ...next, legs };
 }

@@ -22,7 +22,7 @@ import { useMonitorCloseBands } from "./useMonitorCloseBands";
 import { spotId, useOfficialDollar } from "./officialDollar";
 import { observeTradingRegister, registerQuantityClose, updateReviewedClose, updateReviewedSecuritiesLoan, updateTradingRegister, type TradingRegisterSession, type TradingRegisterSnapshot } from "./tradingRegister";
 import { applyDefaultWatch, bestBookPrice, closeOperation, needsCloseReference, partialCloseQuantities, validateIndependentClose, closedQuantity, correctOperation, counterpart, createWatchGroup, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, invertWatchPair, isMonitorOnly, isRateInstrument, resolveDefaultWatch, resolveOperationFactor, resolveReferenceFactor,
-  canEstimateSecuritiesLoan, canTradeReference, closeMetrics, currentSpread, defaultSecuritiesLoan, dollarFuturePesoLeg, earliestSecuritiesLoanDate, effectiveSecuritiesLoan, formatGoalInput, goalComparison, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, removeWatchGroup, sameCurrency,
+  canEstimateSecuritiesLoan, canTradeReference, closeMetrics, currentSpread, DEFAULT_SECURITIES_LOAN_RATE, defaultSecuritiesLoan, dollarFuturePesoLeg, earliestSecuritiesLoanDate, effectiveSecuritiesLoan, formatGoalInput, goalComparison, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, removeWatchGroup, sameCurrency,
   MAX_WATCH_GROUP_NAME, parseSpreadGoal, recordedCloses, reviseRecordedClose, securitiesLoanDays, spreadAt, spreadGoalInput, spreadGoalReached, suggestedReferenceQuantity, tradingLegNames, validateOperation, type CloseCorrection, type OperationReference, type SecuritiesLoan, type TradingLegIndex, type RatioOperation, type TradingBook, type TradingInstrument, type TradingLeg, type TradingPair, type TradingQuote } from "./trading";
 import styles from "./RatioOperations.css?inline";
 import { installToolStyles } from "../toolStyles";
@@ -1033,8 +1033,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
   function editSecuritiesLoan(operation: RatioOperation, leg: TradingLeg, index: TradingLegIndex, trigger: HTMLButtonElement) {
     const loan = leg.securitiesLoan ?? defaultSecuritiesLoan(operation);
     setLoanDraft({
-      operation, leg: index, trigger, annualRate: String(loan.annualRate), basePrice: loan.basePrice === undefined ? "" : String(loan.basePrice),
-      startDate: loan.startDate,
+      operation, leg: index, trigger, annualRate: String(loan?.annualRate ?? DEFAULT_SECURITIES_LOAN_RATE),
+      basePrice: loan?.basePrice === undefined ? "" : String(loan.basePrice), startDate: loan?.startDate ?? "",
     });
     setIssue(""); setNotice("");
   }
@@ -1532,7 +1532,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
               placeholder={String(loanLeg.entry)} value={loanInput.basePrice}
               onChange={e => setLoanDraft({ ...loanInput, basePrice: e.target.value })} /></label>
           </div>
-          <small>
+          <small>{!loanLeg.securitiesLoan && !defaultSecuritiesLoan(op) && "Confirmá la fecha de inicio para aplicar el préstamo fuera del calendario incluido. "}
             Precio base vacío usa el precio de entrada. Interés por días corridos sobre 365, sin gastos del boleto.</small>
           <div className="ro-close-actions">
             <button type="submit" className="ro-primary" disabled={!available}>Guardar estimación</button>

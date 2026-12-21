@@ -189,6 +189,7 @@ it("uses the local opening date and skips days without settlement for 24 h", () 
   expect(earliestSecuritiesLoanDate("2026-01-03T02:00:00.000Z", "1")).toBe("2026-01-02");
   expect(earliestSecuritiesLoanDate("2026-01-03T02:00:00.000Z", "2")).toBe("2026-01-05");
   expect(earliestSecuritiesLoanDate("2026-12-04T13:00:00.000Z", "2")).toBe("2026-12-09");
+  expect(earliestSecuritiesLoanDate("2026-12-30T13:00:00.000Z", "2")).toBe("2027-01-04");
   expect(earliestSecuritiesLoanDate("2027-01-08T13:00:00.000Z", "2")).toBe("2027-01-11");
 });
 it.each(["1", "2"])("applies and retains the loan from the next settlement day for term %s", settlement => {
@@ -202,12 +203,31 @@ it.each(["1", "2"])("applies and retains the loan from the next settlement day f
   const closeAt = "2026-12-11T13:00:00.000Z";
   const partial = closeOperation(o, .25, [100, 50], "2026-12-10T13:00:00.000Z");
   const closed = closeOperation(partial, 1, [100, 50], closeAt);
-  expect(closed.legs[1].securitiesLoan).toEqual(loan);
+  expect(closed.legs[1].securitiesLoan).toEqual({ ...loan, automatic: true });
   const cost = (50 + 150 * 2) * 50 * .02 / 365;
   expect(operationPnl(partial, {}, Date.parse(closeAt))[0].loanInterest).toBeCloseTo(cost);
   expect(operationPnl(closed, {}, Date.parse(closeAt) + 86400000)[0].loanInterest).toBeCloseTo(cost);
   const historical: RatioOperation = { ...closed, legs: [closed.legs[0], { ...closed.legs[1], securitiesLoan: undefined }] };
   expect(operationPnl(historical, {})[0].loanInterest).toBeUndefined();
+});
+it("asks for a manual loan date outside the verified settlement calendar", () => {
+  for (const openedAt of ["2025-12-30T13:00:00.000Z", "2026-12-30T13:00:00.000Z", "2027-01-08T13:00:00.000Z"]) {
+    const o = { ...operation(), openedAt };
+    expect(effectiveSecuritiesLoan(o, o.legs[1])).toBeUndefined();
+  }
+});
+it("recalculates an automatic loan after reversing a full close and correcting the opening date", () => {
+  const o = operation();
+  const closed = closeOperation(o, 1, [110, 45], exitAt);
+  const reopened = reviseRecordedClose(closed, recordedCloses(closed)[0].key, null);
+  const corrected = correctOperation(reopened, { ...reopened, openedAt: exitAt });
+  expect(effectiveSecuritiesLoan(corrected, corrected.legs[1])).toEqual({ startDate: "2026-01-05", annualRate: 2 });
+
+  const manual = { startDate: "2026-01-06", annualRate: 4 };
+  o.legs[1].securitiesLoan = manual;
+  const manuallyClosed = closeOperation(o, 1, [110, 45], exitAt);
+  const manuallyReopened = reviseRecordedClose(manuallyClosed, recordedCloses(manuallyClosed)[0].key, null);
+  expect(correctOperation(manuallyReopened, { ...manuallyReopened, openedAt: exitAt }).legs[1].securitiesLoan).toEqual(manual);
 });
 it("validates the loan start and retains its settings across ordinary position corrections", () => {
   const o = operation();
@@ -261,7 +281,7 @@ it("corrects an older paired close and reopens the remaining balance without rew
   const reopened = reviseRecordedClose(corrected, newer.key, null);
   expect(reopened.legs.map(remaining)).toEqual([80, 160]);
   const restored = reviseRecordedClose(reopened, older.key, null);
-  expect(restored).toEqual({ ...operation(), legs: [operation().legs[0], { ...operation().legs[1], securitiesLoan: closed.legs[1].securitiesLoan }] });
+  expect(restored).toEqual(operation());
   expect(operationPnl(restored, {})[0].realized).toBe(0);
   expect(() => reviseRecordedClose(restored, older.key, null)).toThrow(/historial/);
 });
@@ -271,9 +291,7 @@ it("identifies new closes independently of timestamps and preserves a historical
   const [older, newer] = recordedCloses(second);
   expect([older, newer].map(close => close.entries.map(e => e.price))).toEqual([[110, 45], [120, 40]]);
   expect(older.key).not.toBe(newer.key);
-  expect(reviseRecordedClose(second, newer.key, null)).toEqual({
-    ...first, legs: [first.legs[0], { ...first.legs[1], securitiesLoan: second.legs[1].securitiesLoan }],
-  });
+  expect(reviseRecordedClose(second, newer.key, null)).toEqual(first);
   const malformed = structuredClone(second);
   malformed.legs[0].exits[1].closeId = malformed.legs[0].exits[0].closeId;
   expect(() => validateOperation(malformed)).toThrow(/inválidos/);
@@ -423,9 +441,7 @@ it("allows a future only as the optional C leg and values and closes it in contr
   const full = closeOperation(partial, 1, [100, 50, 1.95], "2026-01-03T13:00:00.000Z");
   expect(isClosed(full)).toBe(true);
   expect(operationPnl(full, {})[0].gross).toBeCloseTo(250);
-  expect(reviseRecordedClose(full, recordedCloses(full)[0].key, null)).toEqual({
-    ...partial, legs: [partial.legs[0], { ...partial.legs[1], securitiesLoan: full.legs[1].securitiesLoan }, partial.legs[2]],
-  });
+  expect(reviseRecordedClose(full, recordedCloses(full)[0].key, null)).toEqual(partial);
 });
 
 it("records the two supported dollar-linked letters as nominal C legs", () => {

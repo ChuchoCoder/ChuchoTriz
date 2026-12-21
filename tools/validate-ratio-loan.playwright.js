@@ -181,6 +181,20 @@ async page => {
   await showInterest('6,58', 3);
   checks.push('Removing the estimate survives reload and manual editing can enable it again');
 
+  const outsideCalendar = structuredClone(confirmedOperation);
+  outsideCalendar.openedAt = '2025-12-30T14:00:00.000Z';
+  delete outsideCalendar.legs[1].securitiesLoan;
+  // The fixture can preserve schema 6 even when the last manual loan is removed.
+  await replaceOperation(outsideCalendar);
+  await estimateLoan.click();
+  await detail.getByText(/Confirmá la fecha de inicio/).waitFor();
+  assert(await start.inputValue() === '' && await rate.inputValue() === '2' && await interest.count() === 0,
+    'The form leaves the start blank and the P&L excludes interest until an effective date is supplied');
+  await button('Cancelar').click();
+  await replaceOperation(confirmedOperation);
+  await showInterest('6,58', 3);
+  checks.push('Outside the verified calendar the editor requires an explicit date before accruing interest');
+
   for (const [date, action, cost, days] of [['2026-01-06', 'Cerrar 25%', '5,48', 3], ['2026-01-07', 'Cerrar todo', '3,84', 2]]) {
     await field('Fecha/hora del cierre · Argentina').fill(date + 'T11:00');
     await field('Precio cierre A').fill('100');

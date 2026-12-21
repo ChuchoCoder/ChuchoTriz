@@ -930,9 +930,11 @@ Con CPU limitada a 4×, alternar el detalle de dos operaciones sintéticas con p
 
 El 21 de diciembre de 2026, el caso de préstamo automático aprobó seis comprobaciones en claro y seis en oscuro con datos sintéticos. Una apertura del viernes mostró directamente el préstamo al 2% TNA desde el lunes y lo descontó del P&L. Se comprobó la edición por teclado, la persistencia después de recargar, la eliminación de la estimación y el costo de los cierres retroactivos.
 
+El build después de la revisión aprobó siete comprobaciones en claro y siete en oscuro. Incluyó la apertura de una operación guardada fuera del calendario, con fecha por confirmar y sin intereses hasta que el usuario la indique. La prueba unitaria de reapertura verificó que revertir un cierre reactiva el cálculo automático y conserva el ajuste manual cuando lo hay.
+
 Para el préstamo automático, se comparó `ed5e464` con el candidato en Chrome compartido, CPU 4× y caché HTTP desactivada. Con tres muestras por build, la mediana hasta el enlace Configuración fue de 450 a 418 ms (rangos 416–906 y 385–909 ms). El trabajo del hilo principal en ventanas de 2 s con Ratios cerrado fue de 35,7 a 29,2 ms (18,4–66,7 y 27,2–88,8 ms). Abrir el registro de 50 operaciones desde el Monitor tomó 1.263 y 1.288 ms (1.116–1.379 y 933–1.485 ms). En 16 alternancias de detalle, la actualización del DOM tomó 269 y 218 ms de mediana (93–394 y 142–411 ms). Los rangos se solapan en las cuatro mediciones.
 
-En el cálculo aislado de 50 operaciones con 20 cierres parciales cada una, el primer cálculo de P&L pasó de 0,08 a 3,93 ms de mediana en nueve corridas. Las reevaluaciones pasaron de 0,05 a 0,16 ms por registro. El costo adicional corresponde al cálculo local del préstamo, que reutiliza las fechas de cierre. La estimación se calcula a partir de la apertura y del calendario incluido en la extensión. Fuera de la cobertura del calendario, usa el siguiente día de lunes a viernes y permite corregir la fecha.
+En el cálculo aislado de 50 operaciones con 20 cierres parciales cada una, el primer cálculo de P&L pasó de 0,08 a 3,93 ms de mediana en nueve corridas. Las reevaluaciones pasaron de 0,05 a 0,16 ms por registro. El costo adicional corresponde al cálculo local del préstamo, que reutiliza las fechas de cierre. La estimación usa el calendario incluido en la extensión. Fuera de su cobertura, el formulario pide confirmar la fecha de inicio para aplicar el préstamo. [Calendario de BYMA](https://www.byma.com.ar/mercado/calendario-bursatil)
 
 ## Cobertura automática y comprobaciones humanas
 
