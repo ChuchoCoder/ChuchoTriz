@@ -525,6 +525,8 @@ test('quantity subscriptions and metadata stay scoped to visible calculators acr
   const saved = await f.request('quantityEdit', { ...args, widgetId: first.id, revision: 0, a: 'a', b: 'ci' });
   assert.equal(saved.result.quantityWidgets[0].config.pair.a.id, 'a');
   assert.deepEqual(saved.result.quotes, {});
+  const unchanged = await f.request('quantityEdit', { ...args, widgetId: first.id, revision: 1, a: 'a', b: 'ci' });
+  assert.deepEqual(unchanged.result.quantityWidgets[0].config, saved.result.quantityWidgets[0].config);
   assert.deepEqual((await f.request('quantityAdd', args)).result.quotes, {});
   assert.equal(f.calls.filter(Array.isArray).length, 0);
   const visible = await f.request('ratiosState', { visibleWidgetIds: [first.id] });
