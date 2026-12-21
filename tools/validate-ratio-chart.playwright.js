@@ -24,6 +24,7 @@ async page => {
       window.ppcTest = { shapes, sign: 1, reports: 0 };
       window.mainStore.orderEventStore = { getOrderEventsForAccountReport: async account => {
         window.ppcTest.reports++;
+        if (!window.ppcTest.sign) return [];
         return [{ account, id: 1, eventSubtype: 'execution_report', execType: 'F', ordStatus: '2',
           side: window.ppcTest.sign === 1 ? '1' : '2', securityId: security.id, lastPx: 11, lastQty: 100, transactTime: stamp }];
       } };
@@ -40,7 +41,9 @@ async page => {
       });
     });
     const toggle = bar.locator('button').first();
-    await toggle.click();
+    await toggle.press('Enter');
+    assert(await toggle.evaluate(b => b.matches(':focus-visible') && b.getAttribute('aria-pressed') === 'true' &&
+      getComputedStyle(b).borderTopColor !== 'rgba(0, 0, 0, 0)'), 'Keyboard focus and selected state are visible');
     for (const side of ['Long', 'Short']) {
       if (side === 'Short') {
         await popup.evaluate(() => { window.ppcTest.sign = -1; });
@@ -55,7 +58,28 @@ async page => {
         text.includes('P&L cerrado'), 'Signed ' + side + ' with bond factor and realized P&L');
       assert(shapes[0].point.price === 11 && shapes[1].point.channel === (long ? 'low' : 'high') &&
         shapes.every(s => s.options.disableSave && s.options.disableUndo && s.options.lock), 'Temporary PPC and wick anchors ' + side);
+      const layout = await bar.evaluate(node => {
+        const luminance = rgb => rgb.match(/\d+/g).slice(0, 3).map(Number).reduce((total, v, i) => {
+          const s = v / 255;
+          return total + [.2126, .7152, .0722][i] * (s <= .04045 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4);
+        }, .05);
+        const bg = luminance(getComputedStyle(node).backgroundColor);
+        const contrast = Math.min(...[...node.querySelectorAll('button, strong, b, span')].map(el => {
+          const fg = luminance(getComputedStyle(el).color);
+          return Math.max(bg, fg) / Math.min(bg, fg);
+        }));
+        return { contrast, fits: node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight };
+      });
+      assert(layout.contrast >= 4.5 && layout.fits, side + ' controls and text fit with contrast ' + layout.contrast.toFixed(2));
     }
+    await popup.evaluate(() => { window.ppcTest.sign = 0; });
+    await bar.locator('.ct-ppc-refresh').press('Enter');
+    await bar.getByText(/Sin ejecuciones de hoy/).waitFor({ timeout: 5000 });
+    assert(await popup.evaluate(() => !window.ppcTest.shapes.size), 'Empty chart has no stale drawings');
+    await popup.evaluate(() => { window.mainStore.profileStore.activeAccount = ''; });
+    await bar.locator('.ct-ppc-refresh').press('Enter');
+    await bar.getByRole('alert').waitFor({ timeout: 5000 });
+    assert((await bar.innerText()).includes('Iniciá sesión'), 'Session error replaces financial data');
     await toggle.click();
     await popup.waitForFunction(() => window.ppcTest.shapes.size === 0);
     assert(await popup.evaluate(() => window.ratioChartFixture.snapshot().studies.length === 2), 'Closing PPC keeps the ratio studies');

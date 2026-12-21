@@ -36,11 +36,16 @@ a leer el reporte al detectar cambios en la lista de eventos o reconexión
 (separación mínima de cinco segundos entre estas lecturas automáticas), al
 retomar y aproximadamente cada minuto como respaldo. La frecuencia de
 aparición de operaciones depende de cuándo las informa Matriz.
+Si detecta actividad o una desconexión, retira los importes y dibujos
+hasta validar el nuevo reporte. Mientras espera la reconexión solo verifica
+el contexto. También descarta la vista previa si la lectura de respaldo
+tarda más de 1,5 segundos.
 
 ### Evidencia de la integración
 
-- El paquete de prueba pasó 61 comprobaciones en claro y 61 en oscuro del
-  grupo `ratio-chart`. El grupo cubre también las funciones previas de Ratios.
+- El paquete de prueba pasó 66 comprobaciones en claro y 66 en oscuro del
+  grupo `ratio-chart`, incluidos foco, contraste, espacio, estado vacío y
+  error de sesión. El grupo cubre también las funciones previas de Ratios.
   Los datos de este grupo son sintéticos.
 - El domingo 20/12/2026 en Buenos Aires, el componente compilado y los
   lectores del build se cargaron temporalmente en una pestaña de Cocos del
@@ -50,7 +55,7 @@ aparición de operaciones depende de cuándo las informa Matriz.
   flechas, la línea del PPC y la conservación de cuatro dibujos y nueve
   estudios anteriores. No se instaló una actualización. Falta verificar una
   ejecución nueva y la evolución de la vela en una rueda activa.
-- Rendimiento en la ruta del gráfico con el fixture local, Chrome compartido
+- Rendimiento de la primera versión del PR en la ruta del gráfico con el fixture local, Chrome compartido
   y CPU 4×. Tres aperturas sin caché por versión, base `4580af5` y candidata.
   JavaScript decodificado de 425.469 a 439.700 bytes. Mediana de carga de
   230 ms (225–914) a 216 ms (185–602), sin diferencia concluyente.

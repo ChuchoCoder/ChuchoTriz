@@ -31,8 +31,10 @@
   }
   function current(state) {
     if (detached || state !== active) return false;
-    const now = binding(state.id);
-    return now?.chart === state.chart && now.interval === state.interval;
+    try {
+      const now = binding(state.id);
+      return now?.chart === state.chart && now.interval === state.interval;
+    } catch { return false; } // A widget can disappear while createShape resolves.
   }
   async function add(state, point, shape, overrides, text = "") {
     if (!current(state)) throw Error();
@@ -88,6 +90,7 @@
         if (point?.time !== time) throw Error();
       }));
     }
+    if (missing) state.retry = Date.now() + 30000;
     if (marks.size > recent.length) return "Últimas 100 marcas";
     return missing ? "Faltan velas para algunas ejecuciones" : "";
   }
@@ -107,7 +110,9 @@
     if (active?.retry && Date.now() >= active.retry) clear();
     if (!active) {
       const list = window.mainStore?.securityStore?.securities;
-      const matches = Array.isArray(list) ? list.filter(s => !s.isProduct && !s.isPortfolio && s.symbol === bound.symbol) : [];
+      const symbol = bound.symbol.toUpperCase();
+      const matches = Array.isArray(list) ? list.filter(s => !s.isProduct && !s.isPortfolio &&
+        typeof s.symbol === "string" && s.symbol.toUpperCase() === symbol) : [];
       if (matches.length !== 1 || matches[0].id !== id) {
         return { ready: true, warning: "Símbolo ambiguo · sin dibujos" };
       }
@@ -118,7 +123,6 @@
       // Drawing can involve loading additional TradingView modules. Keep quote checks independent.
       void draw(state).then(warning => {
         state.warning = warning;
-        if (warning?.startsWith("Faltan")) state.retry = Date.now() + 30000;
       }).catch(() => {
         if (active !== state) return;
         clear();

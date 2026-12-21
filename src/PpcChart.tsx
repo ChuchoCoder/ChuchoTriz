@@ -45,24 +45,41 @@ function Bar({ id, path, host }: { id: string; path: string; host: HTMLElement }
       setView(waiting);
       if (document.hidden || location.pathname !== path || !host.isConnected) return;
       const executions = new MarketReader("options-executions-reader.js");
-      const chart = new MarketReader("ppc-chart-reader.js");
+      let chart: MarketReader | undefined;
       let done = false, timer: ReturnType<typeof setTimeout>, report: IntradayReport | undefined;
       let position: Position | undefined, refreshed = 0, theme: boolean | undefined, latest: IntradayMark | undefined;
-      let nextRead = 0;
+      let nextRead = 0, reconnecting = false;
       const valid = () => !done && !document.hidden && host.isConnected && location.pathname === path;
+      const invalidate = (message: string) => {
+        chart?.dispose();
+        chart = undefined;
+        position = undefined;
+        latest = undefined;
+        theme = undefined;
+        setView({ message });
+      };
       stop = () => {
+        if (done) return;
         done = true;
         clearTimeout(timer);
-        chart.dispose();
+        chart?.dispose();
         executions.dispose();
       };
+      const schedule = (delay = 2000) => { timer = setTimeout(() => void tick(), delay); };
       const tick = async () => {
         if (!valid()) return;
         try {
-          const refresh = !report || Date.now() >= nextRead;
+          const refresh = !report || (!reconnecting && Date.now() >= nextRead);
           if (!report || refresh) {
-            report = await executions.call<IntradayReport>("intradayExecutions", { chartId: id });
+            // A slow backup read must not extend the lifetime of a previously verified position.
+            if (chart) timer = setTimeout(() => { if (valid()) invalidate(waiting.message); }, 1500);
+            const next = await executions.call<IntradayReport>("intradayExecutions", { chartId: id });
+            clearTimeout(timer);
             if (!valid()) return;
+            if (report && (report.contextId !== next.contextId || report.day !== next.day)) {
+              throw Error("Cambió la cuenta o la rueda. Volvé a cargar las ejecuciones.");
+            }
+            report = next;
             position = ppcPosition(report, id);
             latest = undefined;
             refreshed = Date.now();
@@ -73,8 +90,20 @@ function Bar({ id, path, host }: { id: string; path: string; host: HTMLElement }
             chartId: id, contextId, day, markIds: position?.qty ? [id] : [],
           });
           if (!valid()) return;
-          if (!check.connected) throw Error("Matriz sin conexión. Reconectá y actualizá.");
-          if (check.changed) nextRead = Math.min(nextRead, refreshed + 5000);
+          if (!check.connected) {
+            if (!reconnecting) invalidate("Matriz sin conexión. Esperando reconexión…");
+            reconnecting = true;
+            schedule();
+            return;
+          }
+          if (check.changed || reconnecting) {
+            // Do not mark the old quantity with a new price after a possible close or reversal.
+            invalidate(waiting.message);
+            reconnecting = false;
+            nextRead = refreshed + 5000;
+            schedule(Math.max(0, nextRead - Date.now()));
+            return;
+          }
           const current = check.marks.find(m => m.id === id);
           if (!current || !latest || current.lastAt >= latest.lastAt) latest = current;
           const dayTheme = light();
@@ -82,6 +111,7 @@ function Bar({ id, path, host }: { id: string; path: string; host: HTMLElement }
             ppc: position?.ppc ?? 0, fills: position?.fills ?? [], light: dayTheme,
           } : undefined;
           theme = dayTheme;
+          chart ??= new MarketReader("ppc-chart-reader.js");
           const status = await chart.call<Status>("ppcChart", { id, update });
           if (!valid()) return;
           const next = !status.ready ? { message: "Esperando el gráfico del instrumento…" } :
@@ -89,7 +119,7 @@ function Bar({ id, path, host }: { id: string; path: string; host: HTMLElement }
             { position, mark: latest, warning: status.warning };
           setView(old => old.position === next.position && old.message === next.message &&
             old.warning === next.warning && old.mark?.last === next.mark?.last ? old : next);
-          timer = setTimeout(() => void tick(), 2000);
+          schedule();
         } catch (error) {
           if (!valid()) return;
           stop?.();

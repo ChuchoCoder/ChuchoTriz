@@ -59,12 +59,13 @@ it.each(["dma_day","dma_night"])("opens only on demand, updates prices, detects 
   const chart = document.createElement("div");
   chart.id = "tv_chart_container"; panel.append(chart); document.body.append(panel);
   const root = createRoot(document.createElement("div"));
-  let orders = [[100,10],[100,12],[-100,13]], changed = false, account = true, last = 13;
+  let orders = [[100,10],[100,12],[-100,13]], changed = false, account = true, last = 13, connected = true;
+  let delayed: Promise<void> | undefined;
   call.mockImplementation(async method => {
-    if (method === "intradayExecutions") { changed = false; return report(orders); }
+    if (method === "intradayExecutions") { await delayed; changed = false; return report(orders); }
     if (method === "ppcChart") return { ready: true };
     if (!account) throw Error("Cambió la cuenta");
-    return { marks: [{ ...mark, last }], connected: true, changed };
+    return { marks: [{ ...mark, last }], connected, changed };
   });
   const advance = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
   await act(async () => root.render(<PpcChart path={path}/>));
@@ -76,15 +77,38 @@ it.each(["dma_day","dma_night"])("opens only on demand, updates prices, detects 
   await advance(2000);
   expect(panel.textContent).toContain("P&L abierto -200,00 ARS");
   expect(call.mock.calls.filter(([method]) => method === "intradayExecutions")).toHaveLength(1);
-  orders = [[-100,12]]; changed = true;
-  await advance(4000);
+  let resolveRead!: () => void;
+  delayed = new Promise<void>(resolve => { resolveRead = resolve; });
+  orders = [[-100,12]]; changed = true; last = 15;
+  await advance(2000);
+  expect(panel.textContent).not.toContain("Long");
+  expect(dispose).toHaveBeenCalledTimes(1);
+  await advance(3000);
+  expect(panel.textContent).toContain("Consultando");
+  await act(async () => { resolveRead(); });
   expect(panel.textContent).toContain("↓ Short");
   expect(panel.querySelector(".ct-loss")?.textContent).toContain("Short");
+  connected = false;
+  await advance(6000);
+  expect(panel.textContent).toContain("Esperando reconexión");
+  expect(panel.textContent).not.toContain("Short");
+  expect(call.mock.calls.filter(([method]) => method === "intradayExecutions")).toHaveLength(2);
+  connected = true;
+  orders = [[100,11],[-100,12]];
+  await advance(2100);
+  expect(panel.textContent).toContain("Sin posición abierta");
+  expect(panel.textContent).toContain("P&L cerrado +100,00 ARS");
+  delayed = new Promise<void>(resolve => { resolveRead = resolve; });
+  await advance(62000);
+  expect(panel.textContent).toContain("Consultando");
+  expect(panel.textContent).not.toContain("ARS");
+  await act(async () => { resolveRead(); });
+  expect(panel.textContent).toContain("P&L cerrado +100,00 ARS");
   account = false;
   await advance(2000);
   expect(panel.textContent).toContain("Cambió la cuenta");
   expect(panel.textContent).not.toContain("Short");
-  expect(dispose).toHaveBeenCalledTimes(2);
+  expect(dispose).toHaveBeenCalledTimes(5);
   await act(async () => root.unmount());
   expect(panel.querySelector(".ct-ppc")).toBeNull();
 });
