@@ -264,8 +264,21 @@ pares, sus referencias, el orden manual, los grupos y sus asignaciones.
 Usá el mismo sitio y cuenta de Matriz para recuperar el Monitor.
 Para guardar la primera copia de una cuenta, abrí su Monitor una vez.
 Las instalaciones deben compartir el ID de extensión y la cuenta de Google.
-El registro de aperturas y cierres se conserva en el equipo donde se guardó.
 [Requisitos de Chrome Sync](ticket.md#copia-de-preferencias-en-chrome)
+
+### Copia de operaciones abiertas en Chrome
+
+En **Configuración de ChuchoTriz → General → Copias en Chrome → Copia de
+operaciones abiertas de Ratios en Chrome**, elegí **Guardar en Chrome** y
+confirmá. Se guardan las operaciones abiertas de la cuenta y el sitio
+activos, con sus cierres parciales y los datos necesarios para seguirlas.
+La copia refleja el registro al momento de guardar.
+
+En el otro equipo, abrí la misma cuenta y sitio de Matriz y elegí
+**Recuperar de Chrome**. Se agregan las operaciones que falten y se conserva
+la versión local de las que ya estén registradas, incluso si fueron cerradas
+en ese equipo. El historial de operaciones completamente cerradas queda en
+el equipo donde se registró.
 
 ## Pares del monitor
 

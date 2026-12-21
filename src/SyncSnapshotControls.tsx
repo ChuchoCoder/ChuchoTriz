@@ -3,7 +3,7 @@ import { isMatrizHost } from "./matrizHost";
 import ToolbarIcon from "./ToolbarIcon";
 
 type CopyDirection = "save" | "restore";
-type ApplyCopy = () => Promise<void>;
+type ApplyCopy = () => Promise<void | string>;
 
 export default function ChromeSyncControls() {
   const inMatriz = isMatrizHost(location.hostname);
@@ -19,12 +19,19 @@ export default function ChromeSyncControls() {
       description={inMatriz ? "Incluye los pares, el orden y los grupos de la cuenta activa en este sitio de Matriz."
         : "Abrí General dentro de Matriz para acceder a la copia del Monitor de la cuenta activa."}
       disabled={!inMatriz}
-      prepare={async (direction, signal) => (await import("./ratios/monitorSync")).prepareMonitorSync(direction, signal)} />
+      prepare={async (direction, signal) => (await import("./ratios/monitorSync")).prepareRatioSync("monitor", direction, signal)} />
+    <SyncSnapshotControls label="Copia de operaciones abiertas de Ratios en Chrome" item="las operaciones abiertas"
+      description={inMatriz ? "Incluye las operaciones abiertas y sus cierres parciales de la cuenta activa en este sitio de Matriz."
+        : "Abrí General dentro de Matriz para acceder a la copia de operaciones de la cuenta activa."}
+      restorePrompt="Vas a agregar las operaciones de la copia que falten en este equipo. Se conserva la versión local de las que ya están registradas."
+      disabled={!inMatriz}
+      prepare={async (direction, signal) => (await import("./ratios/monitorSync")).prepareRatioSync("ratio-operations", direction, signal)} />
   </section>;
 }
 
-function SyncSnapshotControls({ label, item, description, prepare, disabled = false }: {
+function SyncSnapshotControls({ label, item, description, restorePrompt, prepare, disabled = false }: {
   label: string; item: string; description?: string;
+  restorePrompt?: string;
   prepare: (direction: CopyDirection, signal: AbortSignal) => ApplyCopy | Promise<ApplyCopy>;
   disabled?: boolean;
 }) {
@@ -67,8 +74,8 @@ function SyncSnapshotControls({ label, item, description, prepare, disabled = fa
     running.current = true;
     setBusy(true); setNotice(undefined);
     try {
-      await confirm.apply();
-      setNotice({ text: confirm.direction === "save" ? "Copia guardada en Chrome. Puede tardar en llegar a otros equipos." : "Copia recuperada en este equipo." });
+      const message = await confirm.apply();
+      setNotice({ text: message ?? (confirm.direction === "save" ? "Copia guardada en Chrome. Puede tardar en llegar a otros equipos." : "Copia recuperada en este equipo.") });
     } catch (error) {
       setNotice({ text: error instanceof Error ? error.message : "Chrome Sync no pudo completar la acción.", error: true });
     } finally {
@@ -91,7 +98,7 @@ function SyncSnapshotControls({ label, item, description, prepare, disabled = fa
     <summary ref={summary}>{label}</summary>
     {description && <p>{description}</p>}
     {confirm && <p>{confirm.direction === "save" ? `Vas a reemplazar la copia de Chrome con ${item} de este equipo.`
-      : `Vas a reemplazar ${item} de este equipo con la copia de Chrome.`}</p>}
+      : restorePrompt ?? `Vas a reemplazar ${item} de este equipo con la copia de Chrome.`}</p>}
     <div className="ct-sync-actions">
       {confirm ? <>
         <button ref={confirmation} type="button" disabled={disabled || busy} onClick={event => {
