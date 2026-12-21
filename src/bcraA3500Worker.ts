@@ -55,8 +55,35 @@ async function sync(dates: string[], today: string, retry: boolean): Promise<A35
   return "ready";
 }
 
+// Only a tab created by the P/L action may start its own chart reader.
+// No account data, persistent preference or reusable URL flag.
+const pendingCharts = new Map<number, { target: string; expires: number }>();
+async function chartRequest(message: object & { type: unknown }, sender: chrome.runtime.MessageSender) {
+  if (sender.frameId !== 0 || sender.tab?.id === undefined || !sender.url) return false;
+  const source = new URL(sender.url);
+  if (source.protocol !== "https:" || sender.origin !== source.origin) return false;
+  const now = Date.now();
+  for (const [tab, request] of pendingCharts) if (request.expires <= now) pendingCharts.delete(tab);
+  if (message.type === "pnl:consume-chart") {
+    const request = pendingCharts.get(sender.tab.id);
+    pendingCharts.delete(sender.tab.id);
+    return "path" in message && message.path === source.pathname && request?.target === source.origin + source.pathname;
+  }
+  if (!("id" in message) || typeof message.id !== "string" || !message.id || message.id.length > 160 ||
+    message.id === "." || message.id === ".." || /[\u0000-\u001f\u007f\ud800-\udfff]/u.test(message.id)) return false;
+  const target = source.origin + "/security/" + encodeURIComponent(message.id);
+  const tab = await chrome.tabs.create({ windowId: sender.tab.windowId, url: target + "?interval=5",
+    active: !("background" in message && message.background === true) });
+  if (tab.id !== undefined) pendingCharts.set(tab.id, { target, expires: Date.now() + 30000 });
+  return true;
+}
+
 chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !message || typeof message !== "object" || !("type" in message)) return;
+  if (message.type === "pnl:open-chart" || message.type === "pnl:consume-chart") {
+    void chartRequest(message, sender).then(reply, () => reply(false));
+    return true;
+  }
   if (message.type === "preferences:restore" || message.type === "preferences:save-book") {
     void applyPreferenceWrite(message).then(reply, error => {
       reply({ error: error instanceof Error ? error.message : "No se pudo guardar la configuración." });

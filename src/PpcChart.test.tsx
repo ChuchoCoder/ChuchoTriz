@@ -49,6 +49,42 @@ it("rejects ambiguous fills, stale days, missing factors and other settlements",
   expect(() => ppcPosition(data, id)).toThrow(/simultáneas/);
 });
 
+it.each(["dma_day", "dma_night"])("waits for the exact chart and respects manual close in %s", async theme => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  document.documentElement.dataset.theme = theme;
+  const path = "/security/" + id;
+  window.history.replaceState({}, "", path);
+  const sendMessage = vi.fn().mockResolvedValue(true);
+  vi.stubGlobal("chrome", { runtime: { sendMessage } });
+  const panel = document.createElement("div");
+  panel.className = "SecurityPanel-TradingView";
+  const chart = document.createElement("div");
+  chart.id = "tv_chart_container"; panel.append(chart); document.body.append(panel);
+  const root = createRoot(document.createElement("div"));
+  let ready = false;
+  call.mockImplementation(async method => {
+    if (method === "ppcChart") return { ready };
+    if (method === "intradayExecutions") return report([[100, 10]]);
+    return { marks: [mark], connected: true, changed: false };
+  });
+  await act(async () => root.render(<PpcChart path={path} />));
+  expect(sendMessage).toHaveBeenCalledWith({ type: "pnl:consume-chart", path });
+  expect(panel.querySelector("button")?.getAttribute("aria-pressed")).toBe("true");
+  expect(call.mock.calls.map(([method]) => method)).toEqual(["ppcChart"]);
+  ready = true;
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(panel.textContent).toContain("↑ Long · 100 VN");
+  expect(call).toHaveBeenCalledWith("intradayExecutions", { chartId: id });
+  await act(async () => panel.querySelector("button")!.click());
+  const count = call.mock.calls.length;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await act(async () => { await vi.advanceTimersByTimeAsync(65000); });
+  expect(call).toHaveBeenCalledTimes(count);
+  expect(sendMessage).toHaveBeenCalledOnce();
+  expect(panel.querySelector("button")?.getAttribute("aria-pressed")).toBe("false");
+  await act(async () => root.unmount());
+});
+
 it.each(["dma_day","dma_night"])("opens only on demand, updates prices, detects fills and retires on account change in %s", async theme => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   document.documentElement.dataset.theme = theme;

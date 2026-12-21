@@ -63,6 +63,11 @@ issues públicos. Usar el canal privado habitual con el propietario.
   para la vista y el token opaco de contexto. Si se cierra la pestaña, expira
   la lectura o cambia la cuenta, el lector descarta el resultado y deja
   de iniciar búsquedas de instrumentos.
+  Desde **P/L de hoy**, el worker abre una pestaña del mismo origen en la ruta
+  de gráfico del instrumento. Solo acepta la activación automática una vez,
+  en la pestaña creada, para ese origen y ruta, durante 30 segundos. El aviso
+  en memoria no contiene cuenta, posiciones ni ejecuciones. La barra espera
+  que TradingView confirme el instrumento antes de iniciar la lectura automática.
   Al activar **P&L del día** en TradingView, ese lector limita la salida al
   instrumento del gráfico y omite el reporte de saldos iniciales. El lector
   `ppc-chart-reader.js` recibe el identificador del instrumento, PPC, tema,

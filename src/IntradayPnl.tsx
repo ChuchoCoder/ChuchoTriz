@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import ToolbarIcon, { MatrizRefreshButton } from "./ToolbarIcon";
 import { MarketReader } from "./optionsSimulator/market";
 import { marketRight, usesA3500, type MarketCharges } from "./intradayMarketFees";
@@ -272,9 +272,19 @@ function ChartLink({ instrument, caption }: { instrument: IntradayInstrument; ca
   // A lone surrogate makes encodeURIComponent throw during rendering of the whole table.
   if (!id || id === "." || id === ".." || id.length > 160 || /[\u0000-\u001f\u007f\ud800-\udfff]/u.test(id)) return null;
   const name = nameOf(instrument);
-  return <a className="ct-pnl-chart" href={`/security/${encodeURIComponent(id)}?interval=5`}
-    target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}
-    aria-label={`Abrir gráfico de ${name} en una pestaña nueva`} title={`Gráfico de ${name} · intervalo de 5 minutos`}>
+  const href = `/security/${encodeURIComponent(id)}?interval=5`;
+  const openChart = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.stopPropagation();
+    if (!event.isTrusted || event.defaultPrevented || event.button > 1 || event.altKey || !chrome.runtime?.sendMessage) return;
+    event.preventDefault();
+    const background = !event.shiftKey && (event.ctrlKey || event.metaKey || event.button === 1);
+    void chrome.runtime.sendMessage({ type: "pnl:open-chart", id, background }).catch(() => false).then(opened => {
+      if (!opened) window.open(href, "_blank", "noopener,noreferrer");
+    });
+  };
+  return <a className="ct-pnl-chart" href={href}
+    target="_blank" rel="noopener noreferrer" onClick={openChart} onAuxClick={openChart}
+    aria-label={`Abrir gráfico de ${name} en una pestaña nueva con P&L del día`} title={`Gráfico de ${name} · 5 minutos · P&L del día activo`}>
     <ToolbarIcon name="analysis" />{caption}
   </a>;
 }

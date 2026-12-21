@@ -245,6 +245,33 @@ function installMarketFixture(regression) {
     portfolioStore: Object.assign(Object.create(readNativePosition), { detailedPositionReport: positionReport }),
     dmaWebSocket: { addSubscription() {} }, profileStore: { activeAccount: 'DEMO-NO-BROKER' }, webSocketConnectionStatus: true };
 
+  if (location.pathname === '/security/bma-ci') {
+    const security = { id: 'bma-ci', symbol: 'BMA (CI)', symbolStr: 'BMA (CI)', currency: 'ARS',
+      marketId: 'bm', settlementType: '1', cfiCode: 'ESXXXX', fixSymbol: 'MERV - XMEV - BMA - CI',
+      refData: { totalAmountFactor: 1, contractMultiplier: 1 } };
+    securities.set(security.id, security);
+    const transactTime = new Date(Date.now() - 1000).toISOString();
+    window.pnlReads = 0;
+    window.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => {
+      window.pnlReads++;
+      return [{ id: 1, account: 'DEMO-NO-BROKER', eventSubtype: 'execution_report', execType: 'F',
+        ordStatus: '2', securityId: security.id, side: '2', lastQty: 5, lastPx: 1000, transactTime }];
+    };
+    const panel = document.createElement('div'), host = document.createElement('div');
+    panel.className = 'SecurityPanel-TradingView';
+    host.id = 'tv_chart_container';
+    host.__reactFiberFixture = { stateNode: { props: { security }, widget: { activeChart: () => chart } } };
+    const chart = { symbol: () => security.symbol, resolution: () => '5' };
+    panel.append(host);
+    document.body.append(panel);
+    // Relay the simulated tab to the packaged worker running in the source fixture.
+    chrome.runtime.sendMessage = message => new Promise(resolve => {
+      const channel = new BroadcastChannel('pnl-chart-fixture');
+      channel.onmessage = event => { channel.close(); resolve(event.data); };
+      channel.postMessage(message);
+    });
+  }
+
   let ticketReport;
   window.ctUseTicketPositionFixture = (term = 'CI') => {
     const store = window.mainStore;
@@ -294,7 +321,7 @@ createServer((request, response) => {
   const regression = url.searchParams.get('scenario') === 'regression';
   if (path === 'security/bma-ci') {
     response.setHeader('Content-Type', 'text/html; charset=utf-8');
-    response.end('<title>BMA CI · SIMULACIÓN</title><div class="SecurityPanel-TradingView"><div id="tv_chart_container"></div></div>');
+    response.end(renderFixture(true));
     return;
   }
   if (path === 'heatmap-fixture.js') { response.setHeader('Content-Type', 'text/javascript; charset=utf-8'); response.end(`(${installHeatmapFixture.toString()})();`); return; }

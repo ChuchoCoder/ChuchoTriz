@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MarketReader } from "./optionsSimulator/market";
 import { observePageStructure } from "./pageStructure";
@@ -33,8 +33,11 @@ function PositionSummary({ position: p, mark, message, error, warning }: View) {
   </>;
 }
 
-function Bar({ id, path, host }: { id: string; path: string; host: HTMLElement }) {
-  const [enabled, setEnabled] = useState(false);
+type Mode = "auto" | "manual" | "off";
+function Bar({ id, path, host, mode, setMode }: {
+  id: string; path: string; host: HTMLElement; mode: Mode; setMode: (mode: Mode) => void;
+}) {
+  const enabled = mode !== "off";
   const [revision, setRevision] = useState(0);
   const [view, setView] = useState<View>(waiting);
   useEffect(() => {
@@ -44,7 +47,7 @@ function Bar({ id, path, host }: { id: string; path: string; host: HTMLElement }
       stop?.();
       setView(waiting);
       if (document.hidden || location.pathname !== path || !host.isConnected) return;
-      const executions = new MarketReader("options-executions-reader.js");
+      let executions: MarketReader | undefined;
       let chart: MarketReader | undefined;
       let done = false, timer: ReturnType<typeof setTimeout>, report: IntradayReport | undefined;
       let position: Position | undefined, refreshed = 0, theme: boolean | undefined, latest: IntradayMark | undefined;
@@ -63,12 +66,24 @@ function Bar({ id, path, host }: { id: string; path: string; host: HTMLElement }
         done = true;
         clearTimeout(timer);
         chart?.dispose();
-        executions.dispose();
+        executions?.dispose();
       };
       const schedule = (delay = 2000) => { timer = setTimeout(() => void tick(), delay); };
       const tick = async () => {
         if (!valid()) return;
         try {
+          // On initial navigation Matriz may still be restoring a different symbol.
+          if (mode === "auto" && !report) {
+            chart ??= new MarketReader("ppc-chart-reader.js");
+            const binding = await chart.call<Status>("ppcChart", { id });
+            if (!valid()) return;
+            if (!binding.ready) {
+              setView({ message: "Esperando el gráfico del instrumento…" });
+              schedule(1000);
+              return;
+            }
+          }
+          executions ??= new MarketReader("options-executions-reader.js");
           const refresh = !report || (!reconnecting && Date.now() >= nextRead);
           if (!report || refresh) {
             // A slow backup read must not extend the lifetime of a previously verified position.
@@ -131,10 +146,10 @@ function Bar({ id, path, host }: { id: string; path: string; host: HTMLElement }
     start();
     document.addEventListener("visibilitychange", start);
     return () => { document.removeEventListener("visibilitychange", start); stop?.(); };
-  }, [enabled, revision, id, path, host]);
+  }, [enabled, mode, revision, id, path, host]);
 
   return <div className="ct-ppc" role="region" aria-label="Posición intradiaria">
-    <button type="button" aria-pressed={enabled} onClick={() => { setView(waiting); setEnabled(!enabled); }}
+    <button type="button" aria-pressed={enabled} onClick={() => { setView(waiting); setMode(enabled ? "off" : "manual"); }}
       title="Mostrar u ocultar las ejecuciones de hoy. PPC móvil desde cero, resultados brutos sin costos.">
       {enabled ? "▾" : "▸"} P&amp;L del día</button>
     {enabled && <>
@@ -151,6 +166,17 @@ function panel() {
 
 export default function PpcChart({ path }: { path: string }) {
   const [host, setHost] = useState(panel);
+  const [mode, setMode] = useState<Mode>();
+  const request = useRef<Promise<boolean> | null>(null);
+  useEffect(() => {
+    if (!globalThis.chrome?.runtime?.sendMessage) return;
+    let current = true;
+    request.current ??= chrome.runtime.sendMessage({ type: "pnl:consume-chart", path }).catch(() => false);
+    void request.current.then(approved => {
+      if (current && approved === true && location.pathname === path) setMode(previous => previous ?? "auto");
+    });
+    return () => { current = false; };
+  }, [path]);
   useEffect(() => {
     const update = () => { if (!host?.isConnected || !host.querySelector("#tv_chart_container")) setHost(panel()); };
     update();
@@ -159,5 +185,5 @@ export default function PpcChart({ path }: { path: string }) {
   let id;
   try { id = decodeURIComponent(path.split("/")[2]); } catch { return null; }
   if (!host || !id || id.length > 160 || /[\u0000-\u001f\u007f]/.test(id)) return null;
-  return createPortal(<Bar id={id} host={host} path={path} />, host);
+  return createPortal(<Bar id={id} host={host} path={path} mode={mode ?? "off"} setMode={setMode} />, host);
 }
