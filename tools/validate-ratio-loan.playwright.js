@@ -53,15 +53,15 @@ async page => {
   await field('Precio de entrada A').fill('100');
   await field('Precio de entrada B').fill('50');
   await button('Abrir operación').click();
-  await estimateLoan.waitFor();
-  assert(await detail.getByRole('button', { name: /^Estimar préstamo/ }).count() === 1, 'Only the short leg offers a loan');
-  await estimateLoan.press('Enter');
-  assert(await estimateLoan.getAttribute('aria-expanded') === 'true' && await rate.inputValue() === '2', 'Keyboard opens the settings with 2% TNA');
+  await showInterest('1,64', 3);
+  assert(await detail.getByRole('button', { name: /^Editar préstamo/ }).count() === 1, 'Only the short leg offers a loan');
+  await editLoan.press('Enter');
+  assert(await editLoan.getAttribute('aria-expanded') === 'true' && await rate.inputValue() === '2', 'Keyboard opens the automatic loan with 2% TNA');
   await detail.getByRole('heading', { level: 3, name: 'Préstamo de valores · GGAL', exact: true }).waitFor();
-  assert(await start.inputValue() === '' && await start.getAttribute('min') === '2026-01-05', '24 h requires a manual date from the first settlement day');
+  assert(await start.inputValue() === '2026-01-05' && await start.getAttribute('min') === '2026-01-05', 'Friday opening defaults to the next settlement day');
   await start.fill('2026-01-03');
   await button('Guardar estimación').click();
-  assert(!await start.evaluate(input => input.validity.valid) && !(await data()).legs[1].securitiesLoan, 'An invalid start does not enable the loan');
+  assert(!await start.evaluate(input => input.validity.valid) && !(await data()).legs[1].securitiesLoan, 'An invalid start does not replace the default');
   await start.fill('2026-01-10');
   await button('Guardar estimación').click();
   await page.getByRole('alert').filter({ hasText: 'Ingresá una fecha efectiva de liquidación para el préstamo de 24 h.' }).waitFor();
@@ -121,7 +121,7 @@ async page => {
   await editLoan.press('Enter');
   await button('Cancelar').press('Enter');
   await editLoan.and(page.locator(':focus')).waitFor();
-  checks.push('Loan appears only on the short leg, shows elapsed days and a red negative interest, and validates a 24 h start');
+  checks.push('Automatic 2% loan starts on the next settlement day, shows elapsed days and a red negative interest, and validates edits');
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('link', { name: 'Configuración' }).click();
@@ -157,12 +157,29 @@ async page => {
   revised.legs[1].side = 1;
   delete revised.legs[1].securitiesLoan;
   await replaceOperation(revised);
-  await button('Estimar préstamo · BMA').waitFor();
+  await button('Editar préstamo · BMA').waitFor();
   await rate.waitFor({ state: 'detached' });
   await replaceOperation(confirmedOperation);
   await showInterest('6,58', 3);
   assert(await rate.count() === 0, 'The stale draft stays closed when the original leg returns');
   checks.push('A revised short direction dismisses an obsolete loan draft');
+
+  await editLoan.click();
+  await button('Quitar estimación').click();
+  await estimateLoan.waitFor();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('link', { name: 'Configuración' }).click();
+  await button('Ratios').click();
+  await button('3 · Operaciones abiertas (1)').click();
+  await estimateLoan.waitFor();
+  assert(await interest.count() === 0, 'Removing the estimate survives reloading');
+  await estimateLoan.click();
+  assert(await start.inputValue() === '2026-01-05' && await rate.inputValue() === '2', 'A removed estimate can be enabled with the default values');
+  await rate.fill('4');
+  await base.fill('100');
+  await button('Guardar estimación').click();
+  await showInterest('6,58', 3);
+  checks.push('Removing the estimate survives reload and manual editing can enable it again');
 
   for (const [date, action, cost, days] of [['2026-01-06', 'Cerrar 25%', '5,48', 3], ['2026-01-07', 'Cerrar todo', '3,84', 2]]) {
     await field('Fecha/hora del cierre · Argentina').fill(date + 'T11:00');

@@ -118,7 +118,8 @@ it("updates the loan through the reviewed register without changing the recorded
   await expect(updateReviewedSecuritiesLoan({ ...register, book: updated }, reviewed, 1)).rejects.toThrow(/operación cambió/i);
   const cleared = await updateReviewedSecuritiesLoan({ ...register, book: updated }, { ...reviewed, snapshot: JSON.stringify(updated.operations[0]) }, 1);
   expect(cleared.schema).toBe(1);
-  expect(cleared.operations).toEqual([operation]);
+  expect(cleared.operations[0].legs[1]).toEqual({ ...operation.legs[1], securitiesLoanDisabled: true });
+  expect((await readTradingBook(key)).operations).toEqual(cleared.operations);
 
   const confirmed = { ...loan, startDate: "2026-01-03" };
   const restored: RatioOperation = { ...operation, legs: [operation.legs[0], { ...operation.legs[1], securitiesLoan: confirmed }] };

@@ -32,6 +32,7 @@ export interface TradingLeg {
   instrument: TradingInstrument; side: 1 | -1; quantity: number; entry: number;
   factor: number; step: number; ddmm: number; exits: RatioExit[];
   securitiesLoan?: SecuritiesLoan;
+  securitiesLoanDisabled?: true;
 }
 type TradingLegs = [TradingLeg, TradingLeg] | [TradingLeg, TradingLeg, TradingLeg];
 export interface OperationReference {
@@ -200,6 +201,23 @@ export function earliestSecuritiesLoanDate(openedAt: string, settlement: string)
   }
   return candidate;
 }
+
+const defaultSecuritiesLoans = new WeakMap<RatioOperation, SecuritiesLoan>();
+export function defaultSecuritiesLoan(operation: RatioOperation): SecuritiesLoan {
+  let loan = defaultSecuritiesLoans.get(operation);
+  if (!loan) {
+    loan = { startDate: earliestSecuritiesLoanDate(operation.openedAt, "2"), annualRate: 2 };
+    defaultSecuritiesLoans.set(operation, loan);
+  }
+  return loan;
+}
+
+export function effectiveSecuritiesLoan(operation: RatioOperation, leg: TradingLeg) {
+  if (leg.securitiesLoan) return leg.securitiesLoan;
+  if (!leg.securitiesLoanDisabled && canEstimateSecuritiesLoan(leg) && !isClosed(operation)) {
+    return defaultSecuritiesLoan(operation);
+  }
+}
 /** Premium's defaults, excluding its separate broker commission. Equity rights include 21% VAT. */
 export function defaultMarketRights(i: Pick<TradingInstrument, "cfi" | "market">): number | undefined {
   if (i.market !== "bm") return;
@@ -260,6 +278,10 @@ export function validateOperation(o: RatioOperation): void {
     if (validInstrument(l?.instrument) && index < 2 && isMonitorOnly(l.instrument)) throw Error("Las tasas TNA y referencias sólo se monitorean en A y B.");
     if (!validInstrument(l?.instrument) || (index === 2 ? ![1, -1].includes(l.side) : l.side !== (index === 0 ? o.direction : -o.direction)) || !quantity(l.quantity) || !quantity(l.step) || l.quantity % l.step !== 0 ||
       !positive(l.entry) || !positive(l.factor) || !rate(l.ddmm) || l.quantity * l.entry * l.factor > 1e15 || !Array.isArray(l.exits) || l.exits.length > 1000) throw Error("Revisá precios, factores, lotes, cantidades y DDMM de las patas registradas.");
+    if (l.securitiesLoanDisabled !== undefined &&
+      (l.securitiesLoanDisabled !== true || l.securitiesLoan !== undefined || !canEstimateSecuritiesLoan(l))) {
+      throw Error("Revisá la configuración del préstamo.");
+    }
     if (l.securitiesLoan !== undefined) {
       const loan = l.securitiesLoan;
       const openingDay = marketDay(Date.parse(o.openedAt));
@@ -306,14 +328,16 @@ export function correctOperation(previous: RatioOperation, next: RatioOperation)
       previous.reference?.instrument.priceFactor !== undefined && previous.reference.instrument.priceFactor !== next.reference?.instrument.priceFactor)) {
     throw Error("Con cierres registrados se conservan instrumentos, sentido y unidades de cotización.");
   }
-  const result: RatioOperation = { ...next, legs: next.legs.map((leg, i) => {
+  const legs = next.legs.map((leg, i) => {
     const corrected = { ...leg, exits: structuredClone(previous.legs[i]?.exits ?? []) };
     if (canEstimateSecuritiesLoan(leg)) {
-      const previousLoan = previous.legs.find(old => old.instrument.id === leg.instrument.id)?.securitiesLoan;
-      if (previousLoan) corrected.securitiesLoan = previousLoan;
+      const old = previous.legs.find(old => old.instrument.id === leg.instrument.id);
+      if (old?.securitiesLoan) corrected.securitiesLoan = old.securitiesLoan;
+      if (old?.securitiesLoanDisabled) corrected.securitiesLoanDisabled = true;
     }
     return corrected;
-  }) as TradingLegs };
+  }) as TradingLegs;
+  const result = retainSecuritiesLoansAtClose(previous, { ...next, legs });
   validateOperation(result);
   preservePairedCloses(previous, result);
   return result;
@@ -376,7 +400,7 @@ function recordClose(o: RatioOperation, quantities: number[], prices: number[], 
     const exit = { quantity: q, price: prices[i], at, closeId, ...(i === referenceLeg ? { referencePrice } : {}) };
     return { ...l, exits: [...l.exits, exit].sort((a, b) => a.at.localeCompare(b.at)) };
   }) as TradingLegs;
-  const result = { ...o, legs };
+  const result = retainSecuritiesLoansAtClose(o, { ...o, legs });
   validateOperation(result);
   preservePairedCloses(o, result);
   return result;
@@ -467,10 +491,20 @@ export function reviseRecordedClose(o: RatioOperation, key: string, corrections:
         !exit.closeId && exit.at === close.at ? { ...exit, closeId: crypto.randomUUID() } : exit) };
     });
   }
-  const result = { ...o, legs };
+  const result = retainSecuritiesLoansAtClose(o, { ...o, legs });
   validateOperation(result);
   preservePairedCloses(o, result);
   return result;
+}
+
+function retainSecuritiesLoansAtClose(previous: RatioOperation, next: RatioOperation): RatioOperation {
+  if (!isClosed(next) || isClosed(previous)) return next;
+  // Freeze the estimate in the history when the operation leaves the open register.
+  const legs = next.legs.map(leg => {
+    if (leg.securitiesLoan || leg.securitiesLoanDisabled || !canEstimateSecuritiesLoan(leg)) return leg;
+    return { ...leg, securitiesLoan: defaultSecuritiesLoan(next) };
+  }) as TradingLegs;
+  return { ...next, legs };
 }
 
 export interface CurrencyPnl { currency: string; realized: number; pending?: number; net?: number; gross?: number; commission?: number; ddmm?: number; loanInterest?: number; issue?: string }
@@ -480,11 +514,10 @@ export function quoteUnitChanged(quote: TradingQuote | undefined, savedFactor: n
   return positive(factor) && factor !== savedFactor && formatOptionInput(factor) !== formatOptionInput(savedFactor);
 }
 const elapsedLoanDays = (start: number, end: number) => Math.max(0, (end - start) / dayMilliseconds);
-export function securitiesLoanDays(leg: TradingLeg, now: number) {
-  if (!leg.securitiesLoan) return;
+export function securitiesLoanDays(leg: TradingLeg, loan: SecuritiesLoan, now: number) {
   const lastExit = leg.exits.at(-1);
   const end = lastExit && remaining(leg) === 0 ? Date.parse(lastExit.at) : now;
-  return elapsedLoanDays(Date.parse(leg.securitiesLoan.startDate), Date.parse(marketDay(end)));
+  return elapsedLoanDays(Date.parse(loan.startDate), Date.parse(marketDay(end)));
 }
 
 const loanExitDays = new WeakMap<readonly RatioExit[], { start: number; quantityDays: number }>();
@@ -508,8 +541,9 @@ export function operationPnl(o: RatioOperation, quotes: Record<string, TradingQu
     const realizedCommission = fee(closed, l.entry, o.commission) + l.exits.reduce((n, e) => n + fee(e.quantity, e.price, o.commission), 0);
     const realizedDdmm = fee(closed, l.entry, l.ddmm) + l.exits.reduce((n, e) => n + fee(e.quantity, e.price, l.ddmm), 0);
     let realizedInterest = 0, pendingInterest = 0;
-    if (l.securitiesLoan) {
-      const { startDate, annualRate, basePrice = l.entry } = l.securitiesLoan;
+    const loan = effectiveSecuritiesLoan(o, l);
+    if (loan) {
+      const { startDate, annualRate, basePrice = l.entry } = loan;
       const start = Date.parse(startDate);
       const dailyInterest = basePrice * l.factor * (annualRate / 100 / 365);
       realizedInterest = closedLoanQuantityDays(l.exits, start) * dailyInterest;

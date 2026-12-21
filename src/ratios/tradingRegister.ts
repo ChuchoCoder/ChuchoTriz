@@ -128,8 +128,13 @@ export function updateReviewedSecuritiesLoan(session: TradingRegisterSession, re
     }
     const legs: RatioOperation["legs"] = [...operation.legs];
     const leg = { ...source };
-    if (loan) leg.securitiesLoan = loan;
-    else delete leg.securitiesLoan;
+    if (loan) {
+      leg.securitiesLoan = loan;
+      delete leg.securitiesLoanDisabled;
+    } else {
+      delete leg.securitiesLoan;
+      leg.securitiesLoanDisabled = true;
+    }
     legs[index] = leg;
     return { ...operation, legs };
   }, "La operación cambió. Volvé a abrir la configuración del préstamo.");
