@@ -1804,8 +1804,9 @@ async page => {
   }
   checks.push('The columns gear uses a keyboard-accessible disclosure when Popover API is unavailable');
 
-  await page.evaluate(() => {
+  const holdMonthlyGoal = () => page.evaluate(() => {
     const store = mainStore.seriesStore;
+    window.monthlyGoalRequested = false;
     const pending = new Promise(resolve => { window.releaseMonthlyGoal = resolve; });
     mainStore.seriesStore = { ...store, async getDailySeries(id, from, to) {
       const day = 86400;
@@ -1816,12 +1817,25 @@ async page => {
       return store.getDailySeries(id, from, to);
     } };
   });
+  const skipGoal = button('Omitir objetivo');
+  await holdMonthlyGoal();
+  await click(openBmaGgal);
+  try {
+    await wait(() => window.monthlyGoalRequested === true);
+    await skipGoal.focus();
+  } finally {
+    await page.evaluate(() => window.releaseMonthlyGoal());
+  }
+  await monthlyHint.waitFor();
+  assert(await focusIs(ratioGoal) && await goalMatches(125),
+    'Completing the history returns focus from the disappearing skip button to the populated goal');
+  await click(backToMonitor);
+  await holdMonthlyGoal();
   await click(openBmaGgal);
   try {
     await wait(() => window.monthlyGoalRequested === true);
     await label('Precio de entrada A').fill('100');
     await label('Precio de entrada B').fill('50');
-    const skipGoal = button('Omitir objetivo');
     assert(await submitEntry.isDisabled() && await ratioGoal.inputValue() === '', 'The auto goal is still loading');
     await page.setViewportSize({ width: 420, height: 1000 });
     await checkEntryActionsLayout(420, 'Ratio ≥ objetivo', 'stacked');
@@ -1834,7 +1848,7 @@ async page => {
   } finally {
     await page.evaluate(() => window.releaseMonthlyGoal());
   }
-  checks.push('A pending monthly history can be omitted by keyboard and never fills the saved target');
+  checks.push('A pending monthly history keeps keyboard focus when it completes or is omitted and can be omitted before saving');
 
   return { checks, count: checks.length, productionBundle: true, syntheticOnly: true };
 }

@@ -199,6 +199,12 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const [view, setView] = useState<View>("monitor"), [draft, setDraft] = useState<Draft>(emptyDraft);
   const [monthlyGoal, setMonthlyGoal] = useState<{ key: string; mean?: number; incomplete?: boolean }>();
   const goalInputRef = useRef<HTMLInputElement>(null);
+  const restoreGoalFocus = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      if (document.activeElement === button) goalInputRef.current?.focus();
+    };
+  }, []);
   const entryTicket = useRef<EntryTicket | undefined>(undefined);
   const [ticketNotice, setTicketNotice] = useState("");
   const [watchEdit, setWatchEdit] = useState<WatchEdit & { scope: string; revision: string; trigger: HTMLButtonElement }>();
@@ -1215,10 +1221,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const entrySizing = view === "opening" && !ref && <div className="ro-sizing">{sizing("a")}{sizing("b")}<small>{quantityHint} DDMM y factores quedan guardados en cada pata.</small></div>;
   const entryActions = <div className="ro-entry-footer">
     <button className="ro-primary" type="submit" disabled={!available || goalPending}>{busy ? "Guardando…" : edit ? "Guardar cambios" : "Abrir operación"}</button>
-    {goalPending && <button type="button" disabled={!available} onClick={() => {
-      setDraft(p => ({ ...p, target: "" }));
-      goalInputRef.current?.focus();
-    }}>Omitir objetivo</button>}
+    {goalPending && <button ref={restoreGoalFocus} type="button" disabled={!available}
+      onClick={() => setDraft(p => ({ ...p, target: "" }))}>Omitir objetivo</button>}
     <button type="button" disabled={busy} onClick={() => { const wasEdit = !!edit; setEdit(undefined); setDraft(emptyDraft()); setView(wasEdit ? "operations" : "monitor"); setIssue(""); setPickerSession(n => n + 1); }}>{edit ? "Cancelar edición" : "Volver al monitor"}</button>
     <small>Registro local de las patas ingresadas. Verificá las ejecuciones y tenencias en tu cuenta.</small>
   </div>;
