@@ -600,6 +600,14 @@ precisión mostrada y que la descripción accesible de las bandas
 estáticas se conserva al usar el teclado. El menor contraste de las etiquetas
 en el Monitor fue de 6,04:1 en claro y 9,43:1 en oscuro.
 
+Para el objetivo de ratio con la media mensual, `ratio-operations` pasó
+67 comprobaciones en claro y 67 en oscuro con el paquete compilado y datos
+simulados. El objetivo del ejemplo coincide con el valor de **1 mes** en
+**Estáticas**. Se verificaron el cambio de lado, la edición de precios y
+del objetivo, el borrado, los pares de distinta moneda y la falta de cierres.
+`ratio-history` pasó 78 comprobaciones en cada tema con la media en el eje
+derecho de ambos modos y en el tooltip de las bandas móviles a 420 px.
+
 El grupo `intraday` del 18 de diciembre de 2026 pasó 108 comprobaciones en
 claro y 108 en oscuro. En los popups de Ratio cubre las cinco ruedas, la rueda
 anterior cuando Hoy está vacío, los rangos deshabilitados, el foco de teclado,
@@ -763,6 +771,18 @@ de las bandas pasó de 161 a 90 ms (79–194 y 70–169 ms). En 120 movimientos
 de teclado por build, la mediana hasta actualizar la fecha pasó de 5,1 a
 4,7 ms. Las mediciones se solapan. El gráfico del widget registró cero
 lecturas de histórico en 2,25 s con el gráfico abierto y luego cerrado.
+
+Para el objetivo de ratio mensual se comparó `a1084ae` con el candidato en
+Chrome compartido, con MEP AL30 simulado, CPU limitada a 4× y caché HTTP
+desactivada. Se hicieron tres aperturas por build sin abrir el histórico
+mensual y tres después de abrirlo. Sin histórico precargado, la mediana
+hasta mostrar el formulario pasó de 80 a 75 ms (70–84 y 8–81 ms). Hasta
+completar el objetivo pasó de 80 a 214 ms (70–84 y 31–248 ms), con dos
+lecturas nativas adicionales, una por pata. Con el histórico precargado,
+el objetivo pasó de 68 a 248 ms (60–75 y 169–280 ms) y el lector reutilizó
+ambas series, con cero lecturas nativas adicionales. En una ventana de
+reposo de 1,25 s con el formulario abierto hubo cero lecturas de histórico
+en ambos builds. La lectura nueva se inicia desde la apertura de un ratio A/B.
 
 Para reproducir el costo en reposo de Ratios y del ticket, levantá `tools/preview-free.mjs` con el build de cada revisión en puertos loopback distintos. En `browser_run_code_unsafe` del MCP compartido, envolvé el contenido de `tools/qa/measure-ratios-idle.playwright.js` como `async page => (<contenido>)(page, { before, after })`, usando las dos URLs completas de `/fixture?scenario=regression` como valores de `before` y `after`. El script cuenta trabajo de la extensión y mide el hilo principal con 12 widgets simulados.
 

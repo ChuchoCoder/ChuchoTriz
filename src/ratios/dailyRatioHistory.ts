@@ -32,6 +32,11 @@ export function monthRange(to: number, months: number): DailyRange {
   return { from: end.getTime(), to };
 }
 
+export function closedHistoryRange({ from, to }: DailyRange, today: number): DailyRange {
+  const lastClose = Math.min(to, today - dayMilliseconds);
+  return { from: Math.min(from, lastClose), to: lastClose };
+}
+
 export function displayValue(ratio: number | undefined, format?: RatioFormat) {
   if (ratio === undefined) return;
   const value = format === "percent" ? (ratio - 1) * 100 : ratio;
@@ -117,7 +122,7 @@ export function formatRatioDeviation(z: number) {
 export function historicalBands(points: DailyPoint[], { from, to }: DailyRange, mode: BandMode) {
   if (mode === "static") {
     const visible = points.filter(point => from <= point.day && point.day <= to);
-    const band = deviation(visible.flatMap(point => point.value ?? []));
+    const band = staticCloseBand(visible);
     return visible.map(point => ({ ...point, band }));
   }
   const recent: number[] = [];
@@ -131,4 +136,8 @@ export function historicalBands(points: DailyPoint[], { from, to }: DailyRange, 
     }
     return visible ? [{ ...point, band }] : [];
   });
+}
+
+export function staticCloseBand(points: DailyPoint[]) {
+  return deviation(points.flatMap(point => point.value ?? []));
 }

@@ -6,7 +6,7 @@ import { MarketReader } from "../optionsSimulator/market";
 import { installToolStyles } from "../toolStyles";
 import { missingPriceFactor, numberLabel, pairLabel, type RatioPair, type RatioQuote } from "./model";
 import {
-  currentDailyPoint, dailyRatioPoints, datedSpotReference, dayMilliseconds, displayValue, historicalBands, marketDay, maxHistoryDays, monthRange, movingCloseCount,
+  closedHistoryRange, currentDailyPoint, dailyRatioPoints, datedSpotReference, dayMilliseconds, displayValue, historicalBands, marketDay, maxHistoryDays, monthRange, movingCloseCount,
   type BandMode, type CloseBand, type DailyHistory, type DailyRange, type Deviation, type ReadDailyHistory,
 } from "./dailyRatioHistory";
 import { isoDay, officialDollarApi, officialDollarSource, officialDollarAt, referenceSourceLabels, saveOfficialDollar, spotId, useOfficialDollar, type OfficialDollar } from "./officialDollar";
@@ -75,7 +75,7 @@ type PlotPoints = ReturnType<typeof historicalBands>;
 type ChartPoint = PlotPoints[number] & { inProgress?: true };
 type HistoryReply = { key: string; history?: DailyHistory; error?: string };
 const limits = [-2, -1, 1, 2] as const;
-const descendingLimits = limits.toReversed();
+const descendingLevels = [2, 1, 0, -1, -2] as const;
 type SigmaLimit = typeof limits[number];
 const sigmaLabel = (limit: SigmaLimit) => `${limit > 0 ? "+" : "−"}${Math.abs(limit)}σ`;
 const bandValue = (band: Deviation, limit: SigmaLimit) => band.mean + limit * band.sigma;
@@ -92,10 +92,11 @@ function formatBandSigma(sigma: number) {
 }
 
 function bandLevels(band: Deviation, percent: boolean) {
-  return descendingLimits.map(sigma => {
-    const value = bandValue(band, sigma);
+  return descendingLevels.map(sigma => {
+    const value = sigma === 0 ? band.mean : bandValue(band, sigma);
+    const name = sigma === 0 ? "Media" : sigmaLabel(sigma);
     const formattedValue = formatBandAmount(value) + (percent ? "%" : "");
-    return { sigma, value, formattedValue, label: `${sigmaLabel(sigma)} ${formattedValue}` };
+    return { sigma, name, value, formattedValue, label: `${name} ${formattedValue}` };
   });
 }
 
@@ -231,7 +232,7 @@ const HistoryPlot = memo(function HistoryPlot({ points, percent, mode, label, sy
         {geometry.mean && <path className="ct-ratio-history-mean" d={geometry.mean} />}
         <path className="ct-ratio-history-line" d={geometry.actual} />
         {bandLabels.map(({ sigma, value, label: text, labelY }) => <g key={sigma}
-          className={`ct-ratio-history-sigma-${Math.abs(sigma)}`}>
+          className={sigma === 0 ? undefined : `ct-ratio-history-sigma-${Math.abs(sigma)}`}>
           <path className="ct-ratio-history-band-guide" d={`M${right},${y(value)}L${right + 8},${labelY}`} />
           <text data-band-label={sigma} x={right + labelOffset} y={labelY} dominantBaseline="middle">{text}</text>
         </g>)}
@@ -252,9 +253,9 @@ const HistoryPlot = memo(function HistoryPlot({ points, percent, mode, label, sy
           {source && <><dt>Fuente C</dt><dd>{source}</dd></>}
         </dl>}
         {inspectedBand && <dl className="ct-ratio-history-tooltip-bands" aria-label="Bandas móviles">
-          {bandLevels(inspectedBand, percent).map(({ sigma, formattedValue }) => <div key={sigma}
-            className={`ct-ratio-history-sigma-${Math.abs(sigma)}`}>
-            <dt>{sigmaLabel(sigma)}</dt><dd>{formattedValue}</dd>
+          {bandLevels(inspectedBand, percent).map(({ sigma, name, formattedValue }) => <div key={sigma}
+            className={sigma === 0 ? undefined : `ct-ratio-history-sigma-${Math.abs(sigma)}`}>
+            <dt>{name}</dt><dd>{formattedValue}</dd>
           </div>)}
         </dl>}
       </div>}
@@ -325,7 +326,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     [closeWindow, preset, custom, end]);
   const mode = closeWindow ? "static" : bandMode;
   const { from, to } = range;
-  const closeTo = Math.min(to, end - dayMilliseconds), closeFrom = Math.min(from, closeTo);
+  const { from: closeFrom, to: closeTo } = closedHistoryRange(range, end);
   const hasClosedDays = from <= closeTo;
   const needsHistory = !closeWindow && (hasClosedDays || mode === "moving");
   const includesToday = to === end;

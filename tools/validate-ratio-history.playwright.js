@@ -186,10 +186,10 @@ async page => {
     await chipChart.locator('.ct-ratio-history-in-progress').count() === 1 && (await calls()).length === beforeTicks,
   'Clicking the chip plots its 20 already loaded closes with the live point and fixed bands');
   const number = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
-  const expectedBands = [2, 1, -1, -2].map(limit =>
-    (limit > 0 ? '+' : '−') + Math.abs(limit) + 'σ ' + number.format(mean + limit * sigma));
+  const expectedBands = [2, 1, 0, -1, -2].map(limit =>
+    (limit === 0 ? 'Media ' : (limit > 0 ? '+' : '−') + Math.abs(limit) + 'σ ') + number.format(mean + limit * sigma));
   assert(JSON.stringify(await bandLabels(chipChart).allTextContents()) === JSON.stringify(expectedBands),
-    'The four fixed MEP thresholds are displayed as rounded whole numbers');
+    'The fixed MEP mean and four thresholds are displayed as rounded whole numbers');
   await chipChart.press('ArrowLeft');
   assert(await chipChart.evaluate(chart => {
     const descriptions = chart.getAttribute('aria-describedby').split(/\s+/).map(id => document.getElementById(id));
@@ -290,11 +290,11 @@ async page => {
   await hoverPoint(mep, true);
   const inspectedBands = () => tooltip.locator('.ct-ratio-history-tooltip-bands > div').evaluateAll(rows =>
     rows.map(row => row.querySelector('dt').textContent + ' ' + row.querySelector('dd').textContent));
-  assert(latestBands.length === 4 && JSON.stringify(await inspectedBands()) === JSON.stringify(latestBands),
+  assert(latestBands.length === 5 && latestBands[2].startsWith('Media ') && JSON.stringify(await inspectedBands()) === JSON.stringify(latestBands),
     'The moving axis labels match the tooltip for the most recent plotted day');
   await mep.press('ArrowLeft');
   const previousBands = await inspectedBands();
-  assert(await point.getAttribute('datetime') < latestDay && previousBands.length === 4 &&
+  assert(await point.getAttribute('datetime') < latestDay && previousBands.length === 5 &&
     JSON.stringify(previousBands) !== JSON.stringify(latestBands) &&
     JSON.stringify(await bandLabels(mep).allTextContents()) === JSON.stringify(latestBands),
   'The keyboard cursor shows the moving thresholds of an earlier day while the axis keeps the latest values');
@@ -496,13 +496,14 @@ async page => {
     /^Media -?[\d.]+(?:,\d{1,2})?% · σ [\d.]+(?:,\d{1,2})? p\.p\.$/.test(await summary.first().innerText()),
   'A today-only moving range derives its bands from previous closes and summarizes them with up to two decimals');
   assert(await bandLabels(graph(future)).evaluateAll(labels => {
-    if (labels.length !== 4) return false;
+    if (labels.length !== 5) return false;
     const svg = labels[0].ownerSVGElement, bounds = svg.getBoundingClientRect();
     const ticks = [...svg.querySelectorAll('text[dominant-baseline]')];
     return labels.every(label => {
       const rect = label.getBoundingClientRect();
-      const line = svg.querySelector('path[data-sigma="' + label.dataset.bandLabel + '"]');
-      return /^[+−][12]σ -?[\d.]+(?:,\d{1,2})?%$/.test(label.textContent) &&
+      const line = svg.querySelector(label.dataset.bandLabel === '0' ? 'path.ct-ratio-history-mean'
+        : 'path[data-sigma="' + label.dataset.bandLabel + '"]');
+      return /^(?:Media|[+−][12]σ) -?[\d.]+(?:,\d{1,2})?%$/.test(label.textContent) &&
         getComputedStyle(label).fill === getComputedStyle(line).stroke &&
         rect.right <= bounds.right && rect.top >= bounds.top && rect.bottom <= bounds.bottom &&
         ticks.every(other => {
@@ -510,14 +511,14 @@ async page => {
           return other === label || rect.bottom <= otherRect.top || rect.top >= otherRect.bottom;
         });
     });
-  }), 'The four percentage thresholds use up to two decimals, fit a narrow chart and match their line colors');
+  }), 'The mean and percentage thresholds use up to two decimals, fit a narrow chart and match their line colors');
   await hoverPoint(graph(future), true);
   assert(await tooltip.evaluate(node => {
     const box = node.getBoundingClientRect(), plot = node.parentElement.getBoundingClientRect();
     const grid = node.parentElement.querySelector('.ct-ratio-history-grid');
     const plotRight = grid.getPointAtLength(grid.getTotalLength()).matrixTransform(grid.getScreenCTM()).x;
     return box.left >= plot.left && box.right <= plotRight + 0.5 && box.bottom <= plot.bottom &&
-      node.scrollWidth <= node.clientWidth && node.querySelectorAll('.ct-ratio-history-tooltip-bands dd').length === 4;
+      node.scrollWidth <= node.clientWidth && node.querySelectorAll('.ct-ratio-history-tooltip-bands dd').length === 5;
   }), 'The moving tooltip fits a narrow chart and leaves the entire right axis visible');
   assert(JSON.stringify(await inspectedBands()) === JSON.stringify(await bandLabels(graph(future)).allTextContents()),
     'The moving tooltip shows the same rounded percentages as the axis for the latest point');

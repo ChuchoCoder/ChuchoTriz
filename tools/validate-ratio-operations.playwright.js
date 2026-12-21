@@ -98,6 +98,20 @@ async page => {
       next.securityStore.securities = instruments;
       const original = next.securityStore.getSecurity;
       next.securityStore.getSecurity = async id => instruments.find(i => i.id === id) || original(id);
+      const today = Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires',
+        year: 'numeric', month: '2-digit', day: '2-digit' }).format(Date.now()));
+      const dailyPrices = {
+        BMA: { 50: 400, 8: 100, 6: 125, 2: 900, 0: 900 },
+        GGAL: { 50: 50, 8: 50, 6: 50, 0: 50 },
+        SPY: { 8: 0, 6: 0 },
+        AL30: { 8: 70000, 6: 80000 }, AL30D: { 8: 50, 6: 50 },
+        ROUNDFACTOR: { 8: 125, 6: 150 },
+      };
+      next.seriesStore = { ...next.seriesStore, getDailySeries: async (id, from, to) => ({
+        series: Object.entries(dailyPrices[id] ?? {}).map(([age, close]) => ({
+          date: new Date(today - age * 86400000), close,
+        })).filter(({ date }) => date.getTime() / 1000 >= from && date.getTime() / 1000 <= to),
+      }) };
     } });
   });
   await page.evaluate(() => localStorage.removeItem('ct-demo-regression'));
@@ -285,17 +299,24 @@ async page => {
   const spy = page.locator('.ro-monitor-table tr').filter({ has: button('Invertir SPY/GGAL') });
   await click(spy.getByRole('button', { name: 'Abrir operación', exact: true }));
   assert(await label('Precio de entrada A').inputValue() === '', 'New pair waits for its first snapshot');
-  assert(await ratioGoal.inputValue() === '', 'The default goal waits for both entry prices');
+  await page.getByText(/Promedio del último mes no disponible/).waitFor();
+  assert(await ratioGoal.inputValue() === '', 'Matching zero closes do not produce an invalid -100% goal');
   await label('Precio de entrada B').fill('49');
   await page.evaluate(() => window.releaseSpyQuote());
   await wait(() => document.querySelector('[aria-label="Usar Venta nivel 1 de A"]')?.getAttribute('aria-pressed') === 'true');
   assert(await label('Precio de entrada A').inputValue() === '100.1' && await label('Precio de entrada B').inputValue() === '49', 'The first snapshot fills the pending Ask and preserves manual input');
-  assert(Math.abs(Number(await ratioGoal.inputValue()) - 114.5) < 1e-9, 'The goal fills when the pending entry price arrives');
+  assert(await ratioGoal.inputValue() === '', 'Live quotes do not replace the unavailable historical goal');
   await click(button('Volver al monitor'));
   await wait(() => [...document.querySelectorAll('.ro-table-wrap tr')].find(r => r.textContent.includes('BMA/GGAL'))?.textContent.includes('100,00'));
   checks.push('Exact ticker blur, monitor live ratio and first snapshot prefill for a newly added pair');
+  await click(bma.getByRole('button', { name: 'Histórico diario de BMA/GGAL' }));
+  await button('1 mes').click();
+  await page.locator('text[data-band-label="0"]').filter({ hasText: /^Media 125%$/ }).waitFor();
+  await click(button('Cerrar histórico de Ratios'));
   const openBmaGgal = bma.getByRole('button', { name: 'Abrir operación' });
   await click(openBmaGgal); await label('Precio de entrada A').waitFor();
+  const monthlyHint = page.getByText(/Automático · Promedio del último mes/);
+  await monthlyHint.waitFor();
   assert(await page.locator('.ro-entry-heading').count() === 0, 'No redundant opening title');
   await checkOpeningActionsLayout('Ratio ≥ objetivo');
   await label('DDMM B %').press('Tab');
@@ -318,9 +339,8 @@ async page => {
   await checkControlColor(sideB, 'red');
   assert(await label('Precio de entrada A').inputValue() === '100.1' && await label('Precio de entrada B').inputValue() === '49.9', 'Opening from Monitor prefills Ask A / Bid B');
   const goalHint = page.locator('#ro-ratio-goal-condition');
-  const openingGoal = (a, b, direction) => (a / b * (1 + direction * 0.05) - 1) * 100;
   const goalMatches = async expected => Math.abs(Number(await ratioGoal.inputValue()) - expected) < 1e-9;
-  assert(await goalMatches(openingGoal(100.1, 49.9, 1)) && (await goalHint.innerText()).includes('Automático · +5%'), 'Long A defaults to entry A/B plus 5%');
+  assert(await goalMatches(125) && (await goalHint.innerText()).includes('Ratio ≥ objetivo'), 'Long A uses the average of matching closes within the month');
   await checkControlColor(ratioGoal);
   assert(await button('Usar Venta nivel 1 de A').getAttribute('aria-pressed') === 'true' && await button('Usar Compra nivel 1 de B').getAttribute('aria-pressed') === 'true', 'Opening from Monitor highlights both best prices');
   await button('Usar último de A').press('Tab');
@@ -333,7 +353,7 @@ async page => {
   assert((await sideA.getAttribute('aria-label')).startsWith('BMA Short Venta') &&
     (await sideB.getAttribute('aria-label')).startsWith('GGAL Long Compra'), 'Inverting A swaps the side on both tickers');
   assert(await label('Precio de entrada A').inputValue() === '99.9' && await label('Precio de entrada B').inputValue() === '50.1', 'Long B selects Bid A / Ask B');
-  assert(await goalMatches(openingGoal(99.9, 50.1, -1)) && (await goalHint.innerText()).includes('Automático · −5%'), 'Short A defaults to entry A/B minus 5%');
+  assert(await goalMatches(125) && (await goalHint.innerText()).includes('Ratio ≤ objetivo'), 'Short A keeps the same average and compares it downwards');
   assert(await button('Usar Compra nivel 1 de A').getAttribute('aria-pressed') === 'true' && await button('Usar Venta nivel 1 de B').getAttribute('aria-pressed') === 'true', 'Both selected book sides highlighted');
   assert((await marketRatio.innerText()) === '100,00%', 'Reversing long/short leaves the displayed market ratio in A/B order');
   await click(sideB);
@@ -343,7 +363,7 @@ async page => {
   assert((await sideA.getAttribute('aria-label')).startsWith('BMA Short Venta'), 'The global control also inverts both legs');
   await click(invert);
   await label('Precio de entrada A').fill('123');
-  assert(await goalMatches(openingGoal(123, 49.9, 1)), 'The automatic goal follows changes to the entry price');
+  assert(await goalMatches(125), 'The monthly goal stays fixed when the entry price is edited');
   await ratioGoal.fill('110');
   await click(invert);
   assert(await ratioGoal.inputValue() === '110' && !(await goalHint.innerText()).includes('Automático'), 'A manual goal survives a change of side and prices');
@@ -352,7 +372,7 @@ async page => {
   await ratioGoal.fill('');
   await click(invert); await click(refreshSides);
   assert(await ratioGoal.inputValue() === '', 'Clearing the goal keeps it empty when prices change');
-  checks.push('Automatic ratio goals in both directions, late and edited entry prices, manual override and clearing');
+  checks.push('Monthly ratio goal matches the chart, excludes today, unpaired closes and older closes, works in both directions and can be overridden or cleared');
   assert(await label('Precio de entrada A').inputValue() === '100.1', 'Refreshing best quotes keeps the current sides');
   await page.evaluate(() => { const s=mainStore.securityStore.securities.find(i=>i.id==='BMA'); s.md.ask=undefined; s.md.seq++; });
   await wait(() => document.querySelector('[aria-label="Usar Venta nivel 1 de A"]').disabled);
@@ -366,7 +386,8 @@ async page => {
   await wait(() => !document.querySelector('[aria-label="Usar Venta nivel 1 de A"]').disabled);
   assert(await label('Precio de entrada A').inputValue() === '', 'Quote arrival does not silently reset the entry');
   await click(refreshSides); assert(await label('Precio de entrada A').inputValue() === '100.1', 'Explicit retry takes the recovered best Ask');
-  assert(await goalMatches(openingGoal(100.1, 49.9, 1)), 'Starting a fresh draft restores the automatic goal');
+  await monthlyHint.waitFor();
+  assert(await goalMatches(125), 'Starting a fresh draft restores the automatic goal');
   assert(await page.getByRole('alert').count() === 0 && (await book()).operations.length === 0, 'Direction selection neither registers nor submits');
   checks.push('The ticker buttons and global control swap both sides while keeping A/B in place. Keyboard focus, contrast, best quotes and retries verified');
   await click(button('Usar último de A')); await click(button('Usar último de B'));
@@ -518,7 +539,8 @@ async page => {
   let saved = await book(); assert(saved.operations.length === 1 && saved.watch.length === 11, 'Record and watched pairs'); const id = saved.operations[0].id;
   assert(saved.operations[0].targetRatio === 2.05, 'Canonical goal');
   await click(button('2 · Abrir operación de ratio'));
-  assert(await ratioGoal.inputValue() === '110' && (await goalHint.innerText()).includes('Automático · +5%'),
+  await monthlyHint.waitFor();
+  assert(await goalMatches(125),
     'The opening tab restarts automatic targeting after saving a manual goal with the same pair');
   assert((await book()).operations[0].targetRatio === 2.05, 'Restarting the draft leaves the saved goal intact');
   await click(button('3 · Operaciones abiertas (1)'));
@@ -647,11 +669,12 @@ async page => {
   await click(button('Usar último de B')); assert(await label('Cantidad B').inputValue() === '250', 'Quote selection retains copied nominals');
   await label('Cantidad A').fill('100');
   assert((await marketRatio.innerText()).includes('1.600,00'), 'Raw mixed currency market ratio');
-  assert(await goalMatches(1680), 'A mixed-currency pair shows the raw ratio increased by 5%');
+  await monthlyHint.waitFor();
+  assert(await goalMatches(1500), 'A mixed-currency pair shows the monthly mean as a raw ratio');
   await click(button('Abrir operación'));
   await button('Editar').nth(1).waitFor();
   saved = await book(); assert(saved.operations.length === 2 && saved.operations[1].legs[0].factor === .01 && saved.operations[1].legs[1].quantity === 100 && saved.operations[1].fx === 1, 'Bond units and equal nominal quantities');
-  assert(saved.operations[1].targetRatio === 1680, 'The automatic mixed-currency goal is saved as a raw ratio');
+  assert(saved.operations[1].targetRatio === 1500, 'The automatic mixed-currency goal is saved as a raw ratio');
   assert((await page.locator('.ro-operations-table').innerText()).includes('USD'), 'Separate monetary P&L');
   checks.push('Mixed currencies copy A nominals without FX or price rebalancing, retain factors and separate P&L');
   const mixedId = saved.operations[1].id;
@@ -1155,9 +1178,10 @@ async page => {
   });
   await choose('Instrumento A', 'ROUNDFACTOR');
   await label('Precio de entrada A').fill('100'); await label('Precio de entrada B').fill('50');
+  await monthlyHint.waitFor();
   await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
   assert((await book()).operations.at(-1).legs[0].factor === 0.3, 'Opening saves the displayed factor precision');
-  assert((await book()).operations.at(-1).targetRatio === 2.1, 'A same-currency automatic goal is stored as the raw ratio');
+  assert((await book()).operations.at(-1).targetRatio === 2.75, 'Changing the instrument computes and stores the new pair mean as a raw ratio');
   await wait(() => document.querySelector('[aria-label^="Usar Último para el cierre A:"]')?.disabled === false);
   const factorPnl = page.locator('.ro-pnl-lines > div').filter({ hasText: 'Neto al desarme' });
   assert(!(await factorPnl.innerText()).includes('—'), 'P&L uses the quote at the saved factor precision');
@@ -1168,7 +1192,7 @@ async page => {
   await click(invert);
   await click(button('Guardar cambios')); await button('Registrar cierre').waitFor();
   assert((await book()).operations.at(-1).direction === -1, 'Editing reverses the same operation');
-  assert((await book()).operations.at(-1).targetRatio === 2.1, 'Changing a registered operation keeps its saved goal');
+  assert((await book()).operations.at(-1).targetRatio === 2.75, 'Changing a registered operation keeps its saved goal');
   assert(await label('Precio cierre A').inputValue() === '100' &&
     (await closeQuote('Venta', 'A').getAttribute('class')).includes('ro-close-book-side'), 'Reversing a leg discards the old bid and highlights its new ask');
   checks.push('Editing the direction of an open operation invalidates the previous close price selection');
@@ -1779,6 +1803,52 @@ async page => {
     await popoverSupport.dispose();
   }
   checks.push('The columns gear uses a keyboard-accessible disclosure when Popover API is unavailable');
+
+  const holdMonthlyGoal = () => page.evaluate(() => {
+    const store = mainStore.seriesStore;
+    window.monthlyGoalRequested = false;
+    const pending = new Promise(resolve => { window.releaseMonthlyGoal = resolve; });
+    mainStore.seriesStore = { ...store, async getDailySeries(id, from, to) {
+      const day = 86400;
+      if (id === 'BMA' && to - from > 100 * day && Date.now() / 1000 - to < 2 * day) {
+        window.monthlyGoalRequested = true;
+        await pending;
+      }
+      return store.getDailySeries(id, from, to);
+    } };
+  });
+  const skipGoal = button('Omitir objetivo');
+  await holdMonthlyGoal();
+  await click(openBmaGgal);
+  try {
+    await wait(() => window.monthlyGoalRequested === true);
+    await skipGoal.focus();
+  } finally {
+    await page.evaluate(() => window.releaseMonthlyGoal());
+  }
+  await monthlyHint.waitFor();
+  assert(await focusIs(ratioGoal) && await goalMatches(125),
+    'Completing the history returns focus from the disappearing skip button to the populated goal');
+  await click(backToMonitor);
+  await holdMonthlyGoal();
+  await click(openBmaGgal);
+  try {
+    await wait(() => window.monthlyGoalRequested === true);
+    await label('Precio de entrada A').fill('100');
+    await label('Precio de entrada B').fill('50');
+    assert(await submitEntry.isDisabled() && await ratioGoal.inputValue() === '', 'The auto goal is still loading');
+    await page.setViewportSize({ width: 420, height: 1000 });
+    await checkEntryActionsLayout(420, 'Ratio ≥ objetivo', 'stacked');
+    await checkControlColor(skipGoal);
+    await skipGoal.press('Enter');
+    assert(await focusIs(ratioGoal) && await submitEntry.isEnabled(), 'Omitting a pending goal returns focus and enables registration');
+    await click(submitEntry);
+    await button('Registrar cierre').waitFor();
+    assert((await book()).operations.at(-1).targetRatio === null, 'The operation saves without a goal while the history is still pending');
+  } finally {
+    await page.evaluate(() => window.releaseMonthlyGoal());
+  }
+  checks.push('A pending monthly history keeps keyboard focus when it completes or is omitted and can be omitted before saving');
 
   return { checks, count: checks.length, productionBundle: true, syntheticOnly: true };
 }

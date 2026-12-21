@@ -364,6 +364,11 @@ movimiento reducido se usa una marca estática breve.
   si las monedas coinciden y como A/B si son distintas. El objetivo se guarda
   como cociente positivo, donde 0% equivale a 1. Se alcanza al alza para Long A
   o a la baja para Short A. Es independiente del P&L monetario.
+- En una apertura nueva, el objetivo se precarga con la media de **1 mes** del
+  histórico diario con bandas **Estáticas**. Usa los cierres coincidentes y
+  excluye la rueda en curso. Podés editarlo, borrarlo u omitirlo durante la
+  carga. El campo queda vacío si el histórico está incompleto o no permite
+  calcular un ratio positivo con al menos dos cierres coincidentes.
 - No se pide tipo de cambio para dimensionar cantidades. El P&L se muestra
   separado por moneda; no suma ARS, USD y USD C. Al editar un registro anterior
   con distinta cantidad B se conserva esa cantidad hasta cambiar A o los
@@ -518,8 +523,8 @@ y el tipo de bandas activos quedan resaltados al pasar a otra fila.
   cada punto. Si hace falta, busca cierres hasta un año antes del inicio del rango.
 - **±1σ** se dibuja en verde con línea discontinua y **±2σ** en amarillo
   con línea punteada, con los colores del simulador de Opciones. El eje
-  derecho muestra el valor de cada banda. En modo móvil, muestra los niveles
-  del último punto y al recorrer el gráfico se ven los de la rueda elegida.
+  derecho muestra la media y el valor de cada banda. En modo móvil, muestra los
+  valores del último punto y al recorrer el gráfico se ven los de la rueda elegida.
   Los niveles, la media y el desvío del resumen se muestran con hasta dos
   decimales para magnitudes menores a 10, hasta uno desde 10 y sin decimales
   desde 100. El gráfico conserva los valores originales para trazar las bandas.

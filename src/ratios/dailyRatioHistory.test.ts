@@ -128,11 +128,11 @@ describe("histórico diario de Ratios", () => {
   });
 
   it.each([
-    { mean: 1645.21, sigma: 11.31, percent: false, labels: ["+2σ 1.668", "+1σ 1.657", "−1σ 1.634", "−2σ 1.623"] },
-    { mean: 42.62, sigma: 0.29, percent: false, labels: ["+2σ 43,2", "+1σ 42,9", "−1σ 42,3", "−2σ 42"] },
-    { mean: 2.13, sigma: 0.017, percent: true, labels: ["+2σ 2,16%", "+1σ 2,15%", "−1σ 2,11%", "−2σ 2,1%"] },
-    { mean: -10, sigma: 0.13, percent: true, labels: ["+2σ -9,74%", "+1σ -9,87%", "−1σ -10,1%", "−2σ -10,3%"] },
-    { mean: -100, sigma: 0.21, percent: false, labels: ["+2σ -99,6", "+1σ -99,8", "−1σ -100", "−2σ -100"] },
+    { mean: 1645.21, sigma: 11.31, percent: false, labels: ["+2σ 1.668", "+1σ 1.657", "Media 1.645", "−1σ 1.634", "−2σ 1.623"] },
+    { mean: 42.62, sigma: 0.29, percent: false, labels: ["+2σ 43,2", "+1σ 42,9", "Media 42,6", "−1σ 42,3", "−2σ 42"] },
+    { mean: 2.13, sigma: 0.017, percent: true, labels: ["+2σ 2,16%", "+1σ 2,15%", "Media 2,13%", "−1σ 2,11%", "−2σ 2,1%"] },
+    { mean: -10, sigma: 0.13, percent: true, labels: ["+2σ -9,74%", "+1σ -9,87%", "Media -10%", "−1σ -10,1%", "−2σ -10,3%"] },
+    { mean: -100, sigma: 0.21, percent: false, labels: ["+2σ -99,6", "+1σ -99,8", "Media -100", "−1σ -100", "−2σ -100"] },
   ])("ajusta la precisión de las etiquetas con media $mean", ({ mean, sigma, percent, labels }) => {
     const point = { ...row(2, mean), band: { mean, sigma } };
     const plot = plotGeometry([point], 320, 128, percent);
@@ -142,7 +142,8 @@ describe("histórico diario de Ratios", () => {
   it("mantiene las posiciones de las bandas cuando sus etiquetas redondean al mismo valor", () => {
     const point = { ...row(2, 1.0000001), band: { mean: 1.0000001, sigma: 0.00000001 } };
     const plot = plotGeometry([point], 320, 128, false);
-    expect(plot.bandLabels.map(band => band.label)).toEqual(["+2σ 1", "+1σ 1", "−1σ 1", "−2σ 1"]);
+    expect(plot.bandLabels.map(band => band.label)).toEqual(["+2σ 1", "+1σ 1", "Media 1", "−1σ 1", "−2σ 1"]);
+    expect(new Set(plot.bandLabels.map(band => band.labelY)).size).toBe(5);
     expect(new Set(plot.bands.map(band => band.path)).size).toBe(4);
   });
 
