@@ -45,6 +45,13 @@ it.each(["light", "dark"])("shows % P/L in %s mode without using yesterday's cos
     const group = operations.querySelector(".ct-pnl-instrument")!;
     const groupToggle = group.querySelector("button")!;
     expect(groupToggle.textContent).toBe("BMA · 24 h");
+    const chart = group.querySelector("a")!;
+    expect(chart.getAttribute("href")).toBe("/security/bma?interval=5");
+    expect(chart.target).toBe("_blank");
+    expect(chart.rel).toBe("noopener noreferrer");
+    chart.addEventListener("click", event => event.preventDefault());
+    await act(async () => chart.click());
+    expect(groupToggle.getAttribute("aria-expanded")).toBe("false");
     expect(group.querySelectorAll("tr")).toHaveLength(1);
     expect(group.textContent).toContain("50 / 50");
     expect(group.querySelector("td:last-child")?.textContent).toBe("+2,38%");
@@ -109,6 +116,8 @@ it.each(["light", "dark"])("shows % P/L in %s mode without using yesterday's cos
     await act(async () => button("Actualizar").click());
     expect(panel.querySelectorAll(".ct-pnl-instrument-total")).toHaveLength(3);
     expect(panel.querySelector(".ct-pnl-instrument-total")?.textContent).toContain("Por plazo y moneda");
+    expect([...button("BMA").closest("tr")!.querySelectorAll("a")].map(a => [a.textContent, a.getAttribute("href")]))
+      .toEqual([["24 h · ARS", "/security/bma?interval=5"], ["CI · USD", "/security/bma-ci?interval=5"]]);
     const closingToggle = button("CERR");
     expect(closingToggle.closest("tr")?.textContent).toContain("Sólo cierres");
     expect(button("PEND").closest("tr")?.textContent).toContain("Por conciliar");
@@ -142,6 +151,14 @@ it.each(["light", "dark"])("shows % P/L in %s mode without using yesterday's cos
     await act(async () => button("Actualizar").click());
     expect(arsCard()).toContain("N/D");
     expect(button("CORR")).toBeTruthy();
+    report.groups = [
+      { ...correctedGroup, instrument: { id: "mal\ud800", label: "INVALID" } },
+      { ...correctedGroup, instrument: { id: "rx/FUT?A#B", label: "FUT" } },
+    ];
+    await act(async () => button("Actualizar").click());
+    expect(button("INVALID").closest("tr")!.querySelector("a")).toBeNull();
+    expect(button("FUT").closest("tr")!.querySelector("a")?.getAttribute("href"))
+      .toBe("/security/rx%2FFUT%3FA%23B?interval=5");
   } finally {
     await act(async () => root.unmount());
     container.remove();
