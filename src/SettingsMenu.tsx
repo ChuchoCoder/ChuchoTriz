@@ -29,7 +29,16 @@ const shortcutTabs = toolTabs.filter(tool => tool.id !== "presets" && tool.id !=
 const headerSelector = ".HeaderDMA";
 const toolsSelector = "#ToolPanel";
 const drawerSelector = "#ToolPanel .ToolContent";
-const boundarySelectors = [headerSelector, barSelector, toolsSelector, drawerSelector, "#MiniOrderForm", ".MobileHeaderDma", ".MobileFooterDma"];
+const ticketSelector = "#MiniOrderForm";
+const mobileHeaderSelector = ".MobileHeaderDma";
+const boundarySelectors = [headerSelector, barSelector, toolsSelector, drawerSelector, ticketSelector, mobileHeaderSelector, ".MobileFooterDma"];
+const loginSelector = ".loginScreen";
+const workspaceSelector = [headerSelector, barSelector, mobileHeaderSelector, ticketSelector].join(", ");
+const workspaceChangeSelector = `${loginSelector}, ${workspaceSelector}`;
+
+function matrizWorkspaceReady() {
+  return !document.querySelector(loginSelector) && document.querySelector(workspaceSelector) !== null;
+}
 
 function requestedTool(url: URL): MenuRoute | undefined {
   return pathTools.get(url.searchParams.get(routeParameter) ?? "") ?? (url.hash === legacyMenuHash ? "menu" : undefined);
@@ -82,6 +91,7 @@ export type PresetSettingsRequest = PresetEditorRequest & { returnFocus: () => H
 
 export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettingsRequest }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [workspaceReady, setWorkspaceReady] = useState(matrizWorkspaceReady);
   const [open, setOpen] = useState(false);
   const [visited, setVisited] = useState(false);
   const [selectedTool, setTab] = useState<MenuRoute>("menu");
@@ -90,6 +100,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
   const pendingMarketPath = useRef("");
   const chartUrlRepairs = useRef(0);
   const monitorUrlRepairs = useRef(0);
+  const checkInitialMonitorUrl = useRef(true);
   const [position, setPosition] = useState(bounds);
   const closeButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<PresetSettingsRequest["returnFocus"] | null>(null);
@@ -97,7 +108,8 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
   const [colorScheme, setColorScheme] = useState("dark");
   const sidebar = useBooleanPreference(sidebarShortcutsKey, false);
   const [railVisible, setRailVisible] = useState(false);
-  const observeRail = sidebar.enabled === true && slot !== null;
+  const panelOpen = workspaceReady && open;
+  const observeRail = workspaceReady && sidebar.enabled === true && slot !== null;
   const navigationReady = sidebar.enabled !== null;
   const splitNavigation = observeRail && railVisible;
   const menuTool = sidebar.enabled === true ? "presets" : "ratios";
@@ -153,8 +165,18 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
   }
 
   useEffect(() => {
+    if (!workspaceReady) {
+      // Leave the requested URL to Matriz while its login or startup screen is active.
+      observedUrl.current = "";
+      pendingMarketPath.current = "";
+      setOpen(false);
+      setVisited(false);
+      return;
+    }
     const openFromUrl = (event?: Event) => {
-      if (observedUrl.current === location.href) return;
+      if (observedUrl.current === location.href || document.querySelector(loginSelector)) return;
+      const checkOriginalUrl = checkInitialMonitorUrl.current;
+      checkInitialMonitorUrl.current = false;
       const previous = observedUrl.current ? new URL(observedUrl.current) : undefined;
       const address = new URL(location.href);
       const requested = requestedTool(address);
@@ -177,7 +199,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
         chartUrlRepairs.current = 0;
         monitorUrlRepairs.current = 0;
       }
-      if (!previous && !requested && documentOpenedWithMonitor(native)) {
+      if (checkOriginalUrl && !requested && documentOpenedWithMonitor(native)) {
         // The dashboard can canonicalize its address before this effect is mounted.
         monitorUrlRepairs.current++;
         openPanel("ratios");
@@ -224,19 +246,19 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
       window.removeEventListener("popstate", openFromUrl);
       window.removeEventListener("hashchange", openFromUrl);
     };
-  }, []);
+  }, [workspaceReady]);
 
   useEffect(() => {
-    if (!presetRequest) return;
+    if (!presetRequest || !matrizWorkspaceReady()) return;
     openPanel("presets", presetRequest.returnFocus);
     navigateToTool("presets");
   }, [presetRequest]);
 
   useEffect(() => {
-    if (open && selectedTool === "menu" && navigationReady) {
+    if (panelOpen && selectedTool === "menu" && navigationReady) {
       setTab(current => current === "menu" ? menuTool : current);
     }
-  }, [open, selectedTool, navigationReady, menuTool]);
+  }, [panelOpen, selectedTool, navigationReady, menuTool]);
 
   useEffect(() => {
     if (!observeRail || !slot) {
@@ -252,15 +274,16 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
   }, [observeRail, slot]);
 
   useEffect(() => {
-    if (open) closeButton.current?.focus();
-  }, [open, presetRequest]);
+    if (panelOpen) closeButton.current?.focus();
+  }, [panelOpen, presetRequest]);
 
   useEffect(() => {
-    if (!open || !panel.current) return;
+    if (!panelOpen || !panel.current) return;
     let frame = 0;
     const update = () => {
+      if (!panel.current) return;
       // The panel background follows Matriz's theme; its child editor has its own palette.
-      const channels = getComputedStyle(panel.current!).backgroundColor.match(/[\d.]+/g)?.map(Number);
+      const channels = getComputedStyle(panel.current).backgroundColor.match(/[\d.]+/g)?.map(Number);
       if (!channels || channels.length < 3) return;
       const [r, g, b] = channels;
       setColorScheme((r * .2126 + g * .7152 + b * .0722) > 128 ? "light" : "dark");
@@ -274,26 +297,31 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
     observer.observe(document.documentElement, { attributes: true, childList: true, subtree: true,
       attributeFilter: ["class", "style", "href", "media"] });
     return () => { observer.disconnect(); cancelAnimationFrame(frame); };
-  }, [open]);
+  }, [panelOpen]);
 
   useEffect(() => {
     const item = document.createElement("div");
     item.className = "ct-free-settings-slot";
     let bar: Element | null = null;
-    const attach = () => {
-      bar = document.querySelector(barSelector);
-      if (bar && item.parentElement !== bar) bar.append(item);
+    const reconcile = () => {
+      const ready = matrizWorkspaceReady();
+      bar = ready ? document.querySelector(barSelector) : null;
+      if (item.parentElement !== bar) {
+        if (bar) bar.append(item);
+        else item.remove();
+      }
       setSlot(bar ? item : null);
+      setWorkspaceReady(ready);
     };
-    attach();
+    reconcile();
     const stop = observePageStructure(({ elements }) => {
-      if (bar && (!bar.isConnected || item.parentElement !== bar) || containsChangedElements(elements, barSelector)) attach();
+      if (bar && (!bar.isConnected || item.parentElement !== bar) || containsChangedElements(elements, workspaceChangeSelector)) reconcile();
     });
     return () => { stop(); item.remove(); };
   }, []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!panelOpen) return;
     let frame = 0;
     const update = () => {
       cancelAnimationFrame(frame);
@@ -337,7 +365,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
       document.removeEventListener("click", navigate, true);
       window.removeEventListener("resize", update);
     };
-  }, [open]);
+  }, [panelOpen]);
 
   function updateUrl(href: string, method: "pushState" | "replaceState") {
     observedUrl.current = href;
@@ -363,10 +391,10 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
   }
 
   const activeShortcut = splitNavigation ? shortcutTabs.find(tool => tool.id === tab) : undefined;
-  const settingsSelected = open && !activeShortcut;
+  const settingsSelected = panelOpen && !activeShortcut;
   const menuRoute = navigationReady ? menuTool : "menu";
   return <>
-    {slot && createPortal(<>
+    {workspaceReady && slot && createPortal(<>
       <a className={`Item ct-free-settings-item${settingsSelected ? " selected" : ""}`} href={toolUrl(hostUrl, menuRoute)}
         aria-label="Configuración (ChuchoTriz)" title="Configuración · ChuchoTriz"
         aria-controls="ct-free-settings-panel" aria-expanded={settingsSelected} aria-current={settingsSelected ? "page" : undefined}
@@ -380,7 +408,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
         <img src={chuchotrizIcon} width="20" height="20" alt="" />
       </a>
       {splitNavigation && shortcutTabs.map(tool => {
-        const selected = open && tab === tool.id;
+        const selected = panelOpen && tab === tool.id;
         return <a key={tool.id} href={toolUrl(hostUrl, tool.id)}
           className={`ct-free-tool-shortcut${selected ? " selected" : ""}`}
           aria-label={tool.label} title={tool.label} aria-controls="ct-free-settings-panel"
@@ -396,9 +424,9 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
         </a>;
       })}
     </>, slot)}
-    {visited && <section ref={panel} id="ct-free-settings-panel" className="ct-free-settings-panel" style={position}
+    {workspaceReady && visited && <section ref={panel} id="ct-free-settings-panel" className="ct-free-settings-panel" style={position}
       data-color-scheme={colorScheme}
-      aria-label={activeShortcut ? `ChuchoTriz · ${activeShortcut.label}` : "Configuración de ChuchoTriz"} hidden={!open}
+      aria-label={activeShortcut ? `ChuchoTriz · ${activeShortcut.label}` : "Configuración de ChuchoTriz"} hidden={!panelOpen}
       onKeyDownCapture={event => {
         // A dialog rendered through a portal handles Escape outside this panel.
         if (event.key !== "Escape" || !event.currentTarget.contains(event.target as Node)) return;
@@ -413,7 +441,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
         event.preventDefault(); event.stopPropagation(); close();
       }}>
       <ChuchoTrizTools tab={tab} onTabChange={tool => { setTab(tool); navigateToTool(tool); }} embedded
-        active={open && (selectedTool !== "menu" || navigationReady)}
+        active={panelOpen && (selectedTool !== "menu" || navigationReady)}
         marketPath={new URL(hostUrl).pathname} onMarketPanel={navigateMarketPanel}
         tabHref={tool => toolUrl(hostUrl, tool)}
         splitNavigation={splitNavigation} presetRequest={presetRequest} sidebarPreference={sidebar} headerAction={
