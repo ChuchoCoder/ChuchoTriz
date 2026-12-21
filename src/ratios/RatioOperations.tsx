@@ -17,7 +17,7 @@ import { numeric } from "../optionsSimulator/model";
 import { useRatioMarket } from "./tradingMarket";
 import { useMonitorAlerts, useMonitorAlertPreferences } from "./useMonitorAlerts";
 import { alertPairKey, type AlertPair, type RatioAlert } from "./monitorAlertSignals";
-import { datedSpotReference, formatRatioDeviation, marketDay, movingCloseCount, ratioDeviation, type CloseBand } from "./dailyRatioHistory";
+import { closedHistoryRange, dailyRatioPoints, datedSpotReference, formatRatioDeviation, marketDay, monthRange, movingCloseCount, ratioDeviation, staticCloseBand, type CloseBand } from "./dailyRatioHistory";
 import { useMonitorCloseBands } from "./useMonitorCloseBands";
 import { spotId, useOfficialDollar } from "./officialDollar";
 import { observeTradingRegister, registerQuantityClose, updateReviewedClose, updateReviewedSecuritiesLoan, updateTradingRegister, type TradingRegisterSession, type TradingRegisterSnapshot } from "./tradingRegister";
@@ -98,7 +98,6 @@ function referenceDraft(instrument: TradingInstrument, saved?: OperationReferenc
 const dateInput = (iso = new Date().toISOString()) => new Date(iso).toLocaleString("sv-SE", { timeZone: "America/Argentina/Buenos_Aires" }).slice(0, 16).replace(" ", "T");
 const openedAtLabel = (iso: string) => new Date(iso).toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hourCycle: "h23" });
 const emptyDraft = (): Draft => ({ pa: "", pb: "", qa: "100", fa: "", fb: "", sa: "1", sb: "1", ddmma: "", ddmmb: "", commission: "0", at: dateInput(), direction: 1, sourceA: "last", sourceB: "last" });
-const defaultGoalPercent = 5;
 const input = (n?: number) => n === undefined ? "" : formatOptionInput(n);
 const comparisonSymbol = (comparison: ReturnType<typeof goalComparison>) => comparison === "above" ? "≥" : "≤";
 const sideLabel = (side: TradingLeg["side"]) => side === 1 ? "Long" : "Short";
@@ -198,6 +197,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const [session, setSession] = useState<TradingRegisterSnapshot & { scope: string }>();
   const observation = useRef<ReturnType<typeof observeTradingRegister> | undefined>(undefined);
   const [view, setView] = useState<View>("monitor"), [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [monthlyGoal, setMonthlyGoal] = useState<{ key: string; mean?: number }>();
   const entryTicket = useRef<EntryTicket | undefined>(undefined);
   const [ticketNotice, setTicketNotice] = useState("");
   const [watchEdit, setWatchEdit] = useState<WatchEdit & { scope: string; revision: string; trigger: HTMLButtonElement }>();
@@ -730,14 +730,47 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const entryLabel = ref ? "Brecha de entrada" : "Ratio de entrada A/B";
   const marketPriceRatio = marketRatio?.ratio;
   const entryPriceRatio = pa > 0 && pb > 0 ? pa / pb : undefined;
-  const automaticGoal = view === "opening" && !ref && draft.target === undefined;
-  const { a: entryA, b: entryB, direction } = draft;
-  const suggestedGoal = useMemo(() => {
-    if (!automaticGoal || entryPriceRatio === undefined || !entryA || !entryB) return;
-    const raw = entryPriceRatio * (1 + direction * defaultGoalPercent / 100);
-    if (Number.isFinite(raw) && raw > 0) return { raw, input: formatGoalInput(raw, entryA, entryB) };
-  }, [automaticGoal, entryPriceRatio, entryA, entryB, direction]);
-  const entryGoal = draft.target ?? suggestedGoal?.input ?? "";
+  const goalA = draft.a?.id, goalB = draft.b?.id;
+  const automaticGoal = ready && view === "opening" && !edit && !ref && draft.target === undefined &&
+    !!goalA && !!goalB && goalA !== goalB;
+  const goalDay = automaticGoal ? marketDay(Date.now()) : undefined;
+  const goalKey = automaticGoal && marketContextId ? JSON.stringify([marketContextId, pickerSession, goalDay, goalA, goalB]) : undefined;
+  const goalResult = goalKey && monthlyGoal?.key === goalKey ? monthlyGoal : undefined;
+  const goalPending = !!goalKey && !goalResult;
+  const readHistory = market.readHistory;
+  useEffect(() => {
+    if (!goalKey || !marketContextId || goalDay === undefined || !goalA || !goalB || goalResult) return;
+    const { from, to } = closedHistoryRange(monthRange(goalDay, 1), goalDay);
+    let request: AbortController | undefined;
+    const syncVisibility = () => {
+      if (document.hidden) {
+        request?.abort();
+        request = undefined;
+        return;
+      }
+      if (request) return;
+      request = new AbortController();
+      const { signal } = request;
+      const publish = (mean?: number) => {
+        if (!signal.aborted && !document.hidden) setMonthlyGoal({ key: goalKey, mean });
+      };
+      void readHistory({ contextId: marketContextId, ids: [goalA, goalB], from, to, refresh: false }, signal).then(history => {
+        if (signal.aborted || document.hidden) return;
+        const a = history[goalA], b = history[goalB];
+        if (!a || !b || a.issue || b.issue) { publish(); return; }
+        const closes = dailyRatioPoints({ a: goalA, b: goalB }, history).filter(point => point.day >= from && point.day <= to);
+        publish(staticCloseBand(closes)?.mean);
+      }, () => publish());
+    };
+    document.addEventListener("visibilitychange", syncVisibility);
+    syncVisibility();
+    return () => {
+      document.removeEventListener("visibilitychange", syncVisibility);
+      request?.abort();
+    };
+  }, [goalKey, goalDay, goalA, goalB, goalResult, marketContextId, readHistory]);
+  const suggestedGoal = goalResult?.mean;
+  const entryGoal = draft.target ?? (suggestedGoal !== undefined && draft.a && draft.b ? formatGoalInput(suggestedGoal, draft.a, draft.b) : "");
   function changeReference(change: Partial<ReferenceDraft>) {
     setDraft(previous => {
       if (!previous.reference) return previous;
@@ -839,10 +872,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
   }
 
   async function saveEntry() {
+    if (goalPending) return;
     const a = draft.a, b = draft.b;
     if (!a || !b) { setIssue("Seleccioná ambos instrumentos, con coincidencia exacta o desde el catálogo."); return; }
     try {
-      const targetRatio = ref ? null : automaticGoal ? suggestedGoal?.raw ?? null
+      const targetRatio = ref ? null : automaticGoal ? suggestedGoal ?? null
         : edited && entryGoal === goalInput(edited) ? edited.targetRatio : parseGoal(entryGoal, a, b);
       const openedAt = edited && draft.at === dateInput(edited.openedAt) ? edited.openedAt : new Date(draft.at + ":00-03:00").toISOString();
       const makeLeg = (instrument: TradingInstrument, i: number): TradingLeg => ({ instrument, side: i === 0 ? draft.direction : sideB,
@@ -1177,7 +1211,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
     : mixed ? "B copia los nominales de A, respetando el lote de ambas patas."
       : "B se ajusta al lote más cercano para igualar montos.";
   const entrySizing = view === "opening" && !ref && <div className="ro-sizing">{sizing("a")}{sizing("b")}<small>{quantityHint} DDMM y factores quedan guardados en cada pata.</small></div>;
-  const entryActions = <div className="ro-entry-footer"><button className="ro-primary" type="submit" disabled={!available}>{busy ? "Guardando…" : edit ? "Guardar cambios" : "Abrir operación"}</button><button type="button" disabled={busy} onClick={() => { const wasEdit = !!edit; setEdit(undefined); setDraft(emptyDraft()); setView(wasEdit ? "operations" : "monitor"); setIssue(""); setPickerSession(n => n + 1); }}>{edit ? "Cancelar edición" : "Volver al monitor"}</button><small>Registro local de las patas ingresadas. Verificá las ejecuciones y tenencias en tu cuenta.</small></div>;
+  const entryActions = <div className="ro-entry-footer"><button className="ro-primary" type="submit" disabled={!available || goalPending}>{busy ? "Guardando…" : edit ? "Guardar cambios" : "Abrir operación"}</button><button type="button" disabled={busy} onClick={() => { const wasEdit = !!edit; setEdit(undefined); setDraft(emptyDraft()); setView(wasEdit ? "operations" : "monitor"); setIssue(""); setPickerSession(n => n + 1); }}>{edit ? "Cancelar edición" : "Volver al monitor"}</button><small>Registro local de las patas ingresadas. Verificá las ejecuciones y tenencias en tu cuenta.</small></div>;
 
   return <section className="ct-ratio-ops" aria-label="Operaciones de ratios">
     <nav className="ro-steps" aria-label="Pasos de ratios">
@@ -1407,7 +1441,10 @@ export default function RatioOperations({ active }: { active: boolean }) {
           <label>Fecha/hora de apertura · Argentina<input type="datetime-local" value={draft.at} max={dateInput()} disabled={!available} required onChange={e => changeEntryDate(e.target.value)} /></label>
           {!ref && <>
             <label>Ratio objetivo {draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(%)" : "(número)"} · opcional<input aria-label="Ratio objetivo" aria-describedby="ro-ratio-goal-condition" type="number" step="any" value={entryGoal} disabled={!available} onChange={e => setDraft(p => ({ ...p, target: e.target.value }))} /></label>
-            <small id="ro-ratio-goal-condition">{automaticGoal ? `Automático · ${draft.direction === 1 ? "+" : "−"}${defaultGoalPercent}% sobre A/B de entrada. ` : ""}{draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(A/B − 1) × 100. Ej.: 1,065 → 6,50%." : "Cociente A/B sin conversiones."} Según el sentido A/B · Ratio {comparisonSymbol(directionComparison)} objetivo</small>
+            <small id="ro-ratio-goal-condition"><span aria-live="polite">{goalPending ? "Buscando promedio del último mes… "
+              : suggestedGoal !== undefined ? "Automático · Promedio del último mes. "
+                : goalResult ? "Promedio del último mes no disponible. " : ""}</span>
+              {draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(A/B − 1) × 100. Ej.: 1,065 → 6,50%." : "Cociente A/B sin conversiones."} Según el sentido A/B · Ratio {comparisonSymbol(directionComparison)} objetivo</small>
           </>}
           {mixed && <small>{draft.qb !== undefined ? "Cantidad B fijada en la apertura." : draft.preservedB !== undefined ? "Cantidad B histórica conservada hasta cambiar A." : "Distinta moneda: B copia los nominales de A."} El P&L se mantiene separado por moneda.</small>}
           {entryActions}
