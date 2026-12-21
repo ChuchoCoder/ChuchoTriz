@@ -5,8 +5,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { openPnl, ppcPosition } from "./ppcPosition";
 import PpcChart from "./PpcChart";
 
-const call = vi.fn(), dispose = vi.fn();
-vi.mock("./optionsSimulator/market", () => ({ MarketReader: class { call = call; dispose = dispose; } }));
+const call = vi.fn(), dispose = vi.fn(), created = vi.fn();
+vi.mock("./optionsSimulator/market", () => ({ MarketReader: class {
+  constructor(resource: string, options?: unknown) { created(resource, options); }
+  call = call;
+  dispose = dispose;
+} }));
 const now = Date.parse("2026-12-18T19:00:00Z");
 const id = "bm_MERV_AL30_24hs";
 const report = (orders: number[][], factor = 1) => ({
@@ -123,21 +127,29 @@ it.each(["dma_day", "dma_night"])("claims setup once even when interrupted durin
   panel.appendChild(document.createElement("div")).id = "tv_chart_container";
   document.body.append(panel);
   const root = createRoot(document.createElement("div"));
-  let release!: () => void, preparations = 0;
+  let release!: () => void, attempts = 0;
   const pending = new Promise<void>(resolve => { release = resolve; });
   call.mockImplementation(async (method, params) => {
     if (method === "ppcChart") {
-      if (params.prepare) { preparations++; await pending; }
-      return { ready: true, canPrepare: !params.update };
+      if (params.prepare) {
+        if (++attempts === 1) return { ready: false }; // Binding lost before any mutation.
+        await pending;
+      }
+      return { ready: true, canPrepare: !params.update && attempts < 2 };
     }
     if (method === "intradayExecutions") return report([[100, 10]]);
     return { marks: [mark], connected: true, changed: false };
   });
   await act(async () => root.render(<PpcChart path={path}/>));
-  expect(preparations).toBe(1);
+  expect(attempts).toBe(1);
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(attempts).toBe(2);
   await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
   await act(async () => { release(); });
-  expect(preparations).toBe(1);
+  expect(created.mock.calls.filter(([name]) => name === "ppc-chart-reader.js")).toEqual([
+    ["ppc-chart-reader.js", { initialPnlChart: id }], ["ppc-chart-reader.js", undefined],
+  ]);
+  expect(attempts).toBe(2);
   expect(panel.textContent).toContain("↑ Long · 100 VN");
   expect(call.mock.calls.filter(([method]) => method === "intradayExecutions")).toHaveLength(1);
   await act(async () => root.unmount());

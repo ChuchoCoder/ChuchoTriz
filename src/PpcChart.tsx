@@ -81,9 +81,9 @@ function Bar({ id, path, host, mode, setMode, viewClaimed }: {
             chart ??= new MarketReader("ppc-chart-reader.js", viewClaimed.current ? undefined : { initialPnlChart: id });
             let binding = await chart.call<Status>("ppcChart", { id });
             if (!valid()) return;
-            if (binding.canPrepare && !viewClaimed.current) {
-              // Claim before the first mutation. A refresh or visibility change can dispose
-              // this reader while TradingView is still creating volume or fitting the chart.
+            if (binding.canPrepare) {
+              // Only this reader may retry a lost binding before the first mutation.
+              // A replacement reader must never receive the same permission.
               viewClaimed.current = true;
               binding = await chart.call<Status>("ppcChart", { id, prepare: true });
               if (!valid()) return;

@@ -254,6 +254,10 @@ test('P/L waits for the chart, expands partial history and fits Friday through M
   assert.equal(f.chart.resolution(), 'D');
   f.chart.dataReady = () => true;
   assert.equal((await f.sync()).canPrepare, true);
+  f.widget._ready = false;
+  assert.equal((await f.sync(true)).ready, false);
+  f.widget._ready = true;
+  assert.equal((await f.sync()).canPrepare, true);
   assert.equal(f.chart.resolution(), 'D');
   let reads = 0;
   f.chart.exportData = () => ({ data: !reads++ ? [] : f.ranges.length ? [[fri - 86400], [fri], [fri + 300], [mon]] : [[fri + 300], [mon]] });
