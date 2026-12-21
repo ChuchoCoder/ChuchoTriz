@@ -61,10 +61,10 @@ it.each(["dma_day", "dma_night"])("waits for the exact chart and respects manual
   const chart = document.createElement("div");
   chart.id = "tv_chart_container"; panel.append(chart); document.body.append(panel);
   const root = createRoot(document.createElement("div"));
-  let ready = false;
+  let ready = false, signedIn = false;
   call.mockImplementation(async method => {
     if (method === "ppcChart") return { ready };
-    if (method === "intradayExecutions") return report([[100, 10]]);
+    if (method === "intradayExecutions") return signedIn ? report([[100, 10]]) : { initializing: true };
     return { marks: [mark], connected: true, changed: false };
   });
   await act(async () => root.render(<PpcChart path={path} />));
@@ -73,8 +73,18 @@ it.each(["dma_day", "dma_night"])("waits for the exact chart and respects manual
   expect(call.mock.calls.map(([method]) => method)).toEqual(["ppcChart"]);
   ready = true;
   await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(panel.textContent).toContain("Esperando la cuenta");
+  signedIn = true;
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
   expect(panel.textContent).toContain("↑ Long · 100 VN");
-  expect(call).toHaveBeenCalledWith("intradayExecutions", { chartId: id });
+  expect(call).toHaveBeenCalledWith("intradayExecutions", { chartId: id, startup: true });
+  signedIn = false;
+  await act(async () => panel.querySelector<HTMLButtonElement>(".ct-ppc-refresh")!.click());
+  await act(async () => { await vi.advanceTimersByTimeAsync(31000); });
+  expect(panel.querySelector("[role=alert]")?.textContent).toContain("Matriz aún no está lista");
+  const timedOut = call.mock.calls.length;
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(call).toHaveBeenCalledTimes(timedOut);
   await act(async () => panel.querySelector("button")!.click());
   const count = call.mock.calls.length;
   document.dispatchEvent(new Event("visibilitychange"));

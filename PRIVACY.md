@@ -64,7 +64,8 @@ la vista se mantienen en memoria mientras está abierta.
 
 Al pulsar el ícono de gráfico en **P/L de hoy**, la pestaña nueva activa
 **P&L del día** para ese instrumento y plazo. La extensión vincula la apertura
-con la pestaña y el destino en memoria durante un máximo de 30 segundos.
+con la pestaña y el destino en memoria. La autorización vale una sola vez
+y vence a los 30 segundos. Al recibir otra solicitud se descartan las vencidas.
 La URL no contiene datos de la cuenta ni activa el panel al compartirse.
 En los demás gráficos, el control se activa manualmente.
 

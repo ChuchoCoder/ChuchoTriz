@@ -52,6 +52,7 @@ function Bar({ id, path, host, mode, setMode }: {
       let done = false, timer: ReturnType<typeof setTimeout>, report: IntradayReport | undefined;
       let position: Position | undefined, refreshed = 0, theme: boolean | undefined, latest: IntradayMark | undefined;
       let nextRead = 0, reconnecting = false;
+      const startupDeadline = Date.now() + 30000;
       const valid = () => !done && !document.hidden && host.isConnected && location.pathname === path;
       const invalidate = (message: string) => {
         chart?.dispose();
@@ -73,7 +74,9 @@ function Bar({ id, path, host, mode, setMode }: {
         if (!valid()) return;
         try {
           // On initial navigation Matriz may still be restoring a different symbol.
-          if (mode === "auto" && !report) {
+          const startup = mode === "auto" && !report;
+          if (startup) {
+            if (Date.now() >= startupDeadline) throw Error("Matriz aún no está lista. Actualizá las ejecuciones para volver a intentar.");
             chart ??= new MarketReader("ppc-chart-reader.js");
             const binding = await chart.call<Status>("ppcChart", { id });
             if (!valid()) return;
@@ -88,9 +91,14 @@ function Bar({ id, path, host, mode, setMode }: {
           if (!report || refresh) {
             // A slow backup read must not extend the lifetime of a previously verified position.
             if (chart) timer = setTimeout(() => { if (valid()) invalidate(waiting.message); }, 1500);
-            const next = await executions.call<IntradayReport>("intradayExecutions", { chartId: id });
+            const next = await executions.call<IntradayReport | { initializing: true }>("intradayExecutions", { chartId: id, startup });
             clearTimeout(timer);
             if (!valid()) return;
+            if ("initializing" in next) {
+              setView({ message: "Esperando la cuenta de Matriz…" });
+              schedule(1000);
+              return;
+            }
             if (report && (report.contextId !== next.contextId || report.day !== next.day)) {
               throw Error("Cambió la cuenta o la rueda. Volvé a cargar las ejecuciones.");
             }

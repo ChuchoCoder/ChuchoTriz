@@ -16,13 +16,14 @@
   class ExecutionReadError extends Error {}
   const check = (condition, message) => { if (!condition) throw new ExecutionReadError(message); };
 
-  function context() {
+  function context(allowStartup = false) {
     const ms = window.mainStore, profile = ms?.profileStore;
-    check(typeof profile?.activeAccount === "string" && profile.activeAccount,
-      "Iniciá sesión en Matriz para consultar las operaciones.");
-    const events = ms.orderEventStore, securities = ms.securityStore;
-    check(typeof events?.getOrderEventsForAccountReport === "function" && typeof securities?.getSecurity === "function",
-      "El reporte de operaciones de Matriz todavía no está disponible.");
+    const events = ms?.orderEventStore, securities = ms?.securityStore;
+    const signedIn = typeof profile?.activeAccount === "string" && profile.activeAccount;
+    const available = typeof events?.getOrderEventsForAccountReport === "function" && typeof securities?.getSecurity === "function";
+    if (allowStartup && (!signedIn || !available)) return;
+    check(signedIn, "Iniciá sesión en Matriz para consultar las operaciones.");
+    check(available, "El reporte de operaciones de Matriz todavía no está disponible.");
     const current = [ms, profile, profile.activeAccount, events, securities];
     if (!previousContext || current.some((value, index) => value !== previousContext[index])) {
       previousContext = current;
@@ -696,7 +697,9 @@
       const intraday = msg.method === "intradayExecutions";
       check(intraday || msg.method === "executions", "Método no permitido por el lector de operaciones.");
       check(!channels.get(msg.channel), "Hay una lectura de operaciones pendiente.");
-      const current = context();
+      const chartId = intraday && text(msg.params?.chartId) ? msg.params.chartId : undefined;
+      const current = context(!!chartId && msg.params.startup === true && !intradaySnapshots.has(msg.channel));
+      if (!current) { reply({ result: { initializing: true } }); return; }
       operation = { id: msg.id, deadline: Date.now() + 14000 };
       channels.set(msg.channel, operation);
       const assertCurrent = () => {
@@ -707,7 +710,6 @@
       const now = intraday ? intradayClock(msg.params?.readAt) : Date.now;
       const start = now();
       const day = intraday ? marketDate.format(start) : "";
-      const chartId = intraday && text(msg.params?.chartId) ? msg.params.chartId : undefined;
       const chartState = chartId ? { chartId, activity: activity(current.events), socket: window.mainStore.dmaWebSocket?.socket } : {};
       const report = await current.events.getOrderEventsForAccountReport(current.account);
       assertCurrent();

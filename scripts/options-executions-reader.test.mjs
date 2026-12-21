@@ -600,6 +600,26 @@ for (const interruption of ['detach', 'retire', 'account change', 'timeout']) {
   });
 }
 
+test('automatic chart startup waits only for missing Matriz services and never masks authorization errors', async () => {
+  const f = fixture(), params = { chartId: 'equity', startup: true };
+  const events = f.mainStore.orderEventStore;
+  f.mainStore.profileStore.activeAccount = '';
+  assert.equal((await f.request('intradayExecutions', params)).result.initializing, true);
+  assert.match((await f.request('intradayExecutions', { chartId: 'equity' })).error, /Iniciá sesión/);
+  f.mainStore.profileStore.activeAccount = account;
+  f.mainStore.orderEventStore = undefined;
+  assert.equal((await f.request('intradayExecutions', params)).result.initializing, true);
+  assert.match((await f.request('intradayExecutions', { startup: true })).error, /todavía no está disponible/);
+  assert.equal(f.calls.length, 0);
+  f.mainStore.orderEventStore = events;
+  events.getOrderEventsForAccountReport = async () => { throw { response: { status: 403 } }; };
+  assert.match((await f.request('intradayExecutions', params)).error, /no autorizó/);
+  events.getOrderEventsForAccountReport = async () => [];
+  assert.equal((await f.request('intradayExecutions', params)).result.groups.length, 0);
+  f.mainStore.profileStore.activeAccount = '';
+  assert.match((await f.request('intradayExecutions', params)).error, /Iniciá sesión/);
+});
+
 test('chart scopes reports to one instrument, skips inventory and detects changes without querying again', async () => {
   const f = fixture();
   const chartId = 'equity', readAt = Date.parse('2026-11-06T13:05:00Z');
