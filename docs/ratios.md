@@ -366,8 +366,9 @@ movimiento reducido se usa una marca estática breve.
   o a la baja para Short A. Es independiente del P&L monetario.
 - En una apertura nueva, el objetivo se precarga con la media de **1 mes** del
   histórico diario con bandas **Estáticas**. Usa los cierres coincidentes y
-  excluye la rueda en curso. Podés editarlo o borrarlo. Si el histórico no está
-  disponible o tiene menos de dos cierres coincidentes, el campo queda vacío.
+  excluye la rueda en curso. Podés editarlo, borrarlo u omitirlo durante la
+  carga. El campo queda vacío si el histórico está incompleto o no permite
+  calcular un ratio positivo con al menos dos cierres coincidentes.
 - No se pide tipo de cambio para dimensionar cantidades. El P&L se muestra
   separado por moneda; no suma ARS, USD y USD C. Al editar un registro anterior
   con distinta cantidad B se conserva esa cantidad hasta cambiar A o los

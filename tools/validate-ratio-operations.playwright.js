@@ -103,6 +103,7 @@ async page => {
       const dailyPrices = {
         BMA: { 50: 400, 8: 100, 6: 125, 2: 900, 0: 900 },
         GGAL: { 50: 50, 8: 50, 6: 50, 0: 50 },
+        SPY: { 8: 0, 6: 0 },
         AL30: { 8: 70000, 6: 80000 }, AL30D: { 8: 50, 6: 50 },
         ROUNDFACTOR: { 8: 125, 6: 150 },
       };
@@ -299,12 +300,12 @@ async page => {
   await click(spy.getByRole('button', { name: 'Abrir operación', exact: true }));
   assert(await label('Precio de entrada A').inputValue() === '', 'New pair waits for its first snapshot');
   await page.getByText(/Promedio del último mes no disponible/).waitFor();
-  assert(await ratioGoal.inputValue() === '', 'A pair without matching history has an empty, optional goal');
+  assert(await ratioGoal.inputValue() === '', 'Matching zero closes do not produce an invalid -100% goal');
   await label('Precio de entrada B').fill('49');
   await page.evaluate(() => window.releaseSpyQuote());
   await wait(() => document.querySelector('[aria-label="Usar Venta nivel 1 de A"]')?.getAttribute('aria-pressed') === 'true');
   assert(await label('Precio de entrada A').inputValue() === '100.1' && await label('Precio de entrada B').inputValue() === '49', 'The first snapshot fills the pending Ask and preserves manual input');
-  assert(await ratioGoal.inputValue() === '', 'Live quotes do not replace missing daily closes');
+  assert(await ratioGoal.inputValue() === '', 'Live quotes do not replace the unavailable historical goal');
   await click(button('Volver al monitor'));
   await wait(() => [...document.querySelectorAll('.ro-table-wrap tr')].find(r => r.textContent.includes('BMA/GGAL'))?.textContent.includes('100,00'));
   checks.push('Exact ticker blur, monitor live ratio and first snapshot prefill for a newly added pair');
@@ -1802,6 +1803,38 @@ async page => {
     await popoverSupport.dispose();
   }
   checks.push('The columns gear uses a keyboard-accessible disclosure when Popover API is unavailable');
+
+  await page.evaluate(() => {
+    const store = mainStore.seriesStore;
+    const pending = new Promise(resolve => { window.releaseMonthlyGoal = resolve; });
+    mainStore.seriesStore = { ...store, async getDailySeries(id, from, to) {
+      const day = 86400;
+      if (id === 'BMA' && to - from > 100 * day && Date.now() / 1000 - to < 2 * day) {
+        window.monthlyGoalRequested = true;
+        await pending;
+      }
+      return store.getDailySeries(id, from, to);
+    } };
+  });
+  await click(openBmaGgal);
+  try {
+    await wait(() => window.monthlyGoalRequested === true);
+    await label('Precio de entrada A').fill('100');
+    await label('Precio de entrada B').fill('50');
+    const skipGoal = button('Omitir objetivo');
+    assert(await submitEntry.isDisabled() && await ratioGoal.inputValue() === '', 'The auto goal is still loading');
+    await page.setViewportSize({ width: 420, height: 1000 });
+    await checkEntryActionsLayout(420, 'Ratio ≥ objetivo', 'stacked');
+    await checkControlColor(skipGoal);
+    await skipGoal.press('Enter');
+    assert(await focusIs(ratioGoal) && await submitEntry.isEnabled(), 'Omitting a pending goal returns focus and enables registration');
+    await click(submitEntry);
+    await button('Registrar cierre').waitFor();
+    assert((await book()).operations.at(-1).targetRatio === null, 'The operation saves without a goal while the history is still pending');
+  } finally {
+    await page.evaluate(() => window.releaseMonthlyGoal());
+  }
+  checks.push('A pending monthly history can be omitted by keyboard and never fills the saved target');
 
   return { checks, count: checks.length, productionBundle: true, syntheticOnly: true };
 }

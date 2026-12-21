@@ -197,7 +197,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const [session, setSession] = useState<TradingRegisterSnapshot & { scope: string }>();
   const observation = useRef<ReturnType<typeof observeTradingRegister> | undefined>(undefined);
   const [view, setView] = useState<View>("monitor"), [draft, setDraft] = useState<Draft>(emptyDraft);
-  const [monthlyGoal, setMonthlyGoal] = useState<{ key: string; mean?: number }>();
+  const [monthlyGoal, setMonthlyGoal] = useState<{ key: string; mean?: number; incomplete?: boolean }>();
+  const goalInputRef = useRef<HTMLInputElement>(null);
   const entryTicket = useRef<EntryTicket | undefined>(undefined);
   const [ticketNotice, setTicketNotice] = useState("");
   const [watchEdit, setWatchEdit] = useState<WatchEdit & { scope: string; revision: string; trigger: HTMLButtonElement }>();
@@ -751,15 +752,16 @@ export default function RatioOperations({ active }: { active: boolean }) {
       if (request) return;
       request = new AbortController();
       const { signal } = request;
-      const publish = (mean?: number) => {
-        if (!signal.aborted && !document.hidden) setMonthlyGoal({ key: goalKey, mean });
+      const publish = (data?: { mean?: number; incomplete?: boolean }) => {
+        if (!signal.aborted && !document.hidden) setMonthlyGoal({ key: goalKey, ...data });
       };
       void readHistory({ contextId: marketContextId, ids: [goalA, goalB], from, to, refresh: false }, signal).then(history => {
         if (signal.aborted || document.hidden) return;
         const a = history[goalA], b = history[goalB];
-        if (!a || !b || a.issue || b.issue) { publish(); return; }
+        if (!a || !b || a.issue || b.issue) { publish({ incomplete: true }); return; }
         const closes = dailyRatioPoints({ a: goalA, b: goalB }, history).filter(point => point.day >= from && point.day <= to);
-        publish(staticCloseBand(closes)?.mean);
+        const mean = staticCloseBand(closes)?.mean;
+        publish(mean !== undefined && mean > 0 ? { mean } : undefined);
       }, () => publish());
     };
     document.addEventListener("visibilitychange", syncVisibility);
@@ -1211,7 +1213,15 @@ export default function RatioOperations({ active }: { active: boolean }) {
     : mixed ? "B copia los nominales de A, respetando el lote de ambas patas."
       : "B se ajusta al lote más cercano para igualar montos.";
   const entrySizing = view === "opening" && !ref && <div className="ro-sizing">{sizing("a")}{sizing("b")}<small>{quantityHint} DDMM y factores quedan guardados en cada pata.</small></div>;
-  const entryActions = <div className="ro-entry-footer"><button className="ro-primary" type="submit" disabled={!available || goalPending}>{busy ? "Guardando…" : edit ? "Guardar cambios" : "Abrir operación"}</button><button type="button" disabled={busy} onClick={() => { const wasEdit = !!edit; setEdit(undefined); setDraft(emptyDraft()); setView(wasEdit ? "operations" : "monitor"); setIssue(""); setPickerSession(n => n + 1); }}>{edit ? "Cancelar edición" : "Volver al monitor"}</button><small>Registro local de las patas ingresadas. Verificá las ejecuciones y tenencias en tu cuenta.</small></div>;
+  const entryActions = <div className="ro-entry-footer">
+    <button className="ro-primary" type="submit" disabled={!available || goalPending}>{busy ? "Guardando…" : edit ? "Guardar cambios" : "Abrir operación"}</button>
+    {goalPending && <button type="button" disabled={!available} onClick={() => {
+      setDraft(p => ({ ...p, target: "" }));
+      goalInputRef.current?.focus();
+    }}>Omitir objetivo</button>}
+    <button type="button" disabled={busy} onClick={() => { const wasEdit = !!edit; setEdit(undefined); setDraft(emptyDraft()); setView(wasEdit ? "operations" : "monitor"); setIssue(""); setPickerSession(n => n + 1); }}>{edit ? "Cancelar edición" : "Volver al monitor"}</button>
+    <small>Registro local de las patas ingresadas. Verificá las ejecuciones y tenencias en tu cuenta.</small>
+  </div>;
 
   return <section className="ct-ratio-ops" aria-label="Operaciones de ratios">
     <nav className="ro-steps" aria-label="Pasos de ratios">
@@ -1440,9 +1450,10 @@ export default function RatioOperations({ active }: { active: boolean }) {
           <label>Comisión % · compra y venta<input aria-label="Comisión %" type="number" min="0" max="100" step="any" value={draft.commission} disabled={!available} required onChange={e => setDraft(p => ({ ...p, commission: e.target.value }))} /></label><small>Un único porcentaje en cada compra y venta, al abrir y cerrar.</small>
           <label>Fecha/hora de apertura · Argentina<input type="datetime-local" value={draft.at} max={dateInput()} disabled={!available} required onChange={e => changeEntryDate(e.target.value)} /></label>
           {!ref && <>
-            <label>Ratio objetivo {draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(%)" : "(número)"} · opcional<input aria-label="Ratio objetivo" aria-describedby="ro-ratio-goal-condition" type="number" step="any" value={entryGoal} disabled={!available} onChange={e => setDraft(p => ({ ...p, target: e.target.value }))} /></label>
+            <label>Ratio objetivo {draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(%)" : "(número)"} · opcional<input ref={goalInputRef} aria-label="Ratio objetivo" aria-describedby="ro-ratio-goal-condition" type="number" step="any" value={entryGoal} disabled={!available} onChange={e => setDraft(p => ({ ...p, target: e.target.value }))} /></label>
             <small id="ro-ratio-goal-condition"><span aria-live="polite">{goalPending ? "Buscando promedio del último mes… "
               : suggestedGoal !== undefined ? "Automático · Promedio del último mes. "
+                : goalResult?.incomplete ? "Histórico del último mes incompleto. "
                 : goalResult ? "Promedio del último mes no disponible. " : ""}</span>
               {draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(A/B − 1) × 100. Ej.: 1,065 → 6,50%." : "Cociente A/B sin conversiones."} Según el sentido A/B · Ratio {comparisonSymbol(directionComparison)} objetivo</small>
           </>}
