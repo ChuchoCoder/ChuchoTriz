@@ -76,11 +76,14 @@
 .ct-quantity-widget :is(button,input):focus-visible { outline:2px solid currentColor; outline-offset:1px; }
 .ct-quantity-calculation output { display:flex; align-items:center; min-height:30px; font-weight:700; }
 @container (max-width:380px) {
+  .ct-quantity-calculation { gap:8px; padding-block:8px 10px; }
+  .ct-quantity-prices .ct-quantity-toggles button { padding-inline:3px; }
+}
+@container (max-width:350px) {
   .ct-quantity-prices { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .ct-quantity-ratio { grid-column:1/-1; grid-template: auto / max-content minmax(0,1fr); gap:8px; }
 }
 @container (max-width:340px) {
-  .ct-quantity-calculation { gap:8px; padding-block:8px 10px; }
   .ct-quantity-prices,.ct-quantity-amounts { row-gap:6px; }
   .ct-quantity-amounts { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .ct-quantity-direction { grid-column:1/-1; }

@@ -575,6 +575,11 @@ ticker por teclado, el foco visible y el ajuste a 420 y 300 px sin desplazamient
 en el estado con resultado. El contraste mínimo de los botones fue 4,95:1 en
 claro y 5,15:1 en oscuro.
 
+La revisión agregó el tamaño mínimo de 360 × 180 px. La prueba reprodujo el
+recorte del campo de cantidad en el primer candidato. Con el ajuste de espacio
+y el ratio junto a los precios a ese ancho, pasaron 42 comprobaciones en claro
+y 42 en oscuro con el paquete compilado.
+
 El grupo `ratio-history` del 18 de diciembre de 2026 pasó 78 comprobaciones
 en claro y 78 en oscuro con datos simulados. Comprueba los cuatro niveles
 de desvío en el eje derecho, el detalle de las bandas móviles al recorrer

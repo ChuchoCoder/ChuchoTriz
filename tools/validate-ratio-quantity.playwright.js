@@ -108,13 +108,17 @@ async (page) => {
     const fitsDefault = fits();
     widget.style.width = '300px';
     const fitsNarrow = fits();
+    widget.style.width = '360px';
+    widget.style.height = '180px';
+    const fitsMinimum = fits();
     widget.style.removeProperty('width');
+    widget.style.removeProperty('height');
     const buttons = [...widget.querySelectorAll('.ct-quantity-toggles button')];
     const buttonStyles = buttons.map(button => getComputedStyle(button));
     const activeStyles = buttonStyles.filter((_, index) => buttons[index].getAttribute('aria-pressed') === 'true');
     const priceColors = new Set(buttonStyles.slice(0, 3).map(style => style.color));
     return {
-      contrast: Math.min(...figures.map(figure => contrast(getComputedStyle(figure).color))), fitsDefault, fitsNarrow,
+      contrast: Math.min(...figures.map(figure => contrast(getComputedStyle(figure).color))), fitsDefault, fitsNarrow, fitsMinimum,
       buttonContrast: Math.min(...buttonStyles.map(style => contrast(style.color, light(rgb(style.backgroundColor))))),
       priceColors: priceColors.size, activeOutline: activeStyles.length === 3 && activeStyles.every(style => style.boxShadow !== 'none'),
       fontMatches: figures.length === 4 && figures.every(figure => getComputedStyle(figure).fontSize === getComputedStyle(widget.querySelector('.ct-quantity-amounts input')).fontSize),
@@ -122,6 +126,7 @@ async (page) => {
     };
   });
   assert(presentation.contrast >= 4.5 && presentation.fitsDefault && presentation.fitsNarrow, 'Prices and results meet 4.5:1 contrast and fit at default and narrow widths');
+  assert(presentation.fitsMinimum, 'Ratio, buttons and quantity fit the widget at its minimum native size of 360 × 180');
   assert(presentation.buttonContrast >= 4.5 && presentation.priceColors === 3 && presentation.activeOutline,
     'Toggles meet 4.5:1 contrast, distinguish Bid, Last and Ask by color and mark the active button with a stronger border');
   assert(presentation.fontMatches, 'Prices, ratio and estimated quantity use the input font size');
