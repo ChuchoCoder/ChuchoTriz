@@ -74,7 +74,8 @@ carga automática al entrar, la reconstrucción de saldo con tenencia y ejecucio
 monedas separadas, cotización ausente, cambio de cuenta y foco del detalle.
 Dentro de cada línea de negociación, el FIFO empareja primero las compras y
 ventas de la rueda. Sólo los nominales sin contraparte se aplican al saldo
-anterior o quedan como una apertura pendiente. En el caso simulado, las ventas y la
+anterior o quedan como una apertura pendiente. Una línea completamente emparejada
+se puede calcular aunque falte el saldo inicial. En el caso simulado, las ventas y la
 recompra de 100 nominales a 24 h realizan $110 brutos aunque haya saldo en CI.
 Si luego hay una venta adicional a 24 h, puede cerrar la tenencia inicial de CI
 que quedó disponible tras emparejar las propias ejecuciones de CI.

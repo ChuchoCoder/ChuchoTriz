@@ -145,8 +145,18 @@ describe("P/L de aperturas de hoy", () => {
     expect(result.priorClosed).toBe(0);
     expect(result.trades.map(trade => trade.remaining)).toEqual([0, 0, 0]);
     expect(result.trades.reduce((amount, trade) => amount + trade.grossRealized, 0)).toBe(110);
-    expect(summarizeIntraday(result.trades)[0]).toMatchObject({ pending: 0, unpricedOpenings: 0 });
-    expect(summarizeIntraday(result.trades)[0].realized).toBeCloseTo(97.83);
+    const [summary] = summarizeIntraday(result.trades);
+    expect(summary).toMatchObject({ pending: 0, unpricedOpenings: 0 });
+    expect(summary.realized).toBeCloseTo(97.83);
+  });
+
+  it("values a fully matched line even when Matriz did not provide the opening position", () => {
+    const result = intradayTrades(group([[1, -10, 102], [2, 10, 100]]), undefined, 0);
+    expect(result.issue).toBeUndefined();
+    expect(result.trades).toMatchObject([{ opened: 10, remaining: 0, realized: 20, pending: 0 }]);
+    const unmatched = intradayTrades(group([[1, -11, 102], [2, 10, 100]]), undefined, 0);
+    expect(unmatched.issue).toMatch(/saldo inicial/);
+    expect(unmatched.trades).toEqual([]);
   });
 
   it("uses the remaining buys to cover a previous short after valuing the day's round trip", () => {

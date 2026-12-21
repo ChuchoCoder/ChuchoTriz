@@ -180,7 +180,6 @@ export function classifyIntradayTrades(group: IntradayGroup, initial: number | u
   const { instrument, fills } = group;
   if (group.issue) return empty(group.issue);
   if (!fills.length) return empty();
-  if (initial === undefined) return empty("Confirmá el saldo inicial para clasificar las ejecuciones.");
   const factor = intradayAmountFactor(instrument);
   if (!positive(factor) || !["ARS", "USD", "EXT"].includes(instrument.currency ?? "")) {
     return empty("Matriz no informó una unidad monetaria compatible para este instrumento.");
@@ -209,7 +208,8 @@ export function classifyIntradayTrades(group: IntradayGroup, initial: number | u
   }
 
   // Only unmatched quantities can close the previous position. CI and 24 h deficits reserve the other line's holdings.
-  const prior = Math.round(initial * scale), ci = Math.round(availableCi * scale);
+  if (head < lots.length && initial === undefined) return empty("Confirmá el saldo inicial para clasificar las ejecuciones.");
+  const prior = Math.round((initial ?? 0) * scale), ci = Math.round(availableCi * scale);
   const sellable24h = Math.max(0, prior + Math.min(0, ci));
   const sellableCi = Math.max(0, ci + Math.min(0, prior));
   const remainingSide = Math.sign(lots[head]?.entry.quantity ?? 0);

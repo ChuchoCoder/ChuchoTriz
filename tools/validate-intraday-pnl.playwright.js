@@ -63,7 +63,7 @@ async page => {
           ] }, { instrumentCurrentSize: 10, instrumentInitialSize: 20, instrumentFilledSize: -10,
             detailedPositions: [{ tradingSymbol: "MERV - XMEV - CERR - 24hs", totalCurrentSize: 10, totalInitialSize: 20,
               totalFilledSize: -10, buyFilledSize: 0, sellFilledSize: 10 }],
-          }, ...(window.pnlRuedaRoundTrip ? [{ instrumentCurrentSize: 500 - ruedaExtra, instrumentInitialSize: 500,
+          }, ...(window.pnlRuedaRoundTrip && !window.pnlRuedaMissingOpening ? [{ instrumentCurrentSize: 500 - ruedaExtra, instrumentInitialSize: 500,
             instrumentFilledSize: -ruedaExtra, detailedPositions: [
               { tradingSymbol: "MERV - XMEV - RUEDA - 24hs", settlType: 0, totalCurrentSize: 500, totalInitialSize: 500,
                 totalFilledSize: 0, buyFilledSize: ruedaCiRoundTrip, sellFilledSize: ruedaCiRoundTrip },
@@ -662,16 +662,27 @@ async page => {
   const ruedaTicker = trades.locator(".ct-pnl-instrument").filter({ has: ruedaToggle });
   check(await ruedaTicker.locator(".ct-pnl-trade-opening").getByText("Cerrado", { exact: true }).count() === 3,
     "Every RUEDA sale is closed by the same-day buy");
-  await page.evaluate(() => { window.pnlRuedaExtraSale = true; });
+  await page.evaluate(() => { window.pnlRuedaMissingOpening = true; });
+  await refresh.click();
+  await ruedaSummary.getByText("+97,83 ARS", { exact: true }).waitFor();
+  await balancesTab.click();
+  const ruedaBalance = balanceTable.getByRole("row", { name: /^RUEDA · BYMA · 24 h/ });
+  await ruedaBalance.waitFor();
+  check((await ruedaBalance.getByRole("cell").allTextContents()).slice(1, 4).join(" / ") === "— / — / —",
+    "A fully paired round trip has realized P/L with an unknown initial balance");
+  await operationsTab.click();
+  await page.evaluate(() => {
+    window.pnlRuedaMissingOpening = false;
+    window.pnlRuedaExtraSale = true;
+  });
   await refresh.click();
   const ruedaLine = trades.getByRole("button", { name: "RUEDA", exact: true });
   await ruedaLine.waitFor();
   await balancesTab.click();
-  const ruedaBalance = balanceTable.getByRole("rowheader", { name: /^RUEDA · BYMA · 24 h/ });
-  check((await ruedaBalance.innerText()).includes("500 iniciales de CI para ventas a 24 h") &&
-    (await ruedaBalance.innerText()).includes("5 cierran saldo anterior"),
+  const ruedaBalanceText = await ruedaBalance.getByRole("rowheader").innerText();
+  check(ruedaBalanceText.includes("500 iniciales de CI para ventas a 24 h") && ruedaBalanceText.includes("5 cierran saldo anterior"),
     "The unmatched 24 h sale can close CI holdings after the CI round trip is paired");
-  checks.push("Same-day RUEDA trades realize P/L before prior holdings, and the unmatched sale uses CI on its own line");
+  checks.push("RUEDA realizes a fully paired round trip with or without initial holdings, and unmatched sales can use available CI");
   await operationsTab.click();
   await page.evaluate(() => { window.pnlNoFills = true; });
   await refresh.press("Enter");

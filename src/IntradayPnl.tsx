@@ -705,7 +705,8 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
       <details className="ct-pnl-method ct-pnl-note">
         <summary>Cómo se calcula el P/L</summary>
         <p>Primero se emparejan por FIFO las compras y ventas de la rueda en cada línea de negociación.
-          El saldo inicial se aplica a los nominales que quedan sin emparejar.</p>
+          El saldo inicial se aplica a los nominales que quedan sin emparejar.
+          La etiqueta Long indica que el trade empieza con una compra y Short que empieza con una venta.</p>
         <p>P/L % = (realizado + pendiente) ÷ base bruta de entrada.
           Los DDMM usan las tarifas base de BYMA y A3 sin bonificaciones y suponen rueda precio-tiempo (PPT).
           La comisión ingresada debe incluir los impuestos que te cobra la ALyC.</p>
