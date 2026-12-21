@@ -11,8 +11,11 @@ si ambas cotizaciones están disponibles, independientemente de la cantidad y la
 dirección elegidas. **Compra de** muestra la cantidad estimada de la otra pata
 para igualar los montos brutos en la misma moneda. Usa los factores monetarios de
 Matriz y redondea al lote más cercano de la pata calculada. Requiere cotizaciones
-y lotes de ambas patas. El par se guarda con el dashboard. El cálculo se actualiza con las
-cotizaciones. Después de una desconexión, Bid y Ask esperan datos nuevos de
+y lotes de ambas patas. El par se guarda con el dashboard. Cada calculadora guarda
+en este perfil de Chrome la pata de partida, la cantidad y la fuente de precio
+de cada pata. Al volver al dashboard o recargarlo, la calculadora recupera esos
+ajustes y calcula con las cotizaciones vigentes. Al cambiar el par, la calculadora
+vuelve a sus valores iniciales. Después de una desconexión, Bid y Ask esperan datos nuevos de
 Matriz. Las opciones con factor y lote de catálogo muestran su cantidad en
 contratos. Las tasas y las referencias de monitor quedan fuera del cálculo.
 
@@ -51,7 +54,10 @@ Arrastrá la esquina inferior derecha o enfocala y usá las flechas para cambiar
 el tamaño. El gráfico se adapta al espacio y el dashboard conserva las dimensiones.
 Desde **+ Referencia C** se puede elegir una especie. El widget guarda esa
 referencia y dibuja A/B en el eje derecho y la brecha porcentual a la izquierda. **Sólo brecha** oculta la línea A/B
-en el widget actual y conserva el rango seleccionado.
+en el widget actual y conserva el rango seleccionado. Cada gráfico guarda en este
+perfil de Chrome el rango (**Hoy**, **2D**, **3D**, **4D** o **5D**) y la selección de
+**Sólo brecha**. Los recupera al volver al dashboard o recargarlo. Si falta
+histórico para el rango guardado, muestra **Hoy** hasta que haya datos suficientes.
 
 En el widget Ratios y en el Monitor, el botón **5m** abre el gráfico
 intradiario de una fila A/B en un popup. En una fila con Referencia C, el botón de

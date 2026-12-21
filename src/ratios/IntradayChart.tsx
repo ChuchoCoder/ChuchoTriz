@@ -433,11 +433,14 @@ function plotLayout(rows: ReturnType<typeof intradayPoints>, lines: Line[], dual
   return { layers, samples, positions, timeAtX, x, top, bottom };
 }
 
-export function IntradayChart({ pair, view = "ratio", inWidget = false, active = true }: { pair: IntradayPair; view?: View; inWidget?: boolean; active?: boolean }) {
+export function IntradayChart({ pair, view = "ratio", inWidget = false, active = true, range, onRangeChange }: {
+  pair: IntradayPair; view?: View; inWidget?: boolean; active?: boolean; range?: number; onRangeChange?(value: number): void;
+}) {
   const [a, b, c] = [pair.a.id, pair.b.id, pair.c?.id];
   const ids = useMemo(() => [...new Set(c ? [a, b, c] : [a, b])], [a, b, c]);
   const market = useIntraday(ids, active);
-  const [chosenRange, setChosenRange] = useState(1);
+  const [localRange, setLocalRange] = useState(1);
+  const chosenRange = range ?? localRange;
   const { points, ratioInputs, ratioSessions } = useMemo(() => intradaySeries(pair, market.history, market.live),
     [a, b, c, pair.c?.priceFactor, market.history, market.live]);
   const ratio = pairLabel({ a: pair.a, b: pair.b });
@@ -500,7 +503,7 @@ export function IntradayChart({ pair, view = "ratio", inWidget = false, active =
           const detail = start === undefined ? "Sin histórico disponible"
             : range === 1 || start === dates[0] ? date.format(start) : `${date.format(start)}–${date.format(dates[0])}`;
           return <button key={label} type="button" disabled={start === undefined} aria-pressed={range === activeRange}
-            title={detail} onClick={() => setChosenRange(range)}>{label}</button>;
+            title={detail} onClick={() => (onRangeChange ?? setLocalRange)(range)}>{label}</button>;
         })}
       </div>
     </div>

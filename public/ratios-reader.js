@@ -527,7 +527,10 @@
         // Remove this exact instance, without touching any other empty widget.
         d.layout = d.layout.filter(w => w !== widget); d.widgetsDicts.delete(widget.key);
       } else if (method === "quantityEdit") {
-        if (cfg.revision === Number.MAX_SAFE_INTEGER || !short(params.a) || !short(params.b) || params.a === params.b) throw Error("Elegí dos instrumentos diferentes.");
+        if (!short(params.a) || !short(params.b) || params.a === params.b) throw Error("Elegí dos instrumentos diferentes.");
+        // An unchanged pair must not replace saved changes from another tab.
+        if (params.a === cfg.pair?.a.id && params.b === cfg.pair?.b.id) return state(params.visibleWidgetIds);
+        if (cfg.revision === Number.MAX_SAFE_INTEGER) throw Error("El widget alcanzó el límite de revisiones.");
         const previous = [cfg.pair?.a, cfg.pair?.b];
         const resolve = id => previous.find(i => i?.id === id) ?? instrument(byId(c, id));
         widget.settings = { ...widget.settings, [QUANTITY_KEY]: {

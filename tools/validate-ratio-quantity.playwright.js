@@ -1,5 +1,6 @@
-async (page) => {
+async (page, _group, peer) => {
   if (!/^http:\/\/127\.0\.0\.1:\d+\/fixture$/.test(page.url()) || !await page.evaluate(() => !!window.ratiosFixture)) throw Error('Local ratios fixture required');
+  if (!peer) throw Error('A second fixture tab is required to check a stale calculator.');
   await page.evaluate(() => localStorage.removeItem('ct-ratios-fixture-main'));
   await page.reload({ waitUntil: 'domcontentloaded' });
   const checks = [];
@@ -163,11 +164,51 @@ async (page) => {
   await action('Cancelar').click();
   await expected('BMA', '55', 'Cancel preserves the in-progress calculation');
   assert(await action('Editar instrumentos').evaluate(element => element === document.activeElement), 'Cancel restores focus to the edit control');
+  await page.evaluate(() => window.ratiosFixture.switchDashboard());
+  await widget.waitFor({ state: 'detached' });
+  await page.evaluate(() => window.ratiosFixture.switchDashboard());
+  await expected('BMA', '55', 'Returning to the dashboard restores the calculation with live quotes');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await setMarket();
+  await expected('BMA', '51', 'A full reload restores the calculation and uses the new quotes');
+  assert(await quantity('BBAR').inputValue() === '100' && await selected('Calcular desde', 'B · BBAR') &&
+    await selected('Precio de A · BMA', 'Bid') && await selected('Precio de B · BBAR', 'Ask'),
+  'The calculator restores the quantity, direction and both price sources');
+  await action('Editar instrumentos').click();
+  await action('Guardar par').click();
+  await expected('BMA', '51', 'Saving the same ordered pair keeps the active calculation');
+  assert(await quantity('BBAR').inputValue() === '100', 'Saving unchanged instruments preserves the input');
+  await page.evaluate(() => sessionStorage.setItem('ct-ratios-fail-widget-storage', 'write'));
+  await quantity('BBAR').fill('105');
+  const saveAlert = widget.getByRole('alert').filter({ hasText: 'No se pudo guardar la configuración local.' });
+  await saveAlert.waitFor();
+  assert(await quantity('BBAR').inputValue() === '105', 'A local write failure is visible and keeps the typed input');
+  await quantity('BBAR').fill('100');
+  await saveAlert.waitFor({ state: 'detached' });
+  checks.push('A successful write clears the calculator warning');
+
+  const origin = new URL(page.url()).origin;
+  await peer.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  await peer.routeWebSocket('**/*', socket => socket.close());
+  await peer.bringToFront();
+  await peer.goto(page.url(), { waitUntil: 'domcontentloaded' });
+  const staleAmount = peer.getByRole('textbox', { name: 'Cantidad de BBAR', exact: true });
+  await staleAmount.waitFor();
+  await page.bringToFront();
   await action('Editar instrumentos').click();
   await ticker('B', 'AL30');
   await action('Guardar par').click();
+  await quantity('BMA').waitFor();
+  assert(await quantity('BMA').inputValue() === '' && await selected('Precio de A · BMA', 'Last') &&
+    await selected('Precio de B · AL30', 'Last'), 'A changed pair starts a fresh calculation');
   await quantity('BMA').fill('100');
   await expected('AL30', '1.714', 'Applies the bond factor per 100 nominales instead of dividing the displayed prices');
+  await peer.bringToFront();
+  await staleAmount.fill('302');
+  await peer.getByRole('button', { name: 'Editar instrumentos', exact: true }).click();
+  await peer.getByRole('button', { name: 'Guardar par', exact: true }).click();
+  await staleAmount.waitFor();
+  await page.bringToFront();
   await expectedRatio('0,171429', 'The ratio divides the displayed prices even when nominal sizing uses a bond factor');
   await page.evaluate(() => { window.mainStore.securityStore.securities.find(s => s.id === 'AL30-2').currency = 'USD'; });
   await widget.getByText('Elegí instrumentos en la misma moneda para igualar los montos.').waitFor();
@@ -175,8 +216,7 @@ async (page) => {
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await setMarket();
-  await quantity('BMA').fill('100');
-  await expected('AL30', '1.714', 'Restores the exact pair on reload');
+  await expected('AL30', '1.714', 'Restores the new pair and quantity after a stale tab edited the previous pair');
   await page.evaluate(() => {
     const host = document.querySelector('.ct-quantity-widget').closest('.DashboardGridItem');
     host.style.display = 'none';
@@ -198,8 +238,24 @@ async (page) => {
   await toggle('Calcular desde', 'B · BMAC120').click();
   await quantity('BMAC120 (contratos)').fill('5');
   await expected('BMA', '2', 'The reverse option calculation identifies the input unit');
+  await page.evaluate(() => {
+    sessionStorage.setItem('ct-ratios-fail-widget-storage', 'read');
+    window.ratiosFixture.switchDashboard();
+  });
+  await widget.waitFor({ state: 'detached' });
+  await page.evaluate(() => window.ratiosFixture.switchDashboard());
+  const readAlert = widget.getByRole('alert').filter({ hasText: 'No se pudo recuperar la configuración local.' });
+  await readAlert.waitFor();
+  assert(await quantity('BMA').inputValue() === '', 'A failed settings read shows the warning and calculation defaults');
+  await page.evaluate(() => window.ratiosFixture.switchDashboard());
+  await widget.waitFor({ state: 'detached' });
+  await page.evaluate(() => window.ratiosFixture.switchDashboard());
+  await expected('BMA', '2', 'Returning again recovers the quantity after a failed read');
   await action('Cerrar calculadora de ratios').click();
   await widget.waitFor({ state: 'detached' });
+  await wait(() => !Object.keys(JSON.parse(localStorage.getItem('ct-ratios-fixture-settings') || '{}'))
+    .some(key => key.startsWith('RatioWidgetSettingsV1:')));
+  checks.push('Deleting the calculator clears its local settings');
   assert(await page.getByText('Widget nativo de control').isVisible(), 'Closing the calculator preserves native widgets');
   return { passed: checks.length, checks, contrast: Number(presentation.contrast.toFixed(2)), buttonContrast: Number(presentation.buttonContrast.toFixed(2)), simulated: true };
 }

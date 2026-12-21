@@ -15,6 +15,12 @@ const styles = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8')).con
 function install() {
   const storageKey = 'ct-ratios-fixture-settings';
   const listeners = new Set(), readStorage = () => JSON.parse(localStorage.getItem(storageKey) || '{}');
+  const failWidgetStorage = (operation, keys) => {
+    if (sessionStorage.getItem('ct-ratios-fail-widget-storage') !== operation ||
+      ![keys].flat().some(key => typeof key === 'string' && key.startsWith('RatioWidgetSettingsV1:'))) return;
+    sessionStorage.removeItem('ct-ratios-fail-widget-storage');
+    throw Error('Simulated widget storage failure');
+  };
   const publishStorage = (before, after) => {
     const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
     const changes = Object.fromEntries([...keys].filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
@@ -27,9 +33,22 @@ function install() {
     }
   });
   window.chrome = { runtime: { getURL: path => '/' + path }, storage: { local: {
-    get: async key => { const data = readStorage(); return typeof key === 'string' ? { [key]: data[key] } : data; },
+    get: async keys => {
+      failWidgetStorage('read', keys);
+      const data = readStorage();
+      if (typeof keys === 'string') return { [keys]: data[keys] };
+      return Array.isArray(keys) ? Object.fromEntries(keys.map(key => [key, data[key]])) : data;
+    },
+    getKeys: async () => Object.keys(readStorage()),
     set: async value => {
+      failWidgetStorage('write', Object.keys(value));
       const before = readStorage(), after = { ...before, ...value };
+      localStorage.setItem(storageKey, JSON.stringify(after));
+      publishStorage(before, after);
+    },
+    remove: async keys => {
+      const before = readStorage(), after = { ...before };
+      for (const key of [keys].flat()) delete after[key];
       localStorage.setItem(storageKey, JSON.stringify(after));
       publishStorage(before, after);
     },
