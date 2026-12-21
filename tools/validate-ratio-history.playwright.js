@@ -245,6 +245,27 @@ async page => {
   assert(await panel.locator('header strong').evaluate(node => document.activeElement === node) &&
     await rowButton('MEP AL30').getAttribute('aria-controls') === await panel.getAttribute('id'),
   'Keyboard activation moves directly to the associated history panel');
+  const quoteTime = row('MEP AL30').locator('.ro-updated');
+  const lastValue = await quoteTime.innerText(), beforePartialQuote = (await calls()).length;
+  const al30Time = await page.evaluate(() => {
+    const { md } = window.mainStore.securityStore.securities.find(s => s.id === 'AL30-2');
+    const time = md.lstdStr;
+    delete md.lstdStr;
+    md.seq++;
+    window.ratiosFixture.price('AL30D-2', 35);
+    return time;
+  });
+  await row('MEP AL30').getByText('2.000,00', { exact: true }).waitFor();
+  assert(lastValue !== '—' && await quoteTime.innerText() === lastValue &&
+    await mep.locator('.ct-ratio-history-in-progress').count() === 1 && (await calls()).length === beforePartialQuote,
+  'A book update that repeats a last price without its time preserves Últ. valor and today’s chart point');
+  await page.evaluate(time => {
+    const { md } = window.mainStore.securityStore.securities.find(s => s.id === 'AL30-2');
+    md.lstdStr = time;
+    md.seq++;
+    window.ratiosFixture.price('AL30D-2', 50);
+  }, al30Time);
+  await row('MEP AL30').getByText('1.400,00', { exact: true }).waitFor();
   const table = monitor.locator('.ro-monitor-wrap');
   const tableRect = await table.boundingBox(), panelRect = await panel.boundingBox();
   assert(panelRect.x >= tableRect.x + tableRect.width - 1 && Math.abs(panelRect.y - tableRect.y) < 1, 'The wide Monitor displays history to the right of the table');

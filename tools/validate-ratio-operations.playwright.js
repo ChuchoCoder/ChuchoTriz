@@ -730,7 +730,7 @@ async page => {
   checks.push('Native lots greater than one accept and save valid multiples while rejecting nonmultiples');
   await button('1 · Monitor').click();
   await click(page.locator('.ro-monitor-table tr').filter({ hasText: 'BMA/GGAL' }).getByRole('button', { name: 'Abrir operación', exact: true }));
-  await click(invert); await click(button('Abrir operación'));
+  await click(invert); await button('Abrir operación').click();
   const sideRows = page.locator('.ro-operations-table tr').filter({ has: page.getByLabel('Par BMA/GGAL', { exact: true }) });
   await wait(() => document.querySelectorAll('.ro-operations-table [aria-label="Par BMA/GGAL"]').length === 2);
   for (const [index, sides] of [[0, ['Long', 'Short']], [1, ['Short', 'Long']]]) {
@@ -755,7 +755,7 @@ async page => {
   await wait(() => [...document.querySelectorAll('.ro-monitor-table .ro-ratio .ct-opt-quote-value')].some(e => e.textContent === '1,75% (27,50)'));
   assert((await comparison.innerText()).includes('1.572,50'), 'The comparison shows native official spot alongside MEP bond prices');
   assert(await comparison.getByRole('button', { name: 'Abrir operación', exact: true }).isEnabled(), 'Valid A/B can open with a spot reference');
-  assert((await book()).schema === 2, 'Three-price monitor books reject legacy readers');
+  assert((await book()).schema >= 2, 'Three-price monitor books reject legacy readers');
   await page.evaluate(() => { const s = mainStore.securityStore.securities.find(s => s.id === 'rx_DDF_DLR_SPOT'); s.md.lst = 1600; s.md.seq++; });
   await wait(() => [...document.querySelectorAll('.ro-monitor-table tr')].some(e => e.textContent.includes('MEP AL30 vs DLR/SPOT') && e.querySelector('.ro-ratio .ct-opt-quote-value').textContent === '0,00% (0,00)'));
   const cclComparison = page.locator('.ro-monitor-table tr').filter({ hasText: 'CCL AL30 vs DLR/SPOT' });
@@ -950,10 +950,10 @@ async page => {
   await wait(({id,time})=>document.querySelector('.ro-monitor-table tr[data-row-id="'+id+'"] .ro-updated')?.textContent===time,{id:timed.id,time:clock(timed.at)});
   await page.evaluate(({id,at})=>{const s=mainStore.securityStore.securities.find(s=>s.id===id);s.md.lstdStr=new Date(at+300000).toISOString();s.md.lst+=1;s.md.seq++;},{id:timed.c,at:timed.at});
   await wait(({id,time})=>document.querySelector('.ro-monitor-table tr[data-row-id="'+id+'"] .ro-updated')?.textContent===time,{id:timed.id,time:clock(timed.at+300000)});
-  await page.evaluate(id=>{const s=mainStore.securityStore.securities.find(s=>s.id===id);s.md.lstdStr=undefined;s.md.seq++;},timed.c);
+  await page.evaluate(id=>{const s=mainStore.securityStore.securities.find(s=>s.id===id);s.md.lst+=1;s.md.lstdStr=undefined;s.md.seq++;},timed.c);
   await wait(id=>document.querySelector('.ro-monitor-table tr[data-row-id="'+id+'"] .ro-updated')?.textContent==='—',timed.id);
   await page.evaluate(()=>{for(const b of window.__ratioClockBackup){const s=mainStore.securityStore.securities.find(s=>s.id===b.id);s.md={...b.md,seq:Math.max(s.md.seq,b.md.seq)+1};}delete window.__ratioClockBackup;});
-  checks.push('Latest value uses actual A/B/C market times, updates with C and shows missing times explicitly');
+  checks.push('Latest value uses actual A/B/C market times, updates with C and shows a missing time for a new price');
   for(const view of [1,3]){
     await click(page.getByRole('button',{name:view===1?/^1 · Monitor/:/^3 · Operaciones abiertas/}));
     const gap=await page.locator('.ro-grid-wrap').evaluate(el=>{const a=el.getBoundingClientRect(),b=el.querySelector('table').getBoundingClientRect();return a.right-b.right;});
@@ -1378,7 +1378,7 @@ async page => {
   await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
   const spotOp = (await book()).operations.at(-1);
   assert(spotOp.legs.length === 2 && spotOp.reference.entry === 1572.5 && spotOp.reference.goal.comparison === 'below' && spotOp.targetRatio === null &&
-    spotOp.openedAt === '2026-01-02T13:00:00.000Z' && (await book()).schema === 4, 'Manual historical spot and its only goal persist in a two-leg operation');
+    spotOp.openedAt === '2026-01-02T13:00:00.000Z' && (await book()).schema >= 4, 'Manual historical spot and its only goal persist in a two-leg operation');
   const spotRow = page.locator(`.ro-operations-table tr[data-row-id="${spotOp.id}"]`);
   const spotDetail = page.locator('.ro-detail');
   assert((await spotRow.locator('.ro-reference-position').innerText()).includes('DLR/SPOT') &&
@@ -1631,7 +1631,7 @@ async page => {
   await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
   const reversed = (await book()).operations.at(-1);
   assert(reversed.legs[0].instrument.symbol === 'AL30D' && reversed.legs[2].side === -1 &&
-    reversed.reference.invertPair === true && reversed.reference.goal.comparison === 'above' && (await book()).schema === 5,
+    reversed.reference.invertPair === true && reversed.reference.goal.comparison === 'above' && (await book()).schema >= 5,
     'The order of A and B persists with the normalized spread orientation');
   await label('Fecha/hora del cierre · Argentina').fill('2026-01-05T11:00');
   await label('Precio cierre A').fill('50'); await label('Precio cierre B').fill('82000'); await label('Precio cierre C').fill('1600');

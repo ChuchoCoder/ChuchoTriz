@@ -280,6 +280,40 @@ test('keeps native top separate from incomplete extra book levels and rejects re
   assert.equal(q.depth[1].bid, undefined); assert.deepEqual(q.depth[1].ask, { price: 102, size: 20 });
   f.securities[0].md.seq = 9; q = (await f.quotes(['BMA'])).result.instruments.BMA; assert.match(q.issue, /secuencia/);
 });
+test('keeps the last trade time on a book update that repeats the same price without a timestamp', async () => {
+  const f = fixture(), security = f.securities[0], expected = Date.parse('2026-01-01T13:00:00Z');
+  const read = async () => (await f.quotes(['BMA'])).result.instruments.BMA;
+  security.md.lstdStr = new Date(expected).toISOString();
+  assert.equal((await read()).tradedAt, expected);
+
+  security.md = { ...security.md, seq: 11, lstdStr: undefined, bid: 98 };
+  const partial = await read();
+  assert.equal(partial.last, 100);
+  assert.deepEqual(partial.bid, { price: 98, size: 500 });
+  assert.equal(partial.tradedAt, expected);
+
+  Object.assign(security.md, { seq: 12, lstdStr: 'invalid', lstd: new Date(expected + 1000) });
+  assert.equal((await read()).tradedAt, expected + 1000, 'A valid native date takes precedence over the remembered time');
+  delete security.md.lstd;
+  Object.assign(security.md, { seq: 13, lst: 101 });
+  assert.equal((await read()).tradedAt, undefined, 'A new price cannot inherit the old time');
+  Object.assign(security.md, { seq: 14, lst: 100 });
+  assert.equal((await read()).tradedAt, undefined, 'Returning to a previous price cannot recover its time');
+
+  Object.assign(security.md, { seq: 15, lstdStr: new Date(expected + 2000).toISOString() });
+  assert.equal((await read()).tradedAt, expected + 2000);
+  delete security.md.lstdStr;
+  f.securities.shift();
+  assert.match((await read()).issue, /catálogo/);
+  f.securities.unshift(security);
+  assert.equal((await read()).tradedAt, undefined, 'An instrument returning to the catalog needs its own time');
+
+  Object.assign(security.md, { seq: 16, lstdStr: new Date(expected + 3000).toISOString() });
+  assert.equal((await read()).tradedAt, expected + 3000);
+  delete security.md.lstdStr;
+  f.ms.dmaWebSocket.socket = {};
+  assert.equal((await read()).tradedAt, undefined, 'A new market connection starts with no remembered time');
+});
 test('projects native best md plus Book1..4 as five levels with actual quantities', async () => {
   const f = fixture(), book = {};
   for (let i = 1; i <= 5; i++) Object.assign(book, { ['bidBook' + i]: 99 - i, ['bszBook' + i]: 100 * i, ['askBook' + i]: 101 + i, ['aszBook' + i]: 200 * i });
@@ -578,6 +612,11 @@ test('capitalizables project only unambiguous ARS debt at T+1 and strictly parse
   assert.equal(result.quotes.S29E7.value, 100);
   assert.equal(result.quotes.S29E7.at, Date.parse(s.md.lstdStr));
   assert.deepEqual(structuredClone(f.subscriptions), [['md', ['md.S29E7-2']]]);
+  assert.equal((await f.quotes([s.id])).result.instruments[s.id].tradedAt, Date.parse(s.md.lstdStr));
+  s.md.seq++;
+  delete s.md.lstdStr;
+  assert.equal((await f.request('curveMarket', { tickers: ['S29E7'] })).result.quotes.S29E7.at, undefined,
+    'The capitalizables curve only uses the native date from its own snapshot');
   f.securities.push({ ...s, id: 'duplicate' });
   assert.equal((await f.request('curveMarket', { tickers: ['S29E7'] })).result.catalog.some(x => x.ticker === 'S29E7'), false);
 });
