@@ -163,9 +163,22 @@ async (page) => {
   await action('Cancelar').click();
   await expected('BMA', '55', 'Cancel preserves the in-progress calculation');
   assert(await action('Editar instrumentos').evaluate(element => element === document.activeElement), 'Cancel restores focus to the edit control');
+  await page.evaluate(() => window.ratiosFixture.switchDashboard());
+  await widget.waitFor({ state: 'detached' });
+  await page.evaluate(() => window.ratiosFixture.switchDashboard());
+  await expected('BMA', '55', 'Returning to the dashboard restores the calculation with live quotes');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await setMarket();
+  await expected('BMA', '51', 'A full reload restores the calculation and uses the new quotes');
+  assert(await quantity('BBAR').inputValue() === '100' && await selected('Calcular desde', 'B · BBAR') &&
+    await selected('Precio de A · BMA', 'Bid') && await selected('Precio de B · BBAR', 'Ask'),
+  'The calculator restores the quantity, direction and both price sources');
   await action('Editar instrumentos').click();
   await ticker('B', 'AL30');
   await action('Guardar par').click();
+  await quantity('BMA').waitFor();
+  assert(await quantity('BMA').inputValue() === '' && await selected('Precio de A · BMA', 'Last') &&
+    await selected('Precio de B · AL30', 'Last'), 'A changed pair starts a fresh calculation');
   await quantity('BMA').fill('100');
   await expected('AL30', '1.714', 'Applies the bond factor per 100 nominales instead of dividing the displayed prices');
   await expectedRatio('0,171429', 'The ratio divides the displayed prices even when nominal sizing uses a bond factor');
@@ -175,8 +188,7 @@ async (page) => {
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await setMarket();
-  await quantity('BMA').fill('100');
-  await expected('AL30', '1.714', 'Restores the exact pair on reload');
+  await expected('AL30', '1.714', 'Restores the new pair and its quantity after reload');
   await page.evaluate(() => {
     const host = document.querySelector('.ct-quantity-widget').closest('.DashboardGridItem');
     host.style.display = 'none';
@@ -200,6 +212,9 @@ async (page) => {
   await expected('BMA', '2', 'The reverse option calculation identifies the input unit');
   await action('Cerrar calculadora de ratios').click();
   await widget.waitFor({ state: 'detached' });
+  await wait(() => !Object.keys(JSON.parse(localStorage.getItem('ct-ratios-fixture-settings') || '{}'))
+    .some(key => key.startsWith('RatioWidgetSettingsV1:')));
+  checks.push('Deleting the calculator clears its local settings');
   assert(await page.getByText('Widget nativo de control').isVisible(), 'Closing the calculator preserves native widgets');
   return { passed: checks.length, checks, contrast: Number(presentation.contrast.toFixed(2)), buttonContrast: Number(presentation.buttonContrast.toFixed(2)), simulated: true };
 }

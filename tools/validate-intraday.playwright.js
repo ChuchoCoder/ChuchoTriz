@@ -427,12 +427,33 @@ async (page, screenshots) => {
   assert(await selectedDay() === chosenDay, 'Keyboard resizing keeps the selected session');
   await dayButton('Hoy').click();
   await valueIs(spreadValue, '—', 'The current session does not use an older reference close');
+  await dayButton('4D').click();
+  await spreadOnly.click();
+  await idle();
+  await dollarButton.click();
+  const firstChart = widget.nth(0), secondChart = widget.nth(1);
+  const secondFiveDays = ranges(secondChart).getByRole('button', { name: '5D', exact: true });
+  await secondFiveDays.click();
+  assert(await ranges(firstChart).getByRole('button', { pressed: true }).textContent() === '4D',
+    'Changing a second chart to 5D leaves the first chart on 4D');
+  const assertStoredViews = async detail => {
+    await ranges(firstChart).getByRole('button', { name: '4D', exact: true, pressed: true }).waitFor();
+    await ranges(secondChart).getByRole('button', { name: '5D', exact: true, pressed: true }).waitFor();
+    assert(await firstChart.getByRole('button', { name: 'Sólo brecha', pressed: true }).isVisible(), detail);
+  };
+  await page.evaluate(() => window.ratiosFixture.switchDashboard());
+  await firstChart.waitFor({ state: 'detached' });
+  await page.evaluate(() => window.ratiosFixture.switchDashboard());
+  await assertStoredViews('Both chart ranges and the spread mode survive changing dashboards');
   await page.reload();
+  await assertStoredViews('Both chart ranges and the spread mode survive a full reload');
+  await idle();
+  await secondChart.getByRole('button', { name: 'Cerrar widget de dólar intradiario' }).click();
+  await secondChart.waitFor({ state: 'detached' });
   await widget.getByRole('button', { name: 'Configurar Referencia C' }).filter({ hasText: 'C · D30N6' }).waitFor();
   await waitForSize(380, 200);
   checks.push('The exact widget size survives a reload');
-  await daySelector.locator('button:not(:disabled)').nth(4).waitFor();
-  assert(await selectedDay() === 'Hoy', 'Reloading opens today again');
+  await spreadOnly.click();
   await dayButton('2D').click();
   await widget.locator('.ct-intraday-axis-left').first().waitFor();
   checks.push('The widget reference and its converted spread survive reload');

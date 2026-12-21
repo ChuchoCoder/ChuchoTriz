@@ -27,9 +27,19 @@ function install() {
     }
   });
   window.chrome = { runtime: { getURL: path => '/' + path }, storage: { local: {
-    get: async key => { const data = readStorage(); return typeof key === 'string' ? { [key]: data[key] } : data; },
+    get: async keys => {
+      const data = readStorage();
+      if (typeof keys === 'string') return { [keys]: data[keys] };
+      return Array.isArray(keys) ? Object.fromEntries(keys.map(key => [key, data[key]])) : data;
+    },
     set: async value => {
       const before = readStorage(), after = { ...before, ...value };
+      localStorage.setItem(storageKey, JSON.stringify(after));
+      publishStorage(before, after);
+    },
+    remove: async keys => {
+      const before = readStorage(), after = { ...before };
+      for (const key of [keys].flat()) delete after[key];
       localStorage.setItem(storageKey, JSON.stringify(after));
       publishStorage(before, after);
     },

@@ -596,6 +596,18 @@ ticker por teclado, el foco visible y el ajuste a 420 y 300 px sin desplazamient
 en el estado con resultado. El contraste mínimo de los botones fue 4,95:1 en
 claro y 5,15:1 en oscuro.
 
+La persistencia local se comprueba en ambos temas con `intraday` y
+`ratio-quantity`. Elegí rangos distintos en dos gráficos, activá **Sólo brecha**
+en uno y cambiá de dashboard. Al volver y al recargar, cada gráfico conserva su
+selección. En la calculadora, elegí la pata B, Bid para A y Ask para B e ingresá
+una cantidad. Al volver y al recargar, conserva los cuatro controles y vuelve a
+calcular con las cotizaciones actuales. Guardar otro par reinicia el cálculo y
+quitar la calculadora elimina sus ajustes locales.
+
+El 21 de diciembre de 2026 se validó el cambio con datos simulados en el perfil
+Playwright compartido. `intraday` pasó 110 comprobaciones en claro y 110 en
+oscuro. `ratio-quantity` pasó 47 en claro y 47 en oscuro.
+
 La revisión agregó el tamaño mínimo de 360 × 180 px. La prueba reprodujo el
 recorte del campo de cantidad en el primer candidato. Con el ajuste de espacio
 y el ratio junto a los precios a ese ancho, pasaron 42 comprobaciones en claro
@@ -718,6 +730,22 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 2. Si el cambio toca una ruta de arranque o interacción frecuente, agrega trabajo recurrente o altera una lectura, compará builds del commit base y del candidato con el mismo fixture, secuencia y tamaño de datos. Usá el perfil compartido con CPU limitada (4× como punto de partida). Incluí reposo y uso activo cuando apliquen. Reproducí varias pestañas si el costo puede multiplicarse por pestaña.
 3. Elegí una métrica que capture el riesgo. Para trabajo recurrente, contá solicitudes, suscripciones, callbacks o renders y medí tiempo de JavaScript y del hilo principal por separado. Para una interacción, medí desde la entrada hasta la actualización visible. Para carga inicial o memoria, registrá respectivamente el volumen y la latencia de arranque o las muestras tras abrir y cerrar la herramienta. Repetí las corridas y registrá mediana y variación.
 4. Verificá que el ahorro conserve el comportamiento del recorrido afectado, incluida la frescura de datos al reanudar y la respuesta del ticket si comparte la página. Anotá en el PR los commits, escenario, CPU, resultados y límites del fixture. Si una métrica empeora, investigá la causa o documentá la decisión con los datos. Si la comparación resulta inconclusa, registrala así.
+
+Para los ajustes locales de widgets se comparó `ed5e464` con el candidato en el
+fixture oscuro, con un gráfico y una calculadora, Chrome compartido, CPU 4×,
+caché HTTP desactivada y tres pasadas alternadas por build. La mediana desde
+navegación hasta que ambos controles estuvieron disponibles pasó de 687 a 577 ms
+(574–1.410 y 550–864 ms). Desde la acción hasta el cambio en el DOM, la mediana
+del rango pasó de 9,7 a 11,8 ms y la de la cantidad de 5,6 a 6,9 ms. Los rangos
+fueron 4,1–15,0 y 4,4–27,1 ms para el gráfico, y 2,5–8,8 y 4,5–10,8 ms para
+la calculadora. El fixture ejecuta el guardado simulado en el hilo de la página.
+
+En ventanas de reposo de 2,4 s con los widgets visibles, ambos builds hicieron
+tres lecturas de mercado medianas. Las medianas de JavaScript fueron 26,2 y
+34,0 ms y las del hilo principal, 55,5 y 52,4 ms. Los rangos se superpusieron y
+la muestra fue inconclusa sobre el costo de CPU. La configuración agrega una
+lectura al montar cada widget y una escritura por interacción con un control
+guardado, sin sumar lecturas a los ciclos de cotización.
 
 Para los enlaces directos y el login se comparó `ac0efcc` con la primera
 corrección `d80bf0a` en Chrome compartido, con el fixture local, CPU 4× y caché HTTP

@@ -22,6 +22,51 @@ const nativeStructure = [dashboardSelector, ".GridLayout", ".DashboardGridItem",
 const discoveryDelays = [250, 750, 2000];
 const savedWidgetRetryInterval = 250;
 const savedWidgetRetryWindow = 8000;
+
+const chartSettings = ["range", "spreadOnly"] as const;
+const calculatorSettings = ["from", "quantity", "sourceA", "sourceB"] as const;
+
+function widgetSettingsKey(dashboard: string, widget: string, kind: "chart" | "calculator") {
+  return "RatioWidgetSettingsV1:" + JSON.stringify([location.origin, dashboard, widget, kind]);
+}
+
+function useWidgetSettings<Field extends string>(key: string, fields: readonly Field[], revision = 0) {
+  const [values, setValues] = useState<Partial<Record<Field, unknown>>>({});
+  const [issue, setIssue] = useState("");
+  const edited = useRef(new Set<Field>());
+  useEffect(() => {
+    let mounted = true;
+    const storage = globalThis.chrome?.storage?.local;
+    if (!storage) return;
+    const keys = fields.map(field => `${key}:${field}`);
+    void storage.get(keys).then(saved => {
+      if (!mounted) return;
+      const restored = Object.fromEntries(fields.flatMap((field, index) => {
+        const entry = saved[keys[index]];
+        if (edited.current.has(field) || !entry || typeof entry !== "object" ||
+          !("revision" in entry) || entry.revision !== revision || !("value" in entry)) return [];
+        return [[field, entry.value]];
+      }));
+      setValues(previous => ({ ...previous, ...restored }));
+    }).catch(() => { if (mounted) setIssue("No se pudo recuperar la configuración local."); });
+    return () => { mounted = false; };
+  }, [key, fields, revision]);
+
+  function save(field: Field, value: string | number | boolean) {
+    edited.current.add(field);
+    setValues(previous => ({ ...previous, [field]: value }));
+    setIssue("");
+    void globalThis.chrome?.storage?.local?.set({ [`${key}:${field}`]: { revision, value } })
+      .catch(() => setIssue("No se pudo guardar la configuración local."));
+  }
+
+  return { values, save, issue };
+}
+
+function clearWidgetSettings(key: string, fields: readonly string[]) {
+  void globalThis.chrome?.storage?.local?.remove(fields.map(field => `${key}:${field}`)).catch(() => {});
+}
+
 function DailyHistoryButton({ pair, snapshot }: { pair: RatioPair; snapshot: RatiosState }) {
   const [open, setOpen] = useState(false);
   const [history, setHistory] = useState<typeof import("./RatioHistory") | null>();
@@ -358,17 +403,23 @@ function intradayInstrumentDetail(instrument: RatioInstrument) {
   return instrumentDetail(instrument) + (term ? ` · ${term}` : "");
 }
 
-function DollarWidget({ widget, command, search, busy, visible }: { widget: DollarWidgetState; command: Command; search: Search; busy: boolean; visible: boolean }) {
+function DollarWidget({ widget, command, search, busy, visible, settingsKey }: {
+  widget: DollarWidgetState; command: Command; search: Search; busy: boolean; visible: boolean; settingsKey: string;
+}) {
   const { config, pair } = widget;
   const root = useRef<HTMLElement>(null);
   const [issue, setIssue] = useState("");
   const [legs, setLegs] = useState<Partial<Pick<RatioPair, "a" | "b">> & { revision: number }>();
   const [reference, setReference] = useState<RatioReference & { revision: number }>();
-  const [spreadOnly, setSpreadOnly] = useState(false);
+  const settings = useWidgetSettings(settingsKey, chartSettings);
+  const spreadOnly = settings.values.spreadOnly === true;
+  const savedRange = settings.values.range;
+  const range = typeof savedRange === "number" && Number.isInteger(savedRange) && savedRange >= 1 && savedRange <= 5 ? savedRange : 1;
   const run = async (method: "dollarEdit" | "ratiosRemove" | "ratiosResize", params: Record<string, unknown> = {}) => {
     setIssue("");
     try {
       await command(method, { widgetId: config.id, revision: config.revision, ...params });
+      if (method === "ratiosRemove") clearWidgetSettings(settingsKey, chartSettings);
       return true;
     } catch (error) {
       setIssue(error instanceof Error ? error.message : "No se pudo guardar el widget.");
@@ -401,7 +452,7 @@ function DollarWidget({ widget, command, search, busy, visible }: { widget: Doll
         {referenceLabel ?? "+ Referencia C"}
       </button>
       {config.c && <button type="button" className="ct-intraday-mode" aria-pressed={spreadOnly}
-        onClick={() => setSpreadOnly(value => !value)}>Sólo brecha</button>}
+        onClick={() => settings.save("spreadOnly", !spreadOnly)}>Sólo brecha</button>}
     </div>
     {legs && <form className="ct-intraday-editor ct-ratios-editor NoDraggable" aria-label="Instrumentos del dólar intradiario"
       onMouseDown={event => event.stopPropagation()} onSubmit={event => {
@@ -437,8 +488,10 @@ function DollarWidget({ widget, command, search, busy, visible }: { widget: Doll
         <button type="submit" disabled={busy || !reference.c}>Guardar</button>
       </div>
     </form>}
-    {issue && <p className="ct-intraday-settings-error" role="alert">{issue}</p>}
-    {pair ? <IntradayChart key={pairKey(pair)} pair={pair} view={pair.c ? (spreadOnly ? "spread" : "dollar-spread") : "ratio"} inWidget active={visible} /> : <p className="ct-intraday-empty" role="status">{widget.issue}</p>}
+    {(issue || settings.issue) && <p className="ct-intraday-settings-error" role="alert">{issue || settings.issue}</p>}
+    {pair ? <IntradayChart key={pairKey(pair)} pair={pair} view={pair.c ? (spreadOnly ? "spread" : "dollar-spread") : "ratio"}
+      inWidget active={visible} range={range} onRangeChange={value => settings.save("range", value)} />
+      : <p className="ct-intraday-empty" role="status">{widget.issue}</p>}
     <WidgetResizeHandle root={root} width={widget.width} height={widget.height} label="Redimensionar Dólar intradiario" busy={busy} fitDashboard
       onResize={size => run("ratiosResize", size)} />
   </section>;
@@ -450,10 +503,17 @@ const quantityPriceOptions = Object.keys(quantityPriceSources) as PriceSource[];
 type SizingLeg = "a" | "b";
 const sizingLegs: SizingLeg[] = ["a", "b"];
 
-function QuantityCalculation({ pair, snapshot }: { pair: Pick<RatioPair, "a" | "b">; snapshot: RatiosState }) {
-  const [from, setFrom] = useState<SizingLeg>("a");
-  const [quantity, setQuantity] = useState("");
-  const [sources, setSources] = useState<Record<SizingLeg, PriceSource>>({ a: "last", b: "last" });
+function storedPriceSource(value: unknown): PriceSource {
+  return value === "bid" || value === "ask" ? value : "last";
+}
+
+function QuantityCalculation({ pair, snapshot, settingsKey, revision }: {
+  pair: Pick<RatioPair, "a" | "b">; snapshot: RatiosState; settingsKey: string; revision: number;
+}) {
+  const settings = useWidgetSettings(settingsKey, calculatorSettings, revision);
+  const from: SizingLeg = settings.values.from === "b" ? "b" : "a";
+  const quantity = typeof settings.values.quantity === "string" ? settings.values.quantity.slice(0, 24) : "";
+  const sources = { a: storedPriceSource(settings.values.sourceA), b: storedPriceSource(settings.values.sourceB) };
   const quantityId = useId(), to = from === "a" ? "b" : "a";
   const readLeg = (leg: SizingLeg) => {
     const saved = pair[leg], source = sources[leg];
@@ -502,7 +562,7 @@ function QuantityCalculation({ pair, snapshot }: { pair: Pick<RatioPair, "a" | "
           </div>
           <div className="ct-quantity-toggles" role="group" aria-label={`Precio de ${label}`}>
             {quantityPriceOptions.map(source => <button key={source} type="button" data-source={source} aria-pressed={sources[leg] === source}
-              onClick={() => setSources(previous => previous[leg] === source ? previous : { ...previous, [leg]: source })}>
+              onClick={() => settings.save(leg === "a" ? "sourceA" : "sourceB", source)}>
               {quantityPriceSources[source]}
             </button>)}
           </div>
@@ -517,24 +577,25 @@ function QuantityCalculation({ pair, snapshot }: { pair: Pick<RatioPair, "a" | "
           {sizingLegs.map(leg => {
             const instrument = pair[leg], label = `${leg.toUpperCase()} · ${instrument.symbol}`;
             return <button key={leg} type="button" aria-label={label} title={intradayInstrumentDetail(instrument)}
-              aria-pressed={from === leg} onClick={() => setFrom(leg)}>
+              aria-pressed={from === leg} onClick={() => settings.save("from", leg)}>
               {pair.a.symbol === pair.b.symbol ? label : instrument.symbol}
             </button>;
           })}
         </div>
       </div>
       <label>Cantidad de {inputLabel}<input id={quantityId} type="text" inputMode="numeric" autoComplete="off"
-        maxLength={24} placeholder="0" value={quantity} onChange={event => setQuantity(event.target.value)} /></label>
+        maxLength={24} placeholder="0" value={quantity} onChange={event => settings.save("quantity", event.target.value)} /></label>
       <div><span>Compra de {outputLabel}</span>
         <output htmlFor={quantityId} aria-label={`Cantidad estimada de ${outputLabel}`}>{result?.toLocaleString("es-AR") ?? "—"}</output>
       </div>
     </div>
     {issue && <p role="status">{issue}</p>}
+    {settings.issue && <p className="ct-quantity-save-error" role="alert">{settings.issue}</p>}
   </div>;
 }
 
-function QuantityWidget({ widget, snapshot, command, search, busy }: {
-  widget: RatioQuantityWidgetState; snapshot: RatiosState; command: Command; search: Search; busy: boolean;
+function QuantityWidget({ widget, snapshot, command, search, busy, settingsKey }: {
+  widget: RatioQuantityWidgetState; snapshot: RatiosState; command: Command; search: Search; busy: boolean; settingsKey: string;
 }) {
   const { config } = widget, { pair } = config;
   const root = useRef<HTMLElement>(null);
@@ -547,6 +608,7 @@ function QuantityWidget({ widget, snapshot, command, search, busy }: {
     setIssue("");
     try {
       await command(method, { widgetId: config.id, revision: config.revision, ...params });
+      if (method === "ratiosRemove") clearWidgetSettings(settingsKey, calculatorSettings);
       return true;
     } catch (error) {
       setIssue(error instanceof Error ? error.message : "No se pudo guardar el widget.");
@@ -583,7 +645,8 @@ function QuantityWidget({ widget, snapshot, command, search, busy }: {
           <button type="submit" disabled={busy || !editing.a || !editing.b || duplicate}>Guardar par</button>
         </div>
       </form> : null}
-      {pair && <div hidden={!!editing} className="ct-quantity-body"><QuantityCalculation key={pairKey(pair)} pair={pair} snapshot={snapshot} /></div>}
+      {pair && <div hidden={!!editing} className="ct-quantity-body"><QuantityCalculation key={config.revision} pair={pair}
+        snapshot={snapshot} settingsKey={settingsKey} revision={config.revision} /></div>}
       {issue && <p className="ct-quantity-save-error" role="alert">{issue}</p>}
     </div>
     <WidgetResizeHandle root={root} width={widget.width} height={widget.height} label="Redimensionar calculadora de ratios" busy={busy} fitDashboard
@@ -864,11 +927,16 @@ export default function RatiosDashboard() {
     })}
     {snapshot.dollarWidgets?.map(widget => {
       const slot = locations.widgets.get(widget.config.id);
-      return slot ? createPortal(<DollarWidget widget={widget} command={command} search={search} busy={busy} visible={locations.visible.has(widget.config.id)} />, slot, widget.config.id) : null;
+      if (!slot || snapshot.dashboardId === undefined) return null;
+      const key = widgetSettingsKey(snapshot.dashboardId, widget.config.id, "chart");
+      return createPortal(<DollarWidget widget={widget} command={command} search={search} busy={busy}
+        visible={locations.visible.has(widget.config.id)} settingsKey={key} />, slot, key);
     })}
     {snapshot.quantityWidgets?.map(widget => {
       const slot = locations.widgets.get(widget.config.id);
-      return slot ? createPortal(<QuantityWidget widget={widget} snapshot={snapshot} command={command} search={search} busy={busy} />, slot, widget.config.id) : null;
+      if (!slot || snapshot.dashboardId === undefined) return null;
+      const key = widgetSettingsKey(snapshot.dashboardId, widget.config.id, "calculator");
+      return createPortal(<QuantityWidget widget={widget} snapshot={snapshot} command={command} search={search} busy={busy} settingsKey={key} />, slot, key);
     })}
   </>;
 }
