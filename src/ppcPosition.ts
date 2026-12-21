@@ -2,6 +2,8 @@ import { intradayAmountFactor } from "./intradayMarketFees";
 import { orderedIntradayFills, readIntradayReport, type IntradayReport, type IntradayMark } from "./intradayTradePnl";
 
 const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+const smallPrice = new Intl.NumberFormat("es-AR", { maximumSignificantDigits: 5 });
+const wholePrice = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 });
 export function ppcPosition(input: IntradayReport, id: string) {
   const report = readIntradayReport(input);
   if (!report.contextId || report.day !== date.format(Date.now()) || report.unmatched) throw Error("Revisá la rueda y las ejecuciones sin identificar.");
@@ -31,7 +33,9 @@ export function ppcPosition(input: IntradayReport, id: string) {
   }
   const qty = units / scale, basis = Math.abs(qty) * ppc * factor;
   if (![realized, basis, ppc].every(Number.isFinite)) throw Error("Importe fuera de rango.");
-  return { id, qty, ppc, realized, factor, basis, currency: instrument.currency === "EXT" ? "USD C" : instrument.currency,
+  // Share a single display label. Keep every integer digit and the unrounded price for P&L and placement.
+  const ppcLabel = (ppc >= 10000 ? wholePrice : smallPrice).format(ppc);
+  return { id, qty, ppc, ppcLabel, realized, factor, basis, currency: instrument.currency === "EXT" ? "USD C" : instrument.currency,
     lastFill: ordered[ordered.length - 1].timestamp,
     fills: ordered.map(f => ({ time: Math.floor(f.timestamp / 1000), buy: f.quantity > 0 })) };
 }

@@ -71,8 +71,11 @@ issues públicos. Usar el canal privado habitual con el propietario.
   Al activar **P&L del día** en TradingView, ese lector limita la salida al
   instrumento del gráfico y omite el reporte de saldos iniciales. El lector
   `ppc-chart-reader.js` recibe el identificador del instrumento, PPC, tema,
-  hora y lado de las ejecuciones. Solo consulta la serie y dibuja o retira
-  sus propias marcas. Carece de acceso a los reportes de cuenta.
+  hora y lado de las ejecuciones. Consulta la serie y dibuja o retira sus
+  propias marcas. Solo en la apertura autorizada desde P/L se inicializa
+  el lector con el instrumento para ajustar la vista y reemplazar los
+  estudios en esa instancia de TradingView. Los mensajes de actualización
+  no habilitan esa acción. No guarda diseños ni consulta reportes de cuenta.
   Se revisan CSP, frames y exposición a otras extensiones.
   La ausencia de CSP conserva los valores predeterminados de Chrome MV3.
 - free-files.json enumera cada archivo autorizado. Cada incorporación requiere

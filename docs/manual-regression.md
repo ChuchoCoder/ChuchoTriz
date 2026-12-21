@@ -17,12 +17,22 @@ cantidad con signo y factor monetario. Ambos resultados son brutos. Sin
 la línea y se conservan las flechas. Se agrupan por lado y vela, con hasta
 100 marcas recientes, en intervalos de minutos o diario.
 
+La barra y la línea muestran el mismo PPC. A partir de 10.000 se redondea
+a la unidad. Para precios menores se usan hasta cinco cifras significativas,
+sin ceros de relleno. Por ejemplo, 82.345,81234567 se muestra como 82.346
+y 12,345678 como 12,346. Pasar el puntero por el PPC de la barra muestra
+hasta ocho decimales. El precio de la línea y los cálculos de ambos resultados
+usan el promedio sin redondear. Se oculta la etiqueta duplicada del eje,
+cuya precisión depende de TradingView.
+
 ### Regresión
 
 1. Ejecutá `npm run test:regression -- --group=ratio-chart` (en PowerShell,
    `npm.cmd run test:regression '--' '--group=ratio-chart'`). Con el paquete
    en claro y oscuro, verificá el inicio sin consulta, Long verde, Short rojo,
    factor de bono, anclaje y preservación de los estudios al desactivar.
+   Comprobá en ambos sentidos que el texto del PPC coincida con la línea,
+   que el detalle conserve los decimales y que la línea siga en el precio exacto.
 2. En Matriz con cuenta activa, verificá el estado sin ejecuciones o compará
    las ya existentes con el reporte de la rueda. No ingreses órdenes para QA.
    Confirmá que las compras apuntan al mínimo y las ventas al máximo, que el
@@ -93,19 +103,60 @@ Verificar que abra el instrumento en otra pestaña de Matriz con intervalo de
 5 minutos, sin desplegar la fila ni cambiar la selección. Si hay varios plazos
 para el mismo ticker, comprobar los accesos de CI y 24 h por separado.
 El gráfico abierto desde estos botones debe mostrar **P&L del día** activo
-sin otro clic. Verificar la posición del plazo elegido. Tras desactivarlo,
-alternar entre pestañas y confirmar que no reaparece. Al recargar, copiar la
-URL o abrir desde Ratios o Matriz, el control debe empezar desactivado.
+sin otro clic. Verificar la posición del plazo elegido. En claro y oscuro,
+partir de un diseño con Ratio, comparación e indicadores ocultos. Deben
+quedar velas de cinco minutos y solo volumen sobre el precio, sin panel
+de Ratio. Comprobar que se vean la primera vela de la rueda anterior con
+datos del instrumento y la última disponible, incluso al pasar de viernes
+a lunes. Si el histórico es insuficiente, verificar las velas disponibles.
+Cambiar el zoom y agregar un indicador. Actualizar las ejecuciones con ↻
+y alternar entre pestañas. Confirmar que se conservan ambos cambios.
+Reabrir el instrumento desde Matriz y comprobar el diseño original.
+TradingView puede seguir mostrando el nombre del diseño cargado. La
+extensión no lo guarda. Evitar pulsar Guardar durante la prueba.
+Desactivar el P&L y alternar entre pestañas para confirmar que no reaparece.
+Al recargar, copiar la URL o abrir desde Ratios o Matriz, el control debe
+empezar desactivado.
 Si tarda en estar disponible el gráfico, la cuenta o el servicio de
 ejecuciones, la apertura automática espera hasta 30 segundos. Pasado
 ese tiempo, usar ↻. Un rechazo de autorización detiene la lectura.
 El grupo `intraday-pnl` recorre esa apertura con el worker del paquete,
 mensajes y pestañas de Chrome simulados y una posición Short ficticia en CI.
-El 21/12/2026 pasaron 16 comprobaciones por tema en ese grupo y 66 por tema
-en `ratio-chart`, que verifica el arranque manual desde Ratios.
-El 21/12/2026 el grupo `intraday-pnl` pasó 15 comprobaciones en claro y 15
-en oscuro. El caso usa datos simulados y comprueba la navegación local y el
-foco del enlace, sin cargar TradingView ni consultar al broker.
+El 21/12/2026 pasaron 18 comprobaciones en claro y 18 en oscuro en ese
+grupo, incluidas la limpieza inicial y la conservación de cambios al usar ↻.
+En `ratio-chart`, que verifica el arranque manual desde Ratios, pasaron
+68 en claro y 68 en oscuro tras incorporar la comparación del PPC de la
+barra, la etiqueta y el anclaje para Long y Short. Ambos grupos usan datos
+simulados.
+
+En una pestaña de prueba de Cocos en oscuro se cargaron el componente y
+los lectores locales con la autorización de apertura simulada. Con velas y
+ejecuciones reales se pasó de nueve estudios y dos paneles a uno con volumen.
+Se vio desde las 10:30 del viernes 18/12 hasta la última vela del lunes 21/12,
+con PPC y flechas. Se conservaron el zoom y una media móvil agregada después.
+El adaptador de diseños no recibió solicitudes de guardado ni borrado.
+Al abrir normalmente el mismo instrumento volvieron los nueve estudios.
+
+Se compararon la base `0abe6ba` y la vista limpia en Chrome compartido con
+CPU 4×, sin caché, tres aperturas alternadas por versión y gráfico simulado.
+Desde la navegación hasta ver el P&L, las medianas fueron 1.925 ms
+(1.582–1.966) y 1.762 ms (1.408–1.785). El JavaScript decodificado pasó de
+447.113 a 450.465 bytes. Cada apertura tuvo una lectura de ejecuciones.
+El candidato limpió y encuadró una vez. En los siguientes 2,35 s las medianas
+de JavaScript fueron 6,2 y 4,7 ms y las de hilo principal 26,8 y 21,4 ms.
+Los rangos se superponen. Esta medición no incluye el costo de descargar
+histórico ni de dibujar las velas reales de TradingView.
+
+Con el mismo escenario se comparó la vista limpia antes y después del
+redondeo del PPC. Se repitió la medición con la pestaña en primer plano
+tras agotar el tiempo de espera en el primer intento. En tres aperturas
+por versión, las medianas fueron 1.837 ms (1.669–1.885) y 1.818 ms
+(1.675–4.030). Se agregaron 356 bytes de JavaScript decodificado. En los
+2,35 s siguientes las medianas de JavaScript fueron 5,8 y 8 ms y las de
+hilo principal 16,6 y 15,4 ms. La dispersión impide atribuir un cambio de
+latencia. Se mantuvo una lectura por apertura. La etiqueta se calcula con
+la posición y se reutiliza cuando cambia el último precio.
+
 En claro y oscuro, comprobar que el ícono de **P/L de hoy** muestre una barra
 verde por encima de la línea de cero y una roja por debajo, tanto en el menú
 como en la barra lateral, también al seleccionar el acceso.

@@ -5,8 +5,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { openPnl, ppcPosition } from "./ppcPosition";
 import PpcChart from "./PpcChart";
 
-const call = vi.fn(), dispose = vi.fn();
-vi.mock("./optionsSimulator/market", () => ({ MarketReader: class { call = call; dispose = dispose; } }));
+const call = vi.fn(), dispose = vi.fn(), created = vi.fn();
+vi.mock("./optionsSimulator/market", () => ({ MarketReader: class {
+  constructor(resource: string, options?: unknown) { created(resource, options); }
+  call = call;
+  dispose = dispose;
+} }));
 const now = Date.parse("2026-12-18T19:00:00Z");
 const id = "bm_MERV_AL30_24hs";
 const report = (orders: number[][], factor = 1) => ({
@@ -32,6 +36,23 @@ it("uses moving average rather than FIFO, including the bond factor and signed o
   expect(short).toMatchObject({ qty: -100, ppc: 11, realized: -200 });
   expect(openPnl(short, mark)).toBe(-200);
 });
+it.each([
+  [82345.81234567, "82.346"], [1234567.45, "1.234.567"], [10000.5, "10.001"],
+  [1234.567, "1.234,6"], [123.4567, "123,46"], [12.345678, "12,346"],
+  [1.234567, "1,2346"], [0.001234567, "0,0012346"], [10.5, "10,5"],
+] as const)("shortens only the PPC label for %s", (price, label) => {
+  const p = ppcPosition(report([[100, price]]), id)!;
+  expect(p.ppcLabel).toBe(label);
+  expect(p.ppc).toBe(price);
+  expect(openPnl(p, mark)).toBe((mark.last - price) * 100);
+});
+
+it("keeps fractional entry prices when realizing a partial close", () => {
+  const p = ppcPosition(report([[100, 82345], [300, 82346], [-100, 82458]], .01), id)!;
+  expect(p).toMatchObject({ ppc: 82345.75, ppcLabel: "82.346", realized: 112.25 });
+  expect(openPnl(p, { ...mark, last: 82458 })).toBe(336.75);
+});
+
 it("closes only the crossed units, resets the average and accumulates on reopening", () => {
   const fills = [[.1,10],[.2,10],[-.5,12]];
   expect(ppcPosition(report(fills), id)).toMatchObject({ qty: -.2, ppc: 12, realized: .6 });
@@ -92,6 +113,45 @@ it.each(["dma_day", "dma_night"])("waits for the exact chart and respects manual
   expect(call).toHaveBeenCalledTimes(count);
   expect(sendMessage).toHaveBeenCalledOnce();
   expect(panel.querySelector("button")?.getAttribute("aria-pressed")).toBe("false");
+  await act(async () => root.unmount());
+});
+
+it.each(["dma_day", "dma_night"])("claims setup once even when interrupted during a study or history load in %s", async theme => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("chrome", { runtime: { sendMessage: async () => true } });
+  document.documentElement.dataset.theme = theme;
+  const path = "/security/" + id;
+  window.history.replaceState({}, "", path);
+  const panel = document.createElement("div");
+  panel.className = "SecurityPanel-TradingView";
+  panel.appendChild(document.createElement("div")).id = "tv_chart_container";
+  document.body.append(panel);
+  const root = createRoot(document.createElement("div"));
+  let release!: () => void, attempts = 0;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  call.mockImplementation(async (method, params) => {
+    if (method === "ppcChart") {
+      if (params.prepare) {
+        if (++attempts === 1) return { ready: false }; // Binding lost before any mutation.
+        await pending;
+      }
+      return { ready: true, canPrepare: !params.update && attempts < 2 };
+    }
+    if (method === "intradayExecutions") return report([[100, 10]]);
+    return { marks: [mark], connected: true, changed: false };
+  });
+  await act(async () => root.render(<PpcChart path={path}/>));
+  expect(attempts).toBe(1);
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(attempts).toBe(2);
+  await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+  await act(async () => { release(); });
+  expect(created.mock.calls.filter(([name]) => name === "ppc-chart-reader.js")).toEqual([
+    ["ppc-chart-reader.js", { initialPnlChart: id }], ["ppc-chart-reader.js", undefined],
+  ]);
+  expect(attempts).toBe(2);
+  expect(panel.textContent).toContain("↑ Long · 100 VN");
+  expect(call.mock.calls.filter(([method]) => method === "intradayExecutions")).toHaveLength(1);
   await act(async () => root.unmount());
 });
 

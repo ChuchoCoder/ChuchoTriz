@@ -53,9 +53,11 @@ export class MarketReader {
     clearTimeout(task.timer); this.pending.delete(msg.id);
     if (typeof msg.error === "string") task.reject(Error(msg.error)); else task.resolve(msg.result);
   };
-  constructor(private resource: "ppc-chart-reader.js" | "heatmap-reader.js" | "options-market-reader.js" | "options-position-reader.js" | "options-executions-reader.js" | "ratios-reader.js" | "ratio-operations-reader.js" | "ratio-chart-reader.js" = "options-market-reader.js") {
+  constructor(private resource: "ppc-chart-reader.js" | "heatmap-reader.js" | "options-market-reader.js" | "options-position-reader.js" | "options-executions-reader.js" | "ratios-reader.js" | "ratio-operations-reader.js" | "ratio-chart-reader.js" = "options-market-reader.js",
+    options?: { initialPnlChart: string }) {
     this.channel = `chuchotriz-${resource}-${crypto.randomUUID()}`;
     this.script.dataset.channel = this.channel;
+    if (resource === "ppc-chart-reader.js" && options) this.script.dataset.initialPnlChart = options.initialPnlChart;
     this.script.src = chrome.runtime.getURL(resource);
     window.addEventListener("message", this.receive);
     this.ready = new Promise((resolve, reject) => {

@@ -67,7 +67,10 @@ Al pulsar el ícono de gráfico en **P/L de hoy**, la pestaña nueva activa
 con la pestaña y el destino en memoria. La autorización vale una sola vez
 y vence a los 30 segundos. Al recibir otra solicitud se descartan las vencidas.
 La URL no contiene datos de la cuenta ni activa el panel al compartirse.
-En los demás gráficos, el control se activa manualmente.
+En esa pestaña, la extensión ajusta una vez el intervalo y el encuadre y
+reemplaza los indicadores heredados por volumen. No guarda el diseño ni
+elimina dibujos personales. En los demás gráficos, el control se activa
+manualmente y mantiene la vista elegida.
 
 En el gráfico de un instrumento, **P&L del día** consulta al activarse el
 reporte de ejecuciones de la cuenta seleccionada. Usa las ejecuciones del

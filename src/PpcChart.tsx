@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { MarketReader } from "./optionsSimulator/market";
 import { observePageStructure } from "./pageStructure";
@@ -9,7 +9,7 @@ const numbers = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 8 });
 const amounts = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" });
 const color = (n?: number) => n && n > 0 ? "ct-profit" : n && n < 0 ? "ct-loss" : "";
 const light = () => !!document.querySelector('html[data-theme="dma_day"], body[data-theme="dma_day"]');
-type Status = { ready: boolean; warning?: string };
+type Status = { ready: boolean; canPrepare?: boolean; warning?: string };
 type Check = { marks: IntradayMark[]; connected: boolean; changed: boolean };
 type View = { position?: Position; mark?: IntradayMark; message?: string; warning?: string; error?: boolean };
 const waiting = { message: "Consultando Matriz…" };
@@ -22,7 +22,7 @@ function PositionSummary({ position: p, mark, message, error, warning }: View) {
     {p && <>
       {p.qty ? <>
         <strong className={color(p.qty)}>{p.qty > 0 ? "↑ Long" : "↓ Short"} · {numbers.format(Math.abs(p.qty))} VN</strong>
-        <span className="ct-ppc-price">PPC <b>{numbers.format(p.ppc)}</b></span>
+        <span className="ct-ppc-price" title={numbers.format(p.ppc)}>PPC <b>{p.ppcLabel}</b></span>
         <span>Último <b>{pnl === undefined ? "—" : numbers.format(mark!.last)}</b></span>
         <span>P&amp;L abierto {pnl === undefined ? "Sin cotización" : result(pnl)}
           {pnl !== undefined && p.basis > 0 && <b className={color(pnl)}> ({amounts.format(100 * pnl / p.basis)} %)</b>}</span>
@@ -34,8 +34,9 @@ function PositionSummary({ position: p, mark, message, error, warning }: View) {
 }
 
 type Mode = "auto" | "manual" | "off";
-function Bar({ id, path, host, mode, setMode }: {
+function Bar({ id, path, host, mode, setMode, viewClaimed }: {
   id: string; path: string; host: HTMLElement; mode: Mode; setMode: (mode: Mode) => void;
+  viewClaimed: RefObject<boolean>;
 }) {
   const enabled = mode !== "off";
   const [revision, setRevision] = useState(0);
@@ -77,9 +78,16 @@ function Bar({ id, path, host, mode, setMode }: {
           const startup = mode === "auto" && !report;
           if (startup) {
             if (Date.now() >= startupDeadline) throw Error("Matriz aún no está lista. Actualizá las ejecuciones para volver a intentar.");
-            chart ??= new MarketReader("ppc-chart-reader.js");
-            const binding = await chart.call<Status>("ppcChart", { id });
+            chart ??= new MarketReader("ppc-chart-reader.js", viewClaimed.current ? undefined : { initialPnlChart: id });
+            let binding = await chart.call<Status>("ppcChart", { id });
             if (!valid()) return;
+            if (binding.canPrepare) {
+              // Only this reader may retry a lost binding before the first mutation.
+              // A replacement reader must never receive the same permission.
+              viewClaimed.current = true;
+              binding = await chart.call<Status>("ppcChart", { id, prepare: true });
+              if (!valid()) return;
+            }
             if (!binding.ready) {
               setView({ message: "Esperando el gráfico del instrumento…" });
               schedule(1000);
@@ -131,7 +139,8 @@ function Bar({ id, path, host, mode, setMode }: {
           if (!current || !latest || current.lastAt >= latest.lastAt) latest = current;
           const dayTheme = light();
           const update = refresh || theme !== dayTheme ? {
-            ppc: position?.ppc ?? 0, fills: position?.fills ?? [], light: dayTheme,
+            ppc: position?.ppc ?? 0, ppcLabel: position?.ppcLabel, fills: position?.fills ?? [],
+            light: dayTheme, leftLabel: mode === "auto",
           } : undefined;
           theme = dayTheme;
           chart ??= new MarketReader("ppc-chart-reader.js");
@@ -154,7 +163,7 @@ function Bar({ id, path, host, mode, setMode }: {
     start();
     document.addEventListener("visibilitychange", start);
     return () => { document.removeEventListener("visibilitychange", start); stop?.(); };
-  }, [enabled, mode, revision, id, path, host]);
+  }, [enabled, mode, revision, id, path, host, viewClaimed]);
 
   return <div className="ct-ppc" role="region" aria-label="Posición intradiaria">
     <button type="button" aria-pressed={enabled} onClick={() => { setView(waiting); setMode(enabled ? "off" : "manual"); }}
@@ -176,6 +185,7 @@ export default function PpcChart({ path }: { path: string }) {
   const [host, setHost] = useState(panel);
   const [mode, setMode] = useState<Mode>();
   const request = useRef<Promise<boolean> | null>(null);
+  const viewClaimed = useRef(false);
   useEffect(() => {
     if (!globalThis.chrome?.runtime?.sendMessage) return;
     let current = true;
@@ -193,5 +203,5 @@ export default function PpcChart({ path }: { path: string }) {
   let id;
   try { id = decodeURIComponent(path.split("/")[2]); } catch { return null; }
   if (!host || !id || id.length > 160 || /[\u0000-\u001f\u007f]/.test(id)) return null;
-  return createPortal(<Bar id={id} host={host} path={path} mode={mode ?? "off"} setMode={setMode} />, host);
+  return createPortal(<Bar id={id} host={host} path={path} mode={mode ?? "off"} setMode={setMode} viewClaimed={viewClaimed} />, host);
 }
