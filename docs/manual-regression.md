@@ -601,12 +601,16 @@ La persistencia local se comprueba en ambos temas con `intraday` y
 en uno y cambiá de dashboard. Al volver y al recargar, cada gráfico conserva su
 selección. En la calculadora, elegí la pata B, Bid para A y Ask para B e ingresá
 una cantidad. Al volver y al recargar, conserva los cuatro controles y vuelve a
-calcular con las cotizaciones actuales. Guardar otro par reinicia el cálculo y
-quitar la calculadora elimina sus ajustes locales.
+calcular con las cotizaciones actuales. Guardar el mismo par conserva el
+cálculo. Guardar otro par lo reinicia, y una pestaña abierta con el par anterior
+no puede sobrescribir los ajustes del par vigente. Quitar la calculadora elimina
+sus ajustes locales. Ambas suites comprueban los avisos de lectura y escritura
+cuando falla el almacenamiento y la recuperación en el siguiente intento.
 
-El 21 de diciembre de 2026 se validó el cambio con datos simulados en el perfil
-Playwright compartido. `intraday` pasó 110 comprobaciones en claro y 110 en
-oscuro. `ratio-quantity` pasó 47 en claro y 47 en oscuro.
+En la primera validación del 21 de diciembre de 2026 con datos simulados en el
+perfil Playwright compartido, `intraday` pasó 110 comprobaciones en claro y 110
+en oscuro. `ratio-quantity` pasó 47 en claro y 47 en oscuro. Los resultados de
+los casos añadidos en la revisión se registran en el [PR #231](https://github.com/ChuchoCoder/ChuchoTriz/pull/231).
 
 La revisión agregó el tamaño mínimo de 360 × 180 px. La prueba reprodujo el
 recorte del campo de cantidad en el primer candidato. Con el ajuste de espacio

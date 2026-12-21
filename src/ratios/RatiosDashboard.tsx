@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 
 import { createPortal } from "react-dom";
 import { MarketReader } from "../optionsSimulator/market";
 import { containsChangedElements, observePageStructure } from "../pageStructure";
+import { getMatchingStorage } from "../storageSelection";
 import ToolbarIcon from "../ToolbarIcon";
 import { IntradayChart, IntradayChartButton } from "./IntradayChart";
 import { RatioChartLink } from "./RatioChart";
@@ -30,7 +31,7 @@ function widgetSettingsKey(dashboard: string, widget: string, kind: "chart" | "c
   return "RatioWidgetSettingsV1:" + JSON.stringify([location.origin, dashboard, widget, kind]);
 }
 
-function useWidgetSettings<Field extends string>(key: string, fields: readonly Field[], revision = 0) {
+function useWidgetSettings<Field extends string>(key: string, fields: readonly Field[]) {
   const [values, setValues] = useState<Partial<Record<Field, unknown>>>({});
   const [issue, setIssue] = useState("");
   const edited = useRef(new Set<Field>());
@@ -41,30 +42,30 @@ function useWidgetSettings<Field extends string>(key: string, fields: readonly F
     const keys = fields.map(field => `${key}:${field}`);
     void storage.get(keys).then(saved => {
       if (!mounted) return;
-      const restored = Object.fromEntries(fields.flatMap((field, index) => {
-        const entry = saved[keys[index]];
-        if (edited.current.has(field) || !entry || typeof entry !== "object" ||
-          !("revision" in entry) || entry.revision !== revision || !("value" in entry)) return [];
-        return [[field, entry.value]];
-      }));
+      const restored = Object.fromEntries(fields.flatMap((field, index) =>
+        edited.current.has(field) ? [] : [[field, saved[keys[index]]]]));
       setValues(previous => ({ ...previous, ...restored }));
     }).catch(() => { if (mounted) setIssue("No se pudo recuperar la configuración local."); });
     return () => { mounted = false; };
-  }, [key, fields, revision]);
+  }, [key, fields]);
 
   function save(field: Field, value: string | number | boolean) {
     edited.current.add(field);
     setValues(previous => ({ ...previous, [field]: value }));
     setIssue("");
-    void globalThis.chrome?.storage?.local?.set({ [`${key}:${field}`]: { revision, value } })
+    void globalThis.chrome?.storage?.local?.set({ [`${key}:${field}`]: value })
       .catch(() => setIssue("No se pudo guardar la configuración local."));
   }
 
   return { values, save, issue };
 }
 
-function clearWidgetSettings(key: string, fields: readonly string[]) {
-  void globalThis.chrome?.storage?.local?.remove(fields.map(field => `${key}:${field}`)).catch(() => {});
+async function clearWidgetSettings(key: string) {
+  const storage = globalThis.chrome?.storage?.local;
+  if (!storage) return;
+  const entries = await getMatchingStorage(storage, name => name.startsWith(key + ":"));
+  const keys = Object.keys(entries);
+  if (keys.length) await storage.remove(keys);
 }
 
 function DailyHistoryButton({ pair, snapshot }: { pair: RatioPair; snapshot: RatiosState }) {
@@ -419,7 +420,7 @@ function DollarWidget({ widget, command, search, busy, visible, settingsKey }: {
     setIssue("");
     try {
       await command(method, { widgetId: config.id, revision: config.revision, ...params });
-      if (method === "ratiosRemove") clearWidgetSettings(settingsKey, chartSettings);
+      if (method === "ratiosRemove") void clearWidgetSettings(settingsKey).catch(() => {});
       return true;
     } catch (error) {
       setIssue(error instanceof Error ? error.message : "No se pudo guardar el widget.");
@@ -507,10 +508,10 @@ function storedPriceSource(value: unknown): PriceSource {
   return value === "bid" || value === "ask" ? value : "last";
 }
 
-function QuantityCalculation({ pair, snapshot, settingsKey, revision }: {
-  pair: Pick<RatioPair, "a" | "b">; snapshot: RatiosState; settingsKey: string; revision: number;
+function QuantityCalculation({ pair, snapshot, settingsKey }: {
+  pair: Pick<RatioPair, "a" | "b">; snapshot: RatiosState; settingsKey: string;
 }) {
-  const settings = useWidgetSettings(settingsKey, calculatorSettings, revision);
+  const settings = useWidgetSettings(settingsKey, calculatorSettings);
   const from: SizingLeg = settings.values.from === "b" ? "b" : "a";
   const quantity = typeof settings.values.quantity === "string" ? settings.values.quantity.slice(0, 24) : "";
   const sources = { a: storedPriceSource(settings.values.sourceA), b: storedPriceSource(settings.values.sourceB) };
@@ -598,6 +599,8 @@ function QuantityWidget({ widget, snapshot, command, search, busy, settingsKey }
   widget: RatioQuantityWidgetState; snapshot: RatiosState; command: Command; search: Search; busy: boolean; settingsKey: string;
 }) {
   const { config } = widget, { pair } = config;
+  // A tab with an older pair must write to its own configuration.
+  const calculationKey = pair && `${settingsKey}:${JSON.stringify([config.revision, pair.a.id, pair.b.id])}`;
   const root = useRef<HTMLElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const [draft, setDraft] = useState<Partial<Pick<RatioPair, "a" | "b">> & { revision: number }>();
@@ -608,7 +611,10 @@ function QuantityWidget({ widget, snapshot, command, search, busy, settingsKey }
     setIssue("");
     try {
       await command(method, { widgetId: config.id, revision: config.revision, ...params });
-      if (method === "ratiosRemove") clearWidgetSettings(settingsKey, calculatorSettings);
+      if (method === "ratiosRemove") void clearWidgetSettings(settingsKey).catch(() => {});
+      if (method === "quantityEdit" && calculationKey && (params.a !== pair?.a.id || params.b !== pair?.b.id)) {
+        void clearWidgetSettings(calculationKey).catch(() => {});
+      }
       return true;
     } catch (error) {
       setIssue(error instanceof Error ? error.message : "No se pudo guardar el widget.");
@@ -645,8 +651,9 @@ function QuantityWidget({ widget, snapshot, command, search, busy, settingsKey }
           <button type="submit" disabled={busy || !editing.a || !editing.b || duplicate}>Guardar par</button>
         </div>
       </form> : null}
-      {pair && <div hidden={!!editing} className="ct-quantity-body"><QuantityCalculation key={config.revision} pair={pair}
-        snapshot={snapshot} settingsKey={settingsKey} revision={config.revision} /></div>}
+      {pair && calculationKey && <div hidden={!!editing} className="ct-quantity-body">
+        <QuantityCalculation key={calculationKey} pair={pair} snapshot={snapshot} settingsKey={calculationKey} />
+      </div>}
       {issue && <p className="ct-quantity-save-error" role="alert">{issue}</p>}
     </div>
     <WidgetResizeHandle root={root} width={widget.width} height={widget.height} label="Redimensionar calculadora de ratios" busy={busy} fitDashboard

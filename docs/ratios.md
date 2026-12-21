@@ -14,8 +14,8 @@ Matriz y redondea al lote más cercano de la pata calculada. Requiere cotizacion
 y lotes de ambas patas. El par se guarda con el dashboard. Cada calculadora guarda
 en este perfil de Chrome la pata de partida, la cantidad y la fuente de precio
 de cada pata. Al volver al dashboard o recargarlo, la calculadora recupera esos
-ajustes y calcula con las cotizaciones vigentes. Al guardar el par desde el
-editor, la calculadora vuelve a sus valores iniciales. Después de una desconexión, Bid y Ask esperan datos nuevos de
+ajustes y calcula con las cotizaciones vigentes. Al cambiar el par, la calculadora
+vuelve a sus valores iniciales. Después de una desconexión, Bid y Ask esperan datos nuevos de
 Matriz. Las opciones con factor y lote de catálogo muestran su cantidad en
 contratos. Las tasas y las referencias de monitor quedan fuera del cálculo.
 
