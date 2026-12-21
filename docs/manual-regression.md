@@ -562,6 +562,24 @@ contraseña aceptaba clics y el panel de ChuchoTriz estaba ausente. Al pulsar
 **Ingresar**, Matriz cargó la vista principal y ChuchoTriz abrió **General**
 en la misma URL. Se conservó la configuración local de la extensión.
 
+El 21 de diciembre de 2026, `ratio-quantity` pasó 37 comprobaciones en claro y
+37 en oscuro con datos simulados en el perfil Playwright compartido. Verifica
+el ratio A/B con las fuentes seleccionadas, incluso sin cantidad, y su ausencia
+cuando falta un precio. Comprobó el tamaño uniforme de los números, el resultado
+sin borde ni parada de tabulación y el ajuste a 420 y 300 px. El contraste mínimo
+de los valores fue 13,52:1 en claro y 14,63:1 en oscuro.
+
+La botonera de la calculadora pasó 41 comprobaciones por tema en el mismo
+fixture. Verifica la selección independiente de Bid, Last y Ask, el cambio de
+ticker por teclado, el foco visible y el ajuste a 420 y 300 px sin desplazamiento
+en el estado con resultado. El contraste mínimo de los botones fue 4,95:1 en
+claro y 5,15:1 en oscuro.
+
+La revisión agregó el tamaño mínimo de 360 × 180 px. La prueba reprodujo el
+recorte del campo de cantidad en el primer candidato. Con el ajuste de espacio
+y el ratio junto a los precios a ese ancho, pasaron 42 comprobaciones en claro
+y 42 en oscuro con el paquete compilado.
+
 El grupo `ratio-history` del 18 de diciembre de 2026 pasó 78 comprobaciones
 en claro y 78 en oscuro con datos simulados. Comprueba los cuatro niveles
 de desvío en el eje derecho, el detalle de las bandas móviles al recorrer
@@ -677,6 +695,28 @@ decodificado hasta el arranque pasó de 379.199 a 379.605 bytes. En una
 ventana de reposo de 1,2 s por paquete, con el panel cerrado, se midieron
 cero solicitudes adicionales y 2 y 0 ms de JavaScript, respectivamente.
 La detección del login usa el observador de estructura existente.
+
+Para el ratio actual de la calculadora, se comparó `ac0efcc` con el candidato
+antes del ajuste final de la etiqueta de compra. Se alternaron tres pasadas
+por build en el fixture oscuro con ALUA/TXAR, CPU 4× y caché desactivada. El
+tiempo hasta obtener la cantidad tras cargar el dashboard y completar el campo
+pasó de 679 ms (503–804) a 780 ms (745–1.907). En ventanas de 4,65 s con el widget
+visible y cotizaciones simuladas, ambos builds hicieron tres lecturas medianas
+(3 en la base, 2–3 en el candidato). Las medianas de JavaScript fueron 53,83 y
+54,92 ms y las del hilo principal fueron 141,52 y 136,43 ms. Los rangos se
+superpusieron y varió la cantidad de ticks entre pasadas. La muestra es
+inconclusa sobre latencia y tiempo de CPU. `ratio-quantity` comprobó que al
+ocultar la calculadora cesan las lecturas y que al mostrarla recupera precios
+vigentes. El ratio reutiliza la cotización que ya recibe el widget.
+
+Para la botonera se comparó el build con los desplegables contra el build con
+botones. Se alternaron tres pasadas por build en el fixture oscuro con ALUA/TXAR
+y CPU 4×. En ventanas de 3,35 s con cotizaciones simuladas, ambos hicieron dos
+lecturas por pasada. Las medianas de JavaScript fueron 25,67 y 25,65 ms y las del
+hilo principal 123,27 y 124,07 ms. En 18 cambios por control y build, la mediana
+hasta actualizar el DOM pasó de 6,6 a 8,5 ms para la fuente y de 7,8 a 9,6 ms para
+el ticker, con rangos superpuestos. El arranque y el reposo con el widget oculto
+conservan los mismos disparadores de carga y sondeo.
 
 Para **Copias en Chrome**, se comparó `923e842` con el cambio en el mismo fixture
 oscuro, con CPU 4× y caché desactivada. En seis arranques por build, los bytes

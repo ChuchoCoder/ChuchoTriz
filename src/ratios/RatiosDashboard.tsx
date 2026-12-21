@@ -444,8 +444,9 @@ function DollarWidget({ widget, command, search, busy, visible }: { widget: Doll
   </section>;
 }
 
-const quantityPriceSources = { last: "Último", bid: "Bid", ask: "Ask" } as const;
+const quantityPriceSources = { bid: "Bid", last: "Last", ask: "Ask" } as const;
 type PriceSource = keyof typeof quantityPriceSources;
+const quantityPriceOptions = Object.keys(quantityPriceSources) as PriceSource[];
 type SizingLeg = "a" | "b";
 const sizingLegs: SizingLeg[] = ["a", "b"];
 
@@ -462,6 +463,8 @@ function QuantityCalculation({ pair, snapshot }: { pair: Pick<RatioPair, "a" | "
     return { instrument, source, quote, price: validPriceFactor(price) ? price : undefined };
   };
   const legs = { a: readLeg("a"), b: readLeg("b") };
+  const priceA = legs.a.price, priceB = legs.b.price;
+  const ratio = priceA !== undefined && priceB !== undefined ? priceA / priceB : undefined;
   const input = legs[from], output = legs[to];
   const amount = /^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(quantity.trim()) ? Number(quantity.replaceAll(".", "")) : NaN;
   const inputUnits = input.quote?.sizing, outputUnits = output.quote?.sizing;
@@ -490,22 +493,39 @@ function QuantityCalculation({ pair, snapshot }: { pair: Pick<RatioPair, "a" | "
   }
   return <div className="ct-quantity-calculation">
     <div className="ct-quantity-prices">
-      {sizingLegs.map(leg => <label key={leg}>
-        <span title={intradayInstrumentDetail(pair[leg])}>{leg.toUpperCase()} · {pair[leg].symbol}</span>
-        <select aria-label={`Precio de ${leg.toUpperCase()} · ${pair[leg].symbol}`} value={sources[leg]}
-          onChange={event => setSources({ ...sources, [leg]: event.target.value as PriceSource })}>
-          {Object.entries(quantityPriceSources).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-        <strong title={sources[leg] === "last" ? tradeLabel(legs[leg].quote?.tradedAt) : undefined}>{numberLabel(legs[leg].price)}</strong>
-      </label>)}
+      {sizingLegs.map(leg => {
+        const label = `${leg.toUpperCase()} · ${pair[leg].symbol}`;
+        return <div key={leg} className="ct-quantity-leg">
+          <div className="ct-quantity-price-line">
+            <span title={intradayInstrumentDetail(pair[leg])}>{label}</span>
+            <strong title={sources[leg] === "last" ? tradeLabel(legs[leg].quote?.tradedAt) : undefined}>{numberLabel(legs[leg].price)}</strong>
+          </div>
+          <div className="ct-quantity-toggles" role="group" aria-label={`Precio de ${label}`}>
+            {quantityPriceOptions.map(source => <button key={source} type="button" data-source={source} aria-pressed={sources[leg] === source}
+              onClick={() => setSources(previous => previous[leg] === source ? previous : { ...previous, [leg]: source })}>
+              {quantityPriceSources[source]}
+            </button>)}
+          </div>
+        </div>;
+      })}
+      <div className="ct-quantity-ratio"><span>Ratio actual A/B</span><strong>{numberLabel(ratio)}</strong></div>
     </div>
     <div className="ct-quantity-amounts">
-      <label>Calcular desde<select aria-label="Calcular desde" value={from} onChange={event => setFrom(event.target.value as SizingLeg)}>
-        {sizingLegs.map(leg => <option key={leg} value={leg}>{leg.toUpperCase()} · {pair[leg].symbol}</option>)}
-      </select></label>
+      <div className="ct-quantity-direction">
+        <span>Calcular desde</span>
+        <div className="ct-quantity-toggles" role="group" aria-label="Calcular desde">
+          {sizingLegs.map(leg => {
+            const instrument = pair[leg], label = `${leg.toUpperCase()} · ${instrument.symbol}`;
+            return <button key={leg} type="button" aria-label={label} title={intradayInstrumentDetail(instrument)}
+              aria-pressed={from === leg} onClick={() => setFrom(leg)}>
+              {pair.a.symbol === pair.b.symbol ? label : instrument.symbol}
+            </button>;
+          })}
+        </div>
+      </div>
       <label>Cantidad de {inputLabel}<input id={quantityId} type="text" inputMode="numeric" autoComplete="off"
         maxLength={24} placeholder="0" value={quantity} onChange={event => setQuantity(event.target.value)} /></label>
-      <div><span>Comprar {outputLabel}</span>
+      <div><span>Compra de {outputLabel}</span>
         <output htmlFor={quantityId} aria-label={`Cantidad estimada de ${outputLabel}`}>{result?.toLocaleString("es-AR") ?? "—"}</output>
       </div>
     </div>
