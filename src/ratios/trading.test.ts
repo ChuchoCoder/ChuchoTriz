@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { applyDefaultWatch, bestBookPrice, DEFAULT_WATCH_PAIRS, resolveDefaultWatch, closeOperation, closeOperationByQuantity, partialCloseQuantities, correctOperation, counterpart, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, goalReached, invertWatchPair, isClosed, operationPnl, pairRatioLabel, parseGoal, validateBook, validateOperation, type RatioOperation, type TradingInstrument } from "./trading";
 import { calculateRatio, instrumentDetail, pairLabel } from "./model";
-import { canTradeReference, closeMetrics, closeOperationIndependently, currentSpread, dollarFuturePesoLeg, earliestSecuritiesLoanDate, isMonitorOnly, parseSpreadGoal, recordedCloses, remaining, reviseRecordedClose, spreadAt, spreadGoalReached, suggestedReferenceQuantity, tradingBookSchema } from "./trading";
+import { canTradeReference, closeMetrics, closeOperationIndependently, currentSpread, dollarFuturePesoLeg, earliestSecuritiesLoanDate, effectiveSecuritiesLoan, isMonitorOnly, parseSpreadGoal, recordedCloses, remaining, reviseRecordedClose, spreadAt, spreadGoalReached, suggestedReferenceQuantity, tradingBookSchema } from "./trading";
 
 const instrument = (id: string, currency = "ARS"): TradingInstrument => ({ id, symbol: id, market: "bm", currency, settlement: "2", cfi: "ESXXXX", amountFactor: 1, quantityStep: 1, quantityUnit: "nominales" });
 const defaultInstrument = (symbol: string): TradingInstrument => symbol === "DLR/SPOT" ? { ...instrument("rx_DDF_DLR_SPOT"), symbol, market: "rx", settlement: "Referencia", cfi: "MRIXXX", monitorOnly: true } : instrument(symbol, symbol === "AL30D" ? "USD" : symbol === "AL30C" ? "EXT" : "ARS");
@@ -145,10 +145,10 @@ it("copies mixed-currency nominal quantities without FX, prices or silent lot ro
 });
 it("charges entry and estimated exit fees on both long and short", () => {
   const o = operation(), quotes = { A: { last: 110 }, B: { last: 45 } };
-  const p = operationPnl(o, quotes)[0];
+  const p = operationPnl(o, quotes, Date.parse(exitAt))[0];
   expect(p.gross).toBe(2000); expect(p.commission).toBe(400); expect(p.ddmm).toBe(59);
   expect(p.net).toBe(1541); expect(p.realized).toBe(0); expect(p.pending).toBe(1541);
-  o.legs.forEach(l => { l.factor = .01; }); expect(operationPnl(o, quotes)[0].net).toBeCloseTo(15.41);
+  o.legs.forEach(l => { l.factor = .01; }); expect(operationPnl(o, quotes, Date.parse(exitAt))[0].net).toBeCloseTo(15.41);
 });
 it("accrues simple loan interest in the short leg currency and freezes each repurchased quantity", () => {
   const o = operation();
@@ -162,7 +162,7 @@ it("accrues simple loan interest in the short leg currency and freezes each repu
   const closedAt = "2026-01-04T02:59:59.000Z"; // January 3 in Argentina.
   const partial = closeOperation(o, .25, [110, 4500], closedAt);
   const [long, shortPnl] = operationPnl(partial, quotes, now);
-  const noLoan: RatioOperation = { ...partial, legs: [partial.legs[0], { ...partial.legs[1], securitiesLoan: undefined }] };
+  const noLoan: RatioOperation = { ...partial, legs: [partial.legs[0], { ...partial.legs[1], securitiesLoan: undefined, securitiesLoanDisabled: true }] };
   const baseline = operationPnl(noLoan, quotes, now)[1];
   const daily = 50 * .02 / 365;
   expect(long.loanInterest).toBeUndefined();
@@ -189,7 +189,45 @@ it("uses the local opening date and skips days without settlement for 24 h", () 
   expect(earliestSecuritiesLoanDate("2026-01-03T02:00:00.000Z", "1")).toBe("2026-01-02");
   expect(earliestSecuritiesLoanDate("2026-01-03T02:00:00.000Z", "2")).toBe("2026-01-05");
   expect(earliestSecuritiesLoanDate("2026-12-04T13:00:00.000Z", "2")).toBe("2026-12-09");
+  expect(earliestSecuritiesLoanDate("2026-12-30T13:00:00.000Z", "2")).toBe("2027-01-04");
   expect(earliestSecuritiesLoanDate("2027-01-08T13:00:00.000Z", "2")).toBe("2027-01-11");
+});
+it.each(["1", "2"])("applies and retains the loan from the next settlement day for term %s", settlement => {
+  const o = { ...operation(), openedAt: "2026-12-05T02:00:00.000Z" }; // Friday evening in Argentina.
+  const [long, short] = o.legs;
+  short.instrument = { ...short.instrument, settlement };
+  const loan = { startDate: "2026-12-09", annualRate: 2 };
+  expect(effectiveSecuritiesLoan(o, short)).toEqual(loan);
+  expect(effectiveSecuritiesLoan(o, long)).toBeUndefined();
+  expect(operationPnl(o, {}, Date.parse("2026-12-09T13:00:00.000Z"))[0].loanInterest).toBe(0);
+  const closeAt = "2026-12-11T13:00:00.000Z";
+  const partial = closeOperation(o, .25, [100, 50], "2026-12-10T13:00:00.000Z");
+  const closed = closeOperation(partial, 1, [100, 50], closeAt);
+  expect(closed.legs[1].securitiesLoan).toEqual({ ...loan, automatic: true });
+  const cost = (50 + 150 * 2) * 50 * .02 / 365;
+  expect(operationPnl(partial, {}, Date.parse(closeAt))[0].loanInterest).toBeCloseTo(cost);
+  expect(operationPnl(closed, {}, Date.parse(closeAt) + 86400000)[0].loanInterest).toBeCloseTo(cost);
+  const historical: RatioOperation = { ...closed, legs: [closed.legs[0], { ...closed.legs[1], securitiesLoan: undefined }] };
+  expect(operationPnl(historical, {})[0].loanInterest).toBeUndefined();
+});
+it("asks for a manual loan date outside the verified settlement calendar", () => {
+  for (const openedAt of ["2025-12-30T13:00:00.000Z", "2026-12-30T13:00:00.000Z", "2027-01-08T13:00:00.000Z"]) {
+    const o = { ...operation(), openedAt };
+    expect(effectiveSecuritiesLoan(o, o.legs[1])).toBeUndefined();
+  }
+});
+it("recalculates an automatic loan after reversing a full close and correcting the opening date", () => {
+  const o = operation();
+  const closed = closeOperation(o, 1, [110, 45], exitAt);
+  const reopened = reviseRecordedClose(closed, recordedCloses(closed)[0].key, null);
+  const corrected = correctOperation(reopened, { ...reopened, openedAt: exitAt });
+  expect(effectiveSecuritiesLoan(corrected, corrected.legs[1])).toEqual({ startDate: "2026-01-05", annualRate: 2 });
+
+  const manual = { startDate: "2026-01-06", annualRate: 4 };
+  o.legs[1].securitiesLoan = manual;
+  const manuallyClosed = closeOperation(o, 1, [110, 45], exitAt);
+  const manuallyReopened = reviseRecordedClose(manuallyClosed, recordedCloses(manuallyClosed)[0].key, null);
+  expect(correctOperation(manuallyReopened, { ...manuallyReopened, openedAt: exitAt }).legs[1].securitiesLoan).toEqual(manual);
 });
 it("validates the loan start and retains its settings across ordinary position corrections", () => {
   const o = operation();
@@ -223,7 +261,7 @@ it("freezes partial close history and realized P&L across market updates and rel
   expect(next.net).not.toBe(first.net);
   const closed = closeOperation(o, 1, [120, 40], exitAt); expect(isClosed(closed)).toBe(true);
   expect(operationPnl(closed, {})[0].pending).toBe(0); expect(operationPnl(closed, {})[0].net).toBe(operationPnl(closed, {})[0].realized);
-  expect(validateBook(JSON.parse(JSON.stringify({ ...emptyBook(), operations: [closed] })))).toMatchObject({ operations: [closed] });
+  expect(validateBook(JSON.parse(JSON.stringify({ ...emptyBook(), schema: 6, operations: [closed] })))).toMatchObject({ operations: [closed] });
 });
 it("corrects an older paired close and reopens the remaining balance without rewriting later exits", () => {
   const first = closeOperation(operation(), .25, [110, 45], exitAt);
@@ -236,7 +274,7 @@ it("corrects an older paired close and reopens the remaining balance without rew
   expect(corrected.legs.map(remaining)).toEqual([5, 10]);
   expect(corrected.legs.map(l => l.exits[1])).toEqual(closed.legs.map(l => l.exits[1]));
   expect(corrected.legs.map(l => l.exits[0].at)).toEqual([exitAt, exitAt]);
-  expect(operationPnl(corrected, {})[0].realized).toBeCloseTo(2825.32);
+  expect(operationPnl(corrected, {})[0].realized).toBeCloseTo(2825.32 - 150 * 50 * .02 / 365);
   expect(isClosed(closed)).toBe(true);
   expect(() => reviseRecordedClose(closed, older.key, [{ quantity: 26, price: 105 }, { quantity: 50, price: 45 }])).toThrow(/saldo/);
   expect(() => reviseRecordedClose(closed, older.key, [{ quantity: 20, price: 0 }, { quantity: 40, price: 46 }])).toThrow(/precio/);
