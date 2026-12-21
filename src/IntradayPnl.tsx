@@ -462,9 +462,10 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
     const ciGroup = ci && byPosition.get(positionKey(instrument, "1"));
     const ciInitial = ci && (!ciGroup || ciGroup.opening && !ciGroup.issue)
       ? effectiveOpeningQuantity(ci.quantity, ciGroup && balances.get(ciGroup.instrument.id)) : undefined;
-    // Reserve prior CI for CI sales. Any excess buys may cover a deficit, but are today's lots.
-    const availableCi = instrument.settlement === "2" && opening && ci && ciInitial !== undefined
-      ? Number((Math.max(0, ciInitial - ci.sold) + Math.min(0, ciInitial + ci.bought - ci.sold)).toFixed(8)) : 0;
+    // Reserve prior CI for unmatched CI sales. Excess CI buys can cover a deficit in CI.
+    const ciNetSales = ci ? ci.sold - ci.bought : 0;
+    const availableCi = instrument.settlement === "2" && opening && ciInitial !== undefined
+      ? Number((Math.max(0, ciInitial - Math.max(0, ciNetSales)) + Math.min(0, ciInitial - ciNetSales)).toFixed(8)) : 0;
     const adjustmentBase = opening && opening.quantity >= 0
       ? Number(Math.max(0, opening.quantity + availableCi).toFixed(8)) : opening?.quantity;
     const initial = adjustment ? effectiveOpeningQuantity(adjustmentBase, adjustment) : opening?.quantity;
@@ -678,8 +679,8 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
           id={`${sectionsId}-balances`} aria-labelledby={`${sectionsId}-balances-tab`}
           hidden={section !== "balances"} tabIndex={!showBalances ? 0 : undefined}>
           {showBalances ? <>
-            <p>Mostramos la tenencia de las especies operadas por plazo. Las ventas a 24 h pueden cerrar tenencia
-              inicial de CI luego de descontar las ventas de CI de la rueda.</p>
+            <p>Mostramos la tenencia de las especies operadas por plazo. Las ventas a 24 h sin contraparte en la rueda pueden
+              cerrar tenencia inicial de CI, después de cubrir el excedente de ventas de CI.</p>
             <p className="ct-pnl-note">Si la ALyC cargó nominales para habilitar ventas, elegí «Nominales habilitados para short».
               El P/L usa como saldo propio la diferencia.</p>
             {report.openingIssue && <p className="ct-pnl-warning">{report.openingIssue}</p>}
@@ -703,7 +704,10 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
       </div>
       <details className="ct-pnl-method ct-pnl-note">
         <summary>Cómo se calcula el P/L</summary>
-        <p>P/L % = (realizado + pendiente) ÷ base bruta de entrada. El FIFO se calcula por línea de negociación.
+        <p>Primero se emparejan por FIFO las compras y ventas de la rueda en cada línea de negociación.
+          El saldo inicial se aplica a los nominales que quedan sin emparejar.
+          La etiqueta Long indica que el trade empieza con una compra y Short que empieza con una venta.</p>
+        <p>P/L % = (realizado + pendiente) ÷ base bruta de entrada.
           Los DDMM usan las tarifas base de BYMA y A3 sin bonificaciones y suponen rueda precio-tiempo (PPT).
           La comisión ingresada debe incluir los impuestos que te cobra la ALyC.</p>
         <p>En opciones BYMA, los derechos se calculan sobre la prima negociada. El ejercicio tiene su propio arancel.</p>

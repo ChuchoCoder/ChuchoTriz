@@ -180,7 +180,6 @@ export function classifyIntradayTrades(group: IntradayGroup, initial: number | u
   const { instrument, fills } = group;
   if (group.issue) return empty(group.issue);
   if (!fills.length) return empty();
-  if (initial === undefined) return empty("Confirmá el saldo inicial para clasificar las ejecuciones.");
   const factor = intradayAmountFactor(instrument);
   if (!positive(factor) || !["ARS", "USD", "EXT"].includes(instrument.currency ?? "")) {
     return empty("Matriz no informó una unidad monetaria compatible para este instrumento.");
@@ -191,42 +190,43 @@ export function classifyIntradayTrades(group: IntradayGroup, initial: number | u
   catch (error) { return empty((error as Error).message); }
   const { ordered, scale } = prepared;
 
-  const trades: ClassifiedTrade[] = [];
-  // Signed units make the previous position a costless FIFO lot. All queue quantities are integer lots of 1/scale.
-  let prior = Math.round(initial * scale), ci = Math.round(availableCi * scale), priorClosed = 0, head = 0;
-  if (prior > 0 && ci < 0) prior = Math.max(0, prior + ci);
+  // First match today's executions from flat. All queue quantities are integer lots of 1/scale.
+  const lots: Omit<ClassifiedTrade, "basis">[] = [];
+  let head = 0;
   for (const fill of ordered) {
     const side = Math.sign(fill.quantity);
     let quantity = Math.round(Math.abs(fill.quantity) * scale);
-    if (prior && Math.sign(prior) !== side) {
-      const closed = Math.min(Math.abs(prior), quantity);
+    while (quantity && head < lots.length && Math.sign(lots[head].entry.quantity) !== side) {
+      const lot = lots[head];
+      const closed = Math.min(lot.remaining, quantity);
       quantity -= closed;
-      prior += closed * side;
-      priorClosed += closed / scale;
+      lot.remaining -= closed;
+      lot.exits.push({ ...fill, closed: closed / scale });
+      if (!lot.remaining) head++;
     }
-    // A short still open at 24 h reserves CI inventory until a buy covers it.
-    if (side < 0 && ci + Math.min(0, prior) > 0) {
-      const closed = Math.min(ci + Math.min(0, prior), quantity);
-      quantity -= closed;
-      ci -= closed;
-      priorClosed += closed / scale;
-    }
-    while (quantity && head < trades.length && Math.sign(trades[head].entry.quantity) !== side) {
-      const trade = trades[head];
-      const closed = Math.min(trade.remaining, quantity);
-      quantity -= closed;
-      trade.remaining -= closed;
-      trade.exits.push({ ...fill, closed: closed / scale });
-      if (!trade.remaining) head++;
-    }
-    if (quantity) trades.push({ entry: fill, instrument, opened: quantity / scale, remaining: quantity, exits: [],
-      basis: quantity / scale * fill.price * factor });
+    if (quantity) lots.push({ entry: fill, instrument, opened: quantity, remaining: quantity, exits: [] });
   }
-  for (const trade of trades) {
-    trade.remaining /= scale;
-    if (!positive(trade.basis)) return empty("La valuación supera el rango admitido.");
+
+  // Only unmatched quantities can close the previous position. CI and 24 h deficits reserve the other line's holdings.
+  if (head < lots.length && initial === undefined) return empty("Confirmá el saldo inicial para clasificar las ejecuciones.");
+  const prior = Math.round((initial ?? 0) * scale), ci = Math.round(availableCi * scale);
+  const sellable24h = Math.max(0, prior + Math.min(0, ci));
+  const sellableCi = Math.max(0, ci + Math.min(0, prior));
+  const remainingSide = Math.sign(lots[head]?.entry.quantity ?? 0);
+  let availableToClose = remainingSide > 0 ? Math.max(0, -prior) : sellable24h + sellableCi;
+  let priorClosed = 0;
+  const trades: ClassifiedTrade[] = [];
+  for (const lot of lots) {
+    const closed = Math.min(lot.remaining, availableToClose);
+    availableToClose -= closed;
+    priorClosed += closed;
+    const opened = (lot.opened - closed) / scale;
+    if (!opened) continue;
+    const basis = opened * lot.entry.price * factor;
+    if (!positive(basis)) return empty("La valuación supera el rango admitido.");
+    trades.push({ entry: lot.entry, instrument, opened, remaining: (lot.remaining - closed) / scale, exits: lot.exits, basis });
   }
-  return { trades, priorClosed };
+  return { trades, priorClosed: priorClosed / scale };
 }
 
 export function valueIntradayTrades(classification: TradeClassification, commissionRate: number, a3500?: number, mark?: IntradayMark) {

@@ -16,6 +16,10 @@ async page => {
         refData: { totalAmountFactor: .01, contractMultiplier: 1 }, md: {} },
       { id: "cerr", symbolStr: "CERR", currency: "ARS", marketId: "bm", settlementType: "2", cfiCode: "ESXXXX",
         fixSymbol: "MERV - XMEV - CERR - 24hs", refData: { totalAmountFactor: 1, contractMultiplier: 1 } },
+      { id: "rueda", symbolStr: "RUEDA", currency: "ARS", marketId: "bm", settlementType: "2", cfiCode: "ESXXXX",
+        fixSymbol: "MERV - XMEV - RUEDA - 24hs", refData: { totalAmountFactor: 1, contractMultiplier: 1 } },
+      { id: "rueda-ci", symbolStr: "RUEDA", currency: "ARS", marketId: "bm", settlementType: "1", cfiCode: "ESXXXX",
+        fixSymbol: "MERV - XMEV - RUEDA - CI", refData: { totalAmountFactor: 1, contractMultiplier: 1 } },
       { id: "rx_DDF_DLR_DIC26", symbolStr: "DLR/DIC26", currency: "ARS", marketId: "rx", cfiCode: "FXXXSX",
         md: { lst: 1490, lstdStr: new Date(now).toISOString() } },
       { id: "repo-ars", symbolStr: "PESOS - 1D", currency: "ARS", marketId: "bm", cfiCode: "RPXXXX" },
@@ -47,6 +51,8 @@ async page => {
       window.pnlPositionReads++;
       const ci = window.pnlUseCi ? 40 : 0;
       const ciSold = window.pnlSellCi ? 5 : 0;
+      const ruedaExtra = window.pnlRuedaExtraSale ? 5 : 0;
+      const ruedaCiRoundTrip = window.pnlRuedaExtraSale ? 500 : 0;
       return Object.assign(this.detailedPositionReport, {
         lastCalculation: new Date(),
         types: [{ type: "STOCK", securitiesDetailed: [{ instrumentCurrentSize: ci - ciSold - 50, instrumentInitialSize: ci + 50, instrumentFilledSize: -100 - ciSold,
@@ -57,7 +63,13 @@ async page => {
           ] }, { instrumentCurrentSize: 10, instrumentInitialSize: 20, instrumentFilledSize: -10,
             detailedPositions: [{ tradingSymbol: "MERV - XMEV - CERR - 24hs", totalCurrentSize: 10, totalInitialSize: 20,
               totalFilledSize: -10, buyFilledSize: 0, sellFilledSize: 10 }],
-          }] }, ...(window.pnlSupplyOption ? [{ type: "STOCK_OPTION_CALL", securitiesDetailed: [{
+          }, ...(window.pnlRuedaRoundTrip && !window.pnlRuedaMissingOpening ? [{ instrumentCurrentSize: 500 - ruedaExtra, instrumentInitialSize: 500,
+            instrumentFilledSize: -ruedaExtra, detailedPositions: [
+              { tradingSymbol: "MERV - XMEV - RUEDA - 24hs", settlType: 0, totalCurrentSize: 500, totalInitialSize: 500,
+                totalFilledSize: 0, buyFilledSize: ruedaCiRoundTrip, sellFilledSize: ruedaCiRoundTrip },
+              { tradingSymbol: "MERV - XMEV - RUEDA - 24hs", totalCurrentSize: -ruedaExtra, totalInitialSize: 0,
+                totalFilledSize: -ruedaExtra, buyFilledSize: 100, sellFilledSize: 100 + ruedaExtra },
+            ] }] : [])] }, ...(window.pnlSupplyOption ? [{ type: "STOCK_OPTION_CALL", securitiesDetailed: [{
             instrumentCurrentSize: 0, instrumentInitialSize: 0, instrumentFilledSize: 0,
             detailedPositions: [{ tradingSymbol: optionSymbol, totalCurrentSize: 0, totalInitialSize: 0,
               totalFilledSize: 0, buyFilledSize: 3, sellFilledSize: 3 }],
@@ -82,6 +94,17 @@ async page => {
       ];
       fills.push({ ...fills[0], id: 10, ordStatus: "5" });
       if (window.pnlSellCi) fills.push({ ...entry, id: 21, securityId: "bma-ci", lastQty: 5, lastPx: 1000 });
+      if (window.pnlRuedaRoundTrip) fills.push(
+        { ...entry, id: 30, securityId: "rueda", lastQty: 50, lastPx: 102, transactTime: new Date(now - 4000).toISOString() },
+        { ...entry, id: 31, securityId: "rueda", lastQty: 30, lastPx: 101, transactTime: new Date(now - 3000).toISOString() },
+        { ...entry, id: 32, securityId: "rueda", lastQty: 20, lastPx: 99, transactTime: new Date(now - 2000).toISOString() },
+        { ...entry, id: 33, securityId: "rueda", side: "1", lastQty: 100, lastPx: 100, transactTime: new Date(now - 1000).toISOString() },
+      );
+      if (window.pnlRuedaExtraSale) fills.push(
+        { ...entry, id: 34, securityId: "rueda", lastQty: 5, lastPx: 99 },
+        { ...entry, id: 35, securityId: "rueda-ci", lastQty: 500, lastPx: 101, transactTime: new Date(now - 4000).toISOString() },
+        { ...entry, id: 36, securityId: "rueda-ci", side: "1", lastQty: 500, lastPx: 100 },
+      );
       if (window.pnlBadExecution) fills.push({ ...entry, id: 11, securityId: "cerr", lastQty: 1, lastPx: 0 });
       if (window.pnlFutureExecution) fills.push({ ...entry, id: 14, securityId: "cerr", lastQty: 1, lastPx: 20,
         transactTime: new Date(Date.now() + 15000).toISOString() });
@@ -626,6 +649,41 @@ async page => {
   check(page.url() === beforeChart && await bmaToggle.getAttribute("aria-expanded") === wasExpanded,
     "Chart navigation preserves the P/L row and original tab");
   checks.push("P/L chart links support keyboard focus, a separate tab and exact settlement without expanding the row");
+
+  await page.evaluate(() => { window.pnlRuedaRoundTrip = true; });
+  await refresh.click();
+  const ruedaToggle = page.getByRole("button", { name: "RUEDA · 24 h", exact: true });
+  await ruedaToggle.waitFor();
+  const ruedaSummary = trades.locator(".ct-pnl-instrument-total").filter({ has: ruedaToggle });
+  const ruedaMetrics = (await ruedaSummary.getByRole("cell").allTextContents()).slice(3, 6);
+  check(ruedaMetrics.join(" | ") === "0 / 100 | +97,83 ARS | 0,00 ARS",
+    "RUEDA realizes the full round trip while leaving no quantity or P/L pending: " + JSON.stringify(ruedaMetrics));
+  await ruedaToggle.click();
+  const ruedaTicker = trades.locator(".ct-pnl-instrument").filter({ has: ruedaToggle });
+  check(await ruedaTicker.locator(".ct-pnl-trade-opening").getByText("Cerrado", { exact: true }).count() === 3,
+    "Every RUEDA sale is closed by the same-day buy");
+  await page.evaluate(() => { window.pnlRuedaMissingOpening = true; });
+  await refresh.click();
+  await ruedaSummary.getByText("+97,83 ARS", { exact: true }).waitFor();
+  await balancesTab.click();
+  const ruedaBalance = balanceTable.getByRole("row", { name: /^RUEDA · BYMA · 24 h/ });
+  await ruedaBalance.waitFor();
+  check((await ruedaBalance.getByRole("cell").allTextContents()).slice(1, 4).join(" / ") === "— / — / —",
+    "A fully paired round trip has realized P/L with an unknown initial balance");
+  await operationsTab.click();
+  await page.evaluate(() => {
+    window.pnlRuedaMissingOpening = false;
+    window.pnlRuedaExtraSale = true;
+  });
+  await refresh.click();
+  const ruedaLine = trades.getByRole("button", { name: "RUEDA", exact: true });
+  await ruedaLine.waitFor();
+  await balancesTab.click();
+  const ruedaBalanceText = await ruedaBalance.getByRole("rowheader").innerText();
+  check(ruedaBalanceText.includes("500 iniciales de CI para ventas a 24 h") && ruedaBalanceText.includes("5 cierran saldo anterior"),
+    "The unmatched 24 h sale can close CI holdings after the CI round trip is paired");
+  checks.push("RUEDA realizes a fully paired round trip with or without initial holdings, and unmatched sales can use available CI");
+  await operationsTab.click();
   await page.evaluate(() => { window.pnlNoFills = true; });
   await refresh.press("Enter");
   await panel.getByRole("status").filter({ hasText: "No hay ejecuciones para P/L en esta rueda" }).waitFor();
