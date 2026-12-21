@@ -1,4 +1,4 @@
-import React from "react";
+import React, { lazy, Suspense, useEffect, useState } from "react";
 import { createRoot, Root } from "react-dom/client";
 import "./main.css";
 import App, { InstrumentAutocompleteSettings } from "./App";
@@ -65,6 +65,23 @@ if (typeof chrome.runtime?.getURL === "function") {
   }, true);
 }
 
+const PpcChart = lazy(() => import("./PpcChart"));
+function ChartRoute() {
+  const [path, setPath] = useState(location.pathname);
+  useEffect(() => {
+    const update = () => setPath(location.pathname);
+    window.navigation?.addEventListener("currententrychange", update);
+    window.addEventListener("popstate", update);
+    update();
+    return () => {
+      window.navigation?.removeEventListener("currententrychange", update);
+      window.removeEventListener("popstate", update);
+    };
+  }, []);
+  if (!/^\/security\/[^/]+\/?$/.test(path)) return null;
+  return <Suspense fallback={null}><PpcChart key={path} path={path} /></Suspense>;
+}
+
 // Settings remain accessible independently of the order form.
 const settingsContainer = document.createElement("div");
 settingsContainer.id = "root-chuchotriz-settings";
@@ -75,6 +92,7 @@ function renderSettings(presetRequest?: PresetSettingsRequest) {
     <SettingsMenu presetRequest={presetRequest} />
     <RatiosDashboard />
     <RatioChart />
+    <ChartRoute />
     <BookIntraday />
   </React.StrictMode>);
 }

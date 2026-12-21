@@ -1,5 +1,66 @@
 # Smoke y regresión de ChuchoTriz Free
 
+## PPC en el gráfico de Matriz
+
+Abrí el gráfico de un instrumento en Matriz y pulsá **P&L del día**. El control
+se activa por gráfico y se cierra al volver a pulsarlo. La flecha circular
+actualiza las ejecuciones. Solo se consideran las de la rueda de Buenos Aires
+de la cuenta, instrumento y plazo seleccionados. El saldo arranca en cero.
+Una venta de tenencia anterior puede por eso figurar como posición intradiaria
+Short. La pantalla independiente **P/L de hoy** conserva su criterio FIFO.
+
+Al ampliar, se promedian los precios por cantidad. Una reducción conserva el
+PPC y realiza únicamente los nominales cerrados. Al invertir, el remanente
+toma el precio de la nueva ejecución. El abierto usa (último − PPC) por
+cantidad con signo y factor monetario. Ambos resultados son brutos. Sin
+último válido del día, el cerrado sigue visible. Con saldo cero se retira
+la línea y se conservan las flechas. Se agrupan por lado y vela, con hasta
+100 marcas recientes, en intervalos de minutos o diario.
+
+### Regresión
+
+1. Ejecutá `npm run test:regression -- --group=ratio-chart` (en PowerShell,
+   `npm.cmd run test:regression '--' '--group=ratio-chart'`). Con el paquete
+   en claro y oscuro, verificá el inicio sin consulta, Long verde, Short rojo,
+   factor de bono, anclaje y preservación de los estudios al desactivar.
+2. En Matriz con cuenta activa, verificá el estado sin ejecuciones o compará
+   las ya existentes con el reporte de la rueda. No ingreses órdenes para QA.
+   Confirmá que las compras apuntan al mínimo y las ventas al máximo, que el
+   PPC respeta la escala y que al cambiar de intervalo no quedan duplicados.
+3. Verificá cierre parcial, inversión y cierre completo en la simulación.
+   Ocultá y recuperá la pestaña. Al cambiar de cuenta, rueda o instrumento
+   no deben quedar importes ni dibujos del contexto anterior.
+
+El panel visible verifica el contexto y el último cada dos segundos. Vuelve
+a leer el reporte al detectar cambios en la lista de eventos o reconexión
+(separación mínima de cinco segundos entre estas lecturas automáticas), al
+retomar y aproximadamente cada minuto como respaldo. La frecuencia de
+aparición de operaciones depende de cuándo las informa Matriz.
+
+### Evidencia de la integración
+
+- El paquete de prueba pasó 61 comprobaciones en claro y 61 en oscuro del
+  grupo `ratio-chart`. El grupo cubre también las funciones previas de Ratios.
+  Los datos de este grupo son sintéticos.
+- El domingo 20/12/2026 en Buenos Aires, el componente compilado y los
+  lectores del build se cargaron temporalmente en una pestaña de Cocos del
+  perfil Free. AL30 24 h devolvió el estado sin ejecuciones de la rueda.
+  En otra pestaña se usaron velas nativas de cinco minutos del 18/12 y
+  ejecuciones simuladas para Long y Short. Se verificaron los precios de las
+  flechas, la línea del PPC y la conservación de cuatro dibujos y nueve
+  estudios anteriores. No se instaló una actualización. Falta verificar una
+  ejecución nueva y la evolución de la vela en una rueda activa.
+- Rendimiento en la ruta del gráfico con el fixture local, Chrome compartido
+  y CPU 4×. Tres aperturas sin caché por versión, base `4580af5` y candidata.
+  JavaScript decodificado de 425.469 a 439.700 bytes. Mediana de carga de
+  230 ms (225–914) a 216 ms (185–602), sin diferencia concluyente.
+  Con la barra cerrada hubo cero lecturas y 0 ms de JavaScript medido en
+  ventanas de 1,2 s. Medianas del hilo principal de 3,2 y 2,9 ms.
+  Con una posición simulada, tres marcas sucesivas actualizaron el importe
+  con un reporte y dos dibujos. El cambio de cuenta retiró ambas marcas
+  en 2 s en la prueba que esperó la actualización. El sondeo es aproximado,
+  una espera fija de 2,4 s no alcanzó en otra corrida bajo carga.
+
 ## Validación de P/L de hoy
 
 Para **P/L de hoy**, `node tools/qa/run.mjs --group=intraday-pnl` prueba el

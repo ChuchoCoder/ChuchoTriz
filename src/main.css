@@ -451,3 +451,52 @@ html[data-ct-ticket-position-projection="false"] .ct-ticket-position :is(.ct-buy
     padding-inline-end: 52px !important;
   }
 }
+
+/* Keep the native chart toolbar, price scale and ticket unobstructed. */
+.SecurityPanel-TradingView:has(> .ct-ppc) {
+  display: flex;
+  flex-direction: column;
+}
+.SecurityPanel-TradingView:has(> .ct-ppc) > #tv_chart_container {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.SecurityPanel-TradingView > .ct-ppc {
+  --ppc-positive: #45dbb7;
+  --ppc-negative: #ff8995;
+  --ppc-entry: #8dbaff;
+  display: flex;
+  order: -1;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+  padding: 4px 8px;
+  overflow-x: auto;
+  white-space: nowrap;
+  font: 13px/1.4 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  background: #1c2536;
+  color: #edf2fb;
+}
+:is(html, body)[data-theme="dma_day"] .SecurityPanel-TradingView > .ct-ppc {
+  --ppc-positive: #006951;
+  --ppc-negative: #b32940;
+  --ppc-entry: #195bbe;
+  background: #eef3fb;
+  color: #1d293b;
+}
+.ct-ppc .ct-profit { color: var(--ppc-positive); }
+.ct-ppc .ct-loss { color: var(--ppc-negative); }
+.ct-ppc .ct-ppc-price { color: var(--ppc-entry); }
+.ct-ppc button {
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  padding: 2px 6px;
+}
+.ct-ppc button:hover, .ct-ppc button:focus-visible { border-color: var(--ppc-entry); }
+.ct-ppc .ct-ppc-refresh { margin-left: auto; font-size: 18px; line-height: 1; }

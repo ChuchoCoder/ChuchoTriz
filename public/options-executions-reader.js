@@ -417,7 +417,7 @@
     }
   }
 
-  async function projectIntraday(report, { account, securities }, day, now, assertCurrent, remainingTime) {
+  async function projectIntraday(report, { account, securities }, day, now, assertCurrent, remainingTime, chartId) {
     const events = Array.isArray(report) ? report : report?.orderEvents;
     check(Array.isArray(events) && events.length <= 50000 && !report?.nextTime,
       "Matriz devolvió un reporte incompleto o fuera del límite de lectura.");
@@ -574,7 +574,8 @@
       }
       return group;
     });
-    const openings = unmatched ? new Map() : await projectOpenings(classified, catalog, day, now, account, assertCurrent, remainingTime);
+    // The chart starts flat. Never request opening inventory for it.
+    const openings = unmatched || chartId ? new Map() : await projectOpenings(classified, catalog, day, now, account, assertCurrent, remainingTime);
     assertCurrent();
     const capturedAt = Math.floor(now());
     check(marketDate.format(capturedAt) === day, "Cambió la fecha de rueda. Volvé a cargar las operaciones.");
@@ -585,7 +586,11 @@
     }));
     const sources = new Map(classified.flatMap(({ instrument, nativeSecurity, lastFillAt, fills }) =>
       nativeSecurity && fills.length ? [[instrument.id, { nativeSecurity, lastFillAt, latestFills: fills.filter(fill => fill.timestamp === lastFillAt) }]] : []));
-    return { report: { day, capturedAt, groups: projected, unmatched, openingIssue: typeof openings === "string" ? openings : undefined }, sources };
+    if (chartId) {
+      for (const id of sources.keys()) if (id !== chartId) sources.delete(id);
+    }
+    return { report: { day, capturedAt, groups: chartId ? projected.filter(g => g.instrument.id === chartId) : projected,
+      unmatched, openingIssue: typeof openings === "string" ? openings : undefined }, sources };
   }
 
   async function projectExecutions(report, { account, securities }, assertCurrent) {
@@ -653,6 +658,12 @@
     return { rows, unmatched };
   }
 
+  // Cheap invalidation hint only. The authoritative fills still come from the account report.
+  function activity(events) {
+    const rows = events.orderEvents;
+    return Array.isArray(rows) ? [rows.length, rows[0]?.id, rows[rows.length - 1]?.id] : [];
+  }
+
   window.addEventListener("message", async event => {
     const msg = event.data;
     if (event.source !== window || event.origin !== location.origin || !msg || !channels.has(msg.channel)) return;
@@ -671,7 +682,15 @@
         const current = context();
         check(msg.params?.contextId === current.contextId, contextChanged);
         if (msg.params.day !== undefined) check(msg.params.day === marketDate.format(intradayClock(msg.params.readAt)()), "Cambió la fecha de rueda. Volvé a cargar.");
-        reply({ result: msg.params.markIds === undefined ? true : intradayMarks(msg.channel, msg.params, current) });
+        if (msg.params.chartId) {
+          const snapshot = intradaySnapshots.get(msg.channel);
+          check(snapshot?.chartId === msg.params.chartId && snapshot.day === msg.params.day, contextChanged);
+          const connected = !!window.mainStore.webSocketConnectionStatus;
+          const changed = activity(current.events).some((v, i) => v !== snapshot.activity[i]) ||
+            snapshot.socket !== window.mainStore.dmaWebSocket?.socket;
+          const marks = connected ? intradayMarks(msg.channel, msg.params, current) : [];
+          reply({ result: { marks, connected, changed } });
+        } else reply({ result: msg.params.markIds === undefined ? true : intradayMarks(msg.channel, msg.params, current) });
         return;
       }
       const intraday = msg.method === "intradayExecutions";
@@ -688,12 +707,14 @@
       const now = intraday ? intradayClock(msg.params?.readAt) : Date.now;
       const start = now();
       const day = intraday ? marketDate.format(start) : "";
+      const chartId = intraday && text(msg.params?.chartId) ? msg.params.chartId : undefined;
+      const chartState = chartId ? { chartId, activity: activity(current.events), socket: window.mainStore.dmaWebSocket?.socket } : {};
       const report = await current.events.getOrderEventsForAccountReport(current.account);
       assertCurrent();
-      const result = intraday ? await projectIntraday(report, current, day, now, assertCurrent, () => 14000 - (now() - start))
+      const result = intraday ? await projectIntraday(report, current, day, now, assertCurrent, () => 14000 - (now() - start), chartId)
         : { report: await projectExecutions(report, current, assertCurrent) };
       assertCurrent();
-      if (intraday) intradaySnapshots.set(msg.channel, { contextId: current.contextId, day, sources: result.sources });
+      if (intraday) intradaySnapshots.set(msg.channel, { contextId: current.contextId, day, sources: result.sources, ...chartState });
       reply({ result: { contextId: current.contextId, ...result.report } });
     } catch (error) {
       if (operation && channels.get(msg.channel) !== operation) return;

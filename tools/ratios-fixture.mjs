@@ -230,7 +230,12 @@ function installChart() {
     removeEntity(id) { studies.delete(id); },
     removeAllStudies() { studies.clear(); }, removeAllShapes() { drawings = 0; },
   };
-  document.getElementById('tv_chart_container').__reactFiberFixture = { stateNode: { props: { security: { id } }, widget: { activeChart: () => chart, getStudiesList: () => ['Ratio', 'Overlay'] } } };
+  const container = document.getElementById('tv_chart_container');
+  const panel = document.createElement('div');
+  panel.className = 'SecurityPanel-TradingView';
+  container.before(panel);
+  panel.append(container);
+  container.__reactFiberFixture = { stateNode: { props: { security: instrument }, widget: { activeChart: () => chart, getStudiesList: () => ['Ratio', 'Overlay'] } } };
   window.ratioChartFixture = { chart, snapshot: () => ({ symbol: chart.symbol(), resolution, chartType, mainMode: mainScale.getMode(), drawings,
     studies: [...studies.values()].map(s => ({ name: s.name, inputs: s.inputs, scalePosition: s.scalePosition, overrides: s.overrides, pane: s.pane, scaleMode: s.scale?.getMode() })) }) };
 }

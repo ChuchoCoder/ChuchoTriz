@@ -9,6 +9,57 @@ async page => {
   const theme = await page.locator('html').getAttribute('data-theme');
   const config = () => page.evaluate(() => JSON.stringify(window.mainStore.dashboardStore.currentDashboard.layout.map(w => w.settings)));
   const before = await config();
+  async function checkPpc(popup) {
+    const bar = popup.locator('.ct-ppc');
+    await bar.waitFor({ timeout: 5000 });
+    assert(!await popup.locator('script[src*="options-executions-reader"]').count(), 'No execution reader before the chart control opens');
+    await popup.evaluate(() => {
+      const { chart } = window.ratioChartFixture;
+      const security = window.mainStore.securityStore.securities.find(s => s.id === 'AL30-2');
+      const now = Date.now(), time = Math.floor(now / 300000) * 300;
+      const stamp = new Date(now).toISOString();
+      Object.assign(security, { cfiCode: 'DBXXXX', refData: { totalAmountFactor: .01, contractMultiplier: 1 },
+        md: { lst: 13, lstdStr: stamp } });
+      const shapes = new Map();
+      window.ppcTest = { shapes, sign: 1, reports: 0 };
+      window.mainStore.orderEventStore = { getOrderEventsForAccountReport: async account => {
+        window.ppcTest.reports++;
+        return [{ account, id: 1, eventSubtype: 'execution_report', execType: 'F', ordStatus: '2',
+          side: window.ppcTest.sign === 1 ? '1' : '2', securityId: security.id, lastPx: 11, lastQty: 100, transactTime: stamp }];
+      } };
+      Object.assign(chart, {
+        getVisibleRange: () => ({ from: time - 300, to: time }),
+        exportData: async () => ({ data: [[time, 11, 14, 10, 13]] }),
+        createShape(point, options) {
+          const id = crypto.randomUUID();
+          shapes.set(id, { point, options });
+          return id;
+        },
+        getShapeById: id => ({ getPoints: () => [shapes.get(id).point] }),
+        removeEntity: id => shapes.delete(id),
+      });
+    });
+    const toggle = bar.locator('button').first();
+    await toggle.click();
+    for (const side of ['Long', 'Short']) {
+      if (side === 'Short') {
+        await popup.evaluate(() => { window.ppcTest.sign = -1; });
+        await bar.locator('.ct-ppc-refresh').click();
+      }
+      await popup.waitForFunction(side => document.querySelector('.ct-ppc')?.textContent.includes(side) &&
+        window.ppcTest.shapes.size === 2, side, { timeout: 7000 });
+      const text = await bar.innerText();
+      const shapes = await popup.evaluate(() => [...window.ppcTest.shapes.values()]);
+      const long = side === 'Long';
+      assert(text.includes(long ? '↑ Long' : '↓ Short') && text.includes(long ? '+2,00 ARS' : '-2,00 ARS') &&
+        text.includes('P&L cerrado'), 'Signed ' + side + ' with bond factor and realized P&L');
+      assert(shapes[0].point.price === 11 && shapes[1].point.channel === (long ? 'low' : 'high') &&
+        shapes.every(s => s.options.disableSave && s.options.disableUndo && s.options.lock), 'Temporary PPC and wick anchors ' + side);
+    }
+    await toggle.click();
+    await popup.waitForFunction(() => window.ppcTest.shapes.size === 0);
+    assert(await popup.evaluate(() => window.ratioChartFixture.snapshot().studies.length === 2), 'Closing PPC keeps the ratio studies');
+  }
   const open = async (link, comparison, hasC = false) => {
     const original = page.url();
     const href = await link.getAttribute('href');
@@ -28,6 +79,7 @@ async page => {
       assert(s.studies.length === 2 && s.drawings === 0, 'The new chart discards inherited instruments, indicators and drawings');
       assert(ratio.overrides['plot.color'] === '#FFFFFF' && ratio.overrides['plot.plottype'] === 0, 'Ratio is an explicit white line instead of the saved style');
       if (hasC) assert(state.notice.includes('panel propio') && state.notice.includes('ratio de cierres A/B abajo'), 'The status describes the three panes');
+      if (!hasC && comparison === 'AL30D') await checkPpc(popup);
       await popup.evaluate(() => history.pushState({}, '', '/principal/favoritos'));
       await popup.locator('.ct-ratio-chart-status').waitFor({ state: 'detached', timeout: 3000 });
       assert(true, 'Native SPA navigation retires the previous ratio notice');

@@ -1,0 +1,133 @@
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { MarketReader } from "./optionsSimulator/market";
+import { observePageStructure } from "./pageStructure";
+import type { IntradayMark, IntradayReport } from "./intradayTradePnl";
+import { openPnl, ppcPosition, type Position } from "./ppcPosition";
+
+const numbers = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 8 });
+const amounts = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" });
+const color = (n?: number) => n && n > 0 ? "ct-profit" : n && n < 0 ? "ct-loss" : "";
+const light = () => !!document.querySelector('html[data-theme="dma_day"], body[data-theme="dma_day"]');
+type Status = { ready: boolean; warning?: string };
+type Check = { marks: IntradayMark[]; connected: boolean; changed: boolean };
+type View = { position?: Position; mark?: IntradayMark; message?: string; warning?: string; error?: boolean };
+const waiting = { message: "Consultando Matriz…" };
+
+function PositionSummary({ position: p, mark, message, error, warning }: View) {
+  const pnl = p && openPnl(p, mark);
+  const result = (n: number) => <b className={color(n)}>{amounts.format(n)} {p?.currency}</b>;
+  return <>
+    {message && <span role={error ? "alert" : "status"}>{message}</span>}
+    {p && <>
+      {p.qty ? <>
+        <strong className={color(p.qty)}>{p.qty > 0 ? "↑ Long" : "↓ Short"} · {numbers.format(Math.abs(p.qty))} VN</strong>
+        <span className="ct-ppc-price">PPC <b>{numbers.format(p.ppc)}</b></span>
+        <span>Último <b>{pnl === undefined ? "—" : numbers.format(mark!.last)}</b></span>
+        <span>P&amp;L abierto {pnl === undefined ? "Sin cotización" : result(pnl)}
+          {pnl !== undefined && p.basis > 0 && <b className={color(pnl)}> ({amounts.format(100 * pnl / p.basis)} %)</b>}</span>
+      </> : <span>Sin posición abierta</span>}
+      <span>P&amp;L cerrado {result(p.realized)}</span>
+    </>}
+    {warning && <small role="status">{warning}</small>}
+  </>;
+}
+
+function Bar({ id, path, host }: { id: string; path: string; host: HTMLElement }) {
+  const [enabled, setEnabled] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [view, setView] = useState<View>(waiting);
+  useEffect(() => {
+    if (!enabled) return;
+    let stop: (() => void) | undefined;
+    const start = () => {
+      stop?.();
+      setView(waiting);
+      if (document.hidden || location.pathname !== path || !host.isConnected) return;
+      const executions = new MarketReader("options-executions-reader.js");
+      const chart = new MarketReader("ppc-chart-reader.js");
+      let done = false, timer: ReturnType<typeof setTimeout>, report: IntradayReport | undefined;
+      let position: Position | undefined, refreshed = 0, theme: boolean | undefined, latest: IntradayMark | undefined;
+      let nextRead = 0;
+      const valid = () => !done && !document.hidden && host.isConnected && location.pathname === path;
+      stop = () => {
+        done = true;
+        clearTimeout(timer);
+        chart.dispose();
+        executions.dispose();
+      };
+      const tick = async () => {
+        if (!valid()) return;
+        try {
+          const refresh = !report || Date.now() >= nextRead;
+          if (!report || refresh) {
+            report = await executions.call<IntradayReport>("intradayExecutions", { chartId: id });
+            if (!valid()) return;
+            position = ppcPosition(report, id);
+            latest = undefined;
+            refreshed = Date.now();
+            nextRead = refreshed + 60000;
+          }
+          const { contextId, day } = report;
+          const check = await executions.call<Check>("verifyExecutionContext", {
+            chartId: id, contextId, day, markIds: position?.qty ? [id] : [],
+          });
+          if (!valid()) return;
+          if (!check.connected) throw Error("Matriz sin conexión. Reconectá y actualizá.");
+          if (check.changed) nextRead = Math.min(nextRead, refreshed + 5000);
+          const current = check.marks.find(m => m.id === id);
+          if (!current || !latest || current.lastAt >= latest.lastAt) latest = current;
+          const dayTheme = light();
+          const update = refresh || theme !== dayTheme ? {
+            ppc: position?.ppc ?? 0, fills: position?.fills ?? [], light: dayTheme,
+          } : undefined;
+          theme = dayTheme;
+          const status = await chart.call<Status>("ppcChart", { id, update });
+          if (!valid()) return;
+          const next = !status.ready ? { message: "Esperando el gráfico del instrumento…" } :
+            !position ? { message: "Sin ejecuciones de hoy para este instrumento" } :
+            { position, mark: latest, warning: status.warning };
+          setView(old => old.position === next.position && old.message === next.message &&
+            old.warning === next.warning && old.mark?.last === next.mark?.last ? old : next);
+          timer = setTimeout(() => void tick(), 2000);
+        } catch (error) {
+          if (!valid()) return;
+          stop?.();
+          setView({ error: true, message: error instanceof Error ? error.message : "No se pudo consultar Matriz." });
+        }
+      };
+      void tick();
+    };
+    start();
+    document.addEventListener("visibilitychange", start);
+    return () => { document.removeEventListener("visibilitychange", start); stop?.(); };
+  }, [enabled, revision, id, path, host]);
+
+  return <div className="ct-ppc" role="region" aria-label="Posición intradiaria">
+    <button type="button" aria-pressed={enabled} onClick={() => { setView(waiting); setEnabled(!enabled); }}
+      title="Mostrar u ocultar las ejecuciones de hoy. PPC móvil desde cero, resultados brutos sin costos.">
+      {enabled ? "▾" : "▸"} P&amp;L del día</button>
+    {enabled && <>
+      <PositionSummary {...view} />
+      <button type="button" className="ct-ppc-refresh" title="Actualizar ejecuciones desde Matriz" aria-label="Actualizar ejecuciones desde Matriz"
+        onClick={() => setRevision(r => r + 1)}>↻</button>
+    </>}
+  </div>;
+}
+
+function panel() {
+  return document.getElementById("tv_chart_container")?.closest<HTMLElement>(".SecurityPanel-TradingView") ?? null;
+}
+
+export default function PpcChart({ path }: { path: string }) {
+  const [host, setHost] = useState(panel);
+  useEffect(() => {
+    const update = () => { if (!host?.isConnected || !host.querySelector("#tv_chart_container")) setHost(panel()); };
+    update();
+    return observePageStructure(update);
+  }, [host]);
+  let id;
+  try { id = decodeURIComponent(path.split("/")[2]); } catch { return null; }
+  if (!host || !id || id.length > 160 || /[\u0000-\u001f\u007f]/.test(id)) return null;
+  return createPortal(<Bar id={id} host={host} path={path} />, host);
+}
