@@ -4,6 +4,7 @@
   if (!channel) return;
   if (window.__chuchotrizRatioOperations) { window.__chuchotrizRatioOperations.attach(channel); return; }
   const channels = new Set([channel]), retired = new Set(), subscribed = new Set(), sequences = new Map();
+  const lastTrades = new Map();
   const alertWatches = new Map();
   let identity, contextId, reading;
   const SPOT = "rx_DDF_DLR_SPOT";
@@ -17,11 +18,21 @@
   const key = s => s.replace(/\(\s*CI\s*\)/gi, " CI ").trim().replace(/\s+/g, " ").toUpperCase();
   class ReadError extends Error {}
   function check(ok, message) { if (!ok) throw new ReadError(message); }
+  function resetQuoteState() {
+    subscribed.clear();
+    curveSubscribed.clear();
+    sequences.clear();
+    lastTrades.clear();
+  }
   function context() {
     const ms = window.mainStore, ss = ms?.securityStore;
     check(ss && Array.isArray(ss.securities) && ss.securities.length <= 30000 && typeof ss.getSecurity === "function" && text(ms.profileStore?.activeAccount), "Esperando el catálogo y la cuenta activa de Matriz.");
     const next = [ms, ss, ms.profileStore.activeAccount, ms.dmaWebSocket, ms.webSocketConnectionStatus, ms.dmaWebSocket?.socket];
-    if (!identity || next.some((x, i) => x !== identity[i])) { identity = next; contextId = crypto.randomUUID(); subscribed.clear(); curveSubscribed.clear(); sequences.clear(); }
+    if (!identity || next.some((x, i) => x !== identity[i])) {
+      identity = next;
+      contextId = crypto.randomUUID();
+      resetQuoteState();
+    }
     return { ms, ss, contextId, connected: !!ms.webSocketConnectionStatus };
   }
   function descriptor(s) {
@@ -374,6 +385,10 @@
     }), "Cambió el catálogo de capitalizables. Volvé a actualizar el cierre.");
     return Object.fromEntries(entries);
   }
+  function tradeTime(value, now) {
+    const at = value instanceof Date ? value.getTime() : typeof value === "string" ? Date.parse(value) : NaN;
+    return finite(at) && at <= now ? at : undefined;
+  }
   function quote(s, instrument) {
     const md = s.md || {}, book = s.book || {};
     if (finite(md.seq) && md.seq < (sequences.get(s.id) ?? -Infinity)) return { issue: "Esperando una secuencia de mercado actual." };
@@ -385,15 +400,27 @@
       return positive(p) && positive(q) ? { price: p, size: q } : undefined;
     };
     const depth = Array.from({ length: 5 }, (_, i) => ({ bid: level("bid", "bsz", i), ask: level("ask", "asz", i) }));
-    const rawAt = md.lstdStr || md.lstd;
-    const at = rawAt instanceof Date ? rawAt.getTime() : typeof rawAt === "string" ? Date.parse(rawAt) : NaN;
+    const now = Date.now();
     const ref = md.refdStr || md.refd;
     const referenceAt = ref instanceof Date ? ref.getTime() : typeof ref === "string" ? Date.parse(ref) : NaN;
     return { last: positive(md.lst) ? md.lst : undefined, bid: depth[0].bid, ask: depth[0].ask, depth,
       reference: positive(md.refp) ? md.refp : undefined,
-      referenceDate: finite(referenceAt) && referenceAt <= Date.now() ? new Date(referenceAt).toISOString().slice(0, 10) : undefined,
-      tradedAt: finite(at) && at <= Date.now() ? at : undefined,
+      referenceDate: finite(referenceAt) && referenceAt <= now ? new Date(referenceAt).toISOString().slice(0, 10) : undefined,
+      tradedAt: tradeTime(md.lstdStr || md.lstd, now),
       amountFactor: instrument.amountFactor, priceFactor: instrument.priceFactor };
+  }
+  function ratioQuote(security, instrument) {
+    const value = quote(security, instrument);
+    if (value.issue) return value;
+    const { last } = value;
+    const previous = lastTrades.get(instrument.id);
+    if (value.tradedAt === undefined && security.md?.lstdStr) value.tradedAt = tradeTime(security.md.lstd, Date.now());
+    // Book updates can repeat the last price while omitting its trade time.
+    if (last === previous?.last) value.tradedAt ??= previous?.tradedAt;
+    if (last !== undefined && value.tradedAt !== undefined) {
+      if (last !== previous?.last || value.tradedAt !== previous?.tradedAt) lastTrades.set(instrument.id, { last, tradedAt: value.tradedAt });
+    } else if (previous) lastTrades.delete(instrument.id);
+    return value;
   }
   function subscribeQuotes(c, instruments) {
     check(typeof c.ms.dmaWebSocket?.addSubscription === "function", "Las suscripciones de mercado todavía no están disponibles.");
@@ -505,7 +532,13 @@
   window.addEventListener("message", async event => {
     const m = event.data;
     if (event.source !== window || !channels.has(m?.channel)) return;
-    if (m.kind === "detach") { alertWatches.get(m.channel)?.(); channels.delete(m.channel); retireQuoteRead(m.channel); if (!channels.size) { subscribed.clear(); curveSubscribed.clear(); sequences.clear(); } return; }
+    if (m.kind === "detach") {
+      alertWatches.get(m.channel)?.();
+      channels.delete(m.channel);
+      retireQuoteRead(m.channel);
+      if (!channels.size) resetQuoteState();
+      return;
+    }
     if (m.kind === "retire") {
       if (text(m.id)) {
         retired.add(m.id);
@@ -607,10 +640,14 @@
         subscribeQuotes(c, p.ids.map(id => descriptor(catalog.get(id))));
         for (const id of p.ids) {
           current(op);
-          if (!descriptor(catalog.get(id))) { instruments[id] = { issue: "Instrumento no disponible en el catálogo." }; continue; }
-          const s = await lookup(c.ss, id, op); current(op);
+          const s = descriptor(catalog.get(id)) ? await lookup(c.ss, id, op) : undefined;
+          current(op);
           const instrument = s?.id === id && descriptor(s);
-          instruments[id] = instrument ? quote(s, instrument) : { issue: "Instrumento no disponible en el catálogo." };
+          if (instrument) instruments[id] = ratioQuote(s, instrument);
+          else {
+            lastTrades.delete(id);
+            instruments[id] = { issue: "Instrumento no disponible en el catálogo." };
+          }
         }
       }
       current(op); reply({ result: { contextId: c.contextId, instruments } });

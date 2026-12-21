@@ -619,6 +619,12 @@ del objetivo, el borrado, los pares de distinta moneda y la falta de cierres.
 `ratio-history` pasó 78 comprobaciones en cada tema con la media en el eje
 derecho de ambos modos y en el tooltip de las bandas móviles a 420 px.
 
+El grupo `ratio-history` pasó 79 comprobaciones en claro y 79 en oscuro con
+el paquete compilado y cotizaciones simuladas. Una actualización de puntas
+que repite el último precio de AL30 sin su hora conserva **Últ. valor** y
+el punto **En curso** de MEP AL30, sin nuevas lecturas de cierres. La misma
+prueba reprodujo la desaparición en el build base `7581c02`.
+
 El grupo `intraday` del 18 de diciembre de 2026 pasó 108 comprobaciones en
 claro y 108 en oscuro. En los popups de Ratio cubre las cinco ruedas, la rueda
 anterior cuando Hoy está vacío, los rangos deshabilitados, el foco de teclado,
@@ -794,6 +800,17 @@ el objetivo pasó de 68 a 248 ms (60–75 y 169–280 ms) y el lector reutilizó
 ambas series, con cero lecturas nativas adicionales. En una ventana de
 reposo de 1,25 s con el formulario abierto hubo cero lecturas de histórico
 en ambos builds. La lectura nueva se inicia desde la apertura de un ratio A/B.
+
+Para la hora del último valor se comparó `7581c02` con el candidato en Chrome
+vía Playwright MCP, con CPU limitada a 4×, caché HTTP desactivada y 12 pares
+simulados en un catálogo de 10.000 instrumentos con hora de última operación.
+En dos pasadas por build, alternando el orden, cada pasada tuvo cuatro rondas
+y 48 tópicos de suscripción. La mediana de la lectura de cotizaciones pasó de
+9,8 a 11,9 ms (4,9–15,5 y 4,5–19,3 ms). El JavaScript por pasada abarcó
+1.194–1.257 y 1.101–1.271 ms, y el hilo principal 2.681–2.701 y 2.691–2.783 ms.
+Los rangos se solapan. La revisión de código comprobó que guardar la hora sucede en la
+lectura existente y que el arranque con el Monitor cerrado conserva la
+carga diferida del lector.
 
 Para reproducir el costo en reposo de Ratios y del ticket, levantá `tools/preview-free.mjs` con el build de cada revisión en puertos loopback distintos. En `browser_run_code_unsafe` del MCP compartido, envolvé el contenido de `tools/qa/measure-ratios-idle.playwright.js` como `async page => (<contenido>)(page, { before, after })`, usando las dos URLs completas de `/fixture?scenario=regression` como valores de `before` y `after`. El script cuenta trabajo de la extensión y mide el hilo principal con 12 widgets simulados.
 
