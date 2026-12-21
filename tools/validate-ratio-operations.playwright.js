@@ -730,7 +730,7 @@ async page => {
   checks.push('Native lots greater than one accept and save valid multiples while rejecting nonmultiples');
   await button('1 · Monitor').click();
   await click(page.locator('.ro-monitor-table tr').filter({ hasText: 'BMA/GGAL' }).getByRole('button', { name: 'Abrir operación', exact: true }));
-  await click(invert); await click(button('Abrir operación'));
+  await click(invert); await button('Abrir operación').click();
   const sideRows = page.locator('.ro-operations-table tr').filter({ has: page.getByLabel('Par BMA/GGAL', { exact: true }) });
   await wait(() => document.querySelectorAll('.ro-operations-table [aria-label="Par BMA/GGAL"]').length === 2);
   for (const [index, sides] of [[0, ['Long', 'Short']], [1, ['Short', 'Long']]]) {
@@ -950,10 +950,10 @@ async page => {
   await wait(({id,time})=>document.querySelector('.ro-monitor-table tr[data-row-id="'+id+'"] .ro-updated')?.textContent===time,{id:timed.id,time:clock(timed.at)});
   await page.evaluate(({id,at})=>{const s=mainStore.securityStore.securities.find(s=>s.id===id);s.md.lstdStr=new Date(at+300000).toISOString();s.md.lst+=1;s.md.seq++;},{id:timed.c,at:timed.at});
   await wait(({id,time})=>document.querySelector('.ro-monitor-table tr[data-row-id="'+id+'"] .ro-updated')?.textContent===time,{id:timed.id,time:clock(timed.at+300000)});
-  await page.evaluate(id=>{const s=mainStore.securityStore.securities.find(s=>s.id===id);s.md.lstdStr=undefined;s.md.seq++;},timed.c);
+  await page.evaluate(id=>{const s=mainStore.securityStore.securities.find(s=>s.id===id);s.md.lst+=1;s.md.lstdStr=undefined;s.md.seq++;},timed.c);
   await wait(id=>document.querySelector('.ro-monitor-table tr[data-row-id="'+id+'"] .ro-updated')?.textContent==='—',timed.id);
   await page.evaluate(()=>{for(const b of window.__ratioClockBackup){const s=mainStore.securityStore.securities.find(s=>s.id===b.id);s.md={...b.md,seq:Math.max(s.md.seq,b.md.seq)+1};}delete window.__ratioClockBackup;});
-  checks.push('Latest value uses actual A/B/C market times, updates with C and shows missing times explicitly');
+  checks.push('Latest value uses actual A/B/C market times, updates with C and shows a missing time for a new price');
   for(const view of [1,3]){
     await click(page.getByRole('button',{name:view===1?/^1 · Monitor/:/^3 · Operaciones abiertas/}));
     const gap=await page.locator('.ro-grid-wrap').evaluate(el=>{const a=el.getBoundingClientRect(),b=el.querySelector('table').getBoundingClientRect();return a.right-b.right;});
