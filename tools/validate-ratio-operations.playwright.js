@@ -1147,9 +1147,9 @@ async page => {
   await click(button('Registrar cierre'));await reviewWaitHistory(currencyCloseId,[[40,30,30],[40,20,20]]);
   checks.push('Mixed-currency nominal closes preserve native factors, DDMM, frozen currency-separated P&L and legacy unequal remainders');
   const oneLegId=await reviewOpen('BMA/GGAL','100','50');
-  await label('Precio cierre A').fill('110');await label('Precio cierre B').fill('45');
   await page.evaluate(async id=>{const values=await chrome.storage.local.get(null);for(const [key,value] of Object.entries(values))if(value?.operations?.some(o=>o.id===id)){value.operations.find(o=>o.id===id).legs[1].exits=[{quantity:200,price:45,at:new Date().toISOString()}];await chrome.storage.local.set({[key]:{...value,revision:crypto.randomUUID()}});}},oneLegId);
   await wait(()=>document.querySelector('[aria-label="Cantidad cierre B"]')?.disabled);
+  await label('Precio cierre A').fill('110');
   await label('Cantidad cierre A').fill('25');assert(await label('Cantidad cierre B').inputValue()==='0','Already-closed counterpart stays at zero and cannot be edited');
   await click(button('Registrar cierre'));await reviewWaitHistory(oneLegId,[[25],[200]]);
   await label('Cantidad cierre A').fill('75');await click(button('Registrar cierre'));await reviewWaitHistory(oneLegId,[[25,75],[200]]);
