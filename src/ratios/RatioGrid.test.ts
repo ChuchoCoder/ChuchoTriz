@@ -122,6 +122,21 @@ describe("scoped grid preferences", () => {
     expect(sorting.sort).toEqual({ column: "daily", direction: "absolute" });
     expect(sorting.error).toMatch(/guardar/);
   });
+  it("restores the active account when returning before an earlier sort save is confirmed", async () => {
+    await render("a");
+    let finishRead!: () => void;
+    get.mockImplementationOnce((key: string) => new Promise(resolve => {
+      finishRead = () => resolve({ [key]: values[key] });
+    }));
+    let saving!: Promise<void>;
+    await act(async () => { saving = sorting.change({ column: "updated", direction: "desc" }); });
+    await render("b");
+    expect(sorting.sort).toEqual({ column: "daily", direction: "absolute" });
+    await render("a");
+    await act(async () => { finishRead(); await saving; });
+    expect(sorting.ready).toBe(true);
+    expect(sorting.sort).toEqual({ column: "updated", direction: "desc" });
+  });
   it("responds immediately and restores confirmed columns when persistence fails", async () => {
     await render("a");
     let rejectSave!: (error: Error) => void;

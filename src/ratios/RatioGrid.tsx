@@ -175,8 +175,8 @@ export function useMonitorSort(scope?: string) {
     pending.current.delete(key);
     if (currentKey.current === key) {
       setStored(previous => {
-        if (previous?.key !== key) return previous;
-        const confirmed = values ? storedMonitorSort(values[key]) : previous.confirmed;
+        const confirmed = values ? storedMonitorSort(values[key]) :
+          !error ? sort : previous?.key === key ? previous.confirmed : state.confirmed;
         return { key, sort: confirmed, confirmed, error };
       });
     }

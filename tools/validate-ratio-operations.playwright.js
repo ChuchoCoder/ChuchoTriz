@@ -876,10 +876,10 @@ async page => {
   assert(JSON.stringify(await rowIds('.ro-monitor-table')) === JSON.stringify(keyboardOrder), 'Manual monitor order survives reload');
   checks.push('Real drag from sorted view and keyboard ordering persist by account without changing operation data');
   const lastAHeader = button('Ordenar por Último A');
-  const lastAColumn = monitorColumns.getByRole('checkbox', { name: 'Último A', exact: true });
+  const sortedColumnVisibility = monitorColumns.getByRole('checkbox', { name: 'Último A', exact: true });
   await click(lastAHeader);
   await button('Columnas de Monitor').click();
-  await lastAColumn.uncheck();
+  await sortedColumnVisibility.uncheck();
   await lastAHeader.waitFor({ state: 'hidden' });
   await page.keyboard.press('Escape');
   const movedWhileHidden = page.locator('.ro-monitor-table tbody tr').first();
@@ -887,7 +887,7 @@ async page => {
   await movedWhileHidden.locator('.ro-row-handle').press('ArrowDown');
   await wait(id => document.querySelector('.ro-monitor-table tbody tr:nth-child(2)')?.dataset.rowId === id, movedWhileHiddenId);
   await button('Columnas de Monitor').click();
-  await lastAColumn.check();
+  await sortedColumnVisibility.check();
   await lastAHeader.locator('..').and(page.locator('th[aria-sort="ascending"]')).waitFor();
   await page.keyboard.press('Escape');
   await click(button('Orden manual'));
