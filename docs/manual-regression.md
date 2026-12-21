@@ -80,8 +80,18 @@ encabezado al desplazarse.
 En **Operaciones de hoy**, usar Tab y Enter sobre el gráfico junto al ticker.
 Verificar que abra el instrumento en otra pestaña de Matriz con intervalo de
 5 minutos, sin desplegar la fila ni cambiar la selección. Si hay varios plazos
-para el mismo ticker, comprobar los accesos de CI y 24 h por separado. El
-gráfico mantiene **P&L del día** desactivado hasta que el usuario lo solicite.
+para el mismo ticker, comprobar los accesos de CI y 24 h por separado.
+El gráfico abierto desde estos botones debe mostrar **P&L del día** activo
+sin otro clic. Verificar la posición del plazo elegido. Tras desactivarlo,
+alternar entre pestañas y confirmar que no reaparece. Al recargar, copiar la
+URL o abrir desde Ratios o Matriz, el control debe empezar desactivado.
+Si tarda en estar disponible el gráfico, la cuenta o el servicio de
+ejecuciones, la apertura automática espera hasta 30 segundos. Pasado
+ese tiempo, usar ↻. Un rechazo de autorización detiene la lectura.
+El grupo `intraday-pnl` recorre esa apertura con el worker del paquete,
+mensajes y pestañas de Chrome simulados y una posición Short ficticia en CI.
+El 21/12/2026 pasaron 16 comprobaciones por tema en ese grupo y 66 por tema
+en `ratio-chart`, que verifica el arranque manual desde Ratios.
 El 21/12/2026 el grupo `intraday-pnl` pasó 15 comprobaciones en claro y 15
 en oscuro. El caso usa datos simulados y comprueba la navegación local y el
 foco del enlace, sin cargar TradingView ni consultar al broker.
@@ -778,6 +788,31 @@ a la carga y ninguna en los 2,45 s posteriores al cierre. Cambiar el rango
 reutiliza el histórico, como verifica el grupo `intraday`.
 
 ### P/L de hoy
+
+Activación al abrir el gráfico (21/12/2026). En el perfil compartido, CPU
+4× y caché desactivada, se midieron tres navegaciones por versión en el
+mismo gráfico simulado de BMA CI. Desde la navegación hasta el resultado,
+la mediana con `c0cd366` y un clic simulado inmediato fue de 2.075 ms
+(1.867–2.119). Con activación automática fue de 1.808 ms (1.229–1.893).
+Los rangos se superponen. El ensayo simula la autorización de la pestaña
+y no mide la red de Matriz ni el tiempo de reacción del usuario. En ambos
+casos hubo cero lecturas del reporte al aparecer la barra y una al mostrar
+el resultado, sin repetición en los siguientes 4,25 s. La apertura automática
+comprueba la vinculación al gráfico cada segundo durante el arranque,
+sin iniciar el lector de ejecuciones durante la espera. Después usa el mismo
+ciclo que la apertura manual.
+
+Con la base actualizada a `95322f2`, se demoró el gráfico simulado durante
+3,3 s desde la primera comprobación, en tres corridas por versión a CPU 4×
+sin caché. La base con clic inmediato hizo dos comprobaciones y una lectura
+del reporte durante la espera. El candidato hizo tres comprobaciones y
+ninguna lectura hasta identificar el instrumento. Ambos terminaron con una
+lectura. Las medianas durante la espera pasaron de 8,5 a 11,2 ms de JavaScript
+(6–9,9 y 8,7–22,5) y de 26,7 a 30,8 ms del hilo principal (22,6–28,8 y
+28,5–49,2). La comprobación adicional reduce la espera entre intentos
+durante el arranque y se detiene al confirmar el gráfico, al ocultarlo o
+al vencer el plazo. La mediana hasta el resultado fue 5.556 ms en la base
+y 5.029 ms en el candidato. Estos tiempos incluyen la demora simulada.
 
 Accesos al gráfico (21/12/2026). Con CPU 4×, caché desactivada y tres
 aperturas por build en el perfil compartido, el tiempo desde el clic hasta

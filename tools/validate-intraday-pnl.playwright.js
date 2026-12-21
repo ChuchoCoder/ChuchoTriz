@@ -587,11 +587,41 @@ async page => {
   const beforeChart = page.url(), wasExpanded = await bmaToggle.getAttribute("aria-expanded");
   check(await ciChart.evaluate(a => a.href === location.origin + "/security/bma-ci?interval=5" &&
     a.target === "_blank" && a.relList.contains("noopener") && a.relList.contains("noreferrer")), "Only a local chart can open");
+  await page.evaluate(async () => {
+    const origin = "https://matriz.example.com", id = "chart-fixture";
+    let listener;
+    const dispatch = (message, tab, path) => new Promise(resolve =>
+      listener(message, { id, tab: { id: tab, windowId: 1 }, frameId: 0, origin, url: origin + path }, resolve));
+    chrome.runtime.onMessage = { addListener: callback => { listener = callback; } };
+    chrome.runtime.id = id;
+    chrome.runtime.sendMessage = message => dispatch(message, 1, "/principal");
+    chrome.tabs = { create: async ({ url, active }) => {
+      if (url !== origin + "/security/bma-ci?interval=5" || !active) throw Error("Unexpected destination");
+      window.open("/security/bma-ci?interval=5", "_blank", "noopener,noreferrer");
+      return { id: 2 };
+    } };
+    const channel = new BroadcastChannel("pnl-chart-fixture");
+    channel.onmessage = async event => channel.postMessage(await dispatch(event.data, 2, "/security/bma-ci?interval=5"));
+    await import("/service-worker-loader.js");
+  });
   const [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 5000 }), ciChart.press("Enter")]);
   try {
     await popup.locator("#tv_chart_container").waitFor({ state: "attached", timeout: 5000 });
     check(await popup.evaluate(() => !window.opener && location.pathname === "/security/bma-ci" && location.search === "?interval=5"),
       "Chart opens on the selected settlement without exposing the source");
+    const bar = popup.locator(".ct-ppc");
+    await bar.getByText("↓ Short · 5 VN").waitFor({ timeout: 8000 });
+    check((await bar.innerText()).includes("PPC 1.000"),
+      "The day position appears without a second click");
+    await bar.getByRole("button", { name: /P&L del día/ }).click();
+    check(await popup.evaluate(() => window.pnlReads === 1 && !document.querySelector(".ct-ppc-refresh")),
+      "The automatic position can be turned off");
+    await popup.reload({ waitUntil: "domcontentloaded" });
+    await bar.locator('button[aria-pressed="false"]').waitFor({ timeout: 6000 });
+    await popup.waitForTimeout(300);
+    check(await popup.evaluate(() => window.pnlReads === 0 && !document.querySelector(".ct-ppc-refresh")),
+      "Reload does not reuse the P/L request");
+    checks.push("Only the new P/L tab starts its position automatically and closing or reloading keeps it off");
   } finally { await popup.close(); }
   check(page.url() === beforeChart && await bmaToggle.getAttribute("aria-expanded") === wasExpanded,
     "Chart navigation preserves the P/L row and original tab");

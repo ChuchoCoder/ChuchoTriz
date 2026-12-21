@@ -105,3 +105,40 @@ describe("A 3500 worker", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 });
+
+describe("P/L chart handoff", () => {
+  const origin = "https://matriz.example.com";
+  const path = "/security/bm_MERV_BBAR_CI";
+  function dispatch(message: unknown, tab: number, route: string, site = origin) {
+    const sender = { id: "extension", tab: { id: tab, windowId: 4 }, frameId: 0, origin: site, url: site + route };
+    return new Promise<unknown>(resolve => listener(message, sender, resolve));
+  }
+  const consume = (tab: number, route = path, site = origin) =>
+    dispatch({ type: "pnl:consume-chart", path: new URL(route, site).pathname }, tab, route, site);
+  const open = (id = "bm_MERV_BBAR_CI") => dispatch({ type: "pnl:open-chart", id, background: true }, 1, "/principal");
+
+  it("only activates the matching tab once, independently of URL changes to the interval", async () => {
+    const create = vi.fn().mockResolvedValue({ id: 2 });
+    Object.assign(chrome, { tabs: { create } });
+    expect(await open()).toBe(true);
+    expect(create).toHaveBeenCalledWith({ windowId: 4, url: origin + path + "?interval=5", active: false });
+    expect(await consume(3)).toBe(false);
+    expect(await consume(2, path + "?interval=5")).toBe(true);
+    expect(await consume(2)).toBe(false);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it("rejects invalid instruments, different settlements, origins and expired requests", async () => {
+    const create = vi.fn().mockResolvedValue({ id: 2 });
+    Object.assign(chrome, { tabs: { create } });
+    for (const id of ["", "..", "\ud800", "bad\n"]) expect(await open(id)).toBe(false);
+    expect(create).not.toHaveBeenCalled();
+    await open();
+    expect(await consume(2, "/security/bm_MERV_BBAR_24hs")).toBe(false);
+    expect(await consume(2)).toBe(false);
+    await open();
+    expect(await consume(2, path, "https://another.example.com")).toBe(false);
+    await open();
+    vi.setSystemTime(Date.now() + 31000);
+    expect(await consume(2)).toBe(false);
+  });
+});

@@ -62,6 +62,13 @@ originales y el identificador de la cuenta quedan dentro de Matriz. El
 detalle que devuelve el lector, los resultados y los ajustes manuales de
 la vista se mantienen en memoria mientras está abierta.
 
+Al pulsar el ícono de gráfico en **P/L de hoy**, la pestaña nueva activa
+**P&L del día** para ese instrumento y plazo. La extensión vincula la apertura
+con la pestaña y el destino en memoria. La autorización vale una sola vez
+y vence a los 30 segundos. Al recibir otra solicitud se descartan las vencidas.
+La URL no contiene datos de la cuenta ni activa el panel al compartirse.
+En los demás gráficos, el control se activa manualmente.
+
 En el gráfico de un instrumento, **P&L del día** consulta al activarse el
 reporte de ejecuciones de la cuenta seleccionada. Usa las ejecuciones del
 instrumento y el último precio de la rueda. No consulta la tenencia inicial.
