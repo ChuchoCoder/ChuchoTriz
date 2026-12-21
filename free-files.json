@@ -267,6 +267,7 @@
   "tools/qa/measure-simulator-visibility.playwright.js",
   "tools/qa/measure-tools-startup.playwright.js",
   "tools/qa/tool-loading.playwright.js",
+  "tools/qa/login-deep-links.playwright.js",
   "tools/qa/widget-startup.playwright.js",
   "tools/qa/intraday-quotes.playwright.js",
   "docs/qa/automation-2026-11-09.md",

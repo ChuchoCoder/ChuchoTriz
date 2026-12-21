@@ -38,6 +38,7 @@ export function testPlan(mode, selected, selectedTheme) {
   // Only the grouped suites take a group name. Standalone validators own their optional arguments.
   const common = [
     ...[...builtIn, ...extra].map(suite => ({ ...suite, groupArgument: suite.group })),
+    { group: 'login-deep-links', file: 'qa/login-deep-links.playwright.js', fixture: 'preview' },
     { group: 'tool-loading', file: 'qa/tool-loading.playwright.js', fixture: 'preview' },
     { group: 'widget-startup', file: 'qa/widget-startup.playwright.js', fixture: 'ratios' },
     { group: 'intraday-quotes', file: 'qa/intraday-quotes.playwright.js', fixture: 'ratios' },

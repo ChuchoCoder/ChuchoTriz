@@ -545,6 +545,23 @@ usa su propio grupo de concurrencia. También podés ejecutarla localmente con
 
 ## Temas claro y oscuro
 
+El grupo `login-deep-links` pasó 17 comprobaciones en claro y 17 en oscuro
+con el paquete compilado y el login simulado. Ejecutá
+`npm run test:smoke -- --group=login-deep-links`. El caso comprueba el clic y
+el foco en el campo de contraseña, la apertura de la herramienta cuando
+Matriz termina de cargar y la retirada del panel y sus accesos si vuelve el
+login. Cubre enlaces `?chuchotriz=general` y `#chuchotriz`. También verifica
+que una reescritura del mismo gráfico conserve la herramienta pedida y el
+estado del historial. Si Matriz copia el parámetro al navegar a otra pantalla,
+se retira el parámetro al terminar la carga.
+
+El 21 de diciembre de 2026 se repitió el recorrido con el paquete instalado
+en ChuchoTriz Free y Matriz real. Después de cerrar sesión desde el menú
+nativo, se abrió `/principal/favoritos?chuchotriz=general`. El campo de
+contraseña aceptaba clics y el panel de ChuchoTriz estaba ausente. Al pulsar
+**Ingresar**, Matriz cargó la vista principal y ChuchoTriz abrió **General**
+en la misma URL. Se conservó la configuración local de la extensión.
+
 El grupo `ratio-history` del 18 de diciembre de 2026 pasó 78 comprobaciones
 en claro y 78 en oscuro con datos simulados. Comprueba los cuatro niveles
 de desvío en el eje derecho, el detalle de las bandas móviles al recorrer
@@ -648,6 +665,18 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 2. Si el cambio toca una ruta de arranque o interacción frecuente, agrega trabajo recurrente o altera una lectura, compará builds del commit base y del candidato con el mismo fixture, secuencia y tamaño de datos. Usá el perfil compartido con CPU limitada (4× como punto de partida). Incluí reposo y uso activo cuando apliquen. Reproducí varias pestañas si el costo puede multiplicarse por pestaña.
 3. Elegí una métrica que capture el riesgo. Para trabajo recurrente, contá solicitudes, suscripciones, callbacks o renders y medí tiempo de JavaScript y del hilo principal por separado. Para una interacción, medí desde la entrada hasta la actualización visible. Para carga inicial o memoria, registrá respectivamente el volumen y la latencia de arranque o las muestras tras abrir y cerrar la herramienta. Repetí las corridas y registrá mediana y variación.
 4. Verificá que el ahorro conserve el comportamiento del recorrido afectado, incluida la frescura de datos al reanudar y la respuesta del ticket si comparte la página. Anotá en el PR los commits, escenario, CPU, resultados y límites del fixture. Si una métrica empeora, investigá la causa o documentá la decisión con los datos. Si la comparación resulta inconclusa, registrala así.
+
+Para los enlaces directos y el login se comparó `ac0efcc` con la primera
+corrección `d80bf0a` en Chrome compartido, con el fixture local, CPU 4× y caché HTTP
+desactivada. En seis pasadas por paquete, la mediana hasta el acceso lateral
+pasó de 986 a 944 ms (871–1.251 y 431–1.158 ms), y hasta el primer preset
+de 949,5 a 911,5 ms (852–1.213 y 395–1.106 ms). Del clic en el ticket a la
+primera apertura de Cantidades rápidas pasó de 445 a 401,5 ms (399–483 y
+373–443 ms). Los rangos se superponen en las tres mediciones. El JavaScript
+decodificado hasta el arranque pasó de 379.199 a 379.605 bytes. En una
+ventana de reposo de 1,2 s por paquete, con el panel cerrado, se midieron
+cero solicitudes adicionales y 2 y 0 ms de JavaScript, respectivamente.
+La detección del login usa el observador de estructura existente.
 
 Para **Copias en Chrome**, se comparó `923e842` con el cambio en el mismo fixture
 oscuro, con CPU 4× y caché desactivada. En seis arranques por build, los bytes
