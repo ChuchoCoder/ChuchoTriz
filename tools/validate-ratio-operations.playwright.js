@@ -123,7 +123,11 @@ async page => {
   const openPair = () => addRatio.click();
   const cancelPair = pairDialog.getByRole('button', { name: 'Cancelar', exact: true });
   await wait(() => document.querySelectorAll('.ro-table-wrap tbody tr').length === 10);
-  assert(JSON.stringify(await page.locator('.ro-table-wrap tbody tr td:first-child strong').allTextContents()) === JSON.stringify(['MEP AL30', 'CCL AL30', 'CANJE AL30', 'GD30/AL30', 'BMA/GGAL', 'ALUA/TXAR', 'TGSU2/TGNO4', 'PESOS - 7D/PESOS - 1D', 'MEP AL30 vs DLR/SPOT', 'CCL AL30 vs DLR/SPOT']), 'Default order');
+  const dailyHeader = button('Ordenar por Var. diaria');
+  assert(await dailyHeader.locator('..').getAttribute('aria-sort') === 'other', 'A new account defaults to absolute daily variation');
+  const seededPairs = await page.locator('.ro-table-wrap tbody tr').evaluateAll(rows =>
+    Object.fromEntries(rows.map(row => [row.dataset.rowId, row.querySelector('td:first-child strong').textContent])));
+  assert(JSON.stringify((await book()).watch.map(pair => seededPairs[pair.id])) === JSON.stringify(['MEP AL30', 'CCL AL30', 'CANJE AL30', 'GD30/AL30', 'BMA/GGAL', 'ALUA/TXAR', 'TGSU2/TGNO4', 'PESOS - 7D/PESOS - 1D', 'MEP AL30 vs DLR/SPOT', 'CCL AL30 vs DLR/SPOT']), 'Default pair seeding retains its manual order');
   const compareToggle = label('Agregar referencia C');
   const reference = label('Referencia C · ej. DLR/SPOT');
   const numerator = label('Instrumento A'), denominator = label('Instrumento B');
@@ -226,7 +230,6 @@ async page => {
   await page.evaluate(() => { const s = mainStore.securityStore.securities.find(s => s.id === 'BMA'); s.md.refdStr = mainStore.securityStore.securities.find(s => s.id === 'GGAL').md.refdStr; });
   await wait(() => [...document.querySelectorAll('.ro-monitor-table tr')].find(r => r.textContent.includes('BMA/GGAL'))?.querySelector('.ro-daily').textContent === '0,00%');
   checks.push('Missing or mismatched daily references show a dash while retaining the current ratio');
-  const dailyHeader = button('Ordenar por Var. diaria');
   const monitorRows = page.locator('.ro-monitor-table tbody tr');
   const dailyTop = () => monitorRows.first().locator('.ro-daily').innerText();
   const alua = monitorRows.filter({ hasText: 'ALUA/TXAR' }).locator('.ro-daily');
@@ -244,6 +247,9 @@ async page => {
   await bma.getByText('-12,00%', { exact: true }).first().waitFor();
   await alua.getByText('+8,00%', { exact: true }).waitFor();
   await gd30.getByText('—', { exact: true }).waitFor();
+  assert(await dailyTop() === '-12,00%' && await monitorRows.nth(1).locator('.ro-daily').innerText() === '+8,00%',
+    'With the default active, the largest positive and negative daily moves are ranked by magnitude');
+  await click(button('Orden manual'));
   await dailyHeader.press('Enter');
   assert(await dailyHeader.locator('..').getAttribute('aria-sort') === 'ascending' && await dailyTop() === '-12,00%', 'Daily sort starts with signed ascending order');
   await dailyHeader.press('Enter');
@@ -545,6 +551,17 @@ async page => {
   assert((await book()).operations[0].targetRatio === 2.05, 'Restarting the draft leaves the saved goal intact');
   await click(button('3 · Operaciones abiertas (1)'));
   assert((await page.locator('.ro-detail-ratio').innerText()).includes('Objetivo ≥ 105,00%'), 'Simple ratio monitoring shows the direction-derived condition');
+  const closeDate = label('Fecha/hora del cierre · Argentina');
+  assert(await closeDate.evaluate(element => {
+    const age = Date.now() - Date.parse(element.value + ':00-03:00');
+    return age >= 0 && age < 65_000;
+  }), 'Closing defaults to the current date and minute in Argentina');
+  await wait(() => document.querySelector('[aria-label="Precio cierre A"]')?.value === '110' &&
+    document.querySelector('[aria-label="Precio cierre B"]')?.value === '50');
+  assert(await label('Cantidad cierre A').inputValue() === '100' &&
+    await label('Cantidad cierre B').inputValue() === '200' && await button('Registrar cierre').isEnabled(),
+    'Closing defaults to all open quantities and the latest prices for both legs');
+  checks.push('Closing proposes the current Argentina date and time, all open quantities and the latest prices');
   for (const width of [2048, 1920, 1440, 1024, 420]) {
     await page.setViewportSize({ width, height: 1000 });
     const layout = await page.locator('.ro-detail').evaluate(detail => {
@@ -553,8 +570,11 @@ async page => {
       const summary = detail.querySelector('.ro-pnl-lines'), position = detail.querySelector('.ro-detail-summary table');
       const fits = [...detail.querySelectorAll('.ro-close-leg :is(input,button)')].every(control => rect(control).right <= rect(detail).right && control.scrollWidth <= control.clientWidth);
       const quotesInRows = [a, b].every(leg => {
-        const [last, bid, ask] = leg.querySelectorAll('.ro-close-quotes button');
-        return rect(last).top === rect(bid).top && rect(bid).top === rect(ask).top && rect(last).right < rect(bid).left && rect(bid).right < rect(ask).left;
+        const [bid, last, ask] = leg.querySelectorAll('.ro-close-quotes button');
+        return bid?.firstElementChild?.textContent === 'Compra' &&
+          last?.firstElementChild?.textContent === 'Último' && ask?.firstElementChild?.textContent === 'Venta' &&
+          rect(bid).top === rect(last).top && rect(last).top === rect(ask).top &&
+          rect(bid).right < rect(last).left && rect(last).right < rect(ask).left;
       });
       return { fits, quotesInRows, legsSideBySide: rect(a).right < rect(b).left, summarySideBySide: rect(summary).right < rect(position).left,
         contentWidth: rect(detail.querySelector('.ro-detail-summary')).width };
@@ -565,7 +585,7 @@ async page => {
     if (width === 2048) assert(layout.legsSideBySide && layout.summarySideBySide, 'Wide detail lays out both legs and both summary sections side by side');
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
-  checks.push('Close uses horizontal quote rows on narrow and wide displays and lays out both legs and summaries side by side when space allows');
+  checks.push('Close places Last between Bid and Ask on narrow and wide displays and lays out both legs and summaries side by side when space allows');
   const closeQuote = (source, leg) => page.getByRole('button', { name: new RegExp(`^Usar ${source} para el cierre ${leg}:`) });
   assert(await page.locator('.ro-close-book-side').count() === 2 &&
     (await closeQuote('Compra', 'A').getAttribute('class')).includes('ro-close-book-side') &&
@@ -798,11 +818,26 @@ async page => {
   await click(button('Ordenar por Último A')); numbers = await visibleNumbers();
   assert(numbers.every((n,i) => !i || numbers[i-1] >= n), 'Monitor prices sort numerically descending');
   assert((await book()).revision === originalRevision, 'Column sorting never writes the ledger');
+  await wait(() => Object.entries(JSON.parse(localStorage.getItem('ct-demo-regression') || '{}'))
+    .some(([key, value]) => key.startsWith('RatioMonitorSortV1:') && value?.column === 'a' && value.direction === 'desc'));
+  await click(button('2 · Abrir operación de ratio')); await click(button('1 · Monitor'));
+  assert(await button('Ordenar por Último A').locator('..').getAttribute('aria-sort') === 'descending',
+    'The selected Monitor sort survives leaving and returning to the tab');
+  await page.reload({waitUntil:'domcontentloaded'}); await page.getByRole('link',{name:'Configuración'}).click(); await click(button('Ratios'));
+  await page.locator('.ro-monitor-table th[aria-sort="descending"]').filter({ has: button('Ordenar por Último A') }).waitFor();
+  assert((await book()).revision === originalRevision, 'The Monitor reloads its saved sort independently of the trading register');
+  checks.push('The Monitor saves the selected column and direction locally when navigating and reloading');
   await click(button('Ordenar por Último A')); assert(JSON.stringify(await rowIds('.ro-monitor-table')) === JSON.stringify(originalOrder), 'Third click restores saved manual order');
+  await wait(() => [...document.querySelectorAll('.ro-monitor-table tbody tr td:nth-child(4)')]
+    .filter(cell => cell.textContent.trim() !== '—').length === 2);
   for (let i=0;i<2;i++) {
     await click(button('Ordenar por Referencia C'));
-    const missing = await page.locator('.ro-monitor-table tbody tr td:nth-child(4)').allTextContents();
-    assert(missing.slice(0,2).every(t => t.trim() !== '—') && missing.slice(2).every(t => t.trim() === '—'), 'Missing references remain last in either sort direction');
+    assert(await button('Ordenar por Referencia C').locator('..').getAttribute('aria-sort') === (i === 0 ? 'ascending' : 'descending'),
+      'The reference column exposes both sort directions');
+    await wait(() => {
+      const values = [...document.querySelectorAll('.ro-monitor-table tbody tr td:nth-child(4)')].map(cell => cell.textContent.trim());
+      return values.length > 2 && values.slice(0,2).every(value => value !== '—') && values.slice(2).every(value => value === '—');
+    });
   }
   checks.push('Numeric ascending/descending sorting, accessible headers, missing values last and manual reset do not mutate saved records');
   await click(button('Ordenar por Par A/B'));
@@ -976,7 +1011,7 @@ async page => {
   await label('Precio cierre A').fill('110');await label('Precio cierre B').fill('45');
   assert(await label('Cantidad cierre A').inputValue()==='30','Changing exit prices does not resize quantities');
   const beforeInvalid=JSON.stringify(await manual());
-  for(const amount of ['101','0','1.5']){
+  for(const amount of ['101','0','1.5','']){
     await label('Cantidad cierre A').fill(amount);
     assert(await button('Registrar cierre').isDisabled(),'Invalid nominal close blocked: '+amount);
     assert(JSON.stringify(await manual())===beforeInvalid,'Invalid input never changes the journal');
@@ -985,7 +1020,7 @@ async page => {
   await page.waitForFunction(id=>{const values=JSON.parse(localStorage.getItem('ct-demo-regression')||'{}');const o=Object.values(values).flatMap(b=>b?.operations||[]).find(o=>o.id===id);return JSON.stringify(o?.legs.map(l=>l.exits.map(e=>e.quantity)))==='[[25],[50]]';},manualId,{polling:100,timeout:10000});
   let manualRecord=await manual();
   assert(manualRecord.legs[0].exits[0].quantity===25&&manualRecord.legs[1].exits[0].quantity===50&&manualRecord.legs[0].exits[0].price===110,'Nominal close saves both quantities and actual prices');
-  assert(await label('Cantidad cierre A').inputValue()===''&&await label('Cantidad cierre B').inputValue()==='','Successful close clears the quantity draft');
+  await wait(()=>document.querySelector('[aria-label="Cantidad cierre A"]')?.value==='75'&&document.querySelector('[aria-label="Cantidad cierre B"]')?.value==='150');
   await label('Cantidad cierre B').fill('30');
   assert(await label('Cantidad cierre A').inputValue()==='15','Next close sizes against remaining 75/150');
   await click(button('Registrar cierre'));
@@ -1039,7 +1074,7 @@ async page => {
   await wait(()=>document.querySelectorAll('.ro-monitor-table tbody tr').length===11);
   await click(page.getByRole('button',{name:/^3 · Operaciones abiertas/}));await click(button('Todas'));
   await click(page.locator('.ro-operations-table tr[data-row-id="'+lotCloseId+'"]').getByRole('button',{name:'Detalle',exact:true}));
-  assert(await label('Cantidad cierre A').inputValue()===''&&await label('Cantidad cierre B').inputValue()==='','Account switch clears nominal close drafts');
+  assert(await label('Cantidad cierre A').inputValue()==='70'&&await label('Cantidad cierre B').inputValue()==='140','Returning to an account proposes its current remainders');
   checks.push('Nominal close inputs enforce source and automatic lots and clear drafts on account changes');
   const reviewOpen=async (pair,pa,pb)=>{
     await click(button('1 · Monitor'));
@@ -1110,9 +1145,19 @@ async page => {
   }finally{await reviewReleaseLock();}
   await reviewWaitHistory(revisionCloseId,[[25],[50]]);
   await reviewWaitLock(revisionLock,false);
-  await wait(()=>document.querySelector('[aria-label="Cantidad cierre A"]')?.value===''&&document.querySelector('[aria-label="Cantidad cierre B"]')?.value==='');
+  await wait(()=>document.querySelector('[aria-label="Cantidad cierre A"]')?.value==='75'&&document.querySelector('[aria-label="Cantidad cierre B"]')?.value==='150');
   assert((await reviewRecord(revisionCloseId)).legs.every(l=>l.exits.length===1),'A double click records each leg exactly once');
   checks.push('Retrying a nominal close with a double click queues one write and records each exit exactly once');
+  await wait(() => document.querySelector('.ro-register-close')?.disabled === false);
+  const defaultPrices = await Promise.all(['A', 'B'].map(leg => label('Precio cierre ' + leg).inputValue().then(Number)));
+  const defaultDate = Date.parse(await closeDate.inputValue() + ':00-03:00');
+  await click(button('Registrar cierre'));
+  await reviewWaitHistory(revisionCloseId, [[25,75],[50,150]]);
+  const defaultClosed = await reviewRecord(revisionCloseId);
+  assert(defaultClosed.legs.every((leg, index) => leg.exits[1].price === defaultPrices[index] &&
+    Date.parse(leg.exits[1].at) >= defaultDate && Date.parse(leg.exits[1].at) - defaultDate < 65_000),
+  'Registering with untouched defaults closes the exact remainders at the displayed prices and current time');
+  checks.push('The primary action records a full remainder close from defaults and preserves earlier exits');
   const accountCloseId=await reviewOpen('BMA/GGAL','100','50');
   await label('Precio cierre A').fill('110');await label('Precio cierre B').fill('45');await label('Cantidad cierre A').fill('25');
   const beforeAccountClose=JSON.stringify(await reviewRecord(accountCloseId));
@@ -1154,7 +1199,7 @@ async page => {
   checks.push('Account switching during a locked pair save closes the dialog, discards its draft and leaves both watch lists intact');
   await click(page.getByRole('button',{name:/^3 · Operaciones abiertas/}));await click(button('Todas'));
   await click(page.locator('.ro-operations-table tr[data-row-id="'+accountCloseId+'"]').getByRole('button',{name:'Detalle',exact:true}));
-  assert(await label('Cantidad cierre A').inputValue()===''&&await label('Cantidad cierre B').inputValue()==='','Returning to the original account never restores a pending close draft');
+  assert(await label('Cantidad cierre A').inputValue()==='100'&&await label('Cantidad cierre B').inputValue()==='200','Returning to the original account proposes full balances instead of the pending partial close');
   checks.push('Account switching during a locked nominal close cancels the write and clears the draft on return');
   await page.evaluate(()=>{const version=[...document.querySelectorAll('main p')].find(e=>e.textContent==='Versión: 4.24.4');if(!version)throw Error('Missing fixture version');version.textContent='Versión: 4.24.5';});
   const versionContext=await page.evaluate(()=>new Promise((resolve,reject)=>{
@@ -1425,9 +1470,11 @@ async page => {
   await page.evaluate(() => { const spot = mainStore.securityStore.securities.find(s => s.id === 'rx_DDF_DLR_SPOT'); spot.md.lst = 1600; spot.md.seq++; });
   await spreadGoalStatus('Objetivo de brecha ≤ 1,10% · alcanzado');
   assert(await spotDetail.locator('.ro-pnl-lines').innerText() === pnlBeforeReferenceMove, 'A change in spot alone can reach the spread goal while leaving P&L identical');
+  assert(await label('Precio C al cerrar').inputValue() === '1600', 'The latest reference C is proposed for a current close');
   await lastC.click();
   await label('Fecha/hora del cierre · Argentina').fill('2026-01-05T10:00');
   assert(await lastC.isDisabled() && await closeQuote('Último', 'A').isDisabled() &&
+    await label('Precio cierre A').inputValue() === '' && await label('Precio cierre B').inputValue() === '' &&
     await label('Precio C al cerrar').inputValue() === '', 'Historical close requires its own C and disables market quote copying');
   await label('Precio cierre A').fill('79000'); await label('Precio cierre B').fill('50');
   assert(await button('Cerrar todo').isDisabled(), 'Missing closing C blocks saving a close');
@@ -1514,6 +1561,8 @@ async page => {
   }, future.id);
   await spotDetail.getByText('DDMM 0.003%', { exact: true }).waitFor();
   await wait(() => document.querySelector('[aria-label^="Usar Último para el cierre C:"]')?.disabled === false);
+  assert(await label('Cantidad cierre C').inputValue() === '2' && await label('Precio cierre C').inputValue() === '1600',
+    'A traded C leg also starts with its full open contracts and latest price');
   assert(!(await factorPnl.innerText()).includes('—'), 'An older manual C factor still produces a pending P&L with live quotes');
   for (const summary of [futureRow.locator('.ro-position-summary'), spotDetail.locator('.ro-position-summary')]) {
     assert(await summary.evaluate(el => {

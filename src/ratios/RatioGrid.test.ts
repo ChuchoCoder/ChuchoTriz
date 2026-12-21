@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { monitorColumns, nextGridSort, reorderGridRows, sortGridRows, storedGridColumns, useGridColumns } from "./RatioGrid";
+import { monitorColumns, nextGridSort, reorderGridRows, sortGridRows, storedGridColumns, storedMonitorSort, useGridColumns, useMonitorSort } from "./RatioGrid";
 
 it("validates optional columns while retaining an intentionally empty selection", () => {
   expect(storedGridColumns(undefined, monitorColumns)).toEqual(monitorColumns.map(([id]) => id));
@@ -24,6 +24,13 @@ it("offers absolute order after descending only for daily variation", () => {
   expect(absolute).toEqual({ column: "daily", direction: "absolute" });
   expect(nextGridSort(absolute, "daily")).toBeUndefined();
   expect(nextGridSort(absolute, "ratio")).toEqual({ column: "ratio", direction: "asc" });
+});
+it("defaults only absent or invalid Monitor preferences and preserves explicit manual order", () => {
+  for (const value of [undefined, {}, { column: "other", direction: "asc" }, { column: "ratio", direction: "absolute" }]) {
+    expect(storedMonitorSort(value)).toEqual({ column: "daily", direction: "absolute" });
+  }
+  expect(storedMonitorSort(null)).toBeUndefined();
+  expect(storedMonitorSort({ column: "updated", direction: "desc" })).toEqual({ column: "updated", direction: "desc" });
 });
 it("sorts native numeric values including losses and zero, keeping missing values last in both directions", () => {
   const values = [undefined, 10, -2, 0, NaN, Infinity];
@@ -53,13 +60,18 @@ it("rejects stale identities and duplicate visible records", () => {
   for (const ids of [["a", "missing"], ["a", "a"], ["b"]]) expect(() => reorderGridRows(rows, ids, "a", "b")).toThrow(/grilla cambió/);
 });
 
-describe("scoped column persistence", () => {
+describe("scoped grid preferences", () => {
   let root: Root, container: HTMLDivElement, preferences: ReturnType<typeof useGridColumns>;
+  let sorting: ReturnType<typeof useMonitorSort>;
   type StorageListener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => void;
   let values: Record<string, unknown>, listeners: Set<StorageListener>;
   const key = (scope: string) => `RatioGridColumnsV1:${scope}:monitor`;
   const get = vi.fn(), set = vi.fn();
-  function Probe({ scope }: { scope: string }) { preferences = useGridColumns(scope, "monitor", monitorColumns); return null; }
+  function Probe({ scope }: { scope: string }) {
+    preferences = useGridColumns(scope, "monitor", monitorColumns);
+    sorting = useMonitorSort(scope);
+    return null;
+  }
   async function render(scope: string) { await act(async () => root.render(createElement(Probe, { scope }))); }
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -73,6 +85,29 @@ describe("scoped column persistence", () => {
     container = document.createElement("div"); root = createRoot(container);
   });
   afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+  it("persists rapid sort changes in order, including manual, for the active account only", async () => {
+    await render("a");
+    expect(sorting.sort).toEqual({ column: "daily", direction: "absolute" });
+    expect(set).not.toHaveBeenCalled();
+    await act(async () => {
+      await Promise.all([sorting.change({ column: "pair", direction: "asc" }), sorting.change()]);
+    });
+    expect(set.mock.calls).toEqual([
+      [{ "RatioMonitorSortV1:a": { column: "pair", direction: "asc" } }],
+      [{ "RatioMonitorSortV1:a": null }],
+    ]);
+    await render("b");
+    expect(sorting.sort).toEqual({ column: "daily", direction: "absolute" });
+    await render("a");
+    expect(sorting.sort).toBeUndefined();
+  });
+  it("restores the confirmed sort and reports a failed write", async () => {
+    await render("a");
+    set.mockRejectedValueOnce(Error("disk"));
+    await act(async () => sorting.change());
+    expect(sorting.sort).toEqual({ column: "daily", direction: "absolute" });
+    expect(sorting.error).toMatch(/guardar/);
+  });
   it("responds immediately and restores confirmed columns when persistence fails", async () => {
     await render("a");
     let rejectSave!: (error: Error) => void;
