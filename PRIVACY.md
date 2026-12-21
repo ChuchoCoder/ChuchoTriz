@@ -62,6 +62,13 @@ originales y el identificador de la cuenta quedan dentro de Matriz. El
 detalle que devuelve el lector, los resultados y los ajustes manuales de
 la vista se mantienen en memoria mientras está abierta.
 
+En el gráfico de un instrumento, **P&L del día** consulta al activarse el
+reporte de ejecuciones de la cuenta seleccionada. Usa las ejecuciones del
+instrumento y el último precio de la rueda. No consulta la tenencia inicial.
+Los importes se muestran en la barra del gráfico. La línea de PPC y las
+flechas son dibujos temporales de TradingView excluidos del guardado. El
+panel se pausa al ocultar la pestaña y libera los datos y dibujos al cerrarlo.
+
 El widget **Ratios** lee el catálogo de instrumentos, sus últimos precios,
 referencias diarias y fechas de operación desde Matriz. Al agregar, editar,
 redimensionar o quitar el panel, usa el guardado nativo del dashboard: los pares

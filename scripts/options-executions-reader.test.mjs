@@ -599,3 +599,27 @@ for (const interruption of ['detach', 'retire', 'account change', 'timeout']) {
     else assert.equal(reply, undefined);
   });
 }
+
+test('chart scopes reports to one instrument, skips inventory and detects changes without querying again', async () => {
+  const f = fixture();
+  const chartId = 'equity', readAt = Date.parse('2026-11-06T13:05:00Z');
+  const equity = { id: chartId, symbolStr: 'GGAL', marketId: 'bm', currency: 'ARS', settlementType: '2', cfiCode: 'ESXXXX',
+    refData: { totalAmountFactor: 1, contractMultiplier: 1 }, md: { lst: 12, lstdStr: event.transactTime } };
+  f.mainStore.securityStore.findSecurityFromId = id => id === chartId ? equity : call;
+  f.mainStore.webSocketConnectionStatus = true;
+  f.rows.splice(0, f.rows.length, event, { ...event, securityId: chartId, id: 2 });
+  f.mainStore.orderEventStore.orderEvents = [];
+  const { result } = await f.request('intradayExecutions', { chartId, readAt });
+  assert.equal(result.groups.length, 1);
+  assert.equal(result.groups[0].instrument.id, chartId);
+  assert.equal(result.groups[0].opening, undefined);
+  const params = { contextId: result.contextId, day: result.day, readAt, chartId, markIds: [chartId] };
+  const first = await f.request('verifyExecutionContext', params);
+  assert.equal(first.result.changed, false);
+  assert.equal(first.result.marks[0].last, 12);
+  f.mainStore.orderEventStore.orderEvents.push({ id: 3 });
+  assert.equal((await f.request('verifyExecutionContext', params)).result.changed, true);
+  assert.equal(f.calls.length, 1);
+  f.mainStore.profileStore.activeAccount = 'OTHER_ACCOUNT';
+  assert.match((await f.request('verifyExecutionContext', params)).error, /cuenta/);
+});

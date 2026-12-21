@@ -212,3 +212,30 @@ test('leaves the transient chart clean when adding the comparison fails', async 
   const saved = f.add('Volume', {}); assert.match((await f.request()).error, /No overlay/);
   assert.equal(f.studies.size, 0); assert(!f.studies.has(saved));
 });
+
+test('PPC retires a late drawing even when its widget throws during revalidation', async () => {
+  const code = readFileSync(new URL('../public/ppc-chart-reader.js', import.meta.url), 'utf8');
+  const location = new URL('https://fixture.test/security/a');
+  const listeners = new Map(), removed = [];
+  let release, transitioning = false;
+  const chart = {
+    symbol: () => 'A', resolution: () => '5', getVisibleRange: () => ({ to: 300 }),
+    createShape: () => new Promise(resolve => { release = resolve; }),
+    removeEntity: id => removed.push(id),
+  };
+  const security = { id: 'a', symbol: 'A' };
+  const widget = { activeChart() { if (transitioning) throw Error('Value is null'); return chart; } };
+  const host = { __reactFiberFixture: { stateNode: { props: { security }, widget } } };
+  const document = { currentScript: { dataset: { channel: 'test' } }, getElementById: () => host };
+  const window = { mainStore: { securityStore: { securities: [security] } }, postMessage() {},
+    addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) };
+  runInNewContext(code, { window, document, location, setTimeout, clearTimeout });
+  const message = data => listeners.get('message')({ origin: location.origin, source: window, data: { channel: 'test', ...data } });
+  await message({ kind: 'request', method: 'ppcChart', params: { id: 'a', update: { ppc: 11, fills: [{ time: 300, buy: true }] } } });
+  transitioning = true;
+  release('ppc-line');
+  await new Promise(resolve => setImmediate(resolve));
+  await message({ kind: 'detach' });
+  assert.deepEqual(removed, ['ppc-line']);
+  assert.equal(listeners.size, 0);
+});

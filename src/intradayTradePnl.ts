@@ -153,6 +153,28 @@ export function effectiveOpeningQuantity(native: number | undefined, adjustment?
   return Number((native - adjustment.quantity).toFixed(8));
 }
 
+export function orderedIntradayFills(fills: IntradayFill[], initial = 0, availableCi = 0) {
+  const ordered = [...fills].sort((a, b) => a.timestamp - b.timestamp ||
+    (a.fifoSequence !== undefined && b.fifoSequence !== undefined ? a.fifoSequence - b.fifoSequence : a.id - b.id));
+  let places = Math.max(decimalPlaces(initial), decimalPlaces(availableCi));
+  for (const [index, fill] of ordered.entries()) {
+    const before = ordered[index - 1];
+    const verifiedOrder = before?.fifoSequence !== undefined && fill.fifoSequence !== undefined && before.fifoSequence + 1 === fill.fifoSequence;
+    if (before?.timestamp === fill.timestamp && !verifiedOrder &&
+      (Math.sign(before.quantity) !== Math.sign(fill.quantity) || before.price !== fill.price)) {
+      throw Error("Hay ejecuciones simultáneas sin un orden FIFO verificable.");
+    }
+    places = Math.max(places, decimalPlaces(fill.quantity));
+  }
+  const scale = 10 ** places;
+  if (places > 8 || !Number.isSafeInteger(Math.round((Math.abs(initial) + Math.abs(availableCi)) * scale)) ||
+    ordered.some(fill => !Number.isSafeInteger(Math.round(Math.abs(fill.quantity) * scale)))) {
+    throw Error("La precisión de las cantidades excede la admitida en esta vista.");
+  }
+
+  return { ordered, scale };
+}
+
 export function classifyIntradayTrades(group: IntradayGroup, initial: number | undefined, availableCi = 0): TradeClassification {
   const empty = (issue?: string) => ({ trades: [], priorClosed: 0, issue });
   const { instrument, fills } = group;
@@ -164,23 +186,10 @@ export function classifyIntradayTrades(group: IntradayGroup, initial: number | u
     return empty("Matriz no informó una unidad monetaria compatible para este instrumento.");
   }
 
-  const ordered = [...fills].sort((a, b) => a.timestamp - b.timestamp ||
-    (a.fifoSequence !== undefined && b.fifoSequence !== undefined ? a.fifoSequence - b.fifoSequence : a.id - b.id));
-  let places = Math.max(decimalPlaces(initial), decimalPlaces(availableCi));
-  for (const [index, fill] of ordered.entries()) {
-    const before = ordered[index - 1];
-    const verifiedOrder = before?.fifoSequence !== undefined && fill.fifoSequence !== undefined && before.fifoSequence + 1 === fill.fifoSequence;
-    if (before?.timestamp === fill.timestamp && !verifiedOrder &&
-      (Math.sign(before.quantity) !== Math.sign(fill.quantity) || before.price !== fill.price)) {
-      return empty("Hay ejecuciones simultáneas sin un orden FIFO verificable.");
-    }
-    places = Math.max(places, decimalPlaces(fill.quantity));
-  }
-  const scale = 10 ** places;
-  if (places > 8 || !Number.isSafeInteger(Math.round((Math.abs(initial) + Math.abs(availableCi)) * scale)) ||
-    ordered.some(fill => !Number.isSafeInteger(Math.round(Math.abs(fill.quantity) * scale)))) {
-    return empty("La precisión de las cantidades excede la admitida en esta vista.");
-  }
+  let prepared;
+  try { prepared = orderedIntradayFills(fills, initial, availableCi); }
+  catch (error) { return empty((error as Error).message); }
+  const { ordered, scale } = prepared;
 
   const trades: ClassifiedTrade[] = [];
   // Signed units make the previous position a costless FIFO lot. All queue quantities are integer lots of 1/scale.
