@@ -68,11 +68,26 @@ function toolUrl(href: string, tool: MenuRoute) {
   return url.href;
 }
 
-function documentOpenedWithMonitor(native: URL) {
+function documentUrl() {
   const entry = performance.getEntriesByType("navigation")[0];
-  if (!entry) return false;
-  const original = new URL(entry.name);
-  return requestedTool(original) === "ratios" && matrizUrl(original).href === native.href;
+  return entry && new URL(entry.name);
+}
+
+function chartCanonicalization(previous: URL | undefined, native: URL) {
+  return native.pathname.startsWith("/security/") && previous?.pathname === native.pathname
+    && previous.hash === native.hash && native.searchParams.has("interval");
+}
+
+function toolForSameScreen(request: URL | undefined, native: URL) {
+  if (!request) return;
+  const previous = matrizUrl(request);
+  if (previous.href === native.href || chartCanonicalization(previous, native)) return requestedTool(request);
+}
+
+function toolCopiedToAnotherScreen(previous: URL | undefined, native: URL, tool: MenuRoute, navigationType?: string) {
+  if (!previous || (navigationType !== "push" && navigationType !== "replace") || requestedTool(previous) !== tool) return false;
+  const previousNative = matrizUrl(previous);
+  return previousNative.href !== native.href && !(navigationType === "replace" && chartCanonicalization(previousNative, native));
 }
 
 function bounds() {
@@ -100,7 +115,8 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
   const pendingMarketPath = useRef("");
   const chartUrlRepairs = useRef(0);
   const monitorUrlRepairs = useRef(0);
-  const checkInitialMonitorUrl = useRef(true);
+  const checkInitialUrl = useRef(true);
+  const deferredRoute = useRef<{ address: URL; copied: boolean }>(undefined);
   const [position, setPosition] = useState(bounds);
   const closeButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<PresetSettingsRequest["returnFocus"] | null>(null);
@@ -171,20 +187,35 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
       pendingMarketPath.current = "";
       setOpen(false);
       setVisited(false);
-      return;
     }
     const openFromUrl = (event?: Event) => {
-      if (observedUrl.current === location.href || document.querySelector(loginSelector)) return;
-      const checkOriginalUrl = checkInitialMonitorUrl.current;
-      checkInitialMonitorUrl.current = false;
-      const previous = observedUrl.current ? new URL(observedUrl.current) : undefined;
+      if (observedUrl.current === location.href) return;
       const address = new URL(location.href);
       const requested = requestedTool(address);
+      const native = matrizUrl(address);
+      const navigationType = (event as (Event & { navigationType?: string }) | undefined)?.navigationType;
+      if (checkInitialUrl.current) {
+        checkInitialUrl.current = false;
+        // Matriz can rewrite its URL before the content script starts.
+        const original = !requested && documentUrl();
+        if (original) deferredRoute.current = { address: original, copied: false };
+      }
+      const deferred = deferredRoute.current;
+      if (!workspaceReady || document.querySelector(loginSelector)) {
+        if (requested && deferred?.address.href !== address.href) {
+          const stillCopied = deferred?.copied && navigationType === "replace" && requestedTool(deferred.address) === requested;
+          deferredRoute.current = { address, copied: stillCopied || toolCopiedToAnotherScreen(deferred?.address, native, requested, navigationType) };
+        } else if (!requested && event && (deferred?.copied || navigationType !== "replace" || !toolForSameScreen(deferred?.address, native))) {
+          deferredRoute.current = undefined;
+        }
+        return;
+      }
+      deferredRoute.current = undefined;
+      const previous = observedUrl.current ? new URL(observedUrl.current) : undefined;
       if (pendingMarketPath.current) {
         const expected = pendingMarketPath.current;
         pendingMarketPath.current = "";
         if (address.pathname === expected) {
-          const native = matrizUrl(address);
           setHostUrl(native.href);
           // The map is already open and focus stays on its selector.
           // Let the host finish committing its native route first.
@@ -192,27 +223,23 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
           return;
         }
       }
-      const native = matrizUrl(address);
       setHostUrl(native.href);
-      const navigationType = (event as (Event & { navigationType?: string }) | undefined)?.navigationType;
       if (navigationType !== "replace") {
         chartUrlRepairs.current = 0;
         monitorUrlRepairs.current = 0;
       }
-      if (checkOriginalUrl && !requested && documentOpenedWithMonitor(native)) {
-        // The dashboard can canonicalize its address before this effect is mounted.
-        monitorUrlRepairs.current++;
-        openPanel("ratios");
-        updateUrl(toolUrl(native.href, "ratios"), "replaceState");
+      const deferredTool = !requested && !deferred?.copied && toolForSameScreen(deferred?.address, native);
+      if (deferredTool) {
+        if (deferredTool === "ratios") monitorUrlRepairs.current++;
+        openPanel(deferredTool);
+        updateUrl(toolUrl(native.href, deferredTool), "replaceState");
         return;
       }
       const previousTool = previous && requestedTool(previous);
       const previousNative = previous && matrizUrl(previous);
-      const chartCanonicalization = navigationType === "replace" && native.pathname.startsWith("/security/")
-        && previousNative?.pathname === native.pathname && previousNative.hash === native.hash
-        && native.searchParams.has("interval");
-      if ((navigationType === "push" || navigationType === "replace")
-        && requested && previousTool === requested && previousNative?.href !== native.href && !chartCanonicalization) {
+      const chartReplaced = navigationType === "replace" && chartCanonicalization(previousNative, native);
+      if (requested && (deferred?.copied && deferred.address.href === address.href
+        || toolCopiedToAnotherScreen(previous, native, requested, navigationType))) {
         // A native navigation copied our query to a different screen. Only clear the new entry.
         updateUrl(native.href, "replaceState");
         closeFromNavigation();
@@ -220,7 +247,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
       }
       const monitorCanonicalization = navigationType === "replace" && previousTool === "ratios"
         && previousNative?.href === native.href;
-      const repairs = chartCanonicalization ? chartUrlRepairs : monitorCanonicalization ? monitorUrlRepairs : undefined;
+      const repairs = chartReplaced ? chartUrlRepairs : monitorCanonicalization ? monitorUrlRepairs : undefined;
       if (!requested && previousTool && repairs && repairs.current < 2) {
         // Allow startup rewrites without fighting a site that keeps removing the route.
         repairs.current++;

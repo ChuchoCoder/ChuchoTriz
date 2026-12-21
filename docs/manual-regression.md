@@ -537,12 +537,15 @@ usa su propio grupo de concurrencia. También podés ejecutarla localmente con
 
 ## Temas claro y oscuro
 
-El grupo `login-deep-links` pasó 11 comprobaciones en claro y 11 en oscuro
+El grupo `login-deep-links` pasó 17 comprobaciones en claro y 17 en oscuro
 con el paquete compilado y el login simulado. Ejecutá
 `npm run test:smoke -- --group=login-deep-links`. El caso comprueba el clic y
 el foco en el campo de contraseña, la apertura de la herramienta cuando
 Matriz termina de cargar y la retirada del panel y sus accesos si vuelve el
-login. Cubre enlaces `?chuchotriz=general` y `#chuchotriz`.
+login. Cubre enlaces `?chuchotriz=general` y `#chuchotriz`. También verifica
+que una reescritura del mismo gráfico conserve la herramienta pedida y el
+estado del historial. Si Matriz copia el parámetro al navegar a otra pantalla,
+se retira el parámetro al terminar la carga.
 
 El 21 de diciembre de 2026 se repitió el recorrido con el paquete instalado
 en ChuchoTriz Free y Matriz real. Después de cerrar sesión desde el menú
@@ -655,8 +658,8 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 3. Elegí una métrica que capture el riesgo. Para trabajo recurrente, contá solicitudes, suscripciones, callbacks o renders y medí tiempo de JavaScript y del hilo principal por separado. Para una interacción, medí desde la entrada hasta la actualización visible. Para carga inicial o memoria, registrá respectivamente el volumen y la latencia de arranque o las muestras tras abrir y cerrar la herramienta. Repetí las corridas y registrá mediana y variación.
 4. Verificá que el ahorro conserve el comportamiento del recorrido afectado, incluida la frescura de datos al reanudar y la respuesta del ticket si comparte la página. Anotá en el PR los commits, escenario, CPU, resultados y límites del fixture. Si una métrica empeora, investigá la causa o documentá la decisión con los datos. Si la comparación resulta inconclusa, registrala así.
 
-Para los enlaces directos y el login se comparó `ac0efcc` con el paquete
-corregido en Chrome compartido, con el fixture local, CPU 4× y caché HTTP
+Para los enlaces directos y el login se comparó `ac0efcc` con la primera
+corrección `d80bf0a` en Chrome compartido, con el fixture local, CPU 4× y caché HTTP
 desactivada. En seis pasadas por paquete, la mediana hasta el acceso lateral
 pasó de 986 a 944 ms (871–1.251 y 431–1.158 ms), y hasta el primer preset
 de 949,5 a 911,5 ms (852–1.213 y 395–1.106 ms). Del clic en el ticket a la

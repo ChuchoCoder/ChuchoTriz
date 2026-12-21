@@ -27,12 +27,19 @@ async page => {
     window.showFixtureLogin();
   </script>`;
   const serveLogin = async route => {
-    const response = await route.fetch();
+    const source = new URL(route.request().url());
+    source.pathname = '/fixture';
+    const response = await route.fetch({ url: source.href });
     const body = (await response.text()).replace('<script type="module"', `${loginMarkup}<script type="module"`);
     await route.fulfill({ response, body });
   };
-  const isFixture = url => url.origin === fixture.origin && url.pathname === fixture.pathname;
+  const chartPath = '/security/login-fixture';
+  const isFixture = url => url.origin === fixture.origin && (url.pathname === '/fixture' || url.pathname === chartPath);
   const nextPaint = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const waitForExtension = async () => {
+    await page.locator('#root-chuchotriz-settings').waitFor({ state: 'attached' });
+    await nextPaint();
+  };
   const verifyLogin = async detail => {
     await password.waitFor();
     assert(!(await panel.isVisible()) && await password.evaluate(input => {
@@ -46,8 +53,7 @@ async page => {
   try {
     fixture.searchParams.set('chuchotriz', 'general');
     await page.goto(fixture.href);
-    await page.locator('#root-chuchotriz-settings').waitFor({ state: 'attached' });
-    await nextPaint();
+    await waitForExtension();
     await verifyLogin('A direct tool URL leaves the Matriz login uncovered');
     assert(page.url() === fixture.href, 'The requested tool stays in the URL while signed out');
     await page.getByRole('button', { name: 'Iniciar sesión' }).click();
@@ -64,13 +70,46 @@ async page => {
     fixture.searchParams.delete('chuchotriz');
     fixture.hash = 'chuchotriz';
     await page.goto(fixture.href);
-    await page.locator('#root-chuchotriz-settings').waitFor({ state: 'attached' });
-    await nextPaint();
+    await waitForExtension();
     await verifyLogin('Legacy #chuchotriz links also leave login uncovered');
     await page.getByRole('button', { name: 'Iniciar sesión' }).click();
     await page.evaluate(() => window.mountFixtureWorkspace());
     await panel.getByRole('button', { name: 'Volver a Matriz' }).waitFor();
     assert(await panel.isVisible(), 'The legacy link opens the ChuchoTriz menu after login');
+
+    const chart = new URL(`${chartPath}?chuchotriz=general`, fixture);
+    const canonical = new URL(`${chartPath}?interval=5`, fixture);
+    const restore = new URL(canonical);
+    restore.searchParams.set('chuchotriz', 'general');
+    await page.goto(chart.href);
+    await waitForExtension();
+    await page.getByRole('button', { name: 'Iniciar sesión' }).click();
+    await page.evaluate(href => history.replaceState({ native: 'chart' }, '', href), canonical.href);
+    await nextPaint();
+    assert(page.url() === canonical.href && !(await panel.isVisible()), 'Matriz can normalize the chart URL while the workspace loads');
+    await page.evaluate(() => window.mountFixtureWorkspace());
+    await page.waitForURL(restore.href, { timeout: 5000 }).catch(() => {});
+    assert(page.url() === restore.href && await panel.isVisible(), 'The tool opens after Matriz rewrites the URL of the same chart');
+    assert(await page.evaluate(() => history.state?.native === 'chart'), 'Restoring the tool preserves native chart history state');
+
+    const otherScreen = new URL('/fixture?scenario=regression&vista=ordenes', fixture);
+    for (const copied of [false, true]) {
+      const destination = new URL(otherScreen);
+      if (copied) destination.searchParams.set('chuchotriz', 'general');
+      await page.goto(chart.href);
+      await waitForExtension();
+      await page.getByRole('button', { name: 'Iniciar sesión' }).click();
+      await page.evaluate(href => history.replaceState({ native: 'orders' }, '', href), destination.href);
+      await nextPaint();
+      if (copied) assert(page.url() === destination.href, 'ChuchoTriz leaves the copied query untouched while Matriz loads');
+      await page.evaluate(() => window.mountFixtureWorkspace());
+      await launchers.waitFor();
+      await page.waitForURL(otherScreen.href, { timeout: 5000 }).catch(() => {});
+      await nextPaint();
+      assert(page.url() === otherScreen.href && !(await panel.isVisible()), copied
+        ? 'A copied query cannot open a tool on a different Matriz screen'
+        : 'Navigating to a different Matriz screen discards the pending tool');
+    }
   } finally {
     await page.unroute(isFixture, serveLogin);
   }
