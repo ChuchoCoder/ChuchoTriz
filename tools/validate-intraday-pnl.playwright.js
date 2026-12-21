@@ -134,6 +134,14 @@ async page => {
     await panel.getByText("3 tickers · 2 aperturas · 4 ejecuciones", { exact: true }).isVisible(),
     "ARS and USD cauciones are excluded from operations and execution counts");
   check(await bmaToggle.innerText() === "BMA · 24 h", "A BYMA ticker displays its settlement without the market label");
+  const chart = short.getByRole("link", { name: /Abrir gráfico de BMA · BYMA · 24 h · ARS/ });
+  check(await chart.getAttribute("href") === "/security/bma?interval=5" &&
+    await chart.innerText() === "" && await chart.locator("svg[aria-hidden=true]").isVisible(),
+    "The single settlement has a compact native chart link");
+  await bmaToggle.press("Tab");
+  check(await chart.evaluate(a => a.matches(":focus-visible") && getComputedStyle(a).outlineStyle === "solid" &&
+    a.offsetWidth >= 24 && a.offsetHeight >= 24 && a.scrollWidth <= a.clientWidth),
+    "The chart follows the expand button with visible keyboard focus and a full icon");
   await checkStripes(trades.locator(".ct-pnl-instrument-total"), "Summary rows alternate their background by ticker");
   check(await cards.isVisible() && await operationsTab.getAttribute("aria-selected") === "true",
     "Currency cards and operations are visible on entry");
@@ -570,6 +578,20 @@ async page => {
     "The 24 h adjustment resets its default when CI holdings change");
   checks.push("CI sales reserve inventory and a CI balance adjustment updates the editable 24 h default");
   await operationsTab.click();
+  const ciChart = short.getByRole("link", { name: /Abrir gráfico de .*BYMA · CI · ARS/ });
+  check(await ciChart.innerText() === "CI" && await chart.innerText() === "24 h", "Multi-settlement links identify the exact line");
+  const beforeChart = page.url(), wasExpanded = await bmaToggle.getAttribute("aria-expanded");
+  check(await ciChart.evaluate(a => a.href === location.origin + "/security/bma-ci?interval=5" &&
+    a.target === "_blank" && a.relList.contains("noopener") && a.relList.contains("noreferrer")), "Only a local chart can open");
+  const [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 5000 }), ciChart.press("Enter")]);
+  try {
+    await popup.locator("#tv_chart_container").waitFor({ state: "attached", timeout: 5000 });
+    check(await popup.evaluate(() => !window.opener && location.pathname === "/security/bma-ci" && location.search === "?interval=5"),
+      "Chart opens on the selected settlement without exposing the source");
+  } finally { await popup.close(); }
+  check(page.url() === beforeChart && await bmaToggle.getAttribute("aria-expanded") === wasExpanded,
+    "Chart navigation preserves the P/L row and original tab");
+  checks.push("P/L chart links support keyboard focus, a separate tab and exact settlement without expanding the row");
   await page.evaluate(() => { window.pnlNoFills = true; });
   await refresh.press("Enter");
   await panel.getByRole("status").filter({ hasText: "No hay ejecuciones para P/L en esta rueda" }).waitFor();

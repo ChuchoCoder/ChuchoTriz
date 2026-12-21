@@ -292,6 +292,11 @@ createServer((request, response) => {
   const url = new URL(request.url, 'http://localhost');
   const path = url.pathname.slice(1) || 'index.html';
   const regression = url.searchParams.get('scenario') === 'regression';
+  if (path === 'security/bma-ci') {
+    response.setHeader('Content-Type', 'text/html; charset=utf-8');
+    response.end('<title>BMA CI · SIMULACIÓN</title><div class="SecurityPanel-TradingView"><div id="tv_chart_container"></div></div>');
+    return;
+  }
   if (path === 'heatmap-fixture.js') { response.setHeader('Content-Type', 'text/javascript; charset=utf-8'); response.end(`(${installHeatmapFixture.toString()})();`); return; }
   if (/^(?:byma|a3_fyo)\/[a-z_]+$/.test(path) || path === 'fci') {
     response.setHeader('Content-Type', 'text/html; charset=utf-8'); response.end(renderFixture(true, true)); return;

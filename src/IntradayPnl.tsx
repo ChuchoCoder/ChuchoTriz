@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { MatrizRefreshButton } from "./ToolbarIcon";
+import ToolbarIcon, { MatrizRefreshButton } from "./ToolbarIcon";
 import { MarketReader } from "./optionsSimulator/market";
 import { marketRight, usesA3500, type MarketCharges } from "./intradayMarketFees";
 import { officialDollarApi, readDollarRate, readOfficialDollarDay } from "./ratios/officialDollar";
@@ -267,6 +267,17 @@ function ExecutionTable({ group }: { group: IntradayGroup }) {
   </div>;
 }
 
+function ChartLink({ instrument, caption }: { instrument: IntradayInstrument; caption?: string }) {
+  const { id } = instrument;
+  if (!id || id === "." || id === ".." || id.length > 160 || /[\u0000-\u001f\u007f]/.test(id)) return null;
+  const name = nameOf(instrument);
+  return <a className="ct-pnl-chart" href={`/security/${encodeURIComponent(id)}?interval=5`}
+    target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}
+    aria-label={`Abrir gráfico de ${name} en una pestaña nueva`} title={`Gráfico de ${name} · velas de 5 minutos`}>
+    <ToolbarIcon name="analysis" />{caption}
+  </a>;
+}
+
 function TickerOperations({ ticker, lines, blocked, controls }: {
   ticker: string;
   lines: OperationLine[];
@@ -282,6 +293,9 @@ function TickerOperations({ ticker, lines, blocked, controls }: {
   const pending = blocked || lines.some(line => line.issue);
   const state = pending ? "Por conciliar" : "Sólo cierres";
   const instrument = single?.group.instrument;
+  const first = lines[0].group.instrument;
+  const showMarket = lines.some(line => line.group.instrument.market !== first.market);
+  const showCurrency = lines.some(line => line.group.instrument.currency !== first.currency);
   const market = instrument?.market;
   const label = [ticker, market === "bm" ? undefined : marketLabel(market), settlementLabel(instrument?.settlement)]
     .filter(Boolean).join(" · ");
@@ -301,10 +315,15 @@ function TickerOperations({ ticker, lines, blocked, controls }: {
       setExpanded(!expanded);
     }}>
       <th scope="rowgroup">
-        <button className="ct-pnl-expand" type="button" aria-expanded={expanded}
-          aria-controls={expanded ? panelId : undefined}>
-          {label}
-        </button>
+        <div className="ct-pnl-ticker">
+          <button className="ct-pnl-expand" type="button" aria-expanded={expanded}
+            aria-controls={expanded ? panelId : undefined}>
+            {label}
+          </button>
+          {lines.map(({ group: { instrument: item } }) => <ChartLink key={item.id} instrument={item}
+            caption={single ? undefined : [showMarket && marketLabel(item.market), settlementLabel(item.settlement),
+              showCurrency && currencyLabel(item.currency)].filter(Boolean).join(" · ") || item.label} />)}
+        </div>
       </th>
       <td>{single ? currencyLabel(single.group.instrument.currency) : "—"}</td>
       <td>{openingCount > 0 ? numbers.format(openingCount) : state}

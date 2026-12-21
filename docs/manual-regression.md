@@ -77,6 +77,14 @@ los saldos y los totales de P/L en claro y oscuro.
 Las tarjetas por moneda quedan visibles al alternar entre **Operaciones de hoy**
 y **Saldos iniciales**. La tabla activa usa la altura disponible y conserva su
 encabezado al desplazarse.
+En **Operaciones de hoy**, usar Tab y Enter sobre el gráfico junto al ticker.
+Verificar que abra el instrumento en otra pestaña de Matriz con intervalo de
+5 minutos, sin desplegar la fila ni cambiar la selección. Si hay varios plazos
+para el mismo ticker, comprobar los accesos de CI y 24 h por separado. El
+gráfico mantiene **P&L del día** desactivado hasta que el usuario lo solicite.
+El 21/12/2026 el grupo `intraday-pnl` pasó 15 comprobaciones en claro y 15
+en oscuro. El caso usa datos simulados y comprueba la navegación local y el
+foco del enlace, sin cargar TradingView ni consultar al broker.
 En claro y oscuro, comprobar que el ícono de **P/L de hoy** muestre una barra
 verde por encima de la línea de cero y una roja por debajo, tanto en el menú
 como en la barra lateral, también al seleccionar el acceso.
@@ -701,6 +709,14 @@ a la carga y ninguna en los 2,45 s posteriores al cierre. Cambiar el rango
 reutiliza el histórico, como verifica el grupo `intraday`.
 
 ### P/L de hoy
+
+Accesos al gráfico (21/12/2026). Con CPU 4×, caché desactivada y tres
+aperturas por build en el perfil compartido, el tiempo desde el clic hasta
+la grilla en oscuro pasó de 476,6 ms de mediana en `ac0efcc` (460,7–504,5)
+a 458,6 ms con los enlaces (441,1–470,2). Fixture de tres tickers y cuatro
+instrumentos. Los rangos se superponen. En ambos casos hubo cero consultas de
+ejecuciones y saldos antes de abrir el panel y una de cada tipo al abrirlo.
+Los enlaces son parte de la grilla y no agregan temporizadores ni suscripciones.
 
 Comparación contra `db51006` con CPU 4× y el mismo fixture de dos especies y
 35 ejecuciones, en tres corridas por build y una pestaña. La mediana desde el
