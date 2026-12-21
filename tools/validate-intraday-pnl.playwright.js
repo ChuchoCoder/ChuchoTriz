@@ -580,6 +580,10 @@ async page => {
   await operationsTab.click();
   const ciChart = short.getByRole("link", { name: /Abrir gráfico de .*BYMA · CI · ARS/ });
   check(await ciChart.innerText() === "CI" && await chart.innerText() === "24 h", "Multi-settlement links identify the exact line");
+  check(await short.locator(".ct-pnl-chart").evaluateAll(links => links.length === 2 && links.every(link =>
+    link.scrollWidth <= link.clientWidth && link.scrollHeight <= link.clientHeight &&
+    link.getBoundingClientRect().right <= link.closest("th").getBoundingClientRect().right)),
+    "Both settlement labels and icons fit inside the ticker cell");
   const beforeChart = page.url(), wasExpanded = await bmaToggle.getAttribute("aria-expanded");
   check(await ciChart.evaluate(a => a.href === location.origin + "/security/bma-ci?interval=5" &&
     a.target === "_blank" && a.relList.contains("noopener") && a.relList.contains("noreferrer")), "Only a local chart can open");

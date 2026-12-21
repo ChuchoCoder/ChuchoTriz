@@ -269,11 +269,12 @@ function ExecutionTable({ group }: { group: IntradayGroup }) {
 
 function ChartLink({ instrument, caption }: { instrument: IntradayInstrument; caption?: string }) {
   const { id } = instrument;
-  if (!id || id === "." || id === ".." || id.length > 160 || /[\u0000-\u001f\u007f]/.test(id)) return null;
+  // A lone surrogate makes encodeURIComponent throw during rendering of the whole table.
+  if (!id || id === "." || id === ".." || id.length > 160 || /[\u0000-\u001f\u007f\ud800-\udfff]/u.test(id)) return null;
   const name = nameOf(instrument);
   return <a className="ct-pnl-chart" href={`/security/${encodeURIComponent(id)}?interval=5`}
     target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}
-    aria-label={`Abrir gráfico de ${name} en una pestaña nueva`} title={`Gráfico de ${name} · velas de 5 minutos`}>
+    aria-label={`Abrir gráfico de ${name} en una pestaña nueva`} title={`Gráfico de ${name} · intervalo de 5 minutos`}>
     <ToolbarIcon name="analysis" />{caption}
   </a>;
 }
@@ -293,9 +294,9 @@ function TickerOperations({ ticker, lines, blocked, controls }: {
   const pending = blocked || lines.some(line => line.issue);
   const state = pending ? "Por conciliar" : "Sólo cierres";
   const instrument = single?.group.instrument;
-  const first = lines[0].group.instrument;
-  const showMarket = lines.some(line => line.group.instrument.market !== first.market);
-  const showCurrency = lines.some(line => line.group.instrument.currency !== first.currency);
+  const instruments = lines.map(line => line.group.instrument);
+  const varies = (field: "market" | "currency") => instruments.some(item => item[field] !== instruments[0][field]);
+  const showMarket = varies("market"), showCurrency = varies("currency");
   const market = instrument?.market;
   const label = [ticker, market === "bm" ? undefined : marketLabel(market), settlementLabel(instrument?.settlement)]
     .filter(Boolean).join(" · ");
@@ -320,7 +321,7 @@ function TickerOperations({ ticker, lines, blocked, controls }: {
             aria-controls={expanded ? panelId : undefined}>
             {label}
           </button>
-          {lines.map(({ group: { instrument: item } }) => <ChartLink key={item.id} instrument={item}
+          {instruments.map(item => <ChartLink key={item.id} instrument={item}
             caption={single ? undefined : [showMarket && marketLabel(item.market), settlementLabel(item.settlement),
               showCurrency && currencyLabel(item.currency)].filter(Boolean).join(" · ") || item.label} />)}
         </div>

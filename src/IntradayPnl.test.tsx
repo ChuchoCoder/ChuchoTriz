@@ -151,6 +151,14 @@ it.each(["light", "dark"])("shows % P/L in %s mode without using yesterday's cos
     await act(async () => button("Actualizar").click());
     expect(arsCard()).toContain("N/D");
     expect(button("CORR")).toBeTruthy();
+    report.groups = [
+      { ...correctedGroup, instrument: { id: "mal\ud800", label: "INVALID" } },
+      { ...correctedGroup, instrument: { id: "rx/FUT?A#B", label: "FUT" } },
+    ];
+    await act(async () => button("Actualizar").click());
+    expect(button("INVALID").closest("tr")!.querySelector("a")).toBeNull();
+    expect(button("FUT").closest("tr")!.querySelector("a")?.getAttribute("href"))
+      .toBe("/security/rx%2FFUT%3FA%23B?interval=5");
   } finally {
     await act(async () => root.unmount());
     container.remove();
