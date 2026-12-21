@@ -259,9 +259,28 @@ function installMarketFixture(regression) {
     };
     const panel = document.createElement('div'), host = document.createElement('div');
     panel.className = 'SecurityPanel-TradingView';
+    panel.style.marginInline = '50px 190px'; // Match the space between the two simulated sidebars.
     host.id = 'tv_chart_container';
     host.__reactFiberFixture = { stateNode: { props: { security }, widget: { activeChart: () => chart } } };
-    const chart = { symbol: () => security.symbol, resolution: () => '5' };
+    const today = Math.floor((Date.now() / 1000 - 10800) / 86400) * 86400;
+    const view = window.pnlChart = {
+      studies: ['Ratio', 'Compare', 'VWAP', 'Volume'], interval: '60', type: 9, cleans: 0, fits: 0,
+      open: today - 3 * 86400 + 48600, last: today + 51300,
+    };
+    const chart = {
+      symbol: () => security.symbol, resolution: () => view.interval,
+      setResolution: value => { view.interval = value; },
+      removeAllStudies() { view.cleans++; view.studies = []; },
+      getAllStudies: () => view.studies,
+      setChartType: type => { view.type = type; },
+      getSeries: () => ({ priceScale: () => ({
+        setMode: mode => { view.mode = mode; }, setAutoScale: auto => { view.auto = auto; },
+      }) }),
+      createStudy(name, overlay) { view.studies.push(name); view.overlay = overlay; },
+      exportData: () => ({ data: [[view.open - 86400], [view.open], [view.open + 300], [view.last]] }),
+      setVisibleRange(range) { view.fits++; view.range = range; },
+      getVisibleRange: () => view.range,
+    };
     panel.append(host);
     document.body.append(panel);
     // Relay the simulated tab to the packaged worker running in the source fixture.

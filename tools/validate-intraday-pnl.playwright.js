@@ -636,13 +636,30 @@ async page => {
     await bar.getByText("↓ Short · 5 VN").waitFor({ timeout: 8000 });
     check((await bar.innerText()).includes("PPC 1.000"),
       "The day position appears without a second click");
+    check(await popup.evaluate(() => {
+      const v = window.pnlChart;
+      return v.interval === "5" && v.type === 1 && v.mode === 0 && v.auto && v.overlay &&
+        v.studies.join() === "Volume" && v.range.from === v.open && v.range.to === v.last;
+    }), "P/L replaces the inherited comparison and ratio with candles and volume from the previous session");
+    await popup.evaluate(() => {
+      window.pnlChart.interval = "15";
+      window.pnlChart.studies.push("User study");
+    });
+    await bar.locator(".ct-ppc-refresh").click();
+    await popup.waitForFunction(() => window.pnlReads === 2, null, { timeout: 5000 });
+    await bar.getByText("↓ Short · 5 VN").waitFor({ timeout: 5000 });
+    check(await popup.evaluate(() => {
+      const v = window.pnlChart;
+      return v.cleans === 1 && v.fits === 1 && v.interval === "15" && v.studies.includes("User study");
+    }), "Refreshing executions preserves the new chart settings");
+    checks.push("The P/L chart starts with two sessions and volume only, without resetting later edits");
     await bar.getByRole("button", { name: /P&L del día/ }).click();
-    check(await popup.evaluate(() => window.pnlReads === 1 && !document.querySelector(".ct-ppc-refresh")),
+    check(await popup.evaluate(() => window.pnlReads === 2 && !document.querySelector(".ct-ppc-refresh")),
       "The automatic position can be turned off");
     await popup.reload({ waitUntil: "domcontentloaded" });
     await bar.locator('button[aria-pressed="false"]').waitFor({ timeout: 6000 });
     await popup.waitForTimeout(300);
-    check(await popup.evaluate(() => window.pnlReads === 0 && !document.querySelector(".ct-ppc-refresh")),
+    check(await popup.evaluate(() => window.pnlReads === 0 && !window.pnlChart.cleans && !document.querySelector(".ct-ppc-refresh")),
       "Reload does not reuse the P/L request");
     checks.push("Only the new P/L tab starts its position automatically and closing or reloading keeps it off");
   } finally { await popup.close(); }

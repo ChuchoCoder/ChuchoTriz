@@ -19,18 +19,18 @@ async page => {
       const now = Date.now(), time = Math.floor(now / 300000) * 300;
       const stamp = new Date(now).toISOString();
       Object.assign(security, { cfiCode: 'DBXXXX', refData: { totalAmountFactor: .01, contractMultiplier: 1 },
-        md: { lst: 13, lstdStr: stamp } });
+        md: { lst: 82458, lstdStr: stamp } });
       const shapes = new Map();
       window.ppcTest = { shapes, sign: 1, reports: 0 };
       window.mainStore.orderEventStore = { getOrderEventsForAccountReport: async account => {
         window.ppcTest.reports++;
         if (!window.ppcTest.sign) return [];
         return [{ account, id: 1, eventSubtype: 'execution_report', execType: 'F', ordStatus: '2',
-          side: window.ppcTest.sign === 1 ? '1' : '2', securityId: security.id, lastPx: 11, lastQty: 100, transactTime: stamp }];
+          side: window.ppcTest.sign === 1 ? '1' : '2', securityId: security.id, lastPx: 82345.81234567, lastQty: 100, transactTime: stamp }];
       } };
       Object.assign(chart, {
         getVisibleRange: () => ({ from: time - 300, to: time }),
-        exportData: async () => ({ data: [[time, 11, 14, 10, 13]] }),
+        exportData: async () => ({ data: [[time, 82345, 82500, 82300, 82458]] }),
         createShape(point, options) {
           const id = crypto.randomUUID();
           shapes.set(id, { point, options });
@@ -54,9 +54,13 @@ async page => {
       const text = await bar.innerText();
       const shapes = await popup.evaluate(() => [...window.ppcTest.shapes.values()]);
       const long = side === 'Long';
-      assert(text.includes(long ? '↑ Long' : '↓ Short') && text.includes(long ? '+2,00 ARS' : '-2,00 ARS') &&
+      assert(text.includes(long ? '↑ Long' : '↓ Short') && text.includes(long ? '+112,19 ARS' : '-112,19 ARS') &&
         text.includes('P&L cerrado'), 'Signed ' + side + ' with bond factor and realized P&L');
-      assert(shapes[0].point.price === 11 && shapes[1].point.channel === (long ? 'low' : 'high') &&
+      const price = bar.locator('.ct-ppc-price');
+      assert(await price.innerText() === 'PPC 82.346' && await price.getAttribute('title') === '82.345,81234567' &&
+        shapes[0].options.text === 'PPC 82.346' && shapes[0].options.overrides.showPrice === false,
+        'Rounded PPC matches the line and preserves the detailed tooltip ' + side);
+      assert(shapes[0].point.price === 82345.81234567 && shapes[1].point.channel === (long ? 'low' : 'high') &&
         shapes.every(s => s.options.disableSave && s.options.disableUndo && s.options.lock), 'Temporary PPC and wick anchors ' + side);
       const layout = await bar.evaluate(node => {
         const luminance = rgb => rgb.match(/\d+/g).slice(0, 3).map(Number).reduce((total, v, i) => {

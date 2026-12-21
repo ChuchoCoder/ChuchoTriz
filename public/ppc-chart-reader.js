@@ -1,7 +1,8 @@
-// Drawings only. No account access, orders, saved layouts or edits to other objects.
+// No account access, orders or layout storage. Only a new P/L tab gets an initial view.
 (() => {
   const channel = document.currentScript?.dataset.channel;
   if (!channel) return;
+  let initialId = document.currentScript.dataset.initialPnlChart, viewWarning, dataDeadline;
   let active, detached = false, position, pending;
   function binding(id) {
     const path = /^\/security\/([^/]+)\/?$/.exec(location.pathname);
@@ -16,6 +17,58 @@
       if (chart?.symbol() !== security.symbol || !chart.resolution()) return;
       return { chart, interval: chart.resolution(), symbol: security.symbol };
     }
+  }
+  // Use actual 5-minute bars, so weekends, holidays and missing sessions need no calendar.
+  async function frameSessions(chart, check) {
+    const day = time => Math.floor((time - 10800) / 86400);
+    const today = day(Date.now() / 1000);
+    const bars = async () => {
+      const { data } = await chart.exportData({ includeStudies: false });
+      check();
+      return data.map(row => row[0]).filter(Number.isFinite).sort((a, b) => a - b);
+    };
+    let times = await bars();
+    if (!times.length) return;
+    const range = (from, to) => chart.setVisibleRange({ from, to }, { percentRightMargin: 4, rejectByTimeout: 3000 });
+    // A saved close-up may have loaded only today's bars or part of the previous session.
+    const previous = times.findLast(t => day(t) < today);
+    if (!previous || day(times[0]) === day(previous)) {
+      await range((previous ?? times[0]) - 7 * 86400, times.at(-1));
+      check();
+      times = await bars();
+    }
+    if (!times.length) return;
+    const last = times.at(-1);
+    const startDay = day(times.findLast(t => day(t) < today) ?? times[0]);
+    const first = times.find(t => day(t) === startDay);
+    if (first < last) await range(first, last);
+  }
+  async function prepareView(id, chart) {
+    let expired = false, timer;
+    const check = () => {
+      if (expired || detached || binding(id)?.chart !== chart || chart.resolution() !== "5") throw Error();
+    };
+    async function setup() {
+      if (chart.resolution() !== "5") await chart.setResolution("5");
+      check();
+      chart.removeAllStudies();
+      if (chart.getAllStudies().length) throw Error();
+      chart.setChartType(1); // Candles, with a numeric, autoscaled price axis.
+      const scale = chart.getSeries().priceScale();
+      scale.setMode(0);
+      scale.setAutoScale(true);
+      // Keep the volume in the price pane. Never remove personal drawings.
+      try { await chart.createStudy("Volume", true, false); } catch { /* Optional. */ }
+      // Let TradingView reclaim the space used by the comparison axis before fitting.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      check();
+      await frameSessions(chart, check);
+    }
+    // A missing or slow layout API must not prevent the position from loading.
+    const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(Error()), 9000); });
+    try { await Promise.race([setup(), timeout]); }
+    catch { viewWarning = "No se pudo completar la vista inicial"; }
+    finally { expired = true; clearTimeout(timer); }
   }
   function remove(chart, id) {
     try { chart.removeEntity(id, { disableUndo: true }); } catch { /* Disposed widget. */ }
@@ -53,15 +106,17 @@
   }
   async function draw(state) {
     const { chart, interval } = state;
-    const { ppc, fills, light } = position;
+    const { ppc, ppcLabel, fills, light } = position;
     const time = chart.getVisibleRange().to;
     if (!(time > 0)) throw Error();
     if (ppc) {
       const color = light ? "#195bbe" : "#80b4ff";
       await add(state, { time, price: ppc }, "horizontal_line", {
-        linecolor: color, textcolor: color, showLabel: true, showPrice: true, linestyle: 2, linewidth: 2,
-        horzLabelsAlign: "center", vertLabelsAlign: "top", bold: true,
-      }, "PPC " + ppc.toLocaleString("es-AR", { maximumFractionDigits: 8 }));
+        // TradingView's duplicate axis tag always uses the symbol's fixed precision.
+        linecolor: color, textcolor: color, showLabel: true, showPrice: false, linestyle: 2, linewidth: 2,
+        // In the two-session view the opening candles often fall in the middle.
+        horzLabelsAlign: position.leftLabel ? "left" : "center", vertLabelsAlign: "top", bold: true,
+      }, "PPC " + ppcLabel);
     }
     const daily = /^(1)?D$/.test(interval);
     const seconds = daily ? 86400 : Number(interval) * 60;
@@ -99,14 +154,23 @@
     if (typeof id !== "string" || !id || id.length > 160) throw Error();
     if (update) {
       if (!(update.ppc >= 0) || !Number.isFinite(update.ppc) || !Array.isArray(update.fills) || update.fills.length > 50000 ||
+        (update.ppc && (typeof update.ppcLabel !== "string" || !/^[0-9.,]{1,48}$/.test(update.ppcLabel))) ||
         update.fills.some(f => !Number.isSafeInteger(f.time) || f.time <= 0 || typeof f.buy !== "boolean")) throw Error();
       const key = JSON.stringify(update);
       if (position?.key !== key) { clear(); position = { ...update, key }; }
     }
-    const bound = binding(id);
+    let bound = binding(id);
+    if (bound && initialId === id) {
+      dataDeadline ??= Date.now() + 5000;
+      if (Date.now() < dataDeadline && bound.chart.dataReady?.() === false) return { ready: false };
+      initialId = undefined;
+      await prepareView(id, bound.chart);
+      if (detached) return { ready: false };
+      bound = binding(id);
+    }
     if (!bound) { clear(); return { ready: false }; }
     if (active && !current(active)) clear();
-    if (!position?.fills.length) return { ready: true };
+    if (!position?.fills.length) return { ready: true, warning: viewWarning };
     if (active?.retry && Date.now() >= active.retry) clear();
     if (!active) {
       const list = window.mainStore?.securityStore?.securities;
@@ -129,7 +193,7 @@
         active = { ...bound, id, ids: [], subscriptions: [], warning: "Dibujos no disponibles", retry: Date.now() + 15000 };
       });
     }
-    return { ready: true, warning: active.warning };
+    return { ready: true, warning: active.warning || viewWarning };
   }
   function detach() {
     detached = true;

@@ -213,6 +213,69 @@ test('leaves the transient chart clean when adding the comparison fails', async 
   assert.equal(f.studies.size, 0); assert(!f.studies.has(saved));
 });
 
+function pnlFixture(auto = true) {
+  const f = fixture({ comparisons: ['Volume'] });
+  f.add('Ratio', {});
+  const code = readFileSync(new URL('../public/ppc-chart-reader.js', import.meta.url), 'utf8');
+  const location = new URL('https://fixture.test/security/a');
+  const host = { __reactFiberTest: { stateNode: { props: { security: f.securities[0] }, widget: f.widget } } };
+  const dataset = { channel: 'pnl', initialPnlChart: auto ? 'a' : undefined };
+  const document = { currentScript: { dataset }, getElementById: () => host };
+  const listeners = new Map(), ranges = [];
+  let result;
+  const window = { postMessage: m => { result = m.result; },
+    addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) };
+  const monday = Date.parse('2026-12-21T16:00:00Z');
+  runInNewContext(code, { window, document, location, setTimeout, clearTimeout, Date: { now: () => monday },
+    requestAnimationFrame: fn => fn() });
+  const sync = async () => {
+    const data = { channel: 'pnl', kind: 'request', method: 'ppcChart', params: { id: 'a', initialPnlChart: 'a' } };
+    await listeners.get('message')({ origin: location.origin, source: window, data });
+    return result;
+  };
+  f.chart.setVisibleRange = ({ from, to }) => ranges.push([from, to]);
+  return { ...f, ranges, sync, location };
+}
+
+test('only a new P/L tab can change the initial view, even if messages request it', async () => {
+  const f = pnlFixture(false);
+  assert.ok((await f.sync()).ready);
+  assert.equal(f.chart.resolution(), 'D');
+  assert.equal(f.chart.getAllStudies()[0].name, 'Ratio');
+});
+
+test('P/L waits for the chart, expands partial history and fits Friday through Monday once', async () => {
+  const f = pnlFixture();
+  const fri = Date.parse('2026-12-18T13:30:00Z') / 1000, mon = fri + 3 * 86400;
+  f.chart.dataReady = () => false;
+  assert.equal((await f.sync()).ready, false);
+  assert.equal(f.chart.resolution(), 'D');
+  f.chart.dataReady = () => true;
+  f.chart.exportData = () => ({ data: f.ranges.length ? [[fri - 86400], [fri], [fri + 300], [mon]] : [[fri + 300], [mon]] });
+  assert.equal((await f.sync()).warning, undefined);
+  assert.equal(f.chart.resolution(), '5');
+  assert.deepEqual(f.ranges[1], [fri, mon]);
+  assert.deepEqual(f.chart.getAllStudies().map(s => s.name), ['Volume']);
+  assert.ok(f.shapes.has('inherited-drawing'));
+  f.add('VWAP', {});
+  await f.sync();
+  assert.equal(f.ranges.length, 2);
+  assert.equal(f.studies.size, 2);
+});
+
+test('P/L stops setup on navigation and can still show the position if the chart lacks layout APIs', async () => {
+  const f = pnlFixture();
+  f.chart.setResolution = async () => { f.location.pathname = '/security/b'; };
+  assert.equal((await f.sync()).ready, false);
+  assert.equal(f.chart.getAllStudies()[0].name, 'Ratio');
+  const old = pnlFixture();
+  old.chart.removeAllStudies = undefined;
+  const status = await old.sync();
+  assert.ok(status.ready);
+  assert.match(status.warning, /vista inicial/);
+  assert.equal(old.chart.getAllStudies()[0].name, 'Ratio');
+});
+
 test('PPC retires a late drawing even when its widget throws during revalidation', async () => {
   const code = readFileSync(new URL('../public/ppc-chart-reader.js', import.meta.url), 'utf8');
   const location = new URL('https://fixture.test/security/a');
@@ -231,7 +294,7 @@ test('PPC retires a late drawing even when its widget throws during revalidation
     addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) };
   runInNewContext(code, { window, document, location, setTimeout, clearTimeout });
   const message = data => listeners.get('message')({ origin: location.origin, source: window, data: { channel: 'test', ...data } });
-  await message({ kind: 'request', method: 'ppcChart', params: { id: 'a', update: { ppc: 11, fills: [{ time: 300, buy: true }] } } });
+  await message({ kind: 'request', method: 'ppcChart', params: { id: 'a', update: { ppc: 11, ppcLabel: '11', fills: [{ time: 300, buy: true }] } } });
   transitioning = true;
   release('ppc-line');
   await new Promise(resolve => setImmediate(resolve));
