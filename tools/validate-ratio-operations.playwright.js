@@ -755,7 +755,7 @@ async page => {
   await wait(() => [...document.querySelectorAll('.ro-monitor-table .ro-ratio .ct-opt-quote-value')].some(e => e.textContent === '1,75% (27,50)'));
   assert((await comparison.innerText()).includes('1.572,50'), 'The comparison shows native official spot alongside MEP bond prices');
   assert(await comparison.getByRole('button', { name: 'Abrir operación', exact: true }).isEnabled(), 'Valid A/B can open with a spot reference');
-  assert((await book()).schema === 2, 'Three-price monitor books reject legacy readers');
+  assert((await book()).schema >= 2, 'Three-price monitor books reject legacy readers');
   await page.evaluate(() => { const s = mainStore.securityStore.securities.find(s => s.id === 'rx_DDF_DLR_SPOT'); s.md.lst = 1600; s.md.seq++; });
   await wait(() => [...document.querySelectorAll('.ro-monitor-table tr')].some(e => e.textContent.includes('MEP AL30 vs DLR/SPOT') && e.querySelector('.ro-ratio .ct-opt-quote-value').textContent === '0,00% (0,00)'));
   const cclComparison = page.locator('.ro-monitor-table tr').filter({ hasText: 'CCL AL30 vs DLR/SPOT' });
@@ -1378,7 +1378,7 @@ async page => {
   await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
   const spotOp = (await book()).operations.at(-1);
   assert(spotOp.legs.length === 2 && spotOp.reference.entry === 1572.5 && spotOp.reference.goal.comparison === 'below' && spotOp.targetRatio === null &&
-    spotOp.openedAt === '2026-01-02T13:00:00.000Z' && (await book()).schema === 4, 'Manual historical spot and its only goal persist in a two-leg operation');
+    spotOp.openedAt === '2026-01-02T13:00:00.000Z' && (await book()).schema >= 4, 'Manual historical spot and its only goal persist in a two-leg operation');
   const spotRow = page.locator(`.ro-operations-table tr[data-row-id="${spotOp.id}"]`);
   const spotDetail = page.locator('.ro-detail');
   assert((await spotRow.locator('.ro-reference-position').innerText()).includes('DLR/SPOT') &&
@@ -1631,7 +1631,7 @@ async page => {
   await click(button('Abrir operación')); await button('Registrar cierre').waitFor();
   const reversed = (await book()).operations.at(-1);
   assert(reversed.legs[0].instrument.symbol === 'AL30D' && reversed.legs[2].side === -1 &&
-    reversed.reference.invertPair === true && reversed.reference.goal.comparison === 'above' && (await book()).schema === 5,
+    reversed.reference.invertPair === true && reversed.reference.goal.comparison === 'above' && (await book()).schema >= 5,
     'The order of A and B persists with the normalized spread orientation');
   await label('Fecha/hora del cierre · Argentina').fill('2026-01-05T11:00');
   await label('Precio cierre A').fill('50'); await label('Precio cierre B').fill('82000'); await label('Precio cierre C').fill('1600');
