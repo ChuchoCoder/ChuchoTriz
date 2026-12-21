@@ -72,6 +72,16 @@ Para **P/L de hoy**, `node tools/qa/run.mjs --group=intraday-pnl` prueba el
 paquete Free en claro y oscuro con el reporte de cuenta simulado. Comprueba la
 carga automática al entrar, la reconstrucción de saldo con tenencia y ejecuciones, la reversión sin PPC anterior, el ajuste manual,
 monedas separadas, cotización ausente, cambio de cuenta y foco del detalle.
+Dentro de cada línea de negociación, el FIFO empareja primero las compras y
+ventas de la rueda. Sólo los nominales sin contraparte se aplican al saldo
+anterior o quedan como una apertura pendiente. En el caso simulado, las ventas y la
+recompra de 100 nominales a 24 h realizan $110 brutos aunque haya saldo en CI.
+Si luego hay una venta adicional a 24 h, puede cerrar la tenencia inicial de CI
+que quedó disponible tras emparejar las propias ejecuciones de CI.
+El 21/12/2026, `intraday-pnl` pasó 17 comprobaciones en claro y 17 en oscuro
+con el paquete Free y datos simulados en el perfil compartido. Para ese caso,
+verificó $97,83 realizados con DDMM e IVA estimados y comisión ALyC en cero,
+$0,00 pendientes y el cierre del excedente contra el saldo de CI.
 Comprobar que las cauciones de pesos y dólares queden fuera de las operaciones,
 los saldos y los totales de P/L en claro y oscuro.
 Las tarjetas por moneda quedan visibles al alternar entre **Operaciones de hoy**
@@ -808,6 +818,15 @@ a la carga y ninguna en los 2,45 s posteriores al cierre. Cambiar el rango
 reutiliza el histórico, como verifica el grupo `intraday`.
 
 ### P/L de hoy
+
+Prioridad de las ejecuciones de la rueda (21/12/2026). En el perfil compartido
+con CPU 4×, se comparó el modelo de `7581c02` con el candidato en 11 corridas
+por versión, con 120 líneas y 14.400 ejecuciones simuladas. Las medianas de
+clasificación pasaron de 9,3 a 10,8 ms (4,6–17 y 5,6–22,4 ms). Con la valuación,
+pasaron de 13,3 a 16,5 ms (8,1–23,6 y 8,2–29 ms). Los rangos se superponen.
+La medición corresponde al cálculo en memoria. La regresión del paquete
+comprueba que la herramienta cerrada no consulta la cuenta y que la llegada de
+una cotización revalúa el pendiente sin volver a leer ejecuciones ni tenencias.
 
 Activación al abrir el gráfico (21/12/2026). En el perfil compartido, CPU
 4× y caché desactivada, se midieron tres navegaciones por versión en el

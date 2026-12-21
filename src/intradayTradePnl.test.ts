@@ -112,11 +112,12 @@ describe("P/L de aperturas de hoy", () => {
     expect(intradayTrades(bma, 50, 0.001).trades[0]).toMatchObject({ pending: -420, rightsIssue: "rule" });
   });
 
-  it("reserves CI for an outstanding 24 h short and releases it once a buy closes the short", () => {
+  it("reserves CI for an outstanding 24 h short after pairing today's fills", () => {
     const report = group([[1, -1, 100], [2, 10, 100], [3, -11, 100]]);
     const result = classifyIntradayTrades(report, -10, 10);
-    expect(result.priorClosed).toBe(20);
-    expect(result.trades.map(trade => [trade.entry.timestamp, trade.opened])).toEqual([[1, 1], [3, 1]]);
+    expect(result.priorClosed).toBe(0);
+    expect(result.trades.map(trade => [trade.entry.timestamp, trade.opened, trade.remaining]))
+      .toEqual([[1, 1, 0], [2, 9, 0], [3, 2, 2]]);
   });
 
   it("reserves part of a positive 24 h balance for a deficit at CI", () => {
@@ -125,16 +126,33 @@ describe("P/L de aperturas de hoy", () => {
     expect(result.trades[0].opened).toBe(20);
   });
 
-  it("preserves gross opening basis and matches previous and today's lots in order", () => {
+  it("matches buys and sales in FIFO order before touching the previous long position", () => {
     const bma = group([[4, -30, 120], [3, 30, 105], [1, 10, 100], [2, 30, 110]], { last: 111 });
     const result = intradayTrades(bma, 10, 0);
-    expect(result.priorClosed).toBe(10);
+    expect(result.priorClosed).toBe(0);
     expect(result.trades).toMatchObject([
       { opened: 10, remaining: 0, basis: 1000, realized: 200, pending: 0 },
-      { opened: 30, remaining: 20, basis: 3300, realized: 100, pending: 20 },
+      { opened: 30, remaining: 10, basis: 3300, realized: 200, pending: 10 },
       { opened: 30, remaining: 30, basis: 3150, realized: 0, pending: 180 },
     ]);
-    expect(pnlPercent(3300, 100, 20)).toBeCloseTo(3.63636);
+    expect(pnlPercent(3300, 200, 10)).toBeCloseTo(6.36364);
+  });
+
+  it.each([[500, 0], [0, 500]])("realizes the same-day round trip with prior 24 h (%s) or CI (%s) holdings", (initial, ci) => {
+    const report = group([[1, -50, 102], [2, -30, 101], [3, -20, 99], [4, 100, 100]],
+      { label: "RUEDA", market: "bm", cfi: "ESXXXX", settlement: "2", last: undefined });
+    const result = valueIntradayTrades(classifyIntradayTrades(report, initial, ci), 0);
+    expect(result.priorClosed).toBe(0);
+    expect(result.trades.map(trade => trade.remaining)).toEqual([0, 0, 0]);
+    expect(result.trades.reduce((amount, trade) => amount + trade.grossRealized, 0)).toBe(110);
+    expect(summarizeIntraday(result.trades)[0]).toMatchObject({ pending: 0, unpricedOpenings: 0 });
+    expect(summarizeIntraday(result.trades)[0].realized).toBeCloseTo(97.83);
+  });
+
+  it("uses the remaining buys to cover a previous short after valuing the day's round trip", () => {
+    const result = intradayTrades(group([[1, 80, 1000], [2, -30, 1050]]), -20, 0);
+    expect(result.priorClosed).toBe(20);
+    expect(result.trades).toMatchObject([{ opened: 60, remaining: 30, basis: 60000, realized: 1500, pending: 420 }]);
   });
 
   it("excludes short capacity from own holdings and values a partial buyback", () => {
