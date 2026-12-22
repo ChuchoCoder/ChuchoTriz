@@ -1281,18 +1281,20 @@ export default function RatioOperations({ active }: { active: boolean }) {
             <ToolbarIcon name="listPlus" size={14} />{loadingDefaults ? "Cargando pares…" : "Agregar pares predeterminados"}
           </button>
         </div>
+        <div className="ro-alert-controls" role="group" aria-label="Alertas dinámicas">
+          <label><input ref={alertSwitch} type="checkbox" role="switch" checked={alertPreferences.enabled} disabled={alertPreferences.disabled}
+            onChange={event => void alertPreferences.change("enabled", event.target.checked)} />Detectar saltos intradiarios</label>
+          <label><input type="checkbox" checked={alertPreferences.popups} disabled={alertPreferences.disabled || !alertPreferences.enabled}
+            onChange={event => void alertPreferences.change("popups", event.target.checked)} />Mostrar aviso emergente</label>
+        </div>
         <button type="button" className="ro-manual-order" disabled={!monitorOrdering.ready || !monitorSort} onClick={() => changeGridSort("watch")}>Orden manual</button>
       </div>
       {monitorOrdering.error && <p className="ro-issue" role="alert">{monitorOrdering.error}</p>}
-      <div className="ro-alert-controls" role="group" aria-label="Alertas dinámicas">
-        <label><input ref={alertSwitch} type="checkbox" role="switch" checked={alertPreferences.enabled} disabled={alertPreferences.disabled}
-          onChange={event => void alertPreferences.change("enabled", event.target.checked)} />Detectar saltos intradiarios</label>
-        <label><input type="checkbox" checked={alertPreferences.popups} disabled={alertPreferences.disabled || !alertPreferences.enabled}
-          onChange={event => void alertPreferences.change("popups", event.target.checked)} />Mostrar aviso emergente</label>
+      {(alertPreferences.enabled || alertPreferences.error) && <div className="ro-alert-status">
         {alertPreferences.enabled && <small role="status">{monitorAlerts.issue || (!market.context?.connected ? "Esperando conexión de mercado."
           : !watch.length ? "Agregá pares al Monitor." : `Calibrados ${monitorAlerts.calibrated}/${watch.length}`)}</small>}
         {alertPreferences.error && <small role="alert">{alertPreferences.error}</small>}
-      </div>
+      </div>}
       {alertNotice && noticePair && <aside className="ro-alert-toast" aria-label="Aviso de salto intradiario">
         <div role="status"><strong><ToolbarIcon name="alert" />{pairLabel(noticePair)}</strong><small>{monitorAlertDetail(alertNotice, noticePair)}</small>
           {monitorAlerts.noticeCount > 1 && <small>{monitorAlerts.noticeCount} avisos pendientes</small>}</div>

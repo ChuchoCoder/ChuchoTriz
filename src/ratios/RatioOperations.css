@@ -22,7 +22,8 @@
 :is(.ro-monitor-table,.ro-operations-table) .ro-actions{align-items:center}
 :is(.ro-monitor-table,.ro-operations-table) .ct-intraday-chart-button{display:inline-grid;grid-template-columns:16px 15px;justify-items:center;width:36px;padding-inline:1px}
 .ct-ratio-ops .ro-operations-table .ct-intraday-chart-button:focus-visible{outline-color:var(--ro-grid-accent)}
-.ro-alert-controls{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding:6px 0 10px}
+.ro-alert-controls{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;max-width:100%}
+.ro-alert-status{display:flex;flex-wrap:wrap;gap:4px 16px;margin-bottom:6px}
 .ct-ratio-ops .ro-alert-controls label{display:inline-flex;align-items:center;color:var(--ro-text)}
 .ct-ratio-ops .ro-alert-controls input{width:auto;margin:0 3px 0 0}
 .ct-ratio-ops .ro-alert-controls input[role=switch]{appearance:none;position:relative;width:28px;height:16px;
