@@ -21,7 +21,7 @@ const amount = (value?: number, suffix = "") => value === undefined ? "—" : nu
 const clock = new Intl.DateTimeFormat("es-AR", { timeStyle: "medium", timeZone: "America/Argentina/Buenos_Aires" });
 const groupIcons = { argentina: "bank", "nueva-york": "globe", subsoberano: "pin", on: "building" } as const;
 
-export default function BondCurve({ settings, update }: CurveViewProps) {
+export default function BondCurve({ settings, update, setHidden }: CurveViewProps) {
   const { data, issue: storageIssue } = useBondPreferences();
   const items = data?.items ?? noBonds;
   const pair = data?.mep ?? defaultMepPair;
@@ -109,12 +109,8 @@ export default function BondCurve({ settings, update }: CurveViewProps) {
   }
 
   function toggleGroup(group: BondGroup) {
-    update("usdHiddenGroups", current => current.includes(group) ? current.filter(type => type !== group) : [...current, group]);
+    setHidden("usdHiddenGroups", group, !usdHiddenGroups.includes(group));
     setExpanded(false);
-  }
-
-  function showBond(id: string, show: boolean) {
-    update("usdHiddenBonds", current => show ? current.filter(bond => bond !== id) : [...current, id]);
   }
 
   if ((configuring || configuringMep) && data) return <>
@@ -238,7 +234,7 @@ export default function BondCurve({ settings, update }: CurveViewProps) {
               return <tr key={row.bond.id} data-selected={row.bond.id === active.bond.id} onClick={() => select(row.bond.id)}>
                 <td className="ct-bond-visibility" onClick={event => event.stopPropagation()}>
                   <input type="checkbox" aria-label={`Mostrar ${row.ticker} en el gráfico`} checked={!hiddenBonds.has(row.bond.id)}
-                    onChange={event => showBond(row.bond.id, event.currentTarget.checked)} />
+                    onChange={event => setHidden("usdHiddenBonds", row.bond.id, !event.currentTarget.checked)} />
                 </td>
                 <th scope="row"><button type="button" aria-pressed={row.bond.id === active.bond.id}>{row.ticker}</button></th>
                 <td>{amount(row.price, ` ${bondCurrencies[currency]}`)}</td>

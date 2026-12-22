@@ -50,7 +50,7 @@ function indexLink(date: string) {
   return `${cerApi}?desde=${date}&hasta=${date}`;
 }
 
-export default function CerCurve({ settings, update }: CurveViewProps) {
+export default function CerCurve({ settings, update, setHidden }: CurveViewProps) {
   const { cerSelected: selected, cerHiddenGroups: hidden, cerComparing: comparing, cerMode: mode, cerAverageStart, cerHistoricalDay } = settings;
   const visibleBonds = useMemo(() => cerBonds.filter(bond => !hidden.includes(bond.group)), [hidden]);
   const [manual, setManual] = useState({ session: "", settlement: "", fixing: "" });
@@ -116,7 +116,7 @@ export default function CerCurve({ settings, update }: CurveViewProps) {
       <div role="group" aria-label="Familias CER" className="ct-bond-types">
         {cerGroups.map(group => <button key={group.id} type="button" className="ct-tool-icon-button"
           title={group.label} aria-label={group.label} aria-pressed={!hidden.includes(group.id)}
-          onClick={() => update("cerHiddenGroups", current => current.includes(group.id) ? current.filter(id => id !== group.id) : [...current, group.id])}>
+          onClick={() => setHidden("cerHiddenGroups", group.id, !hidden.includes(group.id))}>
           <ToolbarIcon name={group.icon} />
           <span className="ct-bond-type-label">{group.label}</span><span className="ct-bond-type-compact">{group.compact}</span>
         </button>)}

@@ -1,5 +1,5 @@
 // Runs against the packaged content bundle with a simulated market and BCRA response.
-async page => {
+async (page, _group, peer) => {
   if (!/^http:\/\/127\.0\.0\.1:\d+\/fixture\?scenario=regression$/.test(page.url())) throw Error('Select the local regression fixture.');
   const checks = [];
   const check = (condition, label) => { if (!condition) throw Error(label); checks.push(label); };
@@ -160,6 +160,27 @@ async page => {
   check(await controls.getByLabel('Rueda histórica', { exact: true }).inputValue() === '2026-12-07', 'CER recupera la rueda histórica elegida');
   await mode.selectOption('average');
   check(await controls.getByLabel('Desde', { exact: true }).inputValue() === '2026-12-01', 'CER recupera por separado el inicio del promedio');
+
+  await compare.uncheck();
+  await peer.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  await peer.goto(page.url(), { waitUntil: 'domcontentloaded' });
+  await peer.bringToFront();
+  await peer.locator('#MiniOrderForm .ButtonPreset').first().waitFor();
+  await peer.evaluate(() => { chrome.runtime.sendMessage = async () => 'unavailable'; });
+  await peer.getByRole('link', { name: 'Configuración (ChuchoTriz)' }).click();
+  await peer.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
+  const peerGroups = peer.getByRole('group', { name: 'Familias CER' });
+  await peerGroups.getByRole('button', { name: 'Canje CER', exact: true, pressed: true }).waitFor();
+  await page.bringToFront();
+  await groups.getByRole('button', { name: 'Canje CER', exact: true }).click();
+  await peer.bringToFront();
+  await peerGroups.getByRole('button', { name: 'LECER', exact: true }).click();
+  await page.bringToFront();
+  await page.getByRole('button', { name: 'Cantidades rápidas', exact: true }).click();
+  await page.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
+  await groups.getByRole('button', { name: 'LECER', exact: true, pressed: true }).waitFor();
+  check(await groups.getByRole('button', { name: 'Canje CER', exact: true }).getAttribute('aria-pressed') === 'false',
+    'Dos pestañas abiertas conservan cambios de visibilidad en familias distintas');
 
   await page.getByRole('button', { name: 'Cantidades rápidas', exact: true }).click();
   await page.evaluate(() => {

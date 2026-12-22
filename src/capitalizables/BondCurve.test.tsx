@@ -17,7 +17,10 @@ function TestCurve() {
   const update: CurveViewProps["update"] = (key, value) => setSettings(current => ({
     ...current, [key]: typeof value === "function" ? value(current[key]) : value,
   }));
-  return <BondCurve settings={settings} update={update} />;
+  const setHidden: CurveViewProps["setHidden"] = (key, id, hidden) => setSettings(current => ({
+    ...current, [key]: hidden ? [...new Set([...current[key], id])] : current[key].filter(item => item !== id),
+  }));
+  return <BondCurve settings={settings} update={update} setHidden={setHidden} />;
 }
 
 it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s", async theme => {

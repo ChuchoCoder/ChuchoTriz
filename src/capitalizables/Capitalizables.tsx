@@ -33,7 +33,7 @@ function readings(value: Evaluation, priceName: string, average = false) {
 }
 
 export default function Capitalizables() {
-  const { settings, update, issue } = useCurveViewPreferences();
+  const { settings, update, setHidden, issue } = useCurveViewPreferences();
   if (!settings) return <p role="status">Cargando ajustes de las curvas…</p>;
   const { section } = settings;
   return <div className="ct-curve" data-family={section}>
@@ -55,13 +55,13 @@ export default function Capitalizables() {
     <div className="ct-curve-letters" hidden={section !== "capitalizables"}>
       <CapitalizableCurve active={section === "capitalizables"} settings={settings} update={update} />
     </div>
-    {section === "bonds" && <BondCurve settings={settings} update={update} />}
-    {section === "cer" && <Suspense fallback={<p role="status">Cargando Bonos CER…</p>}><CerCurve settings={settings} update={update} /></Suspense>}
+    {section === "bonds" && <BondCurve settings={settings} update={update} setHidden={setHidden} />}
+    {section === "cer" && <Suspense fallback={<p role="status">Cargando Bonos CER…</p>}><CerCurve settings={settings} update={update} setHidden={setHidden} /></Suspense>}
     {section === "futures" && <DollarFuturesCurve />}
   </div>;
 }
 
-function CapitalizableCurve({ active: marketActive, settings, update }: CurveViewProps & { active: boolean }) {
+function CapitalizableCurve({ active: marketActive, settings, update }: Pick<CurveViewProps, "settings" | "update"> & { active: boolean }) {
   const { items, issue: storageIssue } = useCapitalizablesPreferences();
   const preferences = items ?? noPreferences;
   const { lettersAverageStart, lettersHistoricalDay, lettersMode: mode, lettersComparing: comparing, lettersSelected: selected } = settings;

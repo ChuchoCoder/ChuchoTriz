@@ -580,10 +580,14 @@ recuperar sus propios ajustes. Al reactivar **Comparar**, verificá las fechas
 de ambos modos. Si borrás una fecha, la vista vuelve a calcular la fecha
 predeterminada a partir de la rueda vigente.
 
+Con dos pestañas de Matriz abiertas en Bonos CER, cambiá la visibilidad de una
+familia en cada una. Al volver a entrar, deben conservarse ambas elecciones.
+
 En Chrome compartido con datos simulados, `capitalizables` pasó 122
-comprobaciones en claro y 122 en oscuro. `bonos-cer` pasó 23 en claro y 23
+comprobaciones en claro y 122 en oscuro. `bonos-cer` pasó 26 en claro y 26
 en oscuro. Ambos grupos cubren navegación y recarga con preferencias guardadas.
-El caso CER también simula fallos de lectura y de guardado local.
+El caso CER también cubre los cambios en dos pestañas y simula fallos de
+lectura y guardado local.
 
 ## Ejecutar antes de un PR
 
@@ -894,21 +898,22 @@ El filtro se aplicó en 249 ms de mediana, con tres mediciones de 236–288 ms y
 cero pedidos adicionales de histórico. Una ventana más amplia reutiliza las
 series disponibles y solo amplía la lectura si queda fuera del rango en caché.
 
-Para los ajustes de **Curva y tabla** se comparó `385c819` con el candidato
+Para los ajustes de **Curva y tabla** se comparó la curva CER de `c00c40c` con el candidato
 en Chrome compartido, con datos simulados, tema oscuro, CPU 4× y caché HTTP
 desactivada. En tres corridas alternadas por build, las medianas base y
-candidata fueron 876,3 y 777,9 ms hasta el primer preset del ticket,
-121,5 y 137,3 ms desde el clic hasta mostrar los controles de la curva,
-y 17,0 y 15,2 ms desde destildar **Comparar** hasta que el selector quedó
-deshabilitado. Los rangos respectivos fueron 851–925 y 645–1.123 ms,
-91–128 y 97–147 ms, y 8–28 y 9–24 ms. La superposición de rangos deja
+candidata fueron 1.388 y 1.278 ms hasta el primer preset del ticket,
+236 y 239 ms desde el clic hasta mostrar los controles de la curva,
+y 26 y 22 ms desde destildar **Comparar** hasta que el selector quedó
+deshabilitado. Los rangos respectivos fueron 1.355–1.456 y 1.218–1.391 ms,
+212–238 y 215–253 ms, y 23–28 y 14–30 ms. La superposición de rangos deja
 inconclusa la comparación de tiempos.
 
-Ambos builds hicieron cero consultas de la curva antes de abrirla y entre
-cero y una durante cada ventana de reposo de 5,3 s. El candidato hizo una
-lectura de preferencias al abrir la herramienta y una escritura al cambiar
-**Comparar**, con cero lecturas adicionales en reposo. El fixture simula el
-almacenamiento local en el hilo de la página.
+Ambos builds hicieron cinco consultas de cierres al abrir CER con el catálogo
+completo y cero consultas de cierres adicionales en un reposo de 5,3 s. El
+candidato enumeró las claves locales y leyó los ajustes guardados en un lote
+al abrir. Escribió una vez por acción guardada, con cero lecturas adicionales
+de preferencias en reposo. El fixture simula el almacenamiento local en el
+hilo de la página.
 
 Para los valores iniciales de **Registrar cierre** se alternaron cuatro
 corridas por paquete con una operación abierta y referencia C en el mismo

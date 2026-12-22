@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { getMatchingStorage } from "../storageSelection";
 import { bondMarkets } from "./bonds";
 import { validDate } from "./calendar";
 
@@ -14,7 +15,6 @@ function choice<T extends string>(options: readonly T[], fallback: T) {
 const enabled = (value: unknown) => value !== false;
 const date = (value: unknown) => validDate(value) ? value : "";
 const selection = (fallback = "") => (value: unknown) => typeof value === "string" ? value : fallback;
-const hidden = (value: unknown): string[] => Array.isArray(value) ? value.filter(item => typeof item === "string") : [];
 const comparisonMode = choice(["average", "session"], "average");
 
 function bondSort(value: unknown) {
@@ -37,26 +37,40 @@ const readers = {
   cerAverageStart: date,
   cerHistoricalDay: date,
   cerSelected: selection(),
-  cerHiddenGroups: hidden,
   usdCurrency: choice(bondMarkets, "USD"),
-  usdHiddenGroups: hidden,
-  usdHiddenBonds: hidden,
   usdSelected: selection("AL30"),
   usdSort: bondSort,
 };
 type Key = keyof typeof readers;
-type Settings = { [K in Key]: ReturnType<typeof readers[K]> };
+type VisibilityKey = "cerHiddenGroups" | "usdHiddenGroups" | "usdHiddenBonds";
+type Settings = { [K in Key]: ReturnType<typeof readers[K]> } & Record<VisibilityKey, string[]>;
 export type CurveViewProps = {
   settings: Settings;
   update: <K extends Key>(key: K, value: Settings[K] | ((current: Settings[K]) => Settings[K])) => void;
+  setHidden: (key: VisibilityKey, id: string, hidden: boolean) => void;
 };
 
-const storageKey = (key: Key) => `curveView:${key}`;
+const prefix = "curveView:";
+const storageKey = (key: Key | VisibilityKey) => prefix + key;
 const fields = Object.keys(readers) as Key[];
-const storageKeys = fields.map(storageKey);
+
+function readHidden(values: Record<string, unknown>, key: VisibilityKey) {
+  const previous = values[storageKey(key)];
+  const hidden = new Set<string>(Array.isArray(previous) ? previous.filter(id => typeof id === "string") : []);
+  const itemPrefix = storageKey(key) + ":";
+  for (const [name, value] of Object.entries(values)) {
+    if (!name.startsWith(itemPrefix)) continue;
+    const id = name.slice(itemPrefix.length);
+    if (value === true) hidden.add(id);
+    else if (value === false) hidden.delete(id);
+  }
+  return [...hidden];
+}
 
 export function readCurveViewPreferences(values: Record<string, unknown>): Settings {
-  return Object.fromEntries(fields.map(key => [key, readers[key](values[storageKey(key)])])) as Settings;
+  const saved = Object.fromEntries(fields.map(key => [key, readers[key](values[storageKey(key)])])) as Pick<Settings, Key>;
+  return { ...saved, cerHiddenGroups: readHidden(values, "cerHiddenGroups"), usdHiddenGroups: readHidden(values, "usdHiddenGroups"),
+    usdHiddenBonds: readHidden(values, "usdHiddenBonds") };
 }
 
 export function useCurveViewPreferences() {
@@ -71,7 +85,7 @@ export function useCurveViewPreferences() {
     }
     async function load() {
       try {
-        const values = await chrome.storage.local.get(storageKeys);
+        const values = await getMatchingStorage(chrome.storage.local, key => key.startsWith(prefix));
         if (current) apply(values);
       } catch {
         if (current) {
@@ -84,19 +98,33 @@ export function useCurveViewPreferences() {
     return () => { current = false; };
   }, []);
 
-  const update: CurveViewProps["update"] = async (key, change) => {
+  async function save(key: string, value: unknown) {
+    try {
+      await chrome.storage.local.set({ [key]: value });
+    } catch {
+      setIssue("No se pudo guardar un ajuste de las curvas.");
+    }
+  }
+
+  const update: CurveViewProps["update"] = (key, change) => {
     const previous = latest.current;
     if (!previous) return;
     const value = typeof change === "function" ? change(previous[key]) : change;
     if (value === previous[key]) return;
     latest.current = { ...previous, [key]: value };
     setSettings(latest.current);
-    try {
-      await chrome.storage.local.set({ [storageKey(key)]: value });
-    } catch {
-      setIssue("No se pudo guardar un ajuste de las curvas.");
-    }
+    void save(storageKey(key), value);
   };
 
-  return { settings, update, issue };
+  const setHidden: CurveViewProps["setHidden"] = (key, id, hidden) => {
+    const previous = latest.current;
+    if (!previous || previous[key].includes(id) === hidden) return;
+    const list = hidden ? [...previous[key], id] : previous[key].filter(item => item !== id);
+    latest.current = { ...previous, [key]: list };
+    setSettings(latest.current);
+    // Each choice has its own key so independent edits from open Matriz tabs survive.
+    void save(`${storageKey(key)}:${id}`, hidden);
+  };
+
+  return { settings, update, setHidden, issue };
 }
