@@ -568,6 +568,23 @@ liquidación confirmada. Cuando falte cobertura para la rueda actual, ingresá l
 fechas confirmadas para esa rueda. Cerca del corte de un pago, el punto queda
 pendiente cuando el derecho al cobro sea incierto.
 
+### Ajustes locales de Curva y tabla
+
+En **Letras y capitalizables** y **Bonos CER**, elegí fechas distintas para
+**Promedio** y **Rueda histórica**. Seleccioná un instrumento en cada vista,
+desactivá **Comparar** en una y ocultá una familia CER. En **Bonos USD**,
+cambiá **Cotización**, ocultá un tipo y un bono individual, y ordená la tabla.
+Salí de **Curva y tabla** y volvé a entrar. Después, recargá y abrí la
+herramienta otra vez. Debe abrirse la última pestaña visitada y cada vista debe
+recuperar sus propios ajustes. Al reactivar **Comparar**, verificá las fechas
+de ambos modos. Si borrás una fecha, la vista vuelve a calcular la fecha
+predeterminada a partir de la rueda vigente.
+
+En Chrome compartido con datos simulados, `capitalizables` pasó 122
+comprobaciones en claro y 122 en oscuro. `bonos-cer` pasó 23 en claro y 23
+en oscuro. Ambos grupos cubren navegación y recarga con preferencias guardadas.
+El caso CER también simula fallos de lectura y de guardado local.
+
 ## Ejecutar antes de un PR
 
 Desde el checkout del cambio, con dependencias instaladas (`npm ci --ignore-scripts --no-audit`):
@@ -876,6 +893,22 @@ de JavaScript fueron 638 y 646 ms, y las del hilo principal, 881 y 841 ms.
 El filtro se aplicó en 249 ms de mediana, con tres mediciones de 236–288 ms y
 cero pedidos adicionales de histórico. Una ventana más amplia reutiliza las
 series disponibles y solo amplía la lectura si queda fuera del rango en caché.
+
+Para los ajustes de **Curva y tabla** se comparó `385c819` con el candidato
+en Chrome compartido, con datos simulados, tema oscuro, CPU 4× y caché HTTP
+desactivada. En tres corridas alternadas por build, las medianas base y
+candidata fueron 876,3 y 777,9 ms hasta el primer preset del ticket,
+121,5 y 137,3 ms desde el clic hasta mostrar los controles de la curva,
+y 17,0 y 15,2 ms desde destildar **Comparar** hasta que el selector quedó
+deshabilitado. Los rangos respectivos fueron 851–925 y 645–1.123 ms,
+91–128 y 97–147 ms, y 8–28 y 9–24 ms. La superposición de rangos deja
+inconclusa la comparación de tiempos.
+
+Ambos builds hicieron cero consultas de la curva antes de abrirla y entre
+cero y una durante cada ventana de reposo de 5,3 s. El candidato hizo una
+lectura de preferencias al abrir la herramienta y una escritura al cambiar
+**Comparar**, con cero lecturas adicionales en reposo. El fixture simula el
+almacenamiento local en el hilo de la página.
 
 Para los valores iniciales de **Registrar cierre** se alternaron cuatro
 corridas por paquete con una operación abierta y referencia C en el mismo

@@ -263,6 +263,10 @@ async page => {
     await page.waitForTimeout(5300);
     check(await page.evaluate(() => window.curveFixture.quotes) === before, 'Salir de Curva y tabla detiene el sondeo');
     await panel.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
+    check(await date.inputValue() === '2026-11-29', 'Reabrir Letras conserva la fecha y deja disponible su validación');
+    await date.fill('');
+    await curve.getByText('Cobertura TEM · Actual 2/8 · Histórica 3/8 · Comparables 2/8').waitFor();
+    await mode.selectOption('average');
     await curve.getByText('Cobertura TEM · Actual 2/8 · Promedio 3/8 · Comparables 2/8').waitFor();
     check(await loadingLetters.isVisible() && await letterChart.getByRole('button', { name: /T15E7 · Actual/ }).isVisible(),
       'Con cobertura parcial se muestran a la vez el aviso y los precios disponibles');
@@ -632,6 +636,9 @@ async page => {
     await curve.getByText(/Cobertura TEM · Actual 2\/8/).waitFor();
     check(await mode.inputValue() === 'session', 'Volver a Letras conserva el modo de comparación anterior');
     await curve.getByRole('button', { name: 'Bonos USD', exact: true }).click();
+    const currency = curve.getByLabel('Cotización', { exact: true });
+    check(await currency.inputValue() === 'EXT', 'Volver a Bonos USD conserva la moneda elegida');
+    await currency.selectOption('USD');
     await bondTable.getByRole('button', { name: 'DEMO30D', exact: true }).click();
     check(await bondTable.getByRole('button', { name: 'AL30D', exact: true }).count() === 0 &&
       (await bondDetail.innerText()).includes('3,50'), 'Reabrir conserva el bono con sus flujos y la exclusión de AL30');
@@ -790,6 +797,42 @@ async page => {
     await dec.getByText('1.642,00', {exact:true}).waitFor();
     check(pendingRequest.params.refresh === true && !await invalidHistory.count(),
       'Salir de Futuros cancela la recarga en curso y reabrir recupera los cierres');
+
+    await curve.getByRole('button', { name: 'Letras y capitalizables', exact: true }).click();
+    await compare.check();
+    await mode.selectOption('average');
+    await start.fill('2026-11-12');
+    await mode.selectOption('session');
+    const historicalDay = curve.getByLabel('Rueda histórica', { exact: true });
+    await historicalDay.fill('2026-11-18');
+    await row('S29E7').click();
+    await compare.uncheck();
+    await bondsTab.click();
+    await currency.selectOption('EXT');
+    await companies.click();
+    await bondTable.getByRole('button', { name: 'GD30C', exact: true }).click();
+    const gd30c = bondTable.getByRole('checkbox', { name: 'Mostrar GD30C en el gráfico' });
+    await gd30c.uncheck();
+    const speciesHeader = bondTable.getByRole('columnheader', { name: 'Especie' });
+    await speciesHeader.getByRole('button').click();
+    await page.reload();
+    await page.getByRole('link', { name: 'Configuración (ChuchoTriz)' }).click();
+    await curveTab.click();
+    await gd30c.waitFor();
+    check(await bondsTab.getAttribute('aria-pressed') === 'true' && await currency.inputValue() === 'EXT' &&
+      await companies.getAttribute('aria-pressed') === 'false' && !await gd30c.isChecked() &&
+      await speciesHeader.getAttribute('aria-sort') === 'ascending' &&
+      await bondTable.getByRole('button', { name: 'GD30C', exact: true }).getAttribute('aria-pressed') === 'true',
+      'Recargar abre Bonos USD con su moneda, filtros, bono oculto, orden y detalle');
+    await curve.getByRole('button', { name: 'Letras y capitalizables', exact: true }).click();
+    await row('S29E7').waitFor();
+    check(!await compare.isChecked() && await mode.inputValue() === 'session' &&
+      await row('S29E7').getAttribute('data-selected') === 'true',
+      'Recargar conserva la comparación apagada y el detalle seleccionado de Letras');
+    await compare.check();
+    check(await historicalDay.inputValue() === '2026-11-18', 'Letras recupera la rueda histórica elegida');
+    await mode.selectOption('average');
+    check(await start.inputValue() === '2026-11-12', 'Letras recupera por separado el inicio del promedio');
   } finally { page.off('request', observe); }
   return { checks };
 }

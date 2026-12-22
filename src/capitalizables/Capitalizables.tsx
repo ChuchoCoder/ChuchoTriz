@@ -2,10 +2,11 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import ToolbarIcon from "../ToolbarIcon";
 import { installToolStyles } from "../toolStyles";
 import BondCurve from "./BondCurve";
-import { settlementDate, type ComparisonMode, type HistoricalSession } from "./calendar";
+import { settlementDate, type HistoricalSession } from "./calendar";
 import Configuration, { formatDate } from "./Configuration";
 import CurveChart from "./CurveChart";
 import CurveComparison from "./CurveComparison";
+import { useCurveViewPreferences, type CurveViewProps } from "./curveViewPreferences";
 import DollarFuturesCurve from "./DollarFuturesCurve";
 import { useCapitalizableMarket } from "./market";
 import { currentTrade, evaluate, evaluateAverage, type Evaluation, type Point, type Preference } from "./model";
@@ -32,42 +33,44 @@ function readings(value: Evaluation, priceName: string, average = false) {
 }
 
 export default function Capitalizables() {
-  const [section, setSection] = useState<"capitalizables" | "bonds" | "cer" | "futures">("capitalizables");
+  const { settings, update, issue } = useCurveViewPreferences();
+  if (!settings) return <p role="status">Cargando ajustes de las curvas…</p>;
+  const { section } = settings;
   return <div className="ct-curve" data-family={section}>
     <nav className="ct-curve-families" aria-label="Familia de instrumentos">
-      <button type="button" className="ct-tool-icon-button" aria-pressed={section === "capitalizables"} onClick={() => setSection("capitalizables")}>
+      <button type="button" className="ct-tool-icon-button" aria-pressed={section === "capitalizables"} onClick={() => update("section", "capitalizables")}>
         <ToolbarIcon name="curve" />Letras y capitalizables
       </button>
-      <button type="button" className="ct-tool-icon-button" aria-pressed={section === "bonds"} onClick={() => setSection("bonds")}>
+      <button type="button" className="ct-tool-icon-button" aria-pressed={section === "bonds"} onClick={() => update("section", "bonds")}>
         <ToolbarIcon name="banknote" />Bonos USD
       </button>
-      <button type="button" className="ct-tool-icon-button" aria-pressed={section === "cer"} onClick={() => setSection("cer")}>
+      <button type="button" className="ct-tool-icon-button" aria-pressed={section === "cer"} onClick={() => update("section", "cer")}>
         <ToolbarIcon name="curve" />Bonos CER
       </button>
-      <button type="button" className="ct-tool-icon-button" aria-pressed={section === "futures"} onClick={() => setSection("futures")}>
+      <button type="button" className="ct-tool-icon-button" aria-pressed={section === "futures"} onClick={() => update("section", "futures")}>
         <ToolbarIcon name="exchange" />Futuros de dólar
       </button>
     </nav>
-    <div className="ct-curve-letters" hidden={section !== "capitalizables"}><CapitalizableCurve active={section === "capitalizables"} /></div>
-    {section === "bonds" && <BondCurve />}
-    {section === "cer" && <Suspense fallback={<p role="status">Cargando Bonos CER…</p>}><CerCurve /></Suspense>}
+    {issue && <p role="alert">{issue}</p>}
+    <div className="ct-curve-letters" hidden={section !== "capitalizables"}>
+      <CapitalizableCurve active={section === "capitalizables"} settings={settings} update={update} />
+    </div>
+    {section === "bonds" && <BondCurve settings={settings} update={update} />}
+    {section === "cer" && <Suspense fallback={<p role="status">Cargando Bonos CER…</p>}><CerCurve settings={settings} update={update} /></Suspense>}
     {section === "futures" && <DollarFuturesCurve />}
   </div>;
 }
 
-function CapitalizableCurve({ active: marketActive }: { active: boolean }) {
+function CapitalizableCurve({ active: marketActive, settings, update }: CurveViewProps & { active: boolean }) {
   const { items, issue: storageIssue } = useCapitalizablesPreferences();
   const preferences = items ?? noPreferences;
-  const [averageStart, setAverageStart] = useState<string>();
-  const [historicalDay, setHistoricalDay] = useState<string>();
-  const [mode, setMode] = useState<ComparisonMode>("average");
-  const [comparing, setComparing] = useState(true);
+  const { lettersAverageStart, lettersHistoricalDay, lettersMode: mode, lettersComparing: comparing, lettersSelected: selected } = settings;
   const average = mode === "average";
-  const [selected, setSelected] = useState("");
   const [configuring, setConfiguring] = useState(false);
   const [focusAfterNavigation, setFocusAfterNavigation] = useState(false);
   const viewFocus = useRef<HTMLHeadingElement>(null);
-  const view = useCapitalizableMarket(preferences, average ? averageStart : historicalDay, mode, comparing, marketActive);
+  const day = (average ? lettersAverageStart : lettersHistoricalDay) || undefined;
+  const view = useCapitalizableMarket(preferences, day, mode, comparing, marketActive);
   const currentSettlement = view.session && settlementDate(view.session);
   const historicalSessions = view.period?.sessions ?? noSessions;
   const comparisonSettlement = historicalSessions[0]?.settlement;
@@ -106,7 +109,7 @@ function CapitalizableCurve({ active: marketActive }: { active: boolean }) {
   const paired = rows.filter(row => row.actual.tem !== undefined && row.historical?.tem !== undefined).length;
 
   function selectPoint(ticker: string) {
-    setSelected(ticker);
+    update("lettersSelected", ticker);
     document.querySelector(`.ct-curve-table [data-ticker="${ticker}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
@@ -127,7 +130,8 @@ function CapitalizableCurve({ active: marketActive }: { active: boolean }) {
         <div><strong>Rueda actual</strong><span>{formatDate(view.session)} · Liquida {formatDate(currentSettlement)} · Último operado</span></div>
         <CurveComparison comparing={comparing} mode={mode} day={view.comparison} limit={view.comparisonLimit}
           until={view.period?.end} sessions={historicalSessions.length} settlement={comparisonSettlement}
-          onCompare={setComparing} onMode={setMode} onDay={average ? setAverageStart : setHistoricalDay}
+          onCompare={value => update("lettersComparing", value)} onMode={value => update("lettersMode", value)}
+          onDay={value => update(average ? "lettersAverageStart" : "lettersHistoricalDay", value ?? "")}
           onRefresh={view.canRefreshHistory ? view.refreshHistory : undefined} loading={view.loadingHistory} />
       </div>
       {view.loading && !rows.length && <p role="status">Esperando el catálogo de Matriz…</p>}
@@ -156,7 +160,7 @@ function CapitalizableCurve({ active: marketActive }: { active: boolean }) {
                 <tbody>{rows.map(row => {
                   const delta = row.actual.tem !== undefined && row.historical?.tem !== undefined
                     ? (row.actual.tem - row.historical.tem) * 100 : undefined;
-                  return <tr key={row.ticker} data-ticker={row.ticker} data-selected={row.ticker === active.ticker} onClick={() => setSelected(row.ticker)}>
+                  return <tr key={row.ticker} data-ticker={row.ticker} data-selected={row.ticker === active.ticker} onClick={() => update("lettersSelected", row.ticker)}>
                     <th scope="row"><button type="button" aria-pressed={row.ticker === active.ticker}>{row.ticker}</button></th>
                     <td title={row.actual.issues.join(" · ") || undefined}>{percentage(row.actual.tem)}</td>
                     {row.historical && <>

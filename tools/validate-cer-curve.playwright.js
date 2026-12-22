@@ -129,5 +129,57 @@ async page => {
   }));
   check(new Set([palette.background, palette.text, palette.dot]).size === 3 && palette.dot !== 'none',
     'Fondo, texto y punto usan colores diferenciados');
+
+  await compare.check();
+  await controls.getByLabel('Rueda histórica', { exact: true }).fill('2026-12-07');
+  await mode.selectOption('average');
+  await controls.getByLabel('Desde', { exact: true }).fill('2026-12-01');
+  await mode.selectOption('session');
+  await compare.uncheck();
+  await section.locator('tr[data-ticker=PARP]').getByRole('button', { name: 'PARP', exact: true }).click();
+  const cerTab = section.getByRole('button', { name: 'Bonos CER', exact: true });
+  await section.getByRole('button', { name: 'Letras y capitalizables', exact: true }).click();
+  const letterControls = section.locator('.ct-curve-letters');
+  check(await letterControls.getByRole('checkbox', { name: 'Comparar' }).isChecked() &&
+    await letterControls.getByLabel('Comparar con').inputValue() === 'average', 'Letras y CER conservan ajustes independientes');
+  await cerTab.click();
+  await detail.getByRole('heading', { name: /^PARP/ }).waitFor();
+  check(!await compare.isChecked() && await groups.getByRole('button', { pressed: true }).count() === 1,
+    'Volver a CER conserva la familia, el detalle y la comparación apagada');
+  await page.reload();
+  await page.locator('#MiniOrderForm .ButtonPreset').first().waitFor();
+  await page.evaluate(() => { chrome.runtime.sendMessage = async () => 'unavailable'; });
+  await page.getByRole('link', { name: 'Configuración (ChuchoTriz)' }).click();
+  await page.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
+  await detail.getByRole('heading', { name: /^PARP/ }).waitFor();
+  check(await cerTab.getAttribute('aria-pressed') === 'true' && !await compare.isChecked() &&
+    await mode.inputValue() === 'session' && await groups.getByRole('button', { pressed: true }).count() === 1 &&
+    await groups.getByRole('button', { name: 'Canje CER', exact: true }).getAttribute('aria-pressed') === 'true',
+    'Recargar abre CER con Canje, PARP y la comparación apagada en modo histórico');
+  await compare.check();
+  check(await controls.getByLabel('Rueda histórica', { exact: true }).inputValue() === '2026-12-07', 'CER recupera la rueda histórica elegida');
+  await mode.selectOption('average');
+  check(await controls.getByLabel('Desde', { exact: true }).inputValue() === '2026-12-01', 'CER recupera por separado el inicio del promedio');
+
+  await page.getByRole('button', { name: 'Cantidades rápidas', exact: true }).click();
+  await page.evaluate(() => {
+    const storage = chrome.storage.local;
+    const { get, set } = storage;
+    storage.get = async keys => {
+      if (Array.isArray(keys) && keys.includes('curveView:section')) throw Error('Lectura local simulada');
+      return get(keys);
+    };
+    storage.set = async values => {
+      if ('curveView:lettersComparing' in values) throw Error('Escritura local simulada');
+      return set(values);
+    };
+  });
+  await page.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
+  await section.getByRole('alert').filter({ hasText: 'No se pudieron recuperar los ajustes de las curvas.' }).waitFor();
+  const letterCompare = letterControls.getByRole('checkbox', { name: 'Comparar' });
+  check(await letterCompare.isChecked(), 'Un error de lectura deja disponibles los ajustes iniciales');
+  await letterCompare.uncheck();
+  await section.getByRole('alert').filter({ hasText: 'No se pudo guardar un ajuste de las curvas.' }).waitFor();
+  check(!await letterCompare.isChecked(), 'Un error de guardado se informa y permite usar la vista');
   return { checks, palette };
 }

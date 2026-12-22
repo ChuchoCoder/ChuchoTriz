@@ -1,15 +1,24 @@
 // @vitest-environment jsdom
 // @vitest-environment-options {"url":"http://127.0.0.1/"}
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import BondCurve from "./BondCurve";
 import type { BondSpecies } from "./bonds";
+import { readCurveViewPreferences, type CurveViewProps } from "./curveViewPreferences";
 
 const { call } = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock("../optionsSimulator/market", () => ({
   MarketReader: class { call = call; dispose() {} },
 }));
+
+function TestCurve() {
+  const [settings, setSettings] = useState(() => readCurveViewPreferences({}));
+  const update: CurveViewProps["update"] = (key, value) => setSettings(current => ({
+    ...current, [key]: typeof value === "function" ? value(current[key]) : value,
+  }));
+  return <BondCurve settings={settings} update={update} />;
+}
 
 it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s", async theme => {
   vi.useFakeTimers();
@@ -39,7 +48,7 @@ it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s"
     await act(async () => { select.value = currency; select.dispatchEvent(new Event("change", { bubbles: true })); });
   };
   try {
-    await act(async () => root.render(<BondCurve />));
+    await act(async () => root.render(<TestCurve />));
     expect([...container.querySelectorAll(".ct-bond-main > section")].map(el => el.getAttribute("aria-label")))
       .toEqual(["Curva de rendimientos", "Detalle del bono"]);
     expect(container.querySelectorAll(".ct-bond-comparison tbody tr")).toHaveLength(60);
