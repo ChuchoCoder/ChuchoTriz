@@ -348,7 +348,10 @@
 }
 
 .ro-detail-ratio{display:grid;gap:3px}
-.ro-close-form>.ro-close-fields{margin:8px 0}
+.ro-close-form>.ro-close-fields{
+  margin:8px 0;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));
+}
 .ro-close-fields>button{align-self:end;white-space:normal}
 .ct-ratio-ops .ro-close-form>.ro-compare{margin:6px 0 10px}
 

@@ -112,6 +112,66 @@ async (page) => {
   const defaults = ['MEP AL30', 'CCL AL30', 'CANJE AL30', 'GD30/AL30', 'BMA/GGAL', 'ALUA/TXAR', 'PESOS - 7D/PESOS - 1D', 'MEP AL30 vs DLR/SPOT', 'CCL AL30 vs DLR/SPOT'];
   assert(JSON.stringify(await page.locator('.ct-ratios-pair strong').allTextContents()) === JSON.stringify(defaults), 'New widgets start with all nine requested pairs in order');
   await wait(() => [...document.querySelectorAll('.ct-ratios-value')].every(e => e.textContent !== '—'));
+  const marketQuotes = page.locator('.ct-ratios-quote');
+  const colorContrast = locator => locator.evaluateAll(cells => {
+    const luminance = color => {
+      const [r, g, b] = color.match(/[\d.]+/g).slice(0, 3).map(Number).map(value => value / 255)
+        .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+      return .2126 * r + .7152 * g + .0722 * b;
+    };
+    return cells.map(cell => {
+      const text = getComputedStyle(cell);
+      const surface = luminance(getComputedStyle(cell.closest('.ct-ratios')).backgroundColor);
+      const ink = luminance(text.color);
+      return { siteColor: text.getPropertyValue('--lst-color').trim(), color: text.color,
+        contrast: (Math.max(ink, surface) + .05) / (Math.min(ink, surface) + .05) };
+    });
+  });
+  const light = await page.evaluate(() => document.documentElement.dataset.theme === 'dma_day');
+  async function checkQuoteContrast(surface) {
+    const quotes = await colorContrast(marketQuotes);
+    assert(quotes.length > 0 && quotes.every(quote => !quote.siteColor && quote.contrast >= 4.5
+      && (light || quote.color === 'rgb(3, 155, 229)')),
+    'Quote fallback meets 4.5:1 ' + surface + '; minimum: ' + Math.min(...quotes.map(quote => quote.contrast)).toFixed(2));
+  }
+  await checkQuoteContrast('with the site surface');
+  const widget = page.locator('.ct-ratios');
+  const negativeChanges = widget.locator('.ct-ratios-down');
+  async function checkNegativeContrast(surface) {
+    const changes = await colorContrast(negativeChanges);
+    assert(changes.length > 0 && changes.every(change => change.contrast >= 4.5),
+      'Negative changes meet 4.5:1 ' + surface + '; minimum: ' + Math.min(...changes.map(change => change.contrast)).toFixed(2));
+  }
+  await widget.evaluate(node => node.style.setProperty('--red-counter', 'initial'));
+  await checkNegativeContrast('with the site surface');
+  const palette = ['--panel-body-background', '--text-color', '--green-counter', '--red-counter', '--equal-letter-color'];
+  await widget.evaluate((node, tokens) => {
+    for (const token of tokens) node.style.setProperty(token, 'initial');
+  }, palette);
+  await checkQuoteContrast('without the site palette');
+  await checkNegativeContrast('without the site palette');
+  assert((await colorContrast(widget.locator('.ct-ratios-value'))).every(value => value.contrast >= 4.5),
+    'Ratio values remain legible with the fallback surface');
+  if (light) {
+    const changes = await colorContrast(widget.locator('.ct-ratios-up, .ct-ratios-down, .ct-ratios-flat'));
+    assert(changes.length > 0 && changes.every(change => change.contrast >= 4.5),
+      'Daily changes remain legible without the light site palette');
+  }
+  await widget.evaluate((node, tokens) => {
+    for (const token of tokens) node.style.removeProperty(token);
+  }, palette);
+  await widget.evaluate(node => {
+    node.style.setProperty('--lst-color', '#7650a1');
+    node.style.setProperty('--red-counter', '#d49aaf');
+  });
+  assert(await marketQuotes.evaluateAll(cells => cells.every(cell => getComputedStyle(cell).color === 'rgb(118, 80, 161)')),
+    'The site quote color overrides the themed fallback');
+  assert(await negativeChanges.evaluateAll(cells => cells.every(cell => getComputedStyle(cell).color === 'rgb(212, 154, 175)')),
+    'The site negative change color overrides the themed fallback');
+  await widget.evaluate(node => {
+    node.style.removeProperty('--lst-color');
+    node.style.removeProperty('--red-counter');
+  });
   assert(JSON.stringify(await page.locator('.ct-ratios-value').allTextContents().then(values => values.map(v => v.includes('%')))) === JSON.stringify([false, false, false, true, true, true, true, true, true]), 'Default pair formats follow the native catalogue currencies');
   const expectedSpread = (denominator, official) => ((70000 / denominator / official - 1) * 100).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero' }) + '% (' + Math.abs(70000 / denominator - official).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ')';
   const initialMep = page.locator('.ct-ratios tbody tr').filter({ hasText: 'MEP AL30 vs DLR/SPOT' });
