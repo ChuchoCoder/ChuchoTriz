@@ -183,6 +183,17 @@
 .ct-bond-comparison :is(th[scope="row"], th:nth-child(2), th:last-child, td:last-child) { text-align: left; }
 .ct-bond-comparison :is(th, td).ct-bond-visibility { width: 1%; text-align: center; }
 .ct-bond-comparison table thead th { padding: 0; }
+.ct-curve[data-family="cer"] .ct-bond-comparison table thead th { padding: 3px 7px; }
+.ct-curve[data-family="cer"] :is(.ct-curve-controls, .ct-bond-readings) a { color: var(--curve-current); }
+.ct-curve[data-family="cer"] [data-bond-series="zero"] { --series: var(--curve-current); }
+.ct-curve[data-family="cer"] [data-bond-series="coupon"] { --series: var(--bond-company); }
+.ct-curve[data-family="cer"] [data-bond-series="lecer"] { --series: var(--curve-prior); }
+.ct-curve[data-family="cer"] [data-bond-series="exchange"] { --series: var(--bond-province); }
+.ct-curve[data-family="cer"] .ct-curve-historical .ct-curve-mark { fill: var(--curve-bg); stroke: var(--series); }
+.ct-curve[data-family="cer"] .ct-curve-historical .ct-curve-point:is([aria-pressed="true"], :focus-visible) .ct-curve-mark { stroke: var(--curve-ink); }
+.ct-cer-groups { padding: 4px 0; }
+.ct-cer-groups .ct-bond-types { display: flex; flex-wrap: wrap; gap: 4px; }
+.ct-cer-family-row th { text-align: left; color: var(--curve-muted); background-color: var(--curve-panel); }
 .ct-bond-comparison .ct-bond-sort {
   display: block; width: 100%; min-height: 24px; padding: 3px 7px; border: 0; background: transparent;
   color: inherit; text-align: inherit; font-weight: inherit;
