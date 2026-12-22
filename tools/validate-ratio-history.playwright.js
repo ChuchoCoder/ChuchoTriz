@@ -379,7 +379,7 @@ async page => {
   const beforeIdle = (await requests()).length;
   const fixedSummary = await panel.locator('.ct-ratio-history-summary').innerText();
   await page.evaluate(() => window.ratiosFixture.price('AL30-2', 71000));
-  await page.waitForFunction(() => document.querySelector('.ro-monitor-table tbody tr td:nth-child(2)')?.textContent.includes('71.000'), null, { timeout: 5000 });
+  await row('MEP AL30 vs DLR/SPOT').getByText('71.000,00', { exact: true }).waitFor();
   await dates.focus();
   assert((await panel.locator('.ct-ratio-history-point').innerText()).includes('-9,697933% · En curso') &&
     (await requests()).length === beforeIdle &&
