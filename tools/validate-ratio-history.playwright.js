@@ -47,6 +47,14 @@ async page => {
     });
     await page.mouse.move(x, y);
   }
+  async function selectLatestClose(chart, point) {
+    // A weekend or gaps in the fixture can leave several days without a close.
+    for (let i = 0; i < 7; i++) {
+      await chart.press('ArrowLeft');
+      if (!(await point.innerText()).includes('Sin cierre')) return;
+    }
+    throw Error('The fixture has no recent matching close');
+  }
   await page.getByRole('button', { name: 'Panel de ratios - ChuchoTriz', exact: true }).click();
   await widget.getByText('MEP AL30', { exact: true }).click();
   assert(!await page.locator('.ct-ratio-history').count() && !(await calls()).length, 'The dashboard widget stays idle with daily history closed');
@@ -80,8 +88,7 @@ async page => {
   const widgetBands = await widgetPlot.locator('path[data-sigma]').evaluateAll(lines => lines.map(line => getComputedStyle(line).stroke));
   const [one, two] = lightWidget ? ['rgb(36, 99, 70)', 'rgb(120, 91, 7)'] : ['rgb(131, 217, 168)', 'rgb(240, 206, 112)'];
   assert(JSON.stringify(widgetBands) === JSON.stringify([two, one, one, two]), 'The widget uses the themed band colors');
-  await widgetPlot.press('ArrowLeft');
-  if ((await widgetDialog.locator('.ct-ratio-history-point').innerText()).includes('Sin cierre')) await widgetPlot.press('ArrowLeft');
+  await selectLatestClose(widgetPlot, widgetDialog.locator('.ct-ratio-history-point'));
   assert((await widgetDialog.locator('.ct-ratio-history-point').innerText()).includes('A 3500 · BCRA'),
     'The widget exposes A 3500 as the historical source');
   await page.keyboard.press('Escape');
@@ -92,7 +99,7 @@ async page => {
   const cableDialog = page.getByRole('dialog', { name: 'Histórico diario de CCL AL30 vs DLR/SPOT' });
   const cableGraph = cableDialog.getByRole('img', { name: 'Gráfico diario de CCL AL30 vs DLR/SPOT' });
   await cableDialog.locator('.ct-ratio-history-summary').waitFor();
-  await cableGraph.press('ArrowLeft');
+  await selectLatestClose(cableGraph, cableDialog.locator('.ct-ratio-history-point'));
   const importedDay = await cableDialog.locator('.ct-ratio-history-point time').getAttribute('datetime');
   await cableDialog.getByText('Actualizar A 3500', { exact: true }).click();
   await cableDialog.getByLabel('JSON de A 3500', { exact: true }).fill(JSON.stringify({
@@ -100,7 +107,7 @@ async page => {
   }));
   await cableDialog.getByRole('button', { name: 'Importar', exact: true }).click();
   await cableDialog.getByText('1 referencia guardada.', { exact: true }).waitFor();
-  await cableGraph.press('ArrowLeft');
+  await selectLatestClose(cableGraph, cableDialog.locator('.ct-ratio-history-point'));
   assert(await cableDialog.getByRole('tooltip').getByText('1.650,00', { exact: true }).isVisible(),
     'The CCL widget applies the imported official value to the same dated close');
   await cableDialog.getByRole('button', { name: 'Cerrar histórico de Ratios', exact: true }).click();
@@ -204,8 +211,9 @@ async page => {
   assert(await monitorChip.evaluate(chip => chip === document.activeElement), 'Closing the chip chart restores focus to the chip');
   await page.evaluate(value => window.ratiosFixture.price('AL30-2', value), mean * 50);
   await monitorChip.waitFor({ state: 'detached' });
-  assert(await rowButton('MEP AL30').evaluate(button => button === document.activeElement),
-    'When a focused chip disappears, focus moves to Histórico for the same pair');
+  const activeAfterTick = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') || document.activeElement?.tagName);
+  assert(activeAfterTick === 'Histórico diario de MEP AL30',
+    'When a focused chip disappears, focus moves to Histórico for the same pair (actual: ' + activeAfterTick + ')');
   const recentIds = (await calls()).filter(call => call.from === recentFrom).map(call => call.id);
   assert((await calls()).length === beforeTicks && recentIds.length === new Set(recentIds).size,
     'Live ticks clear the chip within one deviation without additional history reads, and rows share their instruments');
@@ -363,14 +371,13 @@ async page => {
   await since.fill(start); await until.fill(end);
   await panel.getByRole('button', { name: 'Aplicar', exact: true }).click();
   await loading.waitFor({ state: 'hidden' });
-  await graph('MEP AL30 vs DLR/SPOT').press('ArrowLeft');
-  if ((await panel.locator('.ct-ratio-history-point').innerText()).includes('Sin cierre')) await graph('MEP AL30 vs DLR/SPOT').press('ArrowLeft');
+  await selectLatestClose(graph('MEP AL30 vs DLR/SPOT'), panel.locator('.ct-ratio-history-point'));
   await panel.getByText('A 3500 · BCRA', { exact: true }).waitFor();
   await bandButton('Estáticas').click();
   const beforeIdle = (await requests()).length;
   const fixedSummary = await panel.locator('.ct-ratio-history-summary').innerText();
   await page.evaluate(() => window.ratiosFixture.price('AL30-2', 71000));
-  await page.waitForFunction(() => document.querySelector('.ro-monitor-table tbody tr td:nth-child(2)')?.textContent.includes('71.000'), null, { timeout: 5000 });
+  await row('MEP AL30 vs DLR/SPOT').getByText('71.000,00', { exact: true }).waitFor();
   await dates.focus();
   assert((await panel.locator('.ct-ratio-history-point').innerText()).includes('-9,697933% · En curso') &&
     (await requests()).length === beforeIdle &&
@@ -579,8 +586,7 @@ async page => {
   const spotLabel = 'MEP AL30 vs DLR/SPOT';
   await row(spotLabel).locator('.ro-deviation-chip').click();
   const spotGraph = graph(spotLabel);
-  await spotGraph.press('ArrowLeft');
-  if ((await panel.locator('.ct-ratio-history-point').innerText()).includes('Sin cierre')) await spotGraph.press('ArrowLeft');
+  await selectLatestClose(spotGraph, panel.locator('.ct-ratio-history-point'));
   const chipDay = await panel.locator('.ct-ratio-history-point time').getAttribute('datetime');
   await panel.getByText('Actualizar A 3500', { exact: true }).click();
   await panel.getByLabel('JSON de A 3500', { exact: true }).fill(JSON.stringify({
@@ -589,8 +595,7 @@ async page => {
   await panel.getByRole('button', { name: 'Importar', exact: true }).click();
   await panel.getByText('1 referencia guardada.', { exact: true }).waitFor();
   await loading.waitFor({ state: 'hidden' });
-  await spotGraph.press('ArrowLeft');
-  if ((await panel.locator('.ct-ratio-history-point').innerText()).includes('Sin cierre')) await spotGraph.press('ArrowLeft');
+  await selectLatestClose(spotGraph, panel.locator('.ct-ratio-history-point'));
   assert(await dates.getAttribute('aria-pressed') === 'true' && await tooltip.getByText('1.651,00', { exact: true }).isVisible(),
     'Importing A 3500 in the deviation window recalculates the same range with the updated reference');
   await page.evaluate(today => {

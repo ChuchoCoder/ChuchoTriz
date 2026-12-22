@@ -35,8 +35,7 @@ async page => {
     await panel.waitFor({ state: 'hidden' });
   });
 
-  await verify('direct-monitor-cold', 'The Monitor opens when Matriz strips the query before ChuchoTriz starts', async () => {
-    const native = `${base}?vista=%20renta&bandera`;
+  async function coldStart(native, columnsOpen = false) {
     const requested = `${native}&chuchotriz=ratios`;
     await page.addInitScript(({ requested, native, earlyStrip, secondStrip }) => {
       if (location.href !== requested) return;
@@ -61,9 +60,25 @@ async page => {
       [earlyStrip, secondStrip]);
     if (!bothRewrites) throw Error('The fixture did not exercise both Matriz URL rewrites');
     if (await page.evaluate(() => history.state?.native) !== 'early dashboard') throw Error('The initial Matriz history state changed');
-    await panel.getByRole('button', { name: 'Volver a Matriz', exact: true }).press('Escape');
+    const back = panel.getByRole('button', { name: 'Volver a Matriz', exact: true });
+    if (columnsOpen) {
+      await panel.getByRole('button', { name: 'Columnas de Monitor', exact: true }).press('Enter');
+      await panel.locator('.ro-column-popover:popover-open').waitFor();
+    }
+    await back.focus();
+    await page.keyboard.press('Escape');
     await waitForAddress(native);
     await panel.waitFor({ state: 'hidden' });
-  });
+    if (await page.evaluate(() => history.state?.native) !== 'early dashboard') throw Error('Closing changed the Matriz history state');
+    await page.goBack();
+    await monitorReady(requested);
+    await page.goForward();
+    await waitForAddress(native);
+    await panel.waitFor({ state: 'hidden' });
+  }
+  await verify('direct-monitor-cold', 'Escape closes the recovered Monitor and preserves the original Matriz query', () =>
+    coldStart(`${base}?vista=%20renta&bandera`));
+  await verify('direct-monitor-cold-columns', 'Escape at Volver a Matriz closes the recovered Monitor with a column menu open', () =>
+    coldStart(`${base}?vista=%20renta&bandera&filtro=a%2bb&filtro=a+b`, true));
   return { cases };
 };

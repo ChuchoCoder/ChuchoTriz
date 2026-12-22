@@ -1029,6 +1029,18 @@ async page => {
   assert(await page.locator('.ro-detail-heading').getByRole('heading', { level: 2 }).isVisible()
     && await page.getByRole('heading', { name: 'Registrar cierre', exact: true, level: 3 }).isVisible(),
   'The close heading is nested under the operation detail heading');
+  const dateFit = await label('Fecha/hora del cierre · Argentina').evaluate(input => {
+    const probe = input.cloneNode();
+    probe.style.cssText = 'position:fixed;visibility:hidden;width:max-content';
+    input.parentElement.append(probe);
+    const nativeWidth = probe.getBoundingClientRect().width;
+    probe.remove();
+    const width = input.getBoundingClientRect().width;
+    const form = input.closest('.ro-close-form');
+    return { width, nativeWidth, fits: input.getBoundingClientRect().right <= form.getBoundingClientRect().right };
+  });
+  assert(dateFit.width >= dateFit.nativeWidth && dateFit.fits,
+    'The native close date fits all its locale segments inside the detail at 1440 px: ' + JSON.stringify(dateFit));
   const manualId=(await book()).operations.at(-1).id;
   const manual=async()=> (await book()).operations.find(o=>o.id===manualId);
   await label('Cantidad cierre A').fill('25');

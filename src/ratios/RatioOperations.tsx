@@ -46,7 +46,13 @@ interface HistorySelection {
 function focusHistoryWhenChipIsRemoved(chip: HTMLButtonElement | null) {
   if (!chip) return;
   return () => {
-    if (document.activeElement === chip) chip.closest("tr")?.querySelector<HTMLButtonElement>(".ro-history-button")?.focus();
+    const doc = chip.ownerDocument;
+    if (doc.activeElement !== chip) return;
+    const history = chip.closest("tr")?.querySelector<HTMLButtonElement>(".ro-history-button");
+    // Wait for React to finish removing the focused button and updating the row.
+    queueMicrotask(() => {
+      if (!chip.isConnected && history?.isConnected && doc.activeElement === doc.body) history.focus();
+    });
   };
 }
 interface GridDrag { kind: GridKind; scope: string; revision: string; ids: string[]; from: string }

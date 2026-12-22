@@ -112,6 +112,30 @@ async (page) => {
   const defaults = ['MEP AL30', 'CCL AL30', 'CANJE AL30', 'GD30/AL30', 'BMA/GGAL', 'ALUA/TXAR', 'PESOS - 7D/PESOS - 1D', 'MEP AL30 vs DLR/SPOT', 'CCL AL30 vs DLR/SPOT'];
   assert(JSON.stringify(await page.locator('.ct-ratios-pair strong').allTextContents()) === JSON.stringify(defaults), 'New widgets start with all nine requested pairs in order');
   await wait(() => [...document.querySelectorAll('.ct-ratios-value')].every(e => e.textContent !== '—'));
+  const marketQuotes = page.locator('.ct-ratios-quote');
+  const quoteContrast = await marketQuotes.evaluateAll(cells => {
+    const luminance = color => {
+      const [r, g, b] = color.match(/[\d.]+/g).slice(0, 3).map(Number).map(value => value / 255)
+        .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+      return .2126 * r + .7152 * g + .0722 * b;
+    };
+    return cells.map(cell => {
+      const text = getComputedStyle(cell);
+      const surface = luminance(getComputedStyle(cell.closest('.ct-ratios')).backgroundColor);
+      const ink = luminance(text.color);
+      return { siteColor: text.getPropertyValue('--lst-color').trim(), color: text.color,
+        contrast: (Math.max(ink, surface) + .05) / (Math.min(ink, surface) + .05) };
+    });
+  });
+  const light = await page.evaluate(() => document.documentElement.dataset.theme === 'dma_day');
+  assert(quoteContrast.length > 0 && quoteContrast.every(quote => !quote.siteColor && quote.contrast >= 4.5
+    && (light || quote.color === 'rgb(3, 155, 229)')),
+  'Quote fallback meets 4.5:1 with the theme surface; minimum: ' + Math.min(...quoteContrast.map(quote => quote.contrast)).toFixed(2));
+  const widget = page.locator('.ct-ratios');
+  await widget.evaluate(node => node.style.setProperty('--lst-color', '#7650a1'));
+  assert(await marketQuotes.evaluateAll(cells => cells.every(cell => getComputedStyle(cell).color === 'rgb(118, 80, 161)')),
+    'The site quote color overrides the themed fallback');
+  await widget.evaluate(node => node.style.removeProperty('--lst-color'));
   assert(JSON.stringify(await page.locator('.ct-ratios-value').allTextContents().then(values => values.map(v => v.includes('%')))) === JSON.stringify([false, false, false, true, true, true, true, true, true]), 'Default pair formats follow the native catalogue currencies');
   const expectedSpread = (denominator, official) => ((70000 / denominator / official - 1) * 100).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero' }) + '% (' + Math.abs(70000 / denominator - official).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ')';
   const initialMep = page.locator('.ct-ratios tbody tr').filter({ hasText: 'MEP AL30 vs DLR/SPOT' });
