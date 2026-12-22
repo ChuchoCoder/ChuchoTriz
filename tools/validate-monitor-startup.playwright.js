@@ -62,7 +62,7 @@ async page => {
     if (await page.evaluate(() => history.state?.native) !== 'early dashboard') throw Error('The initial Matriz history state changed');
     const back = panel.getByRole('button', { name: 'Volver a Matriz', exact: true });
     if (columnsOpen) {
-      await panel.getByRole('button', { name: 'Columnas de Monitor', exact: true }).press('Enter');
+      await panel.getByRole('button', { name: 'Configurar Monitor', exact: true }).press('Enter');
       await panel.locator('.ro-column-popover:popover-open').waitFor();
     }
     await back.focus();
