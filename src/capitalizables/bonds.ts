@@ -91,10 +91,11 @@ const marketBonds = listedBonds.map(({ id, issuer, category, law, species, flows
 export const bonds: readonly Bond[] = Object.keys(bondCategoryLabels).flatMap(category =>
   [...initialBonds, ...marketBonds].filter(bond => bond.category === category));
 
-export function bondValue(flows: CashFlow[], settlement: string, price: number) {
+export function bondValue(flows: CashFlow[], settlement: string, price: number,
+  yearsBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / dayMilliseconds / 365) {
   if (!flows.length || !positive(price)) return;
   const dated = flows.map(flow => ({
-    years: (Date.parse(flow.date) - Date.parse(settlement)) / dayMilliseconds / 365,
+    years: yearsBetween(settlement, flow.date),
     amount: flow.interest + flow.principal,
   }));
   if (dated.some(flow => !positive(flow.years) || !positive(flow.amount))) return;
@@ -113,19 +114,19 @@ export function bondValue(flows: CashFlow[], settlement: string, price: number) 
   };
 }
 
-function currentTrade(quote: BondQuote | undefined, session: string, now: number) {
+export function currentBondTrade(quote: BondQuote | undefined, session: string, now: number) {
   return quote && !quote.issue && positive(quote.value) && positive(quote.at) && quote.at <= now && marketDay(quote.at) === session
     ? { ...quote, value: quote.value, at: quote.at } : undefined;
 }
 
-function pricePerHundred(quote?: BondQuote) {
+export function pricePerHundred(quote?: BondQuote) {
   const price = positive(quote?.value) && positive(quote?.factor) ? quote.value * quote.factor * 100 : undefined;
   return positive(price) ? price : undefined;
 }
 
 export function evaluateMep(pair: MepPair, quotes: Record<string, BondQuote> | undefined, session: string, now: number) {
-  const ars = currentTrade(quotes?.[quoteKey(pair.ars, "ARS")], session, now);
-  const usd = currentTrade(quotes?.[quoteKey(pair.usd, "USD")], session, now);
+  const ars = currentBondTrade(quotes?.[quoteKey(pair.ars, "ARS")], session, now);
+  const usd = currentBondTrade(quotes?.[quoteKey(pair.usd, "USD")], session, now);
   const numerator = pricePerHundred(ars), denominator = pricePerHundred(usd);
   const rate = numerator !== undefined && denominator !== undefined ? numerator / denominator : undefined;
   return positive(rate) && ars && usd ? { rate, arsAt: ars.at, usdAt: usd.at } : undefined;
@@ -138,7 +139,7 @@ export function evaluateBond(bond: Bond, currency: BondCurrency, quote: BondQuot
   const maturity = bond.flows.at(-1)?.date;
   const displayDate = marketDay(now);
   const flows = bond.flows.filter(flow => flow.date >= displayDate);
-  const trade = currentTrade(quote, today, now);
+  const trade = currentBondTrade(quote, today, now);
   const price = pricePerHundred(trade);
   const change = trade && positive(trade.reference) ? (trade.value / trade.reference - 1) * 100 : undefined;
   const converted = currency === "ARS" ? (price !== undefined && positive(mep) ? price / mep : undefined) : price;

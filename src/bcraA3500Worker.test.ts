@@ -1,16 +1,17 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
-import { officialDollarCache, officialDollarImport, type A3500Request, type A3500Status } from "./bcraA3500";
+import { cerCache, officialDollarCache, officialDollarImport, type A3500Request, type A3500Status, type CerHistoryReading, type CerReading } from "./bcraA3500";
 
 const today = "2026-12-10", early = "2026-12-03", later = "2026-12-09";
-const response = (rows: Array<[string, number]>, count = rows.length) => new Response(JSON.stringify({
+const response = (rows: Array<[string, number]>, count = rows.length, id = 5) => new Response(JSON.stringify({
   status: 200, metadata: { resultset: { count } },
-  results: [{ idVariable: 5, detalle: rows.map(([fecha, valor]) => ({ fecha, valor })) }],
+  results: [{ idVariable: id, detalle: rows.map(([fecha, valor]) => ({ fecha, valor })) }],
 }));
-type Listener = (request: unknown, sender: { id: string }, reply: (status: A3500Status) => void) => boolean | undefined;
+type Reply = A3500Status | CerReading | CerHistoryReading;
+type Listener = (request: unknown, sender: { id: string }, reply: (status: Reply) => void) => boolean | undefined;
 let listener: Listener;
 let items: Record<string, unknown>, fetcher: ReturnType<typeof vi.fn>, permission: ReturnType<typeof vi.fn>;
 let openOptions: ReturnType<typeof vi.fn>;
-const send = (request: A3500Request) => new Promise<A3500Status>(resolve => listener(request, { id: "extension" }, resolve));
+const send = (request: A3500Request) => new Promise<Reply>(resolve => listener(request, { id: "extension" }, resolve));
 const sync = (dates: string[], retry?: boolean) => send({ type: "a3500:sync", dates, retry });
 
 beforeEach(async () => {
@@ -103,6 +104,50 @@ describe("A 3500 worker", () => {
     expect(await sync(["2026-02-30"])).toBe("unavailable");
     expect(await sync(["2025-01-01", later])).toBe("unavailable");
     expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe("CER worker", () => {
+  const cer = (date: string, retry = false) => new Promise<Reply>(resolve =>
+    listener({ type: "cer:sync", date, retry }, { id: "extension" }, resolve));
+  const history = (dates: string[], retry = false) => new Promise<Reply>(resolve =>
+    listener({ type: "cer:history", dates, retry }, { id: "extension" }, resolve));
+
+  it("consulta la fecha exacta, distingue permiso y serie, y comparte una caché CER", async () => {
+    items[officialDollarCache] = { rates: { [early]: 1600 } };
+    permission.mockResolvedValue(false);
+    expect(await cer(early)).toBe("permission");
+    permission.mockResolvedValue(true);
+    fetcher.mockImplementationOnce(async () => response([[early, 1600]]))
+      .mockImplementationOnce(async () => response([[early, 882.13642360883]], 1, 30));
+    expect(await cer(early)).toBe("unavailable");
+    expect(await Promise.all([cer(early), cer(early)])).toEqual([882.13642360883, 882.13642360883]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(String(fetcher.mock.calls[1][0])).toContain("/monetarias/30?desde=2026-12-03&hasta=2026-12-03");
+    expect(items[cerCache]).toEqual({ rates: { [early]: 882.13642360883 }, checked: {} });
+    expect(items[officialDollarCache]).toEqual({ rates: { [early]: 1600 } });
+  });
+
+  it("informa un CER faltante y permite reintento explícito", async () => {
+    fetcher.mockImplementation(async () => response([], 0, 30));
+    expect(await cer(later)).toBe("missing");
+    expect(await cer(later)).toBe("missing");
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(await cer(later, true)).toBe("missing");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("descarga en un rango y conserva los días en caché aunque falle el resto", async () => {
+    const other = "2026-12-06";
+    fetcher.mockImplementationOnce(async () => response([[early, 882], [other, 884]], 2, 30))
+      .mockRejectedValueOnce(Error("offline"));
+    expect(await history([later, early, early])).toEqual({ rates: { [early]: 882 }, issue: "missing" });
+    expect(String(fetcher.mock.calls[0][0])).toContain("desde=2026-12-03&hasta=2026-12-09");
+    expect(await history([other, early])).toEqual({ rates: { [early]: 882, [other]: 884 }, issue: undefined });
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(await history([early, later], true)).toEqual({ rates: { [early]: 882 }, issue: "unavailable" });
+    expect(await history([today])).toBe("unavailable");
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 });
 

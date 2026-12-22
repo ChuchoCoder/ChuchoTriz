@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import ToolbarIcon from "../ToolbarIcon";
 import { installToolStyles } from "../toolStyles";
 import BondCurve from "./BondCurve";
-import { calendarStart, settlementDate, type ComparisonMode, type HistoricalSession } from "./calendar";
+import { settlementDate, type ComparisonMode, type HistoricalSession } from "./calendar";
 import Configuration, { formatDate } from "./Configuration";
 import CurveChart from "./CurveChart";
+import CurveComparison from "./CurveComparison";
 import DollarFuturesCurve from "./DollarFuturesCurve";
 import { useCapitalizableMarket } from "./market";
 import { currentTrade, evaluate, evaluateAverage, type Evaluation, type Point, type Preference } from "./model";
@@ -12,6 +13,7 @@ import { useCapitalizablesPreferences } from "./preferences";
 import styles from "./Capitalizables.css?inline";
 
 installToolStyles(styles);
+const CerCurve = lazy(() => import("./CerCurve"));
 const noPreferences: Preference[] = [];
 const noSessions: HistoricalSession[] = [];
 const numbers = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -30,7 +32,7 @@ function readings(value: Evaluation, priceName: string, average = false) {
 }
 
 export default function Capitalizables() {
-  const [section, setSection] = useState<"capitalizables" | "bonds" | "futures">("capitalizables");
+  const [section, setSection] = useState<"capitalizables" | "bonds" | "cer" | "futures">("capitalizables");
   return <div className="ct-curve" data-family={section}>
     <nav className="ct-curve-families" aria-label="Familia de instrumentos">
       <button type="button" className="ct-tool-icon-button" aria-pressed={section === "capitalizables"} onClick={() => setSection("capitalizables")}>
@@ -39,12 +41,16 @@ export default function Capitalizables() {
       <button type="button" className="ct-tool-icon-button" aria-pressed={section === "bonds"} onClick={() => setSection("bonds")}>
         <ToolbarIcon name="banknote" />Bonos USD
       </button>
+      <button type="button" className="ct-tool-icon-button" aria-pressed={section === "cer"} onClick={() => setSection("cer")}>
+        <ToolbarIcon name="curve" />Bonos CER
+      </button>
       <button type="button" className="ct-tool-icon-button" aria-pressed={section === "futures"} onClick={() => setSection("futures")}>
         <ToolbarIcon name="exchange" />Futuros de dólar
       </button>
     </nav>
     <div className="ct-curve-letters" hidden={section !== "capitalizables"}><CapitalizableCurve active={section === "capitalizables"} /></div>
     {section === "bonds" && <BondCurve />}
+    {section === "cer" && <Suspense fallback={<p role="status">Cargando Bonos CER…</p>}><CerCurve /></Suspense>}
     {section === "futures" && <DollarFuturesCurve />}
   </div>;
 }
@@ -119,26 +125,10 @@ function CapitalizableCurve({ active: marketActive }: { active: boolean }) {
       </div>
       <div className="ct-curve-controls">
         <div><strong>Rueda actual</strong><span>{formatDate(view.session)} · Liquida {formatDate(currentSettlement)} · Último operado</span></div>
-        <div>
-          <label className="ct-curve-compare">
-            <input type="checkbox" checked={comparing} onChange={event => setComparing(event.target.checked)} />Comparar
-          </label>
-          <select aria-label="Comparar con" disabled={!comparing} value={mode}
-            onChange={event => setMode(event.target.value === "average" ? "average" : "session")}>
-            <option value="average">Promedio</option>
-            <option value="session">Rueda histórica</option>
-          </select>
-        </div>
-        {comparing && <label>{average ? "Desde" : "Rueda histórica"}
-          <input type="date" aria-label={average ? "Desde" : "Rueda histórica"} min={calendarStart} max={view.comparisonLimit} value={view.comparison ?? ""}
-            onChange={event => (average ? setAverageStart : setHistoricalDay)(event.target.value || undefined)} />
-          {average
-            ? view.period && <span>Hasta {formatDate(view.period.end)} · {historicalSessions.length} ruedas</span>
-            : <span>Liquida {formatDate(comparisonSettlement)} · Cierre diario Matriz</span>}
-        </label>}
-        {view.canRefreshHistory && <button type="button" className="ct-tool-icon-button" disabled={view.loadingHistory} onClick={view.refreshHistory}>
-          <ToolbarIcon name="refresh" />{average ? "Actualizar promedio" : "Actualizar cierre"}
-        </button>}
+        <CurveComparison comparing={comparing} mode={mode} day={view.comparison} limit={view.comparisonLimit}
+          until={view.period?.end} sessions={historicalSessions.length} settlement={comparisonSettlement}
+          onCompare={setComparing} onMode={setMode} onDay={average ? setAverageStart : setHistoricalDay}
+          onRefresh={view.canRefreshHistory ? view.refreshHistory : undefined} loading={view.loadingHistory} />
       </div>
       {view.loading && !rows.length && <p role="status">Esperando el catálogo de Matriz…</p>}
       {view.issue && <p role="status">{view.issue}</p>}

@@ -1,0 +1,125 @@
+// Runs against the packaged content bundle with a simulated market and BCRA response.
+async page => {
+  if (!/^http:\/\/127\.0\.0\.1:\d+\/fixture\?scenario=regression$/.test(page.url())) throw Error('Select the local regression fixture.');
+  const checks = [];
+  const check = (condition, label) => { if (!condition) throw Error(label); checks.push(label); };
+  const origin = new URL(page.url()).origin;
+  await page.addInitScript(expected => {
+    if (location.origin !== expected || location.pathname !== '/fixture') return;
+    const fixed = Date.parse('2026-12-21T17:00:00Z');
+    window.Date = new Proxy(Date, {
+      construct: (date, args, target) => Reflect.construct(date, args.length ? args : [fixed], target),
+      get: (date, key, receiver) => key === 'now' ? () => fixed : Reflect.get(date, key, receiver),
+    });
+  }, origin);
+  await page.reload();
+  await page.locator('#MiniOrderForm .ButtonPreset').first().waitFor();
+  await page.evaluate(() => {
+    const state = window.cerFixture = { dates: [], reply: null, batches: [], closes: [], partial: true };
+    chrome.runtime.sendMessage = message => new Promise(resolve => {
+      if (message.type === 'cer:history') {
+        state.batches.push(message.dates);
+        const values = { '2026-11-20': 873.85699375966, '2026-12-03': 882.13642360883 };
+        const dates = message.dates.filter(date => date in values && !(state.partial && date === '2026-11-20'));
+        return resolve({ rates: Object.fromEntries(dates.map(date => [date, values[date]])),
+          issue: dates.length < message.dates.length ? 'missing' : undefined });
+      }
+      if (message.type !== 'cer:sync') return resolve('unavailable');
+      state.dates.push(message.date);
+      state.reply = resolve;
+    });
+    window.mainStore.securityStore.securities = [
+      ['X29E7', 106.5], ['TZXA7', 132.7], ['TZXS7', 115.6], ['TZXD7', 296.45], ['TZXM8', 106.4],
+      ['TZXS8', 100.3], ['TZXD8', 91], ['TZXM9', 97.15], ['TX31', 1454],
+      ['DICP', 49775], ['DIP0', 49500], ['PARP', 32200], ['PAP0', 32015], ['CUAP', 40200],
+      ['TZXM7', 248], ['TZXY7', 137], ['TZX27', 426.95], ['TZXO7', 104], ['TZX28', 375], ['TX28', 1430],
+    ].map(([ticker, last]) => ({
+      id: ticker + '-24h', marketId: 'bm', currency: 'ARS', cfiCode: 'DBXXXX', settlementType: '2', symbolStr: ticker,
+      refData: { factor: .01 }, md: { lst: last, lstdStr: '2026-12-21T15:01:05Z' },
+    }));
+    window.mainStore.seriesStore = { getDailySeries: async (id, from, to) => {
+      const last = window.mainStore.securityStore.securities.find(s => s.id === id)?.md.lst;
+      state.closes.push([id, from, to]);
+      return { series: [
+        { date: '2026-12-07', close: last - 1.25, volume: id === 'TX28-24h' ? 0 : 10 },
+        { date: '2026-12-08', close: 1, volume: 50 },
+        { date: '2026-12-18', close: last, volume: 10 },
+      ] };
+    } };
+  });
+  await page.getByRole('link', { name: 'Configuración (ChuchoTriz)' }).click();
+  await page.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
+  const section = page.locator('.ct-curve');
+  check(await page.evaluate(() => !window.cerFixture.dates.length && !window.cerFixture.batches.length && !window.cerFixture.closes.length),
+    'Letras no consulta el CER ni los cierres CER');
+  await section.getByRole('button', { name: 'Bonos CER', exact: true }).click();
+  const coverage = section.getByLabel('Cobertura TIR real');
+  await section.getByText('Consultando CER del BCRA…').waitFor();
+  check(await coverage.innerText() === '0/20 con TIR', 'El estado de carga conserva los instrumentos');
+  await page.waitForFunction(() => window.cerFixture.reply !== null);
+  await page.evaluate(() => window.cerFixture.reply('missing'));
+  await section.getByText('El BCRA no devolvió el CER de la fecha requerida.').waitFor();
+  check(await section.getByRole('button', { name: /· Actual ·/ }).count() === 0, 'Un índice actual faltante omite solo los puntos actuales');
+  await section.getByRole('button', { name: 'Reintentar CER' }).click();
+  await page.waitForFunction(() => window.cerFixture.dates.length === 2);
+  await page.evaluate(() => window.cerFixture.reply(882.77654256423));
+  await section.getByText('20/20 con TIR', { exact: true }).waitFor();
+  check(JSON.stringify(await page.evaluate(() => window.cerFixture.dates)) === '["2026-12-04","2026-12-04"]',
+    'El BCRA recibe la fecha con rezago bancario una vez por intento');
+  check(await section.getByRole('group', { name: 'TIR real anual por duración modificada en años' }).isVisible() &&
+    await section.getByRole('button', { name: /· Actual ·/ }).count() === 20, 'La curva rotula los ejes y muestra las veinte especies');
+  const expectedFits = ['coupon', 'exchange', 'zero'];
+  const fitGroups = async when => section.locator(`.ct-curve-fit.ct-curve-${when}`).evaluateAll(lines => lines.map(line => line.dataset.bondSeries).sort());
+  check(JSON.stringify(await fitGroups('actual')) === JSON.stringify(expectedFits),
+    'El ajuste se calcula por familia y LECER aparece como punto sin línea');
+  await section.getByRole('button', { name: /^TX28 · Actual/ }).press('Enter');
+  const detail = section.getByRole('region', { name: 'Detalle del bono CER' });
+  check((await detail.innerText()).includes('10/05/2027') && await detail.locator('tbody tr').count() === 4,
+    'Seleccionar el amortizante actualiza el detalle y muestra los pagos pendientes');
+  const compare = section.getByRole('checkbox', { name: 'Comparar' });
+  const controls = section.locator('.ct-bond-curve .ct-curve-controls');
+  const mode = controls.getByLabel('Comparar con');
+  const tzx27 = section.locator('tr[data-ticker=TZX27]');
+  await section.getByText('Faltan datos CER para algunas ruedas del período.').waitFor();
+  check(await compare.isChecked() && await mode.inputValue() === 'average' && await controls.getByLabel('Desde').inputValue() === '2026-12-05' &&
+    (await tzx27.innerText()).includes('1/9 ruedas'), 'El promedio abre en 14 días corridos y conserva cobertura parcial');
+  check(await page.evaluate(() => window.cerFixture.batches.every(dates => dates.join(',') === '2026-11-20,2026-12-03')),
+    'Para el 7 y 18 de diciembre se piden sus fijaciones propias, sin barras del feriado');
+  await page.evaluate(() => { window.cerFixture.partial = false; });
+  await section.getByRole('button', { name: 'Actualizar promedio' }).click();
+  await tzx27.getByText('2/9 ruedas', { exact: true }).waitFor();
+  check(await section.locator('tr[data-ticker=TX28]').getByText('1/9 ruedas', { exact: true }).isVisible(),
+    'Actualizar incorpora el CER recuperado y excluye cierres sin volumen');
+  check(JSON.stringify(await fitGroups('historical')) === JSON.stringify(expectedFits),
+    'El promedio ajusta un tramo separado para cada familia con suficientes especies');
+  check(await section.evaluate(el => {
+    const strokes = group => ['actual', 'historical'].map(style =>
+      getComputedStyle(el.querySelector(`.ct-curve-fit.ct-curve-${style}[data-bond-series="${group}"]`)).stroke);
+    const pairs = ['zero', 'coupon', 'exchange'].map(strokes);
+    return pairs.every(([actual, average]) => actual === average) && new Set(pairs.map(([actual]) => actual)).size === 3;
+  }), 'Cada familia conserva su color entre la rueda actual y el promedio');
+  await mode.selectOption('session');
+  const past = section.getByRole('button', { name: /^TZX27 · Histórica/ });
+  await past.press('Enter');
+  check(await controls.getByLabel('Rueda histórica', { exact: true }).inputValue() === '2026-12-18' &&
+    (await tzx27.innerText()).includes('6,00 %') && (await detail.getByLabel('Detalle histórico').innerText()).includes('03/12/2026 · 882,1364'),
+    'La rueda histórica del TZX27 reproduce 6,00% en 30/360 con el CER exacto');
+  const historicalCount = await page.evaluate(() => window.cerFixture.closes.length);
+  await compare.uncheck();
+  check(await past.count() === 0 && await mode.isDisabled() &&
+    await page.evaluate(() => window.cerFixture.closes.length) === historicalCount, 'Apagar la comparación conserva la rueda actual y pausa nuevas lecturas');
+  const groups = section.getByRole('group', { name: 'Familias CER' });
+  for (const label of ['BONCER cero cupón', 'BONCER con cupón', 'LECER']) await groups.getByRole('button', { name: label, exact: true }).click();
+  await section.getByText('5/5 con TIR', { exact: true }).waitFor();
+  check((await section.locator('.ct-bond-curve tr[data-ticker]').evaluateAll(rows => rows.map(row => row.dataset.ticker))).join(',') === 'DICP,DIP0,PARP,PAP0,CUAP' &&
+    JSON.stringify(await fitGroups('actual')) === '["exchange"]', 'Aislar Canje CER mantiene sus cinco especies y su propia curva');
+  const palette = await section.evaluate(curve => ({
+    theme: document.documentElement.dataset.theme,
+    background: getComputedStyle(curve.querySelector('.ct-bond-chart')).backgroundColor,
+    text: getComputedStyle(curve.querySelector('tbody td')).color,
+    dot: getComputedStyle(curve.querySelector('.ct-curve-mark')).fill,
+  }));
+  check(new Set([palette.background, palette.text, palette.dot]).size === 3 && palette.dot !== 'none',
+    'Fondo, texto y punto usan colores diferenciados');
+  return { checks, palette };
+}

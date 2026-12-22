@@ -12,6 +12,7 @@ const extra = [
 const dedicated = [
   { group: 'heatmap', file: 'validate-heatmap.playwright.js', fixture: 'preview' },
   { group: 'capitalizables', file: 'validate-capitalizables.playwright.js', fixture: 'preview' },
+  { group: 'bonos-cer', file: 'validate-cer-curve.playwright.js', fixture: 'preview' },
   { group: 'options-grid', file: 'validate-options-grid.playwright.js', fixture: 'preview' },
   { group: 'intraday-pnl', file: 'validate-intraday-pnl.playwright.js', fixture: 'preview' },
   { group: 'ratio-operations', file: 'validate-ratio-operations.playwright.js', fixture: 'preview' },

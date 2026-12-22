@@ -662,3 +662,28 @@ test('capitalizables read exactly one daily close for the T+1 security and omit 
   f.ms.profileStore.activeAccount = 'changed';
   assert.match((await request()).error, /Cambió/);
 });
+
+test('CER comparison reads traded closes for validated ARS T+1 securities only', async () => {
+  const day = Date.parse('2026-12-18');
+  const clock = class extends Date { static now() { return day + 3 * 86400000 + 12 * 3600000; } };
+  const f = fixture('4.24.5', clock);
+  const ars = { id: 'TZX27-24h', symbolStr: 'TZX27', currency: 'ARS', cfiCode: 'DBXXXX', marketId: 'bm',
+    settlementType: '2', refData: { factor: .01 } };
+  f.securities.push(ars, { ...ars, id: 'CI', settlementType: '1' }, { ...ars, id: 'USD', currency: 'USD' },
+    { ...ars, id: 'T15E7-24h', symbolStr: 'T15E7' });
+  const calls = [];
+  f.ms.seriesStore = { getDailySeries: async (id, from, to) => {
+    calls.push([id, from, to]);
+    return { series: [{ date: '2026-12-17', close: 425, volume: 0 }, { date: '2026-12-18', close: 426.95, volume: 5 }] };
+  } };
+  const { contextId } = (await f.request('bondCurveMarket', { species: [{ ticker: 'TZX27', currency: 'ARS' }] })).result;
+  const range = { contextId, from: day - 86400000, to: day, tickers: ['TZX27'] };
+  assert.deepEqual((await f.request('cerCurveHistory', range)).result, { TZX27: { factor: .01, points: [{ day, value: 426.95 }] } });
+  assert.deepEqual(calls, [[ars.id, (day - 86400000) / 1000, day / 1000 + 86399]]);
+  await f.request('cerCurveHistory', range);
+  assert.equal(calls.length, 1);
+  assert.match((await f.request('cerCurveHistory', { ...range, tickers: ['T15E7'] })).error, /Selección histórica CER/);
+  f.securities.push({ ...ars, id: 'ambiguous' });
+  assert.deepEqual((await f.request('cerCurveHistory', range)).result, {});
+  assert.match((await f.request('cerCurveHistory', { ...range, contextId: 'stale' })).error, /pausó/);
+});
