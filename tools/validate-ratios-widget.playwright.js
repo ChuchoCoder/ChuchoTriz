@@ -113,7 +113,7 @@ async (page) => {
   assert(JSON.stringify(await page.locator('.ct-ratios-pair strong').allTextContents()) === JSON.stringify(defaults), 'New widgets start with all nine requested pairs in order');
   await wait(() => [...document.querySelectorAll('.ct-ratios-value')].every(e => e.textContent !== '—'));
   const marketQuotes = page.locator('.ct-ratios-quote');
-  const quoteContrast = await marketQuotes.evaluateAll(cells => {
+  const colorContrast = locator => locator.evaluateAll(cells => {
     const luminance = color => {
       const [r, g, b] = color.match(/[\d.]+/g).slice(0, 3).map(Number).map(value => value / 255)
         .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
@@ -128,10 +128,25 @@ async (page) => {
     });
   });
   const light = await page.evaluate(() => document.documentElement.dataset.theme === 'dma_day');
-  assert(quoteContrast.length > 0 && quoteContrast.every(quote => !quote.siteColor && quote.contrast >= 4.5
-    && (light || quote.color === 'rgb(3, 155, 229)')),
-  'Quote fallback meets 4.5:1 with the theme surface; minimum: ' + Math.min(...quoteContrast.map(quote => quote.contrast)).toFixed(2));
+  async function checkQuoteContrast(surface) {
+    const quotes = await colorContrast(marketQuotes);
+    assert(quotes.length > 0 && quotes.every(quote => !quote.siteColor && quote.contrast >= 4.5
+      && (light || quote.color === 'rgb(3, 155, 229)')),
+    'Quote fallback meets 4.5:1 ' + surface + '; minimum: ' + Math.min(...quotes.map(quote => quote.contrast)).toFixed(2));
+  }
+  await checkQuoteContrast('with the site surface');
   const widget = page.locator('.ct-ratios');
+  await widget.evaluate(node => {
+    node.style.setProperty('--panel-body-background', 'initial');
+    node.style.setProperty('--text-color', 'initial');
+  });
+  await checkQuoteContrast('without the site palette');
+  assert((await colorContrast(widget.locator('.ct-ratios-value'))).every(value => value.contrast >= 4.5),
+    'Ratio values remain legible with the fallback surface');
+  await widget.evaluate(node => {
+    node.style.removeProperty('--panel-body-background');
+    node.style.removeProperty('--text-color');
+  });
   await widget.evaluate(node => node.style.setProperty('--lst-color', '#7650a1'));
   assert(await marketQuotes.evaluateAll(cells => cells.every(cell => getComputedStyle(cell).color === 'rgb(118, 80, 161)')),
     'The site quote color overrides the themed fallback');

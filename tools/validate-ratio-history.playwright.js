@@ -211,9 +211,12 @@ async page => {
   assert(await monitorChip.evaluate(chip => chip === document.activeElement), 'Closing the chip chart restores focus to the chip');
   await page.evaluate(value => window.ratiosFixture.price('AL30-2', value), mean * 50);
   await monitorChip.waitFor({ state: 'detached' });
-  const activeAfterTick = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') || document.activeElement?.tagName);
-  assert(activeAfterTick === 'Histórico diario de MEP AL30',
-    'When a focused chip disappears, focus moves to Histórico for the same pair (actual: ' + activeAfterTick + ')');
+  const focusAfterTick = await rowButton('MEP AL30').evaluate(button => {
+    const active = button.ownerDocument.activeElement;
+    return { restored: active === button, label: active?.getAttribute('aria-label') || active?.tagName };
+  });
+  assert(focusAfterTick.restored,
+    'When a focused chip disappears, focus moves to Histórico for the same pair (actual: ' + focusAfterTick.label + ')');
   const recentIds = (await calls()).filter(call => call.from === recentFrom).map(call => call.id);
   assert((await calls()).length === beforeTicks && recentIds.length === new Set(recentIds).size,
     'Live ticks clear the chip within one deviation without additional history reads, and rows share their instruments');
