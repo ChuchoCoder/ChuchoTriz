@@ -373,8 +373,7 @@ async page => {
   await since.fill(start); await until.fill(end);
   await panel.getByRole('button', { name: 'Aplicar', exact: true }).click();
   await loading.waitFor({ state: 'hidden' });
-  await graph('MEP AL30 vs DLR/SPOT').press('ArrowLeft');
-  if ((await panel.locator('.ct-ratio-history-point').innerText()).includes('Sin cierre')) await graph('MEP AL30 vs DLR/SPOT').press('ArrowLeft');
+  await selectLatestClose(graph('MEP AL30 vs DLR/SPOT'), panel.locator('.ct-ratio-history-point'));
   await panel.getByText('A 3500 · BCRA', { exact: true }).waitFor();
   await bandButton('Estáticas').click();
   const beforeIdle = (await requests()).length;
@@ -589,8 +588,7 @@ async page => {
   const spotLabel = 'MEP AL30 vs DLR/SPOT';
   await row(spotLabel).locator('.ro-deviation-chip').click();
   const spotGraph = graph(spotLabel);
-  await spotGraph.press('ArrowLeft');
-  if ((await panel.locator('.ct-ratio-history-point').innerText()).includes('Sin cierre')) await spotGraph.press('ArrowLeft');
+  await selectLatestClose(spotGraph, panel.locator('.ct-ratio-history-point'));
   const chipDay = await panel.locator('.ct-ratio-history-point time').getAttribute('datetime');
   await panel.getByText('Actualizar A 3500', { exact: true }).click();
   await panel.getByLabel('JSON de A 3500', { exact: true }).fill(JSON.stringify({
@@ -599,8 +597,7 @@ async page => {
   await panel.getByRole('button', { name: 'Importar', exact: true }).click();
   await panel.getByText('1 referencia guardada.', { exact: true }).waitFor();
   await loading.waitFor({ state: 'hidden' });
-  await spotGraph.press('ArrowLeft');
-  if ((await panel.locator('.ct-ratio-history-point').innerText()).includes('Sin cierre')) await spotGraph.press('ArrowLeft');
+  await selectLatestClose(spotGraph, panel.locator('.ct-ratio-history-point'));
   assert(await dates.getAttribute('aria-pressed') === 'true' && await tooltip.getByText('1.651,00', { exact: true }).isVisible(),
     'Importing A 3500 in the deviation window recalculates the same range with the updated reference');
   await page.evaluate(today => {

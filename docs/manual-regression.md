@@ -730,6 +730,14 @@ referencia C, y el rechazo de una confirmación abierta sobre una revisión
 anterior. A 420 px comprueba el desplazamiento de las pestañas y el acceso a
 **Todos**.
 
+El grupo `ratio-deviation` comprueba el filtro en el encabezado del Monitor
+con datos simulados. Cubre ambos lados de ±1σ y ±2σ, su combinación con el
+grupo activo, la selección de filas visibles, la cancelación de un arrastre
+si una cotización retira su fila y el retorno del foco al filtro. También
+cubre la ruedita, la persistencia de bandas y período, la columna oculta y
+el acceso al encabezado desplazando la grilla a 420 px. Pasaron 13
+comprobaciones en claro y 13 en oscuro en Chrome compartido el 22/12/2026.
+
 El 22 de diciembre de 2026, `ratio-groups` pasó 32 comprobaciones en claro y
 32 en oscuro en Chrome compartido con datos simulados. Los dos controles de
 alertas quedaron a la derecha de **Agregar pares predeterminados** en escritorio
@@ -823,6 +831,19 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 2. Si el cambio toca una ruta de arranque o interacción frecuente, agrega trabajo recurrente o altera una lectura, compará builds del commit base y del candidato con el mismo fixture, secuencia y tamaño de datos. Usá el perfil compartido con CPU limitada (4× como punto de partida). Incluí reposo y uso activo cuando apliquen. Reproducí varias pestañas si el costo puede multiplicarse por pestaña.
 3. Elegí una métrica que capture el riesgo. Para trabajo recurrente, contá solicitudes, suscripciones, callbacks o renders y medí tiempo de JavaScript y del hilo principal por separado. Para una interacción, medí desde la entrada hasta la actualización visible. Para carga inicial o memoria, registrá respectivamente el volumen y la latencia de arranque o las muestras tras abrir y cerrar la herramienta. Repetí las corridas y registrá mediana y variación.
 4. Verificá que el ahorro conserve el comportamiento del recorrido afectado, incluida la frescura de datos al reanudar y la respuesta del ticket si comparte la página. Anotá en el PR los commits, escenario, CPU, resultados y límites del fixture. Si una métrica empeora, investigá la causa o documentá la decisión con los datos. Si la comparación resulta inconclusa, registrala así.
+
+Para el filtro de desvío se alternaron tres corridas por build de `8f4000d`
+y `7a8825e`, con nueve pares simulados, tema oscuro, CPU a 4× y caché del
+navegador deshabilitada. Con el Monitor cerrado, ambos hicieron cero lecturas
+de histórico y cotizaciones en 1 s. Al abrirlo, ambos hicieron cinco pedidos
+de histórico y diez lecturas nativas. La mediana hasta ver el primer chip fue
+2.752 ms en base y 2.878 ms en el candidato, con rangos superpuestos de
+2.319–2.853 y 2.537–2.976 ms. En 3 s con cuatro cambios de cotización ambos
+hicieron cero lecturas de histórico y dos o tres de cotizaciones. Las medianas
+de JavaScript fueron 638 y 646 ms, y las del hilo principal, 881 y 841 ms.
+El filtro se aplicó en 249 ms de mediana, con tres mediciones de 236–288 ms y
+cero pedidos adicionales de histórico. Una ventana más amplia reutiliza las
+series disponibles y solo amplía la lectura si queda fuera del rango en caché.
 
 Para los valores iniciales de **Registrar cierre** se alternaron cuatro
 corridas por paquete con una operación abierta y referencia C en el mismo
