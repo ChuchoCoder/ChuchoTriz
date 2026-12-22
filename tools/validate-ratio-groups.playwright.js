@@ -8,6 +8,9 @@ async (page, _group, peer) => {
   const tabs = page.getByRole('group', { name: 'Filtrar ratios por grupo' });
   const groupActions = page.getByRole('group', { name: 'Administrar grupos del Monitor' });
   const pairActions = page.getByRole('group', { name: 'Agregar pares al Monitor' });
+  const alertControls = page.getByRole('group', { name: 'Alertas dinámicas' });
+  const detection = alertControls.getByText('Detectar saltos intradiarios', { exact: true });
+  const popup = alertControls.getByText('Mostrar aviso emergente', { exact: true });
   const remove = button('Eliminar grupo', groupActions);
   const tab = name => tabs.getByRole('button', { name });
   const rows = page.locator('.ro-monitor-table tbody tr');
@@ -63,6 +66,13 @@ async (page, _group, peer) => {
     createBox.y === removeBox.y && Math.abs(removeBox.x - createBox.x - createBox.width) <= 8 &&
     addBox.y === defaultsBox.y && Math.abs(defaultsBox.x - addBox.x - addBox.width) <= 8,
   'Desktop groups the actions beside the tabs and keeps both add-pair actions together');
+  const [detectionBox, popupBox] = await Promise.all([detection.boundingBox(), popup.boundingBox()]);
+  const centerY = box => box.y + box.height / 2;
+  assert(detectionBox && popupBox &&
+    detectionBox.x >= defaultsBox.x + defaultsBox.width && popupBox.x >= detectionBox.x + detectionBox.width &&
+    Math.abs(centerY(detectionBox) - centerY(defaultsBox)) <= 1 &&
+    Math.abs(centerY(popupBox) - centerY(defaultsBox)) <= 1,
+  'Desktop aligns detection and popup controls to the right of Agregar pares predeterminados');
   const actionColors = await page.getByRole('button', {
     name: /^(Nuevo grupo|Eliminar grupo|Agregar pares predeterminados)$/,
   }).evaluateAll(buttons => {
@@ -195,6 +205,14 @@ async (page, _group, peer) => {
     'Restoring a default links to Sin grupo, which does not offer group deletion');
 
   await page.setViewportSize({ width: 420, height: 900 });
+  assert(await alertControls.evaluate(group => {
+    const { left, right } = group.closest('.ro-monitor-toolbar').getBoundingClientRect();
+    const labels = [...group.querySelectorAll('label')];
+    return labels.length === 2 && left >= 0 && right <= innerWidth + 1 && labels.every(label => {
+      const bounds = label.getBoundingClientRect();
+      return bounds.width > 0 && bounds.left >= left - 1 && bounds.right <= right + 1;
+    });
+  }), 'Detection and popup controls fit inside the Monitor toolbar at 420px');
   await create('Acciones internacionales');
   await create('Bonos corporativos USD');
   const geometry = await tabs.evaluate(element => {

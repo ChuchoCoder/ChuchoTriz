@@ -760,6 +760,15 @@ referencia C, y el rechazo de una confirmación abierta sobre una revisión
 anterior. A 420 px comprueba el desplazamiento de las pestañas y el acceso a
 **Todos**.
 
+El 22 de diciembre de 2026, `ratio-groups` pasó 32 comprobaciones en claro y
+32 en oscuro en Chrome compartido con datos simulados. Los dos controles de
+alertas quedaron a la derecha de **Agregar pares predeterminados** en escritorio
+y entraron en la barra a 420 px. `intraday` pasó 113 comprobaciones por tema.
+La primera corrida en claro falló al medir las etiquetas del gráfico de 5 días
+y pasó al repetirla. El cambio solo reubica los controles y sus mensajes en la
+interfaz. La revisión de código confirmó que conserva la carga inicial, las
+suscripciones de mercado y el guardado de preferencias.
+
 El 19 de diciembre de 2026, `ratio-groups` pasó 30 comprobaciones en claro y
 30 en oscuro en Chrome compartido con datos simulados. Valida **Nuevo grupo** y
 **Eliminar grupo** junto a las pestañas, la ausencia de **Eliminar grupo** en
