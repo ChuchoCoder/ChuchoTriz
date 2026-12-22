@@ -558,7 +558,9 @@ cálculo. Al desactivar **Comparar**, la curva actual sigue disponible.
 Ejecutá `node tools/qa/run.mjs --group=bonos-cer` con el paquete compilado
 para comprobar en claro y oscuro la carga del índice, el reintento ante un CER
 faltante, la cobertura de la curva, el filtro por familia, la selección del amortizante y la comparación
-con cobertura parcial. El procedimiento y
+con cobertura parcial. El caso también incorpora una especie después de abrir
+la pantalla y comprueba que se carguen sus cierres sin actualizar a mano.
+El procedimiento y
 la [validación en Matriz](qa/fuentes-curva-cer.md#validación-de-la-vista-en-matriz)
 usan el calendario bursátil para liquidar y el calendario bancario para fijar
 el CER. Al cambiar de año, el comparador conserva las ruedas anteriores con

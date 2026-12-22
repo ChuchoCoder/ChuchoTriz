@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { isMatrizHost } from "../matrizHost";
 import { MarketReader } from "../optionsSimulator/market";
 import type { BondQuote, BondSpecies, MepPair } from "./bonds";
+import type { Instrument } from "./model";
 
-type Snapshot = { key: string; quotes: Record<string, BondQuote>; at: number; attempt: number; issue?: string; referenceIssue?: string; contextId?: string };
+type Snapshot = { key: string; quotes: Record<string, BondQuote>; at: number; attempt: number; issue?: string; referenceIssue?: string;
+  contextId?: string; cerCatalog?: Instrument[] };
 
-export function useBondMarket(species: BondSpecies[], reference: MepPair | undefined, active: boolean) {
+export function useBondMarket(species: BondSpecies[], reference: MepPair | undefined, active: boolean, includeCerCatalog = false) {
   const [result, setResult] = useState<Snapshot>();
   const [visible, setVisible] = useState(() => !document.hidden);
   const reader = useRef<MarketReader>(null);
@@ -35,10 +37,11 @@ export function useBondMarket(species: BondSpecies[], reference: MepPair | undef
     const read = async () => {
       attempt++;
       try {
-        const { quotes, connected, referenceIssue, contextId } = await client.call<{ connected: boolean; quotes: Record<string, BondQuote>;
-          referenceIssue?: string; contextId?: string }>(
-          "bondCurveMarket", { species, reference }, { signal: controller.signal, canDispatch: () => !document.hidden });
-        if (!controller.signal.aborted) setResult({ key, quotes, referenceIssue, contextId, at: Date.now(), attempt,
+        const { quotes, connected, referenceIssue, contextId, cerCatalog } = await client.call<{ connected: boolean; quotes: Record<string, BondQuote>;
+          referenceIssue?: string; contextId?: string; cerCatalog?: Instrument[] }>(
+          "bondCurveMarket", { species, reference, ...(includeCerCatalog ? { includeCerCatalog } : {}) },
+          { signal: controller.signal, canDispatch: () => !document.hidden });
+        if (!controller.signal.aborted) setResult({ key, quotes, referenceIssue, contextId, cerCatalog, at: Date.now(), attempt,
           issue: connected ? undefined : "Mercado desconectado." });
       } catch (error) {
         if (!controller.signal.aborted) setResult({ key, quotes: {}, at: Date.now(), attempt,
@@ -49,7 +52,7 @@ export function useBondMarket(species: BondSpecies[], reference: MepPair | undef
     };
     void read();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [key, species, reference, supported, visible, active]);
+  }, [key, species, reference, supported, visible, active, includeCerCatalog]);
   const snapshot = result?.key === key && visible && active ? result : undefined;
   return { snapshot, supported, visible, reader };
 }

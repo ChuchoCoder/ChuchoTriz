@@ -37,6 +37,7 @@ async page => {
       id: ticker + '-24h', marketId: 'bm', currency: 'ARS', cfiCode: 'DBXXXX', settlementType: '2', symbolStr: ticker,
       refData: { factor: .01 }, md: { lst: last, lstdStr: '2026-12-21T15:01:05Z' },
     }));
+    state.lateSecurity = window.mainStore.securityStore.securities.pop();
     window.mainStore.seriesStore = { getDailySeries: async (id, from, to) => {
       const last = window.mainStore.securityStore.securities.find(s => s.id === id)?.md.lst;
       state.closes.push([id, from, to]);
@@ -63,7 +64,14 @@ async page => {
   await section.getByRole('button', { name: 'Reintentar CER' }).click();
   await page.waitForFunction(() => window.cerFixture.dates.length === 2);
   await page.evaluate(() => window.cerFixture.reply(882.77654256423));
+  await section.getByText('19/20 con TIR', { exact: true }).waitFor();
+  await page.waitForFunction(() => window.cerFixture.batches.length > 0);
+  check(await page.evaluate(() => window.cerFixture.closes.every(([id]) => id !== window.cerFixture.lateSecurity.id)),
+    'La primera comparación consulta los cierres de las especies disponibles');
+  await page.evaluate(() => window.mainStore.securityStore.securities.push(window.cerFixture.lateSecurity));
   await section.getByText('20/20 con TIR', { exact: true }).waitFor();
+  await page.waitForFunction(() => window.cerFixture.closes.some(([id]) => id === window.cerFixture.lateSecurity.id));
+  check(true, 'Al completarse el catálogo en la misma conexión se solicitan los cierres nuevos sin intervención');
   check(JSON.stringify(await page.evaluate(() => window.cerFixture.dates)) === '["2026-12-04","2026-12-04"]',
     'El BCRA recibe la fecha con rezago bancario una vez por intento');
   check(await section.getByRole('group', { name: 'TIR real anual por duración modificada en años' }).isVisible() &&

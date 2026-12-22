@@ -4,14 +4,14 @@ import type { MarketReader } from "../optionsSimulator/market";
 import type { DailyHistory } from "../ratios/dailyRatioHistory";
 import { pricePerHundred } from "./bonds";
 import type { HistoricalSession } from "./calendar";
-import { cerBonds, cerFixing, valueCerBond, type CerBond } from "./cerBonds";
+import { cerFixing, valueCerBond, type CerBond } from "./cerBonds";
+import type { Instrument } from "./model";
 
 type CerCloseSeries = DailyHistory[string] & { factor?: number };
 type CerCloses = Partial<Record<string, CerCloseSeries>>;
 type CerSession = HistoricalSession & { fixing?: string };
 const noSessions: CerSession[] = [];
 const noRates: CerHistoryReading["rates"] = {};
-const cerTickers = cerBonds.map(bond => bond.ticker);
 
 export function summarizeCerHistory(bond: CerBond, entry: CerCloseSeries | undefined,
   sessions: CerSession[], rates: CerHistoryReading["rates"]) {
@@ -40,7 +40,7 @@ export function summarizeCerHistory(bond: CerBond, entry: CerCloseSeries | undef
     issue: entry.issue ?? reason };
 }
 
-export function useCerHistory(reader: RefObject<MarketReader | null>, contextId: string | undefined,
+export function useCerHistory(reader: RefObject<MarketReader | null>, contextId: string | undefined, catalog: Instrument[] | undefined,
   period: { from: string; end: string; sessions: HistoricalSession[] } | undefined, cerVersion: number) {
   const [refresh, setRefresh] = useState<{ key: string; version: number }>();
   const [closes, setCloses] = useState<{ key: string; series?: CerCloses; issue?: string }>();
@@ -50,22 +50,24 @@ export function useCerHistory(reader: RefObject<MarketReader | null>, contextId:
   const sessions = useMemo(() => period?.sessions.map(session => ({
     ...session, fixing: session.settlement && cerFixing(session.settlement),
   })) ?? noSessions, [period]);
-  const requestKey = contextId && from && to ? JSON.stringify([contextId, from, to]) : undefined;
+  const catalogKey = useMemo(() => catalog?.length ? JSON.stringify(catalog) : undefined, [catalog]);
+  const requestKey = contextId && from && to && catalogKey ? JSON.stringify([contextId, from, to, catalogKey]) : undefined;
   const refreshVersion = refresh && refresh.key === requestKey ? refresh.version : 0;
   const key = requestKey && JSON.stringify([requestKey, refreshVersion]);
 
   useEffect(() => {
     const client = reader.current;
-    if (!client || !key || !contextId || !from || !to) return;
+    if (!client || !key || !contextId || !from || !to || !catalogKey) return;
     const controller = new AbortController();
     const force = refreshVersion > applied.current;
     const bounds = { contextId, from: Date.parse(from), to: Date.parse(to), refresh: force };
+    const tickers = (JSON.parse(catalogKey) as Instrument[]).map(item => item.ticker);
     void (async () => {
       const series: CerCloses = {};
       let issue: string | undefined;
-      for (let start = 0; start < cerTickers.length; start += 4) {
+      for (let start = 0; start < tickers.length; start += 4) {
         try {
-          const batch = await client.call<CerCloses>("cerCurveHistory", { ...bounds, tickers: cerTickers.slice(start, start + 4) },
+          const batch = await client.call<CerCloses>("cerCurveHistory", { ...bounds, tickers: tickers.slice(start, start + 4) },
             { signal: controller.signal, canDispatch: () => !document.hidden });
           Object.assign(series, batch);
         } catch (error) {
@@ -77,7 +79,7 @@ export function useCerHistory(reader: RefObject<MarketReader | null>, contextId:
       if (force) applied.current = refreshVersion;
     })();
     return () => controller.abort();
-  }, [reader, key, contextId, from, to, refreshVersion]);
+  }, [reader, key, contextId, from, to, catalogKey, refreshVersion]);
 
   const series = key && closes?.key === key ? closes.series : undefined;
   const datesKey = useMemo(() => {

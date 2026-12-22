@@ -669,6 +669,9 @@ test('CER comparison reads traded closes for validated ARS T+1 securities only',
   const f = fixture('4.24.5', clock);
   const ars = { id: 'TZX27-24h', symbolStr: 'TZX27', currency: 'ARS', cfiCode: 'DBXXXX', marketId: 'bm',
     settlementType: '2', refData: { factor: .01 } };
+  const market = () => f.request('bondCurveMarket', { species: [{ ticker: 'TZX27', currency: 'ARS' }], includeCerCatalog: true });
+  const initial = (await market()).result;
+  assert.deepEqual(initial.cerCatalog, []);
   f.securities.push(ars, { ...ars, id: 'CI', settlementType: '1' }, { ...ars, id: 'USD', currency: 'USD' },
     { ...ars, id: 'T15E7-24h', symbolStr: 'T15E7' });
   const calls = [];
@@ -676,7 +679,9 @@ test('CER comparison reads traded closes for validated ARS T+1 securities only',
     calls.push([id, from, to]);
     return { series: [{ date: '2026-12-17', close: 425, volume: 0 }, { date: '2026-12-18', close: 426.95, volume: 5 }] };
   } };
-  const { contextId } = (await f.request('bondCurveMarket', { species: [{ ticker: 'TZX27', currency: 'ARS' }] })).result;
+  const { contextId, cerCatalog } = (await market()).result;
+  assert.equal(contextId, initial.contextId);
+  assert.deepEqual(cerCatalog, [{ ticker: 'TZX27', id: ars.id, priceFactor: .01, maturity: undefined }]);
   const range = { contextId, from: day - 86400000, to: day, tickers: ['TZX27'] };
   assert.deepEqual((await f.request('cerCurveHistory', range)).result, { TZX27: { factor: .01, points: [{ day, value: 426.95 }] } });
   assert.deepEqual(calls, [[ars.id, (day - 86400000) / 1000, day / 1000 + 86399]]);
@@ -684,6 +689,7 @@ test('CER comparison reads traded closes for validated ARS T+1 securities only',
   assert.equal(calls.length, 1);
   assert.match((await f.request('cerCurveHistory', { ...range, tickers: ['T15E7'] })).error, /Selección histórica CER/);
   f.securities.push({ ...ars, id: 'ambiguous' });
+  assert.deepEqual((await market()).result.cerCatalog, []);
   assert.deepEqual((await f.request('cerCurveHistory', range)).result, {});
   assert.match((await f.request('cerCurveHistory', { ...range, contextId: 'stale' })).error, /pausó/);
 });

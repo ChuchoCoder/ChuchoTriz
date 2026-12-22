@@ -301,7 +301,7 @@
       return [instrument.ticker, { value: value.last, at: value.tradedAt, issue: value.issue }];
     }));
   }
-  function bondCurveMarket(c, species, reference) {
+  function bondCurveMarket(c, species, reference, includeCerCatalog) {
     const symbol = ticker => typeof ticker === "string" && /^[A-Z][A-Z0-9]{1,15}$/.test(ticker);
     const keyOf = (ticker, currency) => ticker + "/" + currency;
     check(Array.isArray(species) && species.length > 0 && species.length <= 82 &&
@@ -366,7 +366,11 @@
       c.ms.dmaWebSocket.addSubscription("md", fresh.map(id => "md." + id));
       fresh.forEach(id => curveSubscribed.add(id));
     }
-    return { connected: true, contextId: c.contextId, ...(referenceIssue ? { referenceIssue } : {}), quotes: Object.fromEntries([...selected].map(([code, security]) => {
+    const cerCatalog = includeCerCatalog === true ? [...selected.values()].flatMap(security => {
+      const instrument = curveInstrument(security, cerTickers);
+      return instrument ? [instrument] : [];
+    }) : undefined;
+    return { connected: true, contextId: c.contextId, cerCatalog, ...(referenceIssue ? { referenceIssue } : {}), quotes: Object.fromEntries([...selected].map(([code, security]) => {
       if (!security) return [code, { issue: security === null ? "Especie 24 h ambigua"
         : unknownVenue.has(code) ? "Plaza USD MEP o cable sin confirmar" : "Especie 24 h fuera del catálogo" }];
       const instrument = descriptor(security);
@@ -573,7 +577,7 @@
       }
       if (m.method === "bondCurveMarket") {
         check(!document.hidden, "Lectura de bonos pausada.");
-        const result = bondCurveMarket(c, p.species, p.reference);
+        const result = bondCurveMarket(c, p.species, p.reference, p.includeCerCatalog);
         current(op);
         reply({ result });
         return;

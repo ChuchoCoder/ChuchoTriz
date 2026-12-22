@@ -59,7 +59,7 @@ export default function CerCurve() {
   const [mode, setMode] = useState<ComparisonMode>("average");
   const [averageStart, setAverageStart] = useState<string>();
   const [historicalDay, setHistoricalDay] = useState<string>();
-  const { snapshot, supported, visible, reader } = useBondMarket(species, undefined, visibleBonds.length > 0);
+  const { snapshot, supported, visible, reader } = useBondMarket(species, undefined, visibleBonds.length > 0, true);
   const now = snapshot?.at ?? Date.now();
   const today = marketDay(now);
   const average = mode === "average";
@@ -74,7 +74,7 @@ export default function CerCurve() {
   const enteredFixing = manual.session === session ? manual.fixing : "";
   const fixing = automaticFixing ?? (settlement && validDate(enteredFixing) && enteredFixing < session ? enteredFixing : undefined);
   const { reading, refresh, version } = useCer(fixing, supported && visible && visibleBonds.length > 0);
-  const history = useCerHistory(reader, snapshot?.contextId, period, version);
+  const history = useCerHistory(reader, snapshot?.contextId, snapshot?.cerCatalog, period, version);
   const historyLoading = history.loadingCloses || history.loadingIndices;
   const historicalSession = average ? undefined : history.sessions[0];
   const historyFixing = historicalSession?.fixing;
