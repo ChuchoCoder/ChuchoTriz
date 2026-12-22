@@ -251,14 +251,22 @@
       op.finished = true;
     }
   }
-  function curveInstrument(s) {
+  const cerTickers = new Set([
+    "X29E7", "TZXM7", "TZXA7", "TZXY7", "TZX27", "TZXS7", "TZXO7", "TZXD7", "TZXM8", "TZX28",
+    "TZXS8", "TX28", "TZXD8", "TZXM9", "TX31", "DICP", "DIP0", "PARP", "PAP0", "CUAP",
+  ]);
+  function curveInstrument(s, cerSelection) {
     if (!s || s.marketId !== "bm" || s.currency !== "ARS" || String(s.settlementType) !== "2" ||
       s.isProduct || s.isPortfolio || !/^D[A-Z]{5}$/.test(s.cfiCode) || !text(s.id)) return;
     const ticker = (s.symbolStr || s.symbol || "").trim().toUpperCase();
     if (!/^[A-Z][A-Z0-9]{1,15}$/.test(ticker)) return;
-    const description = String(s.description ?? "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    if (/\b(?:CER|TAMAR|BADLAR|UVA|USD|DUAL|DOLAR|DOLLAR|DLK)\b/.test(description) ||
-      !(/\b(?:LECAP|BONCAP|CAPITALIZABLE)\b/.test(description) || /^[ST](?:0[1-9]|[12][0-9]|3[01])[EFMARJLOSGNDVY][0-9]$/.test(ticker))) return;
+    if (cerSelection) {
+      if (!cerSelection.has(ticker)) return;
+    } else {
+      const description = String(s.description ?? "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      if (/\b(?:CER|TAMAR|BADLAR|UVA|USD|DUAL|DOLAR|DOLLAR|DLK)\b/.test(description) ||
+        !(/\b(?:LECAP|BONCAP|CAPITALIZABLE)\b/.test(description) || /^[ST](?:0[1-9]|[12][0-9]|3[01])[EFMARJLOSGNDVY][0-9]$/.test(ticker))) return;
+    }
     const ref = s.refData || {};
     const factor = [ref.factor, ref.priceConvertionFactor, ref.PriceConvertionFactor].find(positive);
     const rawDate = ref.maturityDateStr;
@@ -268,10 +276,10 @@
     return { id: s.id, ticker, priceFactor: positive(factor) ? factor : undefined,
       maturity: finite(stamp) && new Date(stamp).toISOString().slice(0, 10) === maturity ? maturity : undefined };
   }
-  function curveCatalog(c) {
+  function curveCatalog(c, cerSelection) {
     const entries = new Map();
     for (const security of c.ss.securities) {
-      const instrument = curveInstrument(security);
+      const instrument = curveInstrument(security, cerSelection);
       if (!instrument) continue;
       const previous = entries.get(instrument.ticker);
       // An ambiguous ticker must never select one of the two settlements/instruments arbitrarily.
@@ -293,7 +301,7 @@
       return [instrument.ticker, { value: value.last, at: value.tradedAt, issue: value.issue }];
     }));
   }
-  function bondCurveMarket(c, species, reference) {
+  function bondCurveMarket(c, species, reference, includeCerCatalog) {
     const symbol = ticker => typeof ticker === "string" && /^[A-Z][A-Z0-9]{1,15}$/.test(ticker);
     const keyOf = (ticker, currency) => ticker + "/" + currency;
     check(Array.isArray(species) && species.length > 0 && species.length <= 82 &&
@@ -358,7 +366,11 @@
       c.ms.dmaWebSocket.addSubscription("md", fresh.map(id => "md." + id));
       fresh.forEach(id => curveSubscribed.add(id));
     }
-    return { connected: true, ...(referenceIssue ? { referenceIssue } : {}), quotes: Object.fromEntries([...selected].map(([code, security]) => {
+    const cerCatalog = includeCerCatalog === true ? [...selected.values()].flatMap(security => {
+      const instrument = curveInstrument(security, cerTickers);
+      return instrument ? [instrument] : [];
+    }) : undefined;
+    return { connected: true, contextId: c.contextId, cerCatalog, ...(referenceIssue ? { referenceIssue } : {}), quotes: Object.fromEntries([...selected].map(([code, security]) => {
       if (!security) return [code, { issue: security === null ? "Especie 24 h ambigua"
         : unknownVenue.has(code) ? "Plaza USD MEP o cable sin confirmar" : "Especie 24 h fuera del catálogo" }];
       const instrument = descriptor(security);
@@ -367,22 +379,22 @@
       return [code, { value: value.last, reference: value.reference, at: value.tradedAt, factor: instrument.priceFactor, issue: value.issue }];
     })) };
   }
-  async function curveHistory(c, params, op, selected) {
+  async function curveHistory(c, params, op, selected, cerSelection) {
     const { from, to } = params, market = dailyMarket(c);
     check(Number.isSafeInteger(from) && Number.isSafeInteger(to) && from % DAY === 0 && to % DAY === 0 &&
       from >= Date.UTC(2026, 0, 1) && to < market.today && to >= from && to - from < 366 * DAY,
       "Período histórico inválido.");
     const entries = await Promise.all(selected.map(async ({ instrument }) => {
       const response = await readDailySeries(market, instrument.id, from, to, params.refresh === true, op, true);
-      return [instrument.ticker, response];
+      return [instrument.ticker, cerSelection ? { ...response, factor: instrument.priceFactor } : response];
     }));
     current(op);
     check(dailyMarket(context()).scope === market.scope, "Cambió el contexto de mercado.");
-    const latest = new Map(curveCatalog(c).map(({ instrument }) => [instrument.ticker, instrument]));
+    const latest = new Map(curveCatalog(c, cerSelection).map(({ instrument }) => [instrument.ticker, instrument]));
     check(selected.every(({ instrument }) => {
       const next = latest.get(instrument.ticker);
       return next?.id === instrument.id && next.priceFactor === instrument.priceFactor && next.maturity === instrument.maturity;
-    }), "Cambió el catálogo de capitalizables. Volvé a actualizar el cierre.");
+    }), cerSelection ? "Cambió el catálogo CER. Volvé a actualizar el cierre." : "Cambió el catálogo de capitalizables. Volvé a actualizar el cierre.");
     return Object.fromEntries(entries);
   }
   function tradeTime(value, now) {
@@ -551,7 +563,7 @@
     const reply = payload => { if (channels.has(m.channel) && !retired.has(m.id)) window.postMessage({ channel: m.channel, kind: "response", id: m.id, ...payload }, location.origin); };
     let quoteRead;
     try {
-      const daily = ["ratioDailyHistory", "curveHistory", "dollarFuturesHistory"].includes(m.method);
+      const daily = ["ratioDailyHistory", "curveHistory", "cerCurveHistory", "dollarFuturesHistory"].includes(m.method);
       check(daily || ["ratioContext", "ratioHistoryContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "ratioWatchAlerts", "curveMarket", "bondCurveMarket"].includes(m.method), "Método no permitido por el lector de ratios.");
       const c = context(), p = m.params || {}, op = { channel: m.channel, id: m.id, contextId: c.contextId, deadline: Date.now() + (daily ? 20000 : 14000) };
       if (m.method === "ratioHistoryContext") {
@@ -565,13 +577,22 @@
       }
       if (m.method === "bondCurveMarket") {
         check(!document.hidden, "Lectura de bonos pausada.");
-        const result = bondCurveMarket(c, p.species, p.reference);
+        const result = bondCurveMarket(c, p.species, p.reference, p.includeCerCatalog);
         current(op);
         reply({ result });
         return;
       }
       if (m.method === "dollarFuturesHistory") {
         reply({ result: await dollarFuturesHistory(c, p, op) });
+        return;
+      }
+      if (m.method === "cerCurveHistory") {
+        current(op);
+        check(c.connected && p.contextId === c.contextId && !document.hidden, "Cambió o se pausó la lectura de la curva CER.");
+        check(Array.isArray(p.tickers) && p.tickers.length > 0 && p.tickers.length <= 4 &&
+          p.tickers.every(ticker => cerTickers.has(ticker)) && new Set(p.tickers).size === p.tickers.length, "Selección histórica CER inválida.");
+        const wanted = new Set(p.tickers);
+        reply({ result: await curveHistory(c, p, op, curveCatalog(c, wanted), wanted) });
         return;
       }
       if (m.method === "curveMarket" || m.method === "curveHistory") {

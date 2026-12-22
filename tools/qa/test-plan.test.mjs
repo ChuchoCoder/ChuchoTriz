@@ -13,6 +13,7 @@ test('smoke and regression schedule every UI group once in each theme', () => {
     assert.ok(groups('dark').includes('theme-controls'));
     assert.ok(groups('light').includes('theme-widgets'));
   }
+  assert.deepEqual(testPlan('smoke', 'bonos-cer').map(suite => suite.id), ['dark/bonos-cer', 'light/bonos-cer']);
   assert.ok(testPlan('regression').some(suite => suite.group === 'ratio-chart' && suite.fixture === 'ratios'));
 });
 

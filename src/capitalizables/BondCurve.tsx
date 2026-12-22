@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { isMatrizHost } from "../matrizHost";
+import { useBondMarket } from "./bondMarket";
 import ToolbarIcon from "../ToolbarIcon";
-import { MarketReader } from "../optionsSimulator/market";
 import { bondCurrencies, bondGroups, bondMarkets, bondSeriesLabels, bonds, defaultMepPair, evaluateBond, evaluateMep, getBondSeries, quoteKey,
-  type Bond, type BondGroup, type BondCurrency, type BondQuote, type BondSpecies, type MepPair } from "./bonds";
+  type Bond, type BondGroup, type BondCurrency, type BondSpecies } from "./bonds";
 import BondConfiguration from "./BondConfiguration";
 import BondMepConfiguration from "./BondMepConfiguration";
 import { useBondPreferences } from "./bondPreferences";
 import { calendarEnd, calendarStart, dayMilliseconds, marketDay, previousSession, settlementDate, tradingDay, validDate } from "./calendar";
 import { formatDate } from "./Configuration";
 import { YieldChart } from "./CurveChart";
+import { bondColumns, type CurveViewProps } from "./curveViewPreferences";
 import { positive } from "./model";
 
 const noBonds: Bond[] = [];
@@ -19,63 +19,9 @@ const changes = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maxim
 const bondOrder = new Intl.Collator("es-AR", { numeric: true, sensitivity: "base" });
 const amount = (value?: number, suffix = "") => value === undefined ? "—" : numbers.format(value) + suffix;
 const clock = new Intl.DateTimeFormat("es-AR", { timeStyle: "medium", timeZone: "America/Argentina/Buenos_Aires" });
-type Snapshot = { key: string; quotes: Record<string, BondQuote>; at: number; attempt: number; issue?: string; referenceIssue?: string };
-const bondColumns = [
-  ["show", "Gráfico"], ["ticker", "Especie"], ["price", "Precio por VNO 100"], ["change", "Var. diaria %"],
-  ["tir", "TIR USD"], ["duration", "Duración"], ["nextPayment", "Próximo pago"], ["maturity", "Vencimiento"], ["status", "Estado"],
-] as const;
-type BondColumn = (typeof bondColumns)[number][0];
-type BondSort = { column: BondColumn; direction: "asc" | "desc" };
 const groupIcons = { argentina: "bank", "nueva-york": "globe", subsoberano: "pin", on: "building" } as const;
 
-function useBondMarket(species: BondSpecies[], reference: MepPair | undefined, active: boolean) {
-  const [result, setResult] = useState<Snapshot>();
-  const [visible, setVisible] = useState(() => !document.hidden);
-  const reader = useRef<MarketReader>(null);
-  const supported = isMatrizHost(location.hostname) && typeof globalThis.chrome?.runtime?.getURL === "function";
-  const key = JSON.stringify([species, reference]);
-  useEffect(() => {
-    const update = () => {
-      if (document.hidden) setResult(undefined);
-      setVisible(!document.hidden);
-    };
-    document.addEventListener("visibilitychange", update);
-    return () => document.removeEventListener("visibilitychange", update);
-  }, []);
-  useEffect(() => {
-    if (!supported || !visible || !active) return;
-    const client = new MarketReader("ratio-operations-reader.js");
-    reader.current = client;
-    return () => { reader.current = null; client.dispose(); };
-  }, [supported, visible, active]);
-  useEffect(() => {
-    const client = reader.current;
-    if (!client || !visible || !active || !species.length) return;
-    setResult(undefined);
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    let attempt = 0;
-    const read = async () => {
-      attempt++;
-      try {
-        const { quotes, connected, referenceIssue } = await client.call<{ connected: boolean; quotes: Record<string, BondQuote>; referenceIssue?: string }>(
-          "bondCurveMarket", { species, reference }, { signal: controller.signal, canDispatch: () => !document.hidden });
-        if (!controller.signal.aborted) setResult({ key, quotes, referenceIssue, at: Date.now(), attempt, issue: connected ? undefined : "Mercado desconectado." });
-      } catch (error) {
-        if (!controller.signal.aborted) setResult({ key, quotes: {}, at: Date.now(), attempt,
-          issue: error instanceof Error ? error.message : "No se pudo leer el mercado." });
-      } finally {
-        if (!controller.signal.aborted) timer = setTimeout(() => void read(), 5000);
-      }
-    };
-    void read();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [key, species, reference, supported, visible, active]);
-  const snapshot = result?.key === key && visible && active ? result : undefined;
-  return { snapshot, supported };
-}
-
-export default function BondCurve() {
+export default function BondCurve({ settings, update, setHidden }: CurveViewProps) {
   const { data, issue: storageIssue } = useBondPreferences();
   const items = data?.items ?? noBonds;
   const pair = data?.mep ?? defaultMepPair;
@@ -83,18 +29,15 @@ export default function BondCurve() {
   const [configuringMep, setConfiguringMep] = useState(false);
   const [returning, setReturning] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
-  const [currency, setCurrency] = useState<BondCurrency>("USD");
-  const [groups, setGroups] = useState<BondGroup[]>(() => [...bondGroups]);
-  const [hiddenBonds, setHiddenBonds] = useState<Set<string>>(() => new Set());
-  const [sort, setSort] = useState<BondSort>();
-  const [selected, setSelected] = useState("AL30");
+  const { usdCurrency: currency, usdHiddenGroups, usdHiddenBonds, usdSort: sort, usdSelected: selected } = settings;
+  const hiddenBonds = useMemo(() => new Set(usdHiddenBonds), [usdHiddenBonds]);
   const [expanded, setExpanded] = useState(false);
   const [reference, setReference] = useState({ session: "", pair: "", value: "" });
   const [manual, setManual] = useState({ session: "", value: "" });
   const visibleItems = useMemo(() => items.filter(bond => {
     const series = getBondSeries(bond);
-    return series === "sin-ley" ? groups.includes("argentina") && groups.includes("nueva-york") : groups.includes(series);
-  }), [groups, items]);
+    return series === "sin-ley" ? !usdHiddenGroups.includes("argentina") && !usdHiddenGroups.includes("nueva-york") : !usdHiddenGroups.includes(series);
+  }), [usdHiddenGroups, items]);
   const mepPair = currency === "ARS" && visibleItems.length ? pair : undefined;
   const species = useMemo(() => {
     const wanted = new Map<string, BondSpecies>();
@@ -161,22 +104,13 @@ export default function BondCurve() {
   const tirLabel = currency === "ARS" ? "TIR USD estimada" : "TIR USD";
   function select(id: string) {
     if (id === selected) return;
-    setSelected(id);
+    update("usdSelected", id);
     setExpanded(false);
   }
 
   function toggleGroup(group: BondGroup) {
-    setGroups(current => current.includes(group) ? current.filter(type => type !== group) : [...current, group]);
+    setHidden("usdHiddenGroups", group, !usdHiddenGroups.includes(group));
     setExpanded(false);
-  }
-
-  function showBond(id: string, show: boolean) {
-    setHiddenBonds(current => {
-      const next = new Set(current);
-      if (show) next.delete(id);
-      else next.add(id);
-      return next;
-    });
   }
 
   if ((configuring || configuringMep) && data) return <>
@@ -208,14 +142,14 @@ export default function BondCurve() {
         {bondGroups.map(group => {
           const { label, compact } = bondSeriesLabels[group];
           return <button key={group} type="button" className="ct-tool-icon-button" aria-label={label} title={label}
-            aria-pressed={groups.includes(group)} onClick={() => toggleGroup(group)}>
+            aria-pressed={!usdHiddenGroups.includes(group)} onClick={() => toggleGroup(group)}>
             <ToolbarIcon name={groupIcons[group]} />
             <span className="ct-bond-type-label">{label}</span><span className="ct-bond-type-compact">{compact}</span>
           </button>;
         })}
       </div>
       <label><span className="ct-bond-currency-label">Cotización</span>
-        <select aria-label="Cotización" value={currency} onChange={event => setCurrency(event.currentTarget.value as BondCurrency)}>
+        <select aria-label="Cotización" value={currency} onChange={event => update("usdCurrency", event.currentTarget.value as BondCurrency)}>
           {bondMarkets.map(market => <option value={market} key={market}>{bondCurrencies[market]}</option>)}
         </select>
       </label>
@@ -236,7 +170,7 @@ export default function BondCurve() {
       {active && <p className="ct-curve-muted">Rueda {formatDate(session)} · Liquida {formatDate(settlement)}{settlement && !calendarSettlement ? " (ingresada)" : ""}</p>}
     </div>}
     {data && !active && <p className="ct-curve-empty">{!items.length ? "Incluí instrumentos desde Configurar instrumentos."
-      : !groups.length ? "Seleccioná al menos un tipo de bono." : "No hay bonos de los tipos seleccionados."}</p>}
+      : bondGroups.every(group => usdHiddenGroups.includes(group)) ? "Seleccioná al menos un tipo de bono." : "No hay bonos de los tipos seleccionados."}</p>}
     {active && <>
     {currency === "ARS" && mepInput && !positive(mep) && <p role="alert">Ingresá un MEP mayor que cero, sin separador de miles.</p>}
     {issue && <p role="status">{issue}</p>}
@@ -288,7 +222,7 @@ export default function BondCurve() {
               const direction = sort?.column === column ? sort.direction : undefined;
               return <th scope="col" key={column} className={column === "show" ? "ct-bond-visibility" : undefined}
                 aria-sort={direction && (direction === "asc" ? "ascending" : "descending")}>
-                <button type="button" className="ct-bond-sort" onClick={() => setSort(previous => ({
+                <button type="button" className="ct-bond-sort" onClick={() => update("usdSort", previous => ({
                   column, direction: previous?.column === column && previous.direction === "asc" ? "desc" : "asc",
                 }))}>
                   {column === "tir" ? tirLabel : label}<span className="ct-tool-icon ct-curve-sort-indicator" aria-hidden="true">{direction === "asc" ? "↑" : direction === "desc" ? "↓" : "↕"}</span>
@@ -300,7 +234,7 @@ export default function BondCurve() {
               return <tr key={row.bond.id} data-selected={row.bond.id === active.bond.id} onClick={() => select(row.bond.id)}>
                 <td className="ct-bond-visibility" onClick={event => event.stopPropagation()}>
                   <input type="checkbox" aria-label={`Mostrar ${row.ticker} en el gráfico`} checked={!hiddenBonds.has(row.bond.id)}
-                    onChange={event => showBond(row.bond.id, event.currentTarget.checked)} />
+                    onChange={event => setHidden("usdHiddenBonds", row.bond.id, !event.currentTarget.checked)} />
                 </td>
                 <th scope="row"><button type="button" aria-pressed={row.bond.id === active.bond.id}>{row.ticker}</button></th>
                 <td>{amount(row.price, ` ${bondCurrencies[currency]}`)}</td>

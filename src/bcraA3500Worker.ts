@@ -1,6 +1,6 @@
 import {
-  bcraOrigin, dayMs, decodeOfficialDollar, maxBcraDays, officialDollarApi, officialDollarCache, officialDollarImport,
-  validDay, validRate, type A3500Cache, type A3500Status,
+  bcraOrigin, cerApi, cerCache, dayMs, decodeBcraRates, maxBcraDays, officialDollarApi, officialDollarCache, officialDollarImport,
+  validDay, validRate, type A3500Cache, type A3500Status, type CerHistoryReading, type CerReading, type OfficialDollar,
 } from "./bcraA3500";
 import { applyPreferenceWrite } from "./preferencesStorage";
 
@@ -8,7 +8,10 @@ const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argenti
 const maxResponse = 512_000;
 const oldRetry = 30 * dayMs;
 const recentRetry = 3 * 60 * 60 * 1000;
-let syncQueue: Promise<unknown> = Promise.resolve();
+const syncQueues: Record<"dollar" | "cer", Promise<unknown>> = { dollar: Promise.resolve(), cer: Promise.resolve() };
+const dollarSeries = { url: officialDollarApi, id: 5, cache: officialDollarCache, label: "A 3500", importPrefix: officialDollarImport };
+const cerSeries = { url: cerApi, id: 30, cache: cerCache, label: "CER" };
+type BcraSeries = typeof cerSeries & { importPrefix?: string };
 
 function requestedDates(input: unknown, today: string) {
   if (!Array.isArray(input) || !input.length || input.length > maxBcraDays || !input.every(date => validDay(date) && date < today)) return;
@@ -17,42 +20,47 @@ function requestedDates(input: unknown, today: string) {
   return sorted;
 }
 
-async function downloadRates(from: string, to: string) {
-  const url = new URL(officialDollarApi);
+async function downloadRates(from: string, to: string, series: BcraSeries) {
+  const url = new URL(series.url);
   url.search = new URLSearchParams({ desde: from, hasta: to, limit: String(maxBcraDays) }).toString();
   const response = await fetch(url, {
     credentials: "omit", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) throw Error("No se pudo consultar el BCRA.");
   const text = await response.text();
-  if (text.length > maxResponse) throw Error("Respuesta de A 3500 demasiado grande.");
-  const rates = decodeOfficialDollar(JSON.parse(text), maxBcraDays);
-  if (Object.keys(rates).some(date => date < from || date > to)) throw Error("Respuesta fuera del rango de A 3500.");
+  if (text.length > maxResponse) throw Error(`Respuesta de ${series.label} demasiado grande.`);
+  const rates = decodeBcraRates(JSON.parse(text), maxBcraDays, series.id, series.label);
+  if (Object.keys(rates).some(date => date < from || date > to)) throw Error(`Respuesta fuera del rango de ${series.label}.`);
   return rates;
 }
 
-async function sync(dates: string[], today: string, retry: boolean): Promise<A3500Status> {
-  const values = await chrome.storage.local.get([officialDollarCache, ...dates.map(date => officialDollarImport + date)]);
-  const { rates = {}, checked = {} } = (values[officialDollarCache] as A3500Cache | undefined) ?? {};
+async function sync(dates: string[], today: string, retry: boolean, series: BcraSeries):
+  Promise<{ rates: OfficialDollar; issue?: "permission" | "unavailable" }> {
+  const { cache, importPrefix } = series;
+  const imports = importPrefix ? dates.map(date => importPrefix + date) : [];
+  const values = await chrome.storage.local.get([cache, ...imports]);
+  const { rates = {}, checked = {} } = (values[cache] as A3500Cache | undefined) ?? {};
   const now = Date.now();
   const uncovered = dates.filter(date => {
-    if (validRate(date, rates[date]) || validRate(date, values[officialDollarImport + date])) return false;
+    if (validRate(date, rates[date]) || (importPrefix && validRate(date, values[importPrefix + date]))) return false;
     const expiration = Date.parse(today) - Date.parse(date) <= 7 * dayMs ? recentRetry : oldRetry;
     const seen = checked[date];
     return retry || typeof seen !== "number" || !Number.isFinite(seen) || seen > now || now - seen >= expiration;
   });
-  if (!uncovered.length) return "ready";
-  if (!await chrome.permissions.contains({ origins: [bcraOrigin] })) return "permission";
+  if (!uncovered.length) return { rates };
+  if (!await chrome.permissions.contains({ origins: [bcraOrigin] })) return { rates, issue: "permission" };
 
   const from = uncovered[0], to = uncovered[uncovered.length - 1];
-  const downloaded = await downloadRates(from, to);
+  let downloaded;
+  try { downloaded = await downloadRates(from, to, series); }
+  catch { return { rates, issue: "unavailable" }; }
   // Existing positives remain usable even if a later response omits them.
   const nextRates = { ...rates, ...downloaded };
   const nextChecked = Object.fromEntries(Object.entries(checked)
     .filter(([date, time]) => validDay(date) && typeof time === "number" && time <= now && now - time < oldRetry && !nextRates[date])) as Record<string, number>;
   for (const date of uncovered) if (!nextRates[date]) nextChecked[date] = now;
-  await chrome.storage.local.set({ [officialDollarCache]: { rates: nextRates, checked: nextChecked } });
-  return "ready";
+  await chrome.storage.local.set({ [cache]: { rates: nextRates, checked: nextChecked } });
+  return { rates: nextRates };
 }
 
 // Only a tab created by the P/L action may start its own chart reader.
@@ -94,13 +102,25 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
     void chrome.runtime.openOptionsPage().then(() => reply("ready"), () => reply("unavailable"));
     return true;
   }
-  if (message.type !== "a3500:sync" || !("dates" in message)) return;
+  if (message.type !== "a3500:sync" && message.type !== "cer:sync" && message.type !== "cer:history") return;
   const today = marketDate.format(Date.now());
-  const dates = requestedDates(message.dates, today);
-  if (!dates) { reply("unavailable"); return; }
   const retry = "retry" in message && message.retry === true;
-  const next = syncQueue.then(() => sync(dates, today, retry));
-  syncQueue = next.catch(() => undefined);
+  const kind = message.type;
+  const queue = kind === "a3500:sync" ? "dollar" : "cer";
+  const dates = requestedDates(kind === "cer:sync" ? ["date" in message && message.date] : "dates" in message && message.dates, today);
+  if (!dates) { reply("unavailable"); return; }
+  const next = syncQueues[queue].then(async (): Promise<A3500Status | CerReading | CerHistoryReading> => {
+    const { rates, issue } = await sync(dates, today, retry, kind === "a3500:sync" ? dollarSeries : cerSeries);
+    if (kind === "a3500:sync") return issue ?? "ready";
+    if (kind === "cer:sync") {
+      const rate = rates[dates[0]];
+      return validRate(dates[0], rate) ? rate : issue ?? "missing";
+    }
+    const requested = dates.filter(date => validRate(date, rates[date]));
+    return { rates: Object.fromEntries(requested.map(date => [date, rates[date]])),
+      issue: requested.length === dates.length ? undefined : issue ?? "missing" };
+  });
+  syncQueues[queue] = next.catch(() => undefined);
   void next.then(reply, () => reply("unavailable"));
   return true;
 });

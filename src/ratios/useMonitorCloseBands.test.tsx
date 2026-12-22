@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { dayMilliseconds, type ReadDailyHistory } from "./dailyRatioHistory";
+import { dayMilliseconds, monitorBandRange, type MonitorBandPreferences, type ReadDailyHistory } from "./dailyRatioHistory";
 import { useMonitorCloseBands } from "./useMonitorCloseBands";
 
 const today = Date.UTC(2026, 0, 30);
@@ -11,8 +11,9 @@ const points = Array.from({ length: 20 }, (_, i) => ({ day: today - (21 - i) * d
 const history = { a: { points }, b: { points: points.map(({ day }) => ({ day, value: 1 })) } };
 let container: HTMLDivElement, root: Root;
 
-function Probe({ read, active }: { read: ReadDailyHistory; active: boolean }) {
-  const bands = useMonitorCloseBands(active ? "account" : undefined, today, pairs, read);
+const defaultPreferences: MonitorBandPreferences = { mode: "moving", months: 1 };
+function Probe({ read, active, preferences }: { read: ReadDailyHistory; active: boolean; preferences: MonitorBandPreferences }) {
+  const bands = useMonitorCloseBands(active ? "account" : undefined, today, monitorBandRange(today, preferences), pairs, read);
   return <output>{bands.get("pair")?.mean.toFixed(2)}</output>;
 }
 
@@ -33,7 +34,8 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-const render = (read: ReadDailyHistory, active = true) => act(async () => root.render(<Probe read={read} active={active} />));
+const render = (read: ReadDailyHistory, active = true, preferences = defaultPreferences) =>
+  act(async () => root.render(<Probe read={read} active={active} preferences={preferences} />));
 const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
 it("retries only missing close series after the reader's error cache expires", async () => {
@@ -78,5 +80,21 @@ it("reuses recent series across short interruptions and looks for new closes on 
   await advance(300_000);
   await render(read);
   expect(read).toHaveBeenCalledTimes(2);
-  expect(container.textContent).toBe("12.50");
+  expect(container.textContent).toBe("11.95");
+});
+
+it("solo amplía la lectura si el período excede los datos en caché y reutiliza el rango al volver", async () => {
+  const read = vi.fn<ReadDailyHistory>().mockResolvedValue(history);
+  await render(read);
+  expect(read).toHaveBeenCalledTimes(1);
+  await render(read, true, { mode: "static", months: 1 });
+  expect(container.textContent).toBe("");
+  expect(read).toHaveBeenCalledTimes(1);
+  await render(read, true, { mode: "static", months: 3 });
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read.mock.calls[1][0].from).toBe(Date.UTC(2025, 9, 1) + 90 * dayMilliseconds);
+  expect(read.mock.calls[1][0].to).toBe(today - dayMilliseconds);
+  await render(read);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(container.textContent).toBe("10.50");
 });

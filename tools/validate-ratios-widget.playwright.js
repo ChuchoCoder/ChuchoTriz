@@ -136,11 +136,20 @@ async (page) => {
   }
   await checkQuoteContrast('with the site surface');
   const widget = page.locator('.ct-ratios');
+  const negativeChanges = widget.locator('.ct-ratios-down');
+  async function checkNegativeContrast(surface) {
+    const changes = await colorContrast(negativeChanges);
+    assert(changes.length > 0 && changes.every(change => change.contrast >= 4.5),
+      'Negative changes meet 4.5:1 ' + surface + '; minimum: ' + Math.min(...changes.map(change => change.contrast)).toFixed(2));
+  }
+  await widget.evaluate(node => node.style.setProperty('--red-counter', 'initial'));
+  await checkNegativeContrast('with the site surface');
   const palette = ['--panel-body-background', '--text-color', '--green-counter', '--red-counter', '--equal-letter-color'];
   await widget.evaluate((node, tokens) => {
     for (const token of tokens) node.style.setProperty(token, 'initial');
   }, palette);
   await checkQuoteContrast('without the site palette');
+  await checkNegativeContrast('without the site palette');
   assert((await colorContrast(widget.locator('.ct-ratios-value'))).every(value => value.contrast >= 4.5),
     'Ratio values remain legible with the fallback surface');
   if (light) {
@@ -151,10 +160,18 @@ async (page) => {
   await widget.evaluate((node, tokens) => {
     for (const token of tokens) node.style.removeProperty(token);
   }, palette);
-  await widget.evaluate(node => node.style.setProperty('--lst-color', '#7650a1'));
+  await widget.evaluate(node => {
+    node.style.setProperty('--lst-color', '#7650a1');
+    node.style.setProperty('--red-counter', '#d49aaf');
+  });
   assert(await marketQuotes.evaluateAll(cells => cells.every(cell => getComputedStyle(cell).color === 'rgb(118, 80, 161)')),
     'The site quote color overrides the themed fallback');
-  await widget.evaluate(node => node.style.removeProperty('--lst-color'));
+  assert(await negativeChanges.evaluateAll(cells => cells.every(cell => getComputedStyle(cell).color === 'rgb(212, 154, 175)')),
+    'The site negative change color overrides the themed fallback');
+  await widget.evaluate(node => {
+    node.style.removeProperty('--lst-color');
+    node.style.removeProperty('--red-counter');
+  });
   assert(JSON.stringify(await page.locator('.ct-ratios-value').allTextContents().then(values => values.map(v => v.includes('%')))) === JSON.stringify([false, false, false, true, true, true, true, true, true]), 'Default pair formats follow the native catalogue currencies');
   const expectedSpread = (denominator, official) => ((70000 / denominator / official - 1) * 100).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero' }) + '% (' + Math.abs(70000 / denominator - official).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ')';
   const initialMep = page.locator('.ct-ratios tbody tr').filter({ hasText: 'MEP AL30 vs DLR/SPOT' });

@@ -536,6 +536,59 @@ vigente. La vista muestra los vencimientos contractuales. [Convenciones de
 BYMA](https://www.iamc.com.ar/informesmes/), [calendario
 bursátil](https://www.byma.com.ar/mercado/calendario-bursatil).
 
+### Curva de bonos CER
+
+Abrí **Curva y tabla → Bonos CER** en Matriz. Verificá veinte especies ARS a
+24 h agrupadas en BONCER cero cupón, BONCER con cupón, LECER y Canje CER.
+Comprobá rueda y liquidación, fecha del CER y cobertura de TIR. Seleccioná TX28
+en el gráfico y comprobá que el detalle muestre los intereses y las
+amortizaciones pendientes en pesos al CER de liquidación.
+
+Dejá activado solo **Canje CER**. La tabla queda con las cinco especies de
+canje. Al volver a activar una familia, el ajuste se traza por separado para
+cada grupo con suficientes puntos. Esto aplica a ambas curvas al comparar.
+
+Con **Comparar** activado, seleccioná **Rueda histórica** y verificá el
+cierre a 24 h, la fecha de liquidación y la fijación CER en el detalle.
+En **Promedio**, cambiá **Desde** y verificá que el gráfico y la tabla se
+actualicen juntos. Cada bono indica cuántas ruedas con TIR válida entraron
+en su promedio. Las ruedas sin cierre operado o sin CER quedan fuera del
+cálculo. Al desactivar **Comparar**, la curva actual sigue disponible.
+
+Ejecutá `node tools/qa/run.mjs --group=bonos-cer` con el paquete compilado
+para comprobar en claro y oscuro la carga del índice, el reintento ante un CER
+faltante, la cobertura de la curva, el filtro por familia, la selección del amortizante y la comparación
+con cobertura parcial. El caso también incorpora una especie después de abrir
+la pantalla y comprueba que se carguen sus cierres sin actualizar a mano.
+El procedimiento y
+la [validación en Matriz](qa/fuentes-curva-cer.md#validación-de-la-vista-en-matriz)
+usan el calendario bursátil para liquidar y el calendario bancario para fijar
+el CER. Al cambiar de año, el comparador conserva las ruedas anteriores con
+liquidación confirmada. Cuando falte cobertura para la rueda actual, ingresá las
+fechas confirmadas para esa rueda. Cerca del corte de un pago, el punto queda
+pendiente cuando el derecho al cobro sea incierto.
+
+### Ajustes locales de Curva y tabla
+
+En **Letras y capitalizables** y **Bonos CER**, elegí fechas distintas para
+**Promedio** y **Rueda histórica**. Seleccioná un instrumento en cada vista,
+desactivá **Comparar** en una y ocultá una familia CER. En **Bonos USD**,
+cambiá **Cotización**, ocultá un tipo y un bono individual, y ordená la tabla.
+Salí de **Curva y tabla** y volvé a entrar. Después, recargá y abrí la
+herramienta otra vez. Debe abrirse la última pestaña visitada y cada vista debe
+recuperar sus propios ajustes. Al reactivar **Comparar**, verificá las fechas
+de ambos modos. Si borrás una fecha, la vista vuelve a calcular la fecha
+predeterminada a partir de la rueda vigente.
+
+Con dos pestañas de Matriz abiertas en Bonos CER, cambiá la visibilidad de una
+familia en cada una. Al volver a entrar, deben conservarse ambas elecciones.
+
+En Chrome compartido con datos simulados, `capitalizables` pasó 122
+comprobaciones en claro y 122 en oscuro. `bonos-cer` pasó 26 en claro y 26
+en oscuro. Ambos grupos cubren navegación y recarga con preferencias guardadas.
+El caso CER también cubre los cambios en dos pestañas y simula fallos de
+lectura y guardado local.
+
 ## Ejecutar antes de un PR
 
 Desde el checkout del cambio, con dependencias instaladas (`npm ci --ignore-scripts --no-audit`):
@@ -730,6 +783,23 @@ referencia C, y el rechazo de una confirmación abierta sobre una revisión
 anterior. A 420 px comprueba el desplazamiento de las pestañas y el acceso a
 **Todos**.
 
+El grupo `ratio-deviation` comprueba el filtro en el encabezado del Monitor
+con datos simulados. Cubre ambos lados de ±1σ y ±2σ, su combinación con el
+grupo activo, la selección de filas visibles, la cancelación de un arrastre
+si una cotización retira su fila y el retorno del foco al filtro. También
+cubre la ruedita, la persistencia de bandas y período, la columna oculta y
+el acceso al encabezado desplazando la grilla a 420 px. Pasaron 13
+comprobaciones en claro y 13 en oscuro en Chrome compartido el 22/12/2026.
+
+El 22 de diciembre de 2026, `ratio-groups` pasó 32 comprobaciones en claro y
+32 en oscuro en Chrome compartido con datos simulados. Los dos controles de
+alertas quedaron a la derecha de **Agregar pares predeterminados** en escritorio
+y entraron en la barra a 420 px. `intraday` pasó 113 comprobaciones por tema.
+La primera corrida en claro falló al medir las etiquetas del gráfico de 5 días
+y pasó al repetirla. El cambio solo reubica los controles y sus mensajes en la
+interfaz. La revisión de código confirmó que conserva la carga inicial, las
+suscripciones de mercado y el guardado de preferencias.
+
 El 19 de diciembre de 2026, `ratio-groups` pasó 30 comprobaciones en claro y
 30 en oscuro en Chrome compartido con datos simulados. Valida **Nuevo grupo** y
 **Eliminar grupo** junto a las pestañas, la ausencia de **Eliminar grupo** en
@@ -814,6 +884,36 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 2. Si el cambio toca una ruta de arranque o interacción frecuente, agrega trabajo recurrente o altera una lectura, compará builds del commit base y del candidato con el mismo fixture, secuencia y tamaño de datos. Usá el perfil compartido con CPU limitada (4× como punto de partida). Incluí reposo y uso activo cuando apliquen. Reproducí varias pestañas si el costo puede multiplicarse por pestaña.
 3. Elegí una métrica que capture el riesgo. Para trabajo recurrente, contá solicitudes, suscripciones, callbacks o renders y medí tiempo de JavaScript y del hilo principal por separado. Para una interacción, medí desde la entrada hasta la actualización visible. Para carga inicial o memoria, registrá respectivamente el volumen y la latencia de arranque o las muestras tras abrir y cerrar la herramienta. Repetí las corridas y registrá mediana y variación.
 4. Verificá que el ahorro conserve el comportamiento del recorrido afectado, incluida la frescura de datos al reanudar y la respuesta del ticket si comparte la página. Anotá en el PR los commits, escenario, CPU, resultados y límites del fixture. Si una métrica empeora, investigá la causa o documentá la decisión con los datos. Si la comparación resulta inconclusa, registrala así.
+
+Para el filtro de desvío se alternaron tres corridas por build de `8f4000d`
+y `7a8825e`, con nueve pares simulados, tema oscuro, CPU a 4× y caché del
+navegador deshabilitada. Con el Monitor cerrado, ambos hicieron cero lecturas
+de histórico y cotizaciones en 1 s. Al abrirlo, ambos hicieron cinco pedidos
+de histórico y diez lecturas nativas. La mediana hasta ver el primer chip fue
+2.752 ms en base y 2.878 ms en el candidato, con rangos superpuestos de
+2.319–2.853 y 2.537–2.976 ms. En 3 s con cuatro cambios de cotización ambos
+hicieron cero lecturas de histórico y dos o tres de cotizaciones. Las medianas
+de JavaScript fueron 638 y 646 ms, y las del hilo principal, 881 y 841 ms.
+El filtro se aplicó en 249 ms de mediana, con tres mediciones de 236–288 ms y
+cero pedidos adicionales de histórico. Una ventana más amplia reutiliza las
+series disponibles y solo amplía la lectura si queda fuera del rango en caché.
+
+Para los ajustes de **Curva y tabla** se comparó la curva CER de `c00c40c` con el candidato
+en Chrome compartido, con datos simulados, tema oscuro, CPU 4× y caché HTTP
+desactivada. En tres corridas alternadas por build, las medianas base y
+candidata fueron 1.388 y 1.278 ms hasta el primer preset del ticket,
+236 y 239 ms desde el clic hasta mostrar los controles de la curva,
+y 26 y 22 ms desde destildar **Comparar** hasta que el selector quedó
+deshabilitado. Los rangos respectivos fueron 1.355–1.456 y 1.218–1.391 ms,
+212–238 y 215–253 ms, y 23–28 y 14–30 ms. La superposición de rangos deja
+inconclusa la comparación de tiempos.
+
+Ambos builds hicieron cinco consultas de cierres al abrir CER con el catálogo
+completo y cero consultas de cierres adicionales en un reposo de 5,3 s. El
+candidato enumeró las claves locales y leyó los ajustes guardados en un lote
+al abrir. Escribió una vez por acción guardada, con cero lecturas adicionales
+de preferencias en reposo. El fixture simula el almacenamiento local en el
+hilo de la página.
 
 Para los valores iniciales de **Registrar cierre** se alternaron cuatro
 corridas por paquete con una operación abierta y referencia C en el mismo

@@ -22,7 +22,8 @@
 :is(.ro-monitor-table,.ro-operations-table) .ro-actions{align-items:center}
 :is(.ro-monitor-table,.ro-operations-table) .ct-intraday-chart-button{display:inline-grid;grid-template-columns:16px 15px;justify-items:center;width:36px;padding-inline:1px}
 .ct-ratio-ops .ro-operations-table .ct-intraday-chart-button:focus-visible{outline-color:var(--ro-grid-accent)}
-.ro-alert-controls{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding:6px 0 10px}
+.ro-alert-controls{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;max-width:100%}
+.ro-alert-status{display:flex;flex-wrap:wrap;gap:4px 16px;margin-bottom:6px}
 .ct-ratio-ops .ro-alert-controls label{display:inline-flex;align-items:center;color:var(--ro-text)}
 .ct-ratio-ops .ro-alert-controls input{width:auto;margin:0 3px 0 0}
 .ct-ratio-ops .ro-alert-controls input[role=switch]{appearance:none;position:relative;width:28px;height:16px;
@@ -187,6 +188,18 @@
 .ct-ratio-ops .ro-monitor-table th .ro-watch-check{position:absolute;inset-inline-start:10px;top:50%;transform:translateY(-50%)}
 .ct-ratio-ops .ro-monitor-table .ro-column-gear{inset-inline-start:29px}
 .ro-watch-group-name{color:var(--ro-muted)}
+.ro-deviation-filter,.ro-band-choices{display:inline-flex;align-items:center;gap:4px}
+.ro-deviation-filter .ct-tool-icon{flex:none;color:var(--ro-grid-accent)}
+.ro-deviation-filter .ct-tool-icon path{stroke:currentColor}
+.ct-ratio-ops :is(.ro-deviation-filter,.ro-band-choices) button{min-height:24px;padding:2px 6px;font-size:11px}
+.ct-ratio-ops .ro-deviation-filter button{min-width:30px;border-radius:8px}
+.ct-ratio-ops :is(.ro-deviation-filter,.ro-band-choices) button[aria-pressed=true]{
+  color:var(--ro-text);background:var(--ro-grid-selected);border-color:var(--ro-grid-accent);font-weight:700;
+}
+.ct-ratio-ops :is(.ro-deviation-filter,.ro-band-choices) button:focus-visible{outline-color:var(--ro-grid-accent)}
+.ro-band-settings{min-width:224px;display:grid;gap:6px;padding-bottom:7px;border-bottom:1px solid var(--ro-line)}
+.ro-band-field{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ro-band-choices button[aria-disabled=true]{opacity:.55;cursor:default}
 .ct-ratio-ops .ro-watch-group-select{width:100%;padding:6px;font:inherit;color:var(--ro-text);background:var(--ro-input);border:1px solid var(--ro-line);border-radius:4px}
 .ct-ratio-ops .ro-watch-group-select:focus-visible{outline:2px solid var(--ro-grid-accent);outline-offset:1px}
 .ct-free-settings-panel[data-color-scheme=light] .ct-ratio-ops [aria-pressed=true]:not(.ro-book-price,[data-position]){background:#d9eee6;color:#184c3f;border-color:#399a7c}

@@ -50,7 +50,7 @@
   --ct-ratios-flat-fallback:#076c9e;
 }
 .ct-ratios-up { color:var(--green-counter,var(--ct-ratios-up-fallback,#0cbd15)); }
-.ct-ratios-down { color:var(--red-counter,var(--ct-ratios-down-fallback,#f90701)); }
+.ct-ratios-down { color:var(--red-counter,var(--ct-ratios-down-fallback,#ff8d99)); }
 .ct-ratios-flat { color:var(--equal-letter-color,var(--ct-ratios-flat-fallback,#039be5)); }
 .ct-ratios-old { color:var(--ct-icon-gold); }
 .ct-ratios-actions button { display:inline-flex; align-items:center; justify-content:center; padding:0; min-width:22px; border:0; background:transparent; font-size:16px; line-height:1; }

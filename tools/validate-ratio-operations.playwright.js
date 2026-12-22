@@ -249,9 +249,9 @@ async page => {
   await gd30.getByText('—', { exact: true }).waitFor();
   assert(await dailyTop() === '-12,00%' && await monitorRows.nth(1).locator('.ro-daily').innerText() === '+8,00%',
     'With the default active, the largest positive and negative daily moves are ranked by magnitude');
-  const monitorColumns = page.getByRole('dialog', { name: 'Columnas de Monitor', exact: true });
+  const monitorColumns = page.getByRole('dialog', { name: 'Configurar Monitor', exact: true });
   const dailyColumn = monitorColumns.getByRole('checkbox', { name: 'Var. diaria', exact: true });
-  await button('Columnas de Monitor').click();
+  await button('Configurar Monitor').click();
   await dailyColumn.uncheck();
   await dailyHeader.waitFor({ state: 'hidden' });
   assert(await monitorRows.first().locator('strong').textContent() === 'BMA/GGAL',
@@ -878,7 +878,7 @@ async page => {
   const lastAHeader = button('Ordenar por Último A');
   const sortedColumnVisibility = monitorColumns.getByRole('checkbox', { name: 'Último A', exact: true });
   await click(lastAHeader);
-  await button('Columnas de Monitor').click();
+  await button('Configurar Monitor').click();
   await sortedColumnVisibility.uncheck();
   await lastAHeader.waitFor({ state: 'hidden' });
   await page.keyboard.press('Escape');
@@ -886,7 +886,7 @@ async page => {
   const movedWhileHiddenId = await movedWhileHidden.getAttribute('data-row-id');
   await movedWhileHidden.locator('.ro-row-handle').press('ArrowDown');
   await wait(id => document.querySelector('.ro-monitor-table tbody tr:nth-child(2)')?.dataset.rowId === id, movedWhileHiddenId);
-  await button('Columnas de Monitor').click();
+  await button('Configurar Monitor').click();
   await sortedColumnVisibility.check();
   await lastAHeader.locator('..').and(page.locator('th[aria-sort="ascending"]')).waitFor();
   await page.keyboard.press('Escape');
@@ -951,8 +951,8 @@ async page => {
 
   await click(page.getByRole('button',{name:/^1 · Monitor/}));
   const columnsLedger = JSON.stringify(await book());
-  const monitorColumnsButton = button('Columnas de Monitor');
-  const monitorPicker = page.getByRole('dialog', { name: 'Columnas de Monitor', exact: true });
+  const monitorColumnsButton = button('Configurar Monitor');
+  const monitorPicker = page.getByRole('dialog', { name: 'Configurar Monitor', exact: true });
   await click(button('Ordenar por Último A'));
   await monitorColumnsButton.press('Enter');
   await page.evaluate(() => {

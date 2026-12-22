@@ -40,8 +40,10 @@ export function testPlan(mode, selected, selectedTheme) {
     ...[...builtIn, ...extra].map(suite => ({ ...suite, groupArgument: suite.group })),
     { group: 'login-deep-links', file: 'qa/login-deep-links.playwright.js', fixture: 'preview' },
     { group: 'tool-loading', file: 'qa/tool-loading.playwright.js', fixture: 'preview' },
+    { group: 'bonos-cer', file: 'validate-cer-curve.playwright.js', fixture: 'preview', peer: true },
     { group: 'widget-startup', file: 'qa/widget-startup.playwright.js', fixture: 'ratios' },
     { group: 'intraday-quotes', file: 'qa/intraday-quotes.playwright.js', fixture: 'ratios' },
+    { group: 'ratio-deviation', file: 'validate-ratio-deviation.playwright.js', fixture: 'ratios' },
   ];
   const suites = mode === 'smoke' ? common : [baseline, ...common, ...dedicated];
   if (selected && !suites.some(suite => suite.group === selected)) throw Error(`Unknown group: ${selected}`);

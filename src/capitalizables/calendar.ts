@@ -16,6 +16,9 @@ const closed = new Set([
   "2027-01-01",
 ]);
 const withoutSettlement = new Set(["2026-03-23", "2026-07-10", "2026-11-06", "2026-12-07", "2026-12-24"]);
+// Ley 27.399 art. 1 and known closures for the affected CER services.
+const fixedPaymentHolidays = new Set(["01-01", "03-24", "04-02", "05-01", "05-25", "06-20", "07-09", "12-08", "12-25"]);
+const cerPaymentClosures = new Set(["2026-11-09", "2026-11-10", "2026-12-31"]);
 
 export function marketDay(at: number) {
   return marketDate.format(at);
@@ -33,6 +36,14 @@ function covered(date: string) {
 
 function shift(date: string, days: number) {
   return new Date(Date.parse(date) + days * dayMilliseconds).toISOString().slice(0, 10);
+}
+
+export function projectCerPaymentDate(scheduled: string) {
+  let date = scheduled;
+  while (new Date(date).getUTCDay() % 6 === 0 || fixedPaymentHolidays.has(date.slice(5)) || cerPaymentClosures.has(date)) {
+    date = shift(date, 1);
+  }
+  return date;
 }
 
 export function tradingDay(date: string) {
@@ -59,18 +70,28 @@ export function currentSession(today: string) {
   return tradingDay(today) ? today : previousSession(today);
 }
 
-export function comparisonDates(today: string, mode: ComparisonMode, requestedDay?: string) {
+function previousSettledSession(cutoff: string) {
+  if (!validDate(cutoff) || cutoff <= calendarStart) return;
+  const last = cutoff > calendarEnd ? calendarEnd : shift(cutoff, -1);
+  for (let day = last; covered(day); day = shift(day, -1)) {
+    if (settlementDate(day)) return day;
+  }
+}
+
+export function comparisonDates(today: string, mode: ComparisonMode, requestedDay?: string,
+  { requireSettlement = false } = {}) {
   const session = currentSession(today);
   const cutoff = mode === "average" ? today : session ?? today;
-  const lastSession = previousSession(cutoff);
+  const lastSession = requireSettlement ? previousSettledSession(cutoff) : previousSession(cutoff);
   const defaultStart = lastSession && shift(lastSession, -(averageDays - 1));
   const comparison = requestedDay ?? (mode === "average"
     ? defaultStart && (defaultStart < calendarStart ? calendarStart : defaultStart)
     : lastSession);
   const end = mode === "average" ? lastSession : comparison;
-  const period = comparison && end && end < cutoff ? comparisonWindow(comparison, end) : undefined;
+  const period = comparison && end && end < cutoff && (!requireSettlement || lastSession && end <= lastSession)
+    ? comparisonWindow(comparison, end) : undefined;
   const latest = shift(cutoff, -1);
-  const comparisonLimit = mode === "average" ? lastSession : latest < calendarEnd ? latest : calendarEnd;
+  const comparisonLimit = requireSettlement || mode === "average" ? lastSession : latest < calendarEnd ? latest : calendarEnd;
   return { session, comparison, period, comparisonLimit };
 }
 
