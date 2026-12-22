@@ -3,12 +3,13 @@ import { cerApi, officialDollarEnabled, type A3500Request, type A3500Status, typ
 import ToolbarIcon from "../ToolbarIcon";
 import { useBondMarket } from "./bondMarket";
 import { quoteKey, type BondSpecies } from "./bonds";
-import { comparisonDates, marketDay, possibleSettlementDay, settlementDate, validDate, type ComparisonMode } from "./calendar";
-import { cerBonds, cerFixing, cerGroups, evaluateCerBond, type CerGroup } from "./cerBonds";
+import { comparisonDates, marketDay, possibleSettlementDay, settlementDate, validDate } from "./calendar";
+import { cerBonds, cerFixing, cerGroups, evaluateCerBond } from "./cerBonds";
 import { summarizeCerHistory, useCerHistory } from "./cerHistory";
 import { formatDate } from "./Configuration";
 import { YieldChart } from "./CurveChart";
 import CurveComparison from "./CurveComparison";
+import type { CurveViewProps } from "./curveViewPreferences";
 import { positive } from "./model";
 
 const species: BondSpecies[] = cerBonds.map(({ ticker }) => ({ ticker, currency: "ARS" }));
@@ -49,22 +50,17 @@ function indexLink(date: string) {
   return `${cerApi}?desde=${date}&hasta=${date}`;
 }
 
-export default function CerCurve() {
-  const [selected, setSelected] = useState(cerBonds[0].ticker);
-  const [groups, setGroups] = useState<CerGroup[]>(() => cerGroups.map(group => group.id));
-  const visibleBonds = useMemo(() => cerBonds.filter(bond => groups.includes(bond.group)), [groups]);
+export default function CerCurve({ settings, update, setHidden }: CurveViewProps) {
+  const { cerSelected: selected, cerHiddenGroups: hidden, cerComparing: comparing, cerMode: mode, cerAverageStart, cerHistoricalDay } = settings;
+  const visibleBonds = useMemo(() => cerBonds.filter(bond => !hidden.includes(bond.group)), [hidden]);
   const [manual, setManual] = useState({ session: "", settlement: "", fixing: "" });
   const [optionsIssue, setOptionsIssue] = useState(false);
-  const [comparing, setComparing] = useState(true);
-  const [mode, setMode] = useState<ComparisonMode>("average");
-  const [averageStart, setAverageStart] = useState<string>();
-  const [historicalDay, setHistoricalDay] = useState<string>();
   const { snapshot, supported, visible, reader } = useBondMarket(species, undefined, visibleBonds.length > 0, true);
   const now = snapshot?.at ?? Date.now();
   const today = marketDay(now);
   const average = mode === "average";
-  const comparison = useMemo(() => comparisonDates(today, mode, average ? averageStart : historicalDay, { requireSettlement: true }),
-    [today, mode, average, averageStart, historicalDay]);
+  const day = (average ? cerAverageStart : cerHistoricalDay) || undefined;
+  const comparison = useMemo(() => comparisonDates(today, mode, day, { requireSettlement: true }), [today, mode, day]);
   const period = comparing ? comparison.period : undefined;
   const session = comparison.session ?? today;
   const estimated = settlementDate(session);
@@ -119,8 +115,8 @@ export default function CerCurve() {
     <div className="ct-bond-controls ct-cer-groups">
       <div role="group" aria-label="Familias CER" className="ct-bond-types">
         {cerGroups.map(group => <button key={group.id} type="button" className="ct-tool-icon-button"
-          title={group.label} aria-label={group.label} aria-pressed={groups.includes(group.id)}
-          onClick={() => setGroups(current => current.includes(group.id) ? current.filter(id => id !== group.id) : [...current, group.id])}>
+          title={group.label} aria-label={group.label} aria-pressed={!hidden.includes(group.id)}
+          onClick={() => setHidden("cerHiddenGroups", group.id, !hidden.includes(group.id))}>
           <ToolbarIcon name={group.icon} />
           <span className="ct-bond-type-label">{group.label}</span><span className="ct-bond-type-compact">{group.compact}</span>
         </button>)}
@@ -138,7 +134,8 @@ export default function CerCurve() {
         {cer === undefined ? " · —" : ` · ${index.format(cer)}`}</p>}
       <CurveComparison comparing={comparing} mode={mode} day={comparison.comparison} limit={comparison.comparisonLimit}
         until={period?.end} sessions={history.sessions.length} settlement={historicalSession?.settlement}
-        onCompare={setComparing} onMode={setMode} onDay={average ? setAverageStart : setHistoricalDay}
+        onCompare={value => update("cerComparing", value)} onMode={value => update("cerMode", value)}
+        onDay={value => update(average ? "cerAverageStart" : "cerHistoricalDay", value ?? "")}
         onRefresh={history.refresh} loading={historyLoading} />
     </div>
     <p className="ct-curve-coverage"><span aria-label="Cobertura TIR real">{points.length}/{rows.length} con TIR</span>
@@ -163,7 +160,7 @@ export default function CerCurve() {
         <section className="ct-curve-card ct-bond-chart" aria-label="Curva CER">
           <h3>Curva de rendimientos</h3>
           <YieldChart current={points} historical={historicalPoints} comparisonName={comparing ? comparisonName : undefined}
-            selected={detail.bond.ticker} onSelect={setSelected} groups={cerGroups} cer />
+            selected={detail.bond.ticker} onSelect={ticker => update("cerSelected", ticker)} groups={cerGroups} cer />
         </section>
         <section className="ct-curve-card ct-bond-detail" aria-label="Detalle del bono CER">
           <h3>{detail.bond.ticker} <small>Vence {formatDate(detail.bond.maturity)}</small></h3>
@@ -204,13 +201,13 @@ export default function CerCurve() {
           <thead><tr>{["Especie", "Precio ARS / VNO 100", "TIR real", ...(comparing ? [average ? "TIR media" : "TIR histórica", "Δ pb"] : []),
             "Duración mod.", "Paridad", "Próximo pago", "Vencimiento", "Estado"].map(label =>
             <th scope="col" key={label}>{label}</th>)}</tr></thead>
-          {cerGroups.filter(group => groups.includes(group.id)).map(group => <tbody key={group.id}>
+          {cerGroups.filter(group => !hidden.includes(group.id)).map(group => <tbody key={group.id}>
             <tr className="ct-cer-family-row"><th scope="rowgroup" colSpan={comparing ? 10 : 8}>{group.label}</th></tr>
             {rows.filter(row => row.bond.group === group.id).map(row => {
             const past = historical.get(row.bond.ticker);
             const delta = row.tir !== undefined && past?.tir !== undefined ? (row.tir - past.tir) * 100 : undefined;
             return <tr key={row.bond.ticker} data-ticker={row.bond.ticker} data-selected={row === detail}>
-            <th scope="row"><button type="button" aria-pressed={row === detail} onClick={() => setSelected(row.bond.ticker)}>{row.bond.ticker}</button></th>
+            <th scope="row"><button type="button" aria-pressed={row === detail} onClick={() => update("cerSelected", row.bond.ticker)}>{row.bond.ticker}</button></th>
             <td>{amount(row.price)}</td><td>{amount(row.tir, " %")}</td>
             {comparing && <><td title={past?.issue}>{amount(past?.tir, " %")}
               {average && period && !historyLoading && <small className="ct-curve-samples">{past?.samples ?? 0}/{history.sessions.length} ruedas</small>}</td>

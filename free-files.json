@@ -137,6 +137,7 @@
   "src/capitalizables/Configuration.tsx",
   "src/capitalizables/CurveChart.tsx",
   "src/capitalizables/CurveComparison.tsx",
+  "src/capitalizables/curveViewPreferences.ts",
   "src/capitalizables/cerHistory.ts",
   "src/capitalizables/market.ts",
   "src/capitalizables/model.test.ts",

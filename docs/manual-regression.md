@@ -568,6 +568,27 @@ liquidación confirmada. Cuando falte cobertura para la rueda actual, ingresá l
 fechas confirmadas para esa rueda. Cerca del corte de un pago, el punto queda
 pendiente cuando el derecho al cobro sea incierto.
 
+### Ajustes locales de Curva y tabla
+
+En **Letras y capitalizables** y **Bonos CER**, elegí fechas distintas para
+**Promedio** y **Rueda histórica**. Seleccioná un instrumento en cada vista,
+desactivá **Comparar** en una y ocultá una familia CER. En **Bonos USD**,
+cambiá **Cotización**, ocultá un tipo y un bono individual, y ordená la tabla.
+Salí de **Curva y tabla** y volvé a entrar. Después, recargá y abrí la
+herramienta otra vez. Debe abrirse la última pestaña visitada y cada vista debe
+recuperar sus propios ajustes. Al reactivar **Comparar**, verificá las fechas
+de ambos modos. Si borrás una fecha, la vista vuelve a calcular la fecha
+predeterminada a partir de la rueda vigente.
+
+Con dos pestañas de Matriz abiertas en Bonos CER, cambiá la visibilidad de una
+familia en cada una. Al volver a entrar, deben conservarse ambas elecciones.
+
+En Chrome compartido con datos simulados, `capitalizables` pasó 122
+comprobaciones en claro y 122 en oscuro. `bonos-cer` pasó 26 en claro y 26
+en oscuro. Ambos grupos cubren navegación y recarga con preferencias guardadas.
+El caso CER también cubre los cambios en dos pestañas y simula fallos de
+lectura y guardado local.
+
 ## Ejecutar antes de un PR
 
 Desde el checkout del cambio, con dependencias instaladas (`npm ci --ignore-scripts --no-audit`):
@@ -876,6 +897,23 @@ de JavaScript fueron 638 y 646 ms, y las del hilo principal, 881 y 841 ms.
 El filtro se aplicó en 249 ms de mediana, con tres mediciones de 236–288 ms y
 cero pedidos adicionales de histórico. Una ventana más amplia reutiliza las
 series disponibles y solo amplía la lectura si queda fuera del rango en caché.
+
+Para los ajustes de **Curva y tabla** se comparó la curva CER de `c00c40c` con el candidato
+en Chrome compartido, con datos simulados, tema oscuro, CPU 4× y caché HTTP
+desactivada. En tres corridas alternadas por build, las medianas base y
+candidata fueron 1.388 y 1.278 ms hasta el primer preset del ticket,
+236 y 239 ms desde el clic hasta mostrar los controles de la curva,
+y 26 y 22 ms desde destildar **Comparar** hasta que el selector quedó
+deshabilitado. Los rangos respectivos fueron 1.355–1.456 y 1.218–1.391 ms,
+212–238 y 215–253 ms, y 23–28 y 14–30 ms. La superposición de rangos deja
+inconclusa la comparación de tiempos.
+
+Ambos builds hicieron cinco consultas de cierres al abrir CER con el catálogo
+completo y cero consultas de cierres adicionales en un reposo de 5,3 s. El
+candidato enumeró las claves locales y leyó los ajustes guardados en un lote
+al abrir. Escribió una vez por acción guardada, con cero lecturas adicionales
+de preferencias en reposo. El fixture simula el almacenamiento local en el
+hilo de la página.
 
 Para los valores iniciales de **Registrar cierre** se alternaron cuatro
 corridas por paquete con una operación abierta y referencia C en el mismo
