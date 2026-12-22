@@ -63,7 +63,7 @@ export default function CerCurve() {
   const now = snapshot?.at ?? Date.now();
   const today = marketDay(now);
   const average = mode === "average";
-  const comparison = useMemo(() => comparisonDates(today, mode, average ? averageStart : historicalDay),
+  const comparison = useMemo(() => comparisonDates(today, mode, average ? averageStart : historicalDay, { requireSettlement: true }),
     [today, mode, average, averageStart, historicalDay]);
   const period = comparing ? comparison.period : undefined;
   const session = comparison.session ?? today;

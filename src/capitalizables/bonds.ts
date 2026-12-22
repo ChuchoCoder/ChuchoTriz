@@ -132,6 +132,17 @@ export function evaluateMep(pair: MepPair, quotes: Record<string, BondQuote> | u
   return positive(rate) && ars && usd ? { rate, arsAt: ars.at, usdAt: usd.at } : undefined;
 }
 
+// The custodian's record-date cutoff can change which cash flows belong to a trade near payment.
+export function nearBondPayment(settlement: string, payment: string) {
+  const due = Date.parse(payment), settles = Date.parse(settlement);
+  if (Math.abs(due - settles) > 7 * dayMilliseconds) return false;
+  const priorSession = previousSession(payment);
+  if (!priorSession) return Math.abs(due - settles) <= 3 * dayMilliseconds;
+  const nextSettlement = settlementDate(priorSession);
+  if (settlement > payment) return nextSettlement !== undefined && settlement <= nextSettlement;
+  return due - settles <= dayMilliseconds || settlement >= priorSession;
+}
+
 export function evaluateBond(bond: Bond, currency: BondCurrency, quote: BondQuote | undefined, today: string,
   now: number, settlement: string | undefined, mep?: number) {
   const species = bond.species[currency];
@@ -144,17 +155,7 @@ export function evaluateBond(bond: Bond, currency: BondCurrency, quote: BondQuot
   const change = trade && positive(trade.reference) ? (trade.value / trade.reference - 1) * 100 : undefined;
   const converted = currency === "ARS" ? (price !== undefined && positive(mep) ? price / mep : undefined) : price;
   const priceInUsd = positive(converted) ? converted : undefined;
-  // A local custodian cutoff can differ from the contractual record date.
-  // Suspend the yield when T+1 is adjacent to a payment and its entitlement is ambiguous.
-  const nearPayment = settlement && bond.flows.some(flow => {
-    const due = Date.parse(flow.date), settles = Date.parse(settlement);
-    if (Math.abs(due - settles) > 7 * dayMilliseconds) return false;
-    const priorSession = previousSession(flow.date);
-    if (!priorSession) return Math.abs(due - settles) <= 3 * dayMilliseconds;
-    const nextSettlement = settlementDate(priorSession);
-    if (settlement > flow.date) return nextSettlement !== undefined && settlement <= nextSettlement;
-    return due - settles <= dayMilliseconds || settlement >= priorSession;
-  });
+  const nearPayment = settlement && bond.flows.some(flow => nearBondPayment(settlement, flow.date));
   const eligible = settlement ? bond.flows.filter(flow => flow.date > settlement) : [];
   const metrics = settlement && !nearPayment && positive(priceInUsd) ? bondValue(eligible, settlement, priceInUsd) : undefined;
   const issue = quote?.issue ?? (!species ? `Falta especie en ${bondCurrencies[currency]}`

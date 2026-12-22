@@ -8,7 +8,7 @@ const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argenti
 const maxResponse = 512_000;
 const oldRetry = 30 * dayMs;
 const recentRetry = 3 * 60 * 60 * 1000;
-let syncQueue: Promise<unknown> = Promise.resolve();
+const syncQueues: Record<"dollar" | "cer", Promise<unknown>> = { dollar: Promise.resolve(), cer: Promise.resolve() };
 const dollarSeries = { url: officialDollarApi, id: 5, cache: officialDollarCache, label: "A 3500", importPrefix: officialDollarImport };
 const cerSeries = { url: cerApi, id: 30, cache: cerCache, label: "CER" };
 type BcraSeries = typeof cerSeries & { importPrefix?: string };
@@ -106,9 +106,10 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
   const today = marketDate.format(Date.now());
   const retry = "retry" in message && message.retry === true;
   const kind = message.type;
+  const queue = kind === "a3500:sync" ? "dollar" : "cer";
   const dates = requestedDates(kind === "cer:sync" ? ["date" in message && message.date] : "dates" in message && message.dates, today);
   if (!dates) { reply("unavailable"); return; }
-  const next = syncQueue.then(async (): Promise<A3500Status | CerReading | CerHistoryReading> => {
+  const next = syncQueues[queue].then(async (): Promise<A3500Status | CerReading | CerHistoryReading> => {
     const { rates, issue } = await sync(dates, today, retry, kind === "a3500:sync" ? dollarSeries : cerSeries);
     if (kind === "a3500:sync") return issue ?? "ready";
     if (kind === "cer:sync") {
@@ -119,7 +120,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
     return { rates: Object.fromEntries(requested.map(date => [date, rates[date]])),
       issue: requested.length === dates.length ? undefined : issue ?? "missing" };
   });
-  syncQueue = next.catch(() => undefined);
+  syncQueues[queue] = next.catch(() => undefined);
   void next.then(reply, () => reply("unavailable"));
   return true;
 });

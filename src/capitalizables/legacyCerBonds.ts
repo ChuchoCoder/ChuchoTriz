@@ -1,4 +1,5 @@
 import type { CerBond } from "./cerBonds";
+import { projectCerPaymentDate } from "./calendar";
 
 const source2005 = "https://www.sec.gov/Archives/edgar/data/914021/000095012305000302/y04567e424b5.htm";
 const source2010 = "https://www.argentina.gob.ar/sites/default/files/procedimiento_de_canje_para_argentina_30042010.pdf#page=83";
@@ -8,16 +9,6 @@ const baseCer = 1.45506393984;
 function semiannualDates(from: number, through: number, months: readonly [string, string]) {
   return Array.from({ length: through - from + 1 }, (_, index) => from + index)
     .flatMap(year => months.map(month => `${year}-${month}`));
-}
-
-function effectiveDate(scheduledDate: string) {
-  // Caja de Valores no opera el 31/12/2026. El servicio se publica para el 04/01.
-  if (scheduledDate === "2026-12-31") return "2027-01-04";
-  const payment = new Date(scheduledDate);
-  while (payment.getUTCDay() % 6 === 0 || (payment.getUTCMonth() === 0 && payment.getUTCDate() === 1)) {
-    payment.setUTCDate(payment.getUTCDate() + 1);
-  }
-  return payment.toISOString().slice(0, 10);
 }
 
 function exchangeBond(ticker: string, source: string, dates: string[], firstAmortization: string, capital: number,
@@ -33,7 +24,7 @@ function exchangeBond(ticker: string, source: string, dates: string[], firstAmor
     // The final Par coupon is a quarter, from September 30 to December 31.
     const fraction = scheduledDate === "2038-12-31" && accrualStart === "2038-09-30" ? 1 / 4 : 1 / 2;
     return {
-      date: effectiveDate(scheduledDate), scheduledDate, accrualStart,
+      date: projectCerPaymentDate(scheduledDate), scheduledDate, accrualStart,
       interest: residual * annualRate(scheduledDate) * fraction,
       principal: index >= firstAmortizing ? installment : 0,
     };

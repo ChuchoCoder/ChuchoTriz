@@ -12,7 +12,7 @@ La fecha nominal de emisión es el 31/12/2003 para las cinco especies. La base d
 
 El Discount capitalizó 3,04% nominal anual durante diez semestres y 1,77% durante los diez siguientes. El canje 2010 acreditó el capital histórico equivalente a quien recibió DIP0. El Cuasipar capitalizó 3,31% nominal anual durante veinte semestres. El catálogo deriva cada interés y amortización en unidades de la fecha base, calculados por 100 de nominal original. El archivo de términos y el informe IAMC se cotejaron con la estructura de ONCP. [Prospecto del canje 2005](https://www.sec.gov/Archives/edgar/data/914021/000095012305000302/y04567e424b5.htm) · [Procedimiento del canje 2010](https://www.argentina.gob.ar/sites/default/files/procedimiento_de_canje_para_argentina_30042010.pdf) · [Resumen IAMC, pág. 6](https://ucema.edu.ar/u/amas/titulos_publicos/cond_emision_2012.pdf#page=6).
 
-El devengamiento termina en la fecha contractual. Para el descuento se corre el servicio por fin de semana o Año Nuevo. Los servicios de DICP, DIP0 y CUAP previstos para el 31/12/2026 figuran el 04/01/2027 en el calendario publicado de cobros. La plaza indicó jornada sin negociación ni liquidación el 31/12/2026. Otros asuetos futuros pueden requerir actualizar el calendario. [Prospecto del canje 2005, sección Payments](https://www.sec.gov/Archives/edgar/data/914021/000095012305000302/y04567e424b5.htm) · [Calendario de BYMA](https://www.byma.com.ar/mercado/calendario-bursatil) · [Calendario de próximos pagos de Bonistas](https://bonistas.com/proximos-pagos).
+El devengamiento termina en la fecha contractual. Para el descuento, la proyección corre los servicios por fines de semana, feriados nacionales inamovibles y cierres conocidos. Los servicios de DICP, DIP0 y CUAP previstos para el 31/12/2026 figuran el 04/01/2027 en el calendario publicado de cobros. Para PARP y PAP0, el servicio del 31/03/2029 se proyecta el martes 03/04 por el feriado del 02/04. Otros asuetos futuros pueden requerir actualizar la proyección. [Prospecto del canje 2005, sección Payments](https://www.sec.gov/Archives/edgar/data/914021/000095012305000302/y04567e424b5.htm) · [Calendario de BYMA](https://www.byma.com.ar/mercado/calendario-bursatil) · [Ley 27.399, art. 1](https://www.argentina.gob.ar/normativa/nacional/ley-27399-281835/texto) · [Calendario de próximos pagos de Bonistas](https://bonistas.com/proximos-pagos).
 
 ## Cotejo cuantitativo
 
@@ -23,5 +23,5 @@ La tabla parte de los precios de la rueda del 21/12/2026 de la captura compartid
 | DICP | 49.775 | 12,55% | 12,6% |
 | DIP0 | 49.500 | 12,77% | 12,8% |
 | PARP | 32.200 | 12,90% | 12,9% |
-| PAP0 | 32.015 | 13,01% | 13,0% |
+| PAP0 | 32.015 | 13,00% | 13,0% |
 | CUAP | 40.200 | 11,26% | 11,3% |

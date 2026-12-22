@@ -561,7 +561,10 @@ faltante, la cobertura de la curva, el filtro por familia, la selección del amo
 con cobertura parcial. El procedimiento y
 la [validación en Matriz](qa/fuentes-curva-cer.md#validación-de-la-vista-en-matriz)
 usan el calendario bursátil para liquidar y el calendario bancario para fijar
-el CER. Cuando falte cobertura, ingresá las fechas confirmadas para esa rueda.
+el CER. Al cambiar de año, el comparador conserva las ruedas anteriores con
+liquidación confirmada. Cuando falte cobertura para la rueda actual, ingresá las
+fechas confirmadas para esa rueda. Cerca del corte de un pago, el punto queda
+pendiente cuando el derecho al cobro sea incierto.
 
 ## Ejecutar antes de un PR
 

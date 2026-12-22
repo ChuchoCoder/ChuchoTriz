@@ -12,7 +12,6 @@ const extra = [
 const dedicated = [
   { group: 'heatmap', file: 'validate-heatmap.playwright.js', fixture: 'preview' },
   { group: 'capitalizables', file: 'validate-capitalizables.playwright.js', fixture: 'preview' },
-  { group: 'bonos-cer', file: 'validate-cer-curve.playwright.js', fixture: 'preview' },
   { group: 'options-grid', file: 'validate-options-grid.playwright.js', fixture: 'preview' },
   { group: 'intraday-pnl', file: 'validate-intraday-pnl.playwright.js', fixture: 'preview' },
   { group: 'ratio-operations', file: 'validate-ratio-operations.playwright.js', fixture: 'preview' },
@@ -41,6 +40,7 @@ export function testPlan(mode, selected, selectedTheme) {
     ...[...builtIn, ...extra].map(suite => ({ ...suite, groupArgument: suite.group })),
     { group: 'login-deep-links', file: 'qa/login-deep-links.playwright.js', fixture: 'preview' },
     { group: 'tool-loading', file: 'qa/tool-loading.playwright.js', fixture: 'preview' },
+    { group: 'bonos-cer', file: 'validate-cer-curve.playwright.js', fixture: 'preview' },
     { group: 'widget-startup', file: 'qa/widget-startup.playwright.js', fixture: 'ratios' },
     { group: 'intraday-quotes', file: 'qa/intraday-quotes.playwright.js', fixture: 'ratios' },
   ];

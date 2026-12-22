@@ -1,5 +1,5 @@
-import { bondValue, currentBondTrade, pricePerHundred, type BondQuote, type CashFlow } from "./bonds";
-import { dayMilliseconds, validDate } from "./calendar";
+import { bondValue, currentBondTrade, nearBondPayment, pricePerHundred, type BondQuote, type CashFlow } from "./bonds";
+import { dayMilliseconds, projectCerPaymentDate, validDate } from "./calendar";
 import { legacyCerBonds } from "./legacyCerBonds";
 import { positive } from "./model";
 
@@ -25,15 +25,8 @@ const terms2024 = "https://www.argentina.gob.ar/normativa/nacional/resolución-8
 const termsJune2026 = "https://www.argentina.gob.ar/normativa/nacional/norma-427225/texto";
 const termsMarch2026 = "https://www.argentina.gob.ar/normativa/nacional/norma-424419/texto";
 function zero(ticker: string, maturity: string, baseDate: string, baseCer: number, source: string, group: "zero" | "lecer" = "zero"): CerBond {
-  return { ticker, group, maturity, baseDate, baseCer, source, flows: [{ date: maturity, interest: 0, principal: 100 }] };
-}
-
-function paymentDate(scheduledDate: string) {
-  if (scheduledDate === "2026-11-09") return "2026-11-11";
-  const date = new Date(scheduledDate);
-  const weekday = date.getUTCDay();
-  date.setUTCDate(date.getUTCDate() + (weekday === 6 ? 2 : weekday === 0 ? 1 : 0));
-  return date.toISOString().slice(0, 10);
+  return { ticker, group, maturity, baseDate, baseCer, source,
+    flows: [{ date: projectCerPaymentDate(maturity), scheduledDate: maturity, interest: 0, principal: 100 }] };
 }
 
 // Official base fixings from BCRA series 30. Reopenings keep the original base.
@@ -56,7 +49,7 @@ export const cerBonds: readonly CerBond[] = [
       "2024-05-09", "2024-11-09", "2025-05-09", "2025-11-09", "2026-05-09",
       "2026-11-09", "2027-05-09", "2027-11-09", "2028-05-09", "2028-11-09",
     ].map((scheduledDate, index, dates) => ({
-      date: paymentDate(scheduledDate), scheduledDate, accrualStart: dates[index - 1] ?? "2023-11-09",
+      date: projectCerPaymentDate(scheduledDate), scheduledDate, accrualStart: dates[index - 1] ?? "2023-11-09",
       principal: 10, interest: (100 - index * 10) * 0.0225 / 2,
     })),
   },
@@ -67,15 +60,17 @@ export const cerBonds: readonly CerBond[] = [
     source: "https://www.argentina.gob.ar/normativa/nacional/resolución-40-2022-373271/texto",
     flows: Array.from({ length: 6 }, (_, i) => 2026 + i).flatMap(year => [`${year}-05-30`, `${year}-11-30`])
       .map((scheduledDate, index, dates) => ({
-        date: paymentDate(scheduledDate), scheduledDate, accrualStart: dates[index - 1] ?? "2025-11-30",
+        date: projectCerPaymentDate(scheduledDate), scheduledDate, accrualStart: dates[index - 1] ?? "2025-11-30",
         principal: index >= 2 ? 10 : 0, interest: (100 - Math.max(0, index - 2) * 10) * 0.025 / 2,
       })),
   },
   ...legacyCerBonds,
 ];
 
-// BCRA C 101352, C 102390 and A 8487. The bank calendar differs from BYMA.
+// BCRA C 99321 and series 31 for December 2025. C 101352, C 102390 and A 8487 for 2026.
+const bankCalendarStart = "2025-12-01";
 const bankClosures = new Set([
+  "2025-12-08", "2025-12-25",
   "2026-01-01", "2026-02-16", "2026-02-17", "2026-03-23", "2026-03-24", "2026-04-02", "2026-04-03",
   "2026-05-01", "2026-05-25", "2026-06-15", "2026-07-09", "2026-07-10", "2026-08-17", "2026-10-12",
   "2026-11-06", "2026-11-09", "2026-11-10", "2026-11-23", "2026-12-07", "2026-12-08", "2026-12-25",
@@ -88,7 +83,7 @@ export function cerFixing(settlement: string) {
   while (counted < 10) {
     const day = new Date(Date.parse(date) - dayMilliseconds);
     date = day.toISOString().slice(0, 10);
-    if (date < "2026-01-01") return;
+    if (date < bankCalendarStart) return;
     if (day.getUTCDay() % 6 !== 0 && !bankClosures.has(date)) counted++;
   }
   return date;
@@ -115,7 +110,9 @@ export function evaluateCerBond(bond: CerBond, quote: BondQuote | undefined, ses
 export function valueCerBond(bond: CerBond, price: number | undefined, settlement: string | undefined, cer: number | undefined) {
   const factor = positive(cer) ? roundCer(roundCer(cer) / roundCer(bond.baseCer)) : undefined;
   const flows = settlement ? bond.flows.filter(flow => flow.date > settlement) : [];
-  const nearPayment = settlement && bond.flows.some(flow => (flow.scheduledDate ?? flow.date) <= settlement && flow.date >= settlement);
+  const nearPayment = settlement && bond.flows.some(flow =>
+    nearBondPayment(settlement, flow.date) || (flow.scheduledDate && flow.scheduledDate !== flow.date &&
+      (nearBondPayment(settlement, flow.scheduledDate) || flow.scheduledDate <= settlement && settlement <= flow.date)));
   const metrics = settlement && factor && price && !nearPayment
     ? bondValue(flows, settlement, price / factor, (from, to) => days30360(from, to) / 360) : undefined;
   const residual = flows.reduce((total, flow) => total + flow.principal, 0);
@@ -124,7 +121,7 @@ export function valueCerBond(bond: CerBond, price: number | undefined, settlemen
     ? next.interest * Math.max(0, days30360(next.accrualStart, settlement)) / days30360(next.accrualStart, next.scheduledDate) : 0;
   const technical = factor && residual && !nearPayment ? (residual + accrued) * factor : undefined;
   const issue = !settlement ? "Liquidación sin confirmar"
-    : nearPayment ? "Liquidación en fecha de pago"
+    : nearPayment ? "Liquidación próxima al corte de un pago"
     : !flows.length ? "Sin pagos posteriores a la liquidación"
     : !factor ? "CER pendiente"
     : !metrics ? "TIR no disponible" : undefined;

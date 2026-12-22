@@ -149,6 +149,20 @@ describe("CER worker", () => {
     expect(await history([today])).toBe("unavailable");
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
+
+  it("lee A 3500 en caché mientras hay una descarga CER pendiente", async () => {
+    const pending = Promise.withResolvers<Response>();
+    items[officialDollarCache] = { rates: { [early]: 1600 } };
+    fetcher.mockReturnValueOnce(pending.promise);
+    const reading = cer(early);
+    try {
+      await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+      await expect(sync([early])).resolves.toBe("ready");
+    } finally {
+      pending.resolve(response([[early, 882]], 1, 30));
+    }
+    await expect(reading).resolves.toBe(882);
+  });
 });
 
 describe("P/L chart handoff", () => {

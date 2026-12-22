@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cerBonds, cerFixing, days30360, evaluateCerBond } from "./cerBonds";
+import { comparisonDates } from "./calendar";
+import { cerBonds, cerFixing, days30360, evaluateCerBond, valueCerBond } from "./cerBonds";
 import { summarizeCerHistory } from "./cerHistory";
 
 const session = "2026-11-27";
@@ -11,11 +12,34 @@ const bond = (ticker: string) => cerBonds.find(item => item.ticker === ticker)!;
 
 describe("Bonos CER", () => {
   it("cuenta hábiles bancarios antes de consultar el índice diario", () => {
+    expect(cerFixing("2026-01-05")).toBe("2025-12-18");
     expect(cerFixing(settlement)).toBe("2026-11-13");
     expect(cerFixing("2026-12-21")).toBe("2026-12-03");
     expect(cerFixing("2026-12-22")).toBe("2026-12-04");
     expect(cerFixing("2027-01-04")).toBe("2026-12-17");
     expect(cerFixing("2027-02-01")).toBeUndefined();
+  });
+
+  it("mantiene la última comparación confirmada al salir del calendario, con liquidación actual independiente", () => {
+    const options = { requireSettlement: true };
+    const average = comparisonDates("2027-01-04", "average", undefined, options);
+    expect(average.session).toBeUndefined();
+    expect(average.period).toMatchObject({ from: "2026-12-16", end: "2026-12-29", days: 14 });
+    expect(average.period?.sessions.at(-1)?.settlement).toBe("2026-12-30");
+    expect(comparisonDates("2027-01-04", "session", undefined, options).comparison).toBe("2026-12-29");
+    expect(comparisonDates("2027-01-04", "session", "2026-12-30", options).period).toBeUndefined();
+  });
+
+  it("suspende la valuación cerca del corte contractual o del pago corrido", () => {
+    const d = bond("DICP");
+    const index = 882.77654256423;
+    for (const date of ["2026-12-30", "2026-12-31", "2027-01-04", "2027-01-05"]) {
+      expect(valueCerBond(d, 49775, date, index)).toMatchObject({
+        tir: undefined, technical: undefined, issue: "Liquidación próxima al corte de un pago",
+      });
+    }
+    expect(valueCerBond(d, 49775, "2026-12-22", index).tir).toBeCloseTo(12.55, 2);
+    expect(valueCerBond(d, 46000, "2027-01-08", index).tir).toBeDefined();
   });
 
   it("reproduce dos tasas de corte oficiales con base 30/360 y precio por VNO 100", () => {
@@ -43,7 +67,7 @@ describe("Bonos CER", () => {
     const indexed = 882.77654256423;
     const cases = [
       ["TX31", 1454, 13.80], ["DICP", 49775, 12.55], ["DIP0", 49500, 12.77],
-      ["PARP", 32200, 12.90], ["PAP0", 32015, 13.01], ["CUAP", 40200, 11.26],
+      ["PARP", 32200, 12.90], ["PAP0", 32015, 13.00484], ["CUAP", 40200, 11.26],
     ] as const;
     for (const [ticker, price, expected] of cases) {
       const result = evaluateCerBond(bond(ticker), { value: price, factor: .01, at: tradeAt }, when, tradeAt, "2026-12-22", indexed);
@@ -52,6 +76,9 @@ describe("Bonos CER", () => {
     expect(bond("TX31").flows[2]).toMatchObject({ date: "2027-05-31", scheduledDate: "2027-05-30", principal: 10, interest: 1.25 });
     expect(bond("DICP").flows.reduce((sum, flow) => sum + flow.principal, 0)).toBeCloseTo(126.993670, 6);
     expect(bond("PAP0").flows.at(-1)).toMatchObject({ principal: 5, interest: 0.031 });
+    for (const ticker of ["PARP", "PAP0"]) {
+      expect(bond(ticker).flows.find(flow => flow.scheduledDate === "2029-03-31")).toMatchObject({ date: "2029-04-03" });
+    }
     expect(bond("X29E7").group).toBe("lecer");
     expect(bond("TZXY7").group).toBe("zero");
   });
