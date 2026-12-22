@@ -136,17 +136,21 @@ async (page) => {
   }
   await checkQuoteContrast('with the site surface');
   const widget = page.locator('.ct-ratios');
-  await widget.evaluate(node => {
-    node.style.setProperty('--panel-body-background', 'initial');
-    node.style.setProperty('--text-color', 'initial');
-  });
+  const palette = ['--panel-body-background', '--text-color', '--green-counter', '--red-counter', '--equal-letter-color'];
+  await widget.evaluate((node, tokens) => {
+    for (const token of tokens) node.style.setProperty(token, 'initial');
+  }, palette);
   await checkQuoteContrast('without the site palette');
   assert((await colorContrast(widget.locator('.ct-ratios-value'))).every(value => value.contrast >= 4.5),
     'Ratio values remain legible with the fallback surface');
-  await widget.evaluate(node => {
-    node.style.removeProperty('--panel-body-background');
-    node.style.removeProperty('--text-color');
-  });
+  if (light) {
+    const changes = await colorContrast(widget.locator('.ct-ratios-up, .ct-ratios-down, .ct-ratios-flat'));
+    assert(changes.length > 0 && changes.every(change => change.contrast >= 4.5),
+      'Daily changes remain legible without the light site palette');
+  }
+  await widget.evaluate((node, tokens) => {
+    for (const token of tokens) node.style.removeProperty(token);
+  }, palette);
   await widget.evaluate(node => node.style.setProperty('--lst-color', '#7650a1'));
   assert(await marketQuotes.evaluateAll(cells => cells.every(cell => getComputedStyle(cell).color === 'rgb(118, 80, 161)')),
     'The site quote color overrides the themed fallback');
