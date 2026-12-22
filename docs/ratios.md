@@ -526,18 +526,28 @@ se ejecuta con Playwright MCP compartido. Ver `docs/manual-regression.md`.
 
 ### Histórico diario de Ratios
 
-En **Ratio / brecha**, `↑1σ` o `↓1σ` en verde indican que el valor de hoy
-superó un desvío respecto de la media de los últimos 20 cierres coincidentes.
-Al superar dos desvíos aparece `↑2σ` o `↓2σ` en amarillo. Pasá el mouse por
-el chip para ver el desvío con su signo. Hacé clic o pulsá **Enter** sobre
-el chip para abrir su histórico, desde el primero de esos 20 cierres hasta
-hoy. El gráfico reutiliza los cierres de la señal y muestra sus bandas
-estáticas. El Monitor mantiene esta referencia
-al cambiar el rango o el tipo de bandas del gráfico y busca cierres hasta un
-año atrás cuando hace falta. Si faltan cotizaciones de hoy o cierres suficientes,
-o el desvío estándar es cero, no muestra el chip.
-El Monitor vuelve a consultar los cierres al retomar la vista cuando la última
-lectura tiene al menos cinco minutos. Hace un reintento si falla o llega vacía.
+El encabezado de la última columna tiene tres chips, **Todos**, **±1σ** y
+**±2σ**. Los umbrales muestran los pares que quedan estrictamente fuera de la
+banda superior o inferior del grupo seleccionado. **±1σ** incluye los pares
+que también superan dos desvíos.
+
+En **Bandas del indicador**, dentro de la ruedita del Monitor, elegí
+**Estáticas** o **Móviles** y **1 mes** o **3 meses**. La configuración se
+guarda por cuenta. Las estáticas usan meses calendario completos y mantienen
+el mismo rango durante el mes en curso. Las móviles usan el período que
+termina en el día anterior a hoy. El ajuste inicial es **Móviles · 1 mes**.
+La media y el desvío usan los cierres coincidentes de ese rango. Si faltan
+cotizaciones de hoy, hay menos de dos cierres coincidentes o el desvío es cero,
+el par queda disponible en **Todos**.
+
+El indicador de **Ratio / brecha** usa las mismas bandas que el filtro. La
+flecha muestra la dirección y el tooltip muestra el desvío con signo, la
+cantidad de cierres y la configuración. Hacé clic o pulsá **Enter** sobre el
+chip para abrir el histórico con una copia de los cierres y de los niveles de
+la señal, junto al punto de hoy cuando hay datos válidos. Los controles del
+gráfico siguen siendo independientes. El Monitor reutiliza las series y las
+vuelve a consultar al retomar la vista cuando la última lectura tiene al menos
+cinco minutos. Hace un reintento si la lectura falla o llega vacía.
 
 En **Ratios → Monitor**, hacé clic en la fila del par o pulsá **Histórico** con el teclado.
 El gráfico aparece a la derecha de la tabla o debajo si el Monitor es angosto.

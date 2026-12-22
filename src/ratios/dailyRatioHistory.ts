@@ -15,6 +15,7 @@ export interface DailyHistoryRequest extends DailyRange {
 export type ReadDailyHistory = (request: DailyHistoryRequest, signal: AbortSignal) => Promise<DailyHistory>;
 export interface HistoryPair { a: string; b: string; c?: string; priceFactor?: number; format?: RatioFormat; reverse?: boolean }
 export type BandMode = "static" | "moving";
+export interface MonitorBandPreferences { mode: BandMode; months: 1 | 3 }
 export interface DailyPoint { day: number; value?: number; priceA?: number; priceB?: number; priceC?: number; source?: ReferenceSource }
 export interface Deviation { mean: number; sigma: number }
 export interface CloseBand extends Deviation { range: DailyRange; closes: DailyPoint[]; observed?: DailyPoint[] }
@@ -96,12 +97,18 @@ function deviation(values: number[]): Deviation | undefined {
   if (Number.isFinite(mean) && Number.isFinite(sigma) && Number.isFinite(mean + 2 * sigma) && Number.isFinite(mean - 2 * sigma)) return { mean, sigma };
 }
 
-export function latestCloseBand(points: DailyPoint[], today: number, preserveGaps = false): CloseBand | undefined {
-  const closes = points.filter((point): point is DailyPoint & { value: number } => point.day < today && point.value !== undefined).slice(-movingCloseCount);
-  if (closes.length !== movingCloseCount) return;
-  const band = deviation(closes.map(point => point.value));
-  if (band) return { ...band, range: { from: closes[0].day, to: today }, closes,
-    ...(preserveGaps ? { observed: points.filter(point => point.day >= closes[0].day && point.day < today) } : {}) };
+export function monitorBandRange(today: number, { mode, months }: MonitorBandPreferences): DailyRange {
+  const end = new Date(today);
+  if (mode === "static") end.setUTCDate(1);
+  const boundary = end.getTime();
+  return { from: monthRange(boundary, months).from, to: boundary - dayMilliseconds };
+}
+
+export function monitorCloseBand(points: DailyPoint[], { from, to }: DailyRange, today: number, preserveGaps = false): CloseBand | undefined {
+  const observed = points.filter(point => point.day >= from && point.day <= to);
+  const closes = observed.filter(point => point.value !== undefined);
+  const band = staticCloseBand(closes);
+  if (band && band.sigma > 0) return { ...band, range: { from, to: today }, closes, ...(preserveGaps ? { observed } : {}) };
 }
 
 export function ratioDeviation(value: number | undefined, band: Deviation) {

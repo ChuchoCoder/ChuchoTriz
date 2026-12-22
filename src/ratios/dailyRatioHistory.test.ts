@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { plotGeometry } from "./RatioHistory";
-import { currentDailyPoint, dailyRatioPoints, dayMilliseconds, formatRatioDeviation, historicalBands, latestCloseBand, marketDay, monthRange, ratioDeviation, type DailyPoint } from "./dailyRatioHistory";
+import { currentDailyPoint, dailyRatioPoints, dayMilliseconds, formatRatioDeviation, historicalBands, marketDay, monitorBandRange, monitorCloseBand, monthRange, ratioDeviation, type DailyPoint } from "./dailyRatioHistory";
 import type { RatioInstrument, RatioPair } from "./model";
 import { parseOfficialDollar, readDollarRate, readOfficialDollarDay, spotId } from "./officialDollar";
 
@@ -156,15 +156,22 @@ describe("histórico diario de Ratios", () => {
     expect(result[2].day - result[1].day).toBe(dayMilliseconds);
   });
 
-  it("usa sólo los últimos 20 cierres coincidentes anteriores a hoy en el Monitor", () => {
-    const points = [row(1, 99), ...Array.from({ length: 20 }, (_, i) => row(i + 3, i + 1)), { day: date(23) }, row(24, 99)];
-    const band = latestCloseBand(points, date(24));
-    expect(band).toMatchObject(historicalBands(points, { from: date(24), to: date(24) }, "moving")[0].band!);
-    expect(band?.mean).toBeCloseTo(10.5);
-    expect(band?.range).toEqual({ from: date(3), to: date(24) });
-    expect(band?.closes).toEqual(points.slice(1, 21));
-    expect(latestCloseBand(points.slice(2), date(24))).toBeUndefined();
-    expect(latestCloseBand(points.map(point => ({ ...point, value: 0.1 })), date(24))).toMatchObject({ mean: 0.1, sigma: 0 });
+  it("usa meses completos para las estáticas y desplaza la ventana móvil sin incluir hoy", () => {
+    const today = Date.UTC(2024, 2, 31);
+    expect(monitorBandRange(today, { mode: "static", months: 1 })).toEqual({ from: Date.UTC(2024, 1, 1), to: Date.UTC(2024, 1, 29) });
+    expect(monitorBandRange(today, { mode: "static", months: 3 })).toEqual({ from: Date.UTC(2023, 11, 1), to: Date.UTC(2024, 1, 29) });
+    expect(monitorBandRange(today, { mode: "moving", months: 1 })).toEqual({ from: Date.UTC(2024, 1, 29), to: Date.UTC(2024, 2, 30) });
+    expect(monitorBandRange(today, { mode: "moving", months: 3 })).toEqual({ from: Date.UTC(2023, 11, 31), to: Date.UTC(2024, 2, 30) });
+  });
+
+  it("usa todos los cierres coincidentes del rango e ignora los huecos y valores fuera de él", () => {
+    const points = [row(1, 99), row(2, 10), { day: date(3) }, row(4, 14), row(5, 99), row(6, 99)];
+    const range = { from: date(2), to: date(4) };
+    expect(monitorCloseBand(points, range, date(6), true)).toEqual({
+      mean: 12, sigma: 2, range: { from: range.from, to: date(6) }, closes: [points[1], points[3]], observed: points.slice(1, 4),
+    });
+    expect(monitorCloseBand(points.slice(0, 3), range, date(6))).toBeUndefined();
+    expect(monitorCloseBand(points.map(point => ({ ...point, value: 0.1 })), range, date(6))).toBeUndefined();
   });
 
   it("clasifica los dos umbrales estrictos en ambas direcciones y omite el desvío indefinido", () => {

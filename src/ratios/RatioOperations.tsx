@@ -17,7 +17,8 @@ import { numeric } from "../optionsSimulator/model";
 import { useRatioMarket } from "./tradingMarket";
 import { useMonitorAlerts, useMonitorAlertPreferences } from "./useMonitorAlerts";
 import { alertPairKey, type AlertPair, type RatioAlert } from "./monitorAlertSignals";
-import { closedHistoryRange, dailyRatioPoints, datedSpotReference, formatRatioDeviation, marketDay, monthRange, movingCloseCount, ratioDeviation, staticCloseBand, type CloseBand } from "./dailyRatioHistory";
+import { closedHistoryRange, dailyRatioPoints, datedSpotReference, formatRatioDeviation, marketDay, monitorBandRange, monthRange, ratioDeviation, staticCloseBand, type CloseBand } from "./dailyRatioHistory";
+import { useMonitorBandPreferences } from "./useMonitorBandPreferences";
 import { useMonitorCloseBands } from "./useMonitorCloseBands";
 import { spotId, useOfficialDollar } from "./officialDollar";
 import { observeTradingRegister, registerQuantityClose, updateReviewedClose, updateReviewedSecuritiesLoan, updateTradingRegister, type TradingRegisterSession, type TradingRegisterSnapshot } from "./tradingRegister";
@@ -43,12 +44,25 @@ interface HistorySelection {
   trigger?: HTMLButtonElement;
 }
 
-function focusHistoryWhenChipIsRemoved(chip: HTMLButtonElement | null) {
-  if (!chip) return;
+function restoreMonitorFocus(element: HTMLElement | null) {
+  if (!element) return;
   return () => {
-    if (document.activeElement === chip) chip.closest("tr")?.querySelector<HTMLButtonElement>(".ro-history-button")?.focus();
+    const doc = element.ownerDocument;
+    if (!element.contains(doc.activeElement)) return;
+    const history = element.closest("tr")?.querySelector<HTMLButtonElement>(".ro-history-button");
+    const monitor = element.closest(".ro-monitor");
+    queueMicrotask(() => {
+      if (element.isConnected || doc.activeElement !== doc.body) return;
+      const target = history?.isConnected ? history : monitor?.querySelector<HTMLButtonElement>(".ro-deviation-filter button[aria-pressed=true]");
+      target?.focus();
+    });
   };
 }
+
+const deviationFilters = [[0, "Todos", "Todos los desvíos"], [1, "±1σ", "Fuera de ±1σ"], [2, "±2σ", "Fuera de ±2σ"]] as const;
+const indicatorModes = [["static", "Estáticas"], ["moving", "Móviles"]] as const;
+const indicatorPeriods = [[1, "1 mes"], [3, "3 meses"]] as const;
+type DeviationThreshold = typeof deviationFilters[number][0];
 interface GridDrag { kind: GridKind; scope: string; revision: string; ids: string[]; from: string }
 type WatchEdit = { kind: "pair"; pairId?: string } | { kind: "group" } | { kind: "move"; ids: ReadonlySet<string> }
   | { kind: "remove-group"; id: string; name: string };
@@ -218,6 +232,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const watchDialogTitle = useId();
   const [watchFilter, setWatchFilter] = useState<string>();
   const [watchSelection, setWatchSelection] = useState<ReadonlySet<string>>(new Set());
+  const [deviationFilter, setDeviationFilter] = useState<{ scope: string; threshold: DeviationThreshold }>();
   const [watchGroup, setWatchGroup] = useState("");
   const [watchGroupName, setWatchGroupName] = useState("");
   const [watchNotice, setWatchNotice] = useState<{ message: string; destination?: string }>();
@@ -297,9 +312,6 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const monitorFilter = ready && (watchFilter === "" || watchFilter && watchGroupNames.has(watchFilter)) ? watchFilter : undefined;
   const visibleWatch = useMemo(() => monitorFilter === undefined ? watch :
     watch.filter(pair => (pair.groupId ?? "") === monitorFilter), [watch, monitorFilter]);
-  const visibleWatchSelection = useMemo(() => new Set(book.watch
-    .filter(pair => watchSelection.has(pair.id) && (monitorFilter === undefined || (pair.groupId ?? "") === monitorFilter))
-    .map(pair => pair.id)), [book.watch, watchSelection, monitorFilter]);
   const watchGroupLabel = (id: string) => watchGroupNames.get(id) ?? "Sin grupo";
   const operationToRemove = ready && removeRequest?.scope === scope ? removeRequest?.operation : undefined;
   const historyPair = ready && view === "monitor" && visibleWatch.find(pair => pair.id === historySelection?.pairId);
@@ -346,21 +358,17 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const closePrices = closeQuotes?.map(({ quote }, i) => closeInput?.prices[i]?.value ?? (closeInput?.at ? "" : input(quote?.last))) ?? [];
   const monitorPreferences = useGridColumns(ready ? scope : undefined, "monitor", monitorColumns);
   const monitorOrdering = useMonitorSort(ready ? scope : undefined);
+  const indicator = useMonitorBandPreferences(ready ? scope : undefined);
+  const threshold = deviationFilter?.scope === scope ? deviationFilter?.threshold ?? 0 : 0;
   const operationPreferences = useGridColumns(ready ? scope : undefined, "operations", operationColumns);
   const showMonitor = monitorPreferences.has, showOperation = operationPreferences.has;
-  const monitorRatios = ready && view === "monitor" && market.context?.connected && showMonitor("ratio");
+  const monitorRatios = indicator.ready && ready && view === "monitor" && market.context?.connected && (showMonitor("ratio") || threshold > 0);
   const today = monitorRatios ? marketDay(Date.now()) : 0;
-  const tradedDays = new Map<number, number>();
-  const tradedToday = (tradedAt?: number) => {
-    if (tradedAt === undefined) return false;
-    const day = tradedDays.get(tradedAt) ?? marketDay(tradedAt);
-    tradedDays.set(tradedAt, day);
-    return day === today;
-  };
-  const showCloseBands = monitorRatios && Object.values(quotes).some(quote => tradedToday(quote.tradedAt));
+  const showCloseBands = monitorRatios && Object.values(quotes).some(quote => quote.tradedAt !== undefined && marketDay(quote.tradedAt) === today);
+  const bandRange = useMemo(() => monitorBandRange(today, indicator.value), [today, indicator.value]);
   const official = useOfficialDollar(!!(historyChartPair && historyChartPair.c?.id === spotId ||
     showCloseBands && watch.some(pair => pair.c?.id === spotId)));
-  const closeBands = useMonitorCloseBands(showCloseBands ? marketContextId : undefined, today,
+  const closeBands = useMonitorCloseBands(showCloseBands ? marketContextId : undefined, today, bandRange,
     showCloseBands ? watch.flatMap(p => p.c && p.c.id !== spotId && p.c.priceFactor === undefined ? [] : [{
       id: p.id, a: p.a.id, b: p.b.id, c: p.c?.id, priceFactor: p.c?.priceFactor, reverse: monitorChartPair(p) !== p,
     }]) : [], market.readHistory, official, showCloseBands ? datedSpotReference(quotes[spotId]) : undefined);
@@ -626,7 +634,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
       }} />;
   }
   function rowDrop(kind: GridKind, id: string) {
-    const accepts = () => available && gridDragRef.current?.kind === kind && gridDragRef.current.scope === scope && gridDragRef.current.ids.includes(id);
+    const accepts = () => {
+      const drag = gridDragRef.current;
+      return available && drag?.kind === kind && drag.scope === scope && drag.ids.includes(id) &&
+        (kind !== "watch" || monitorRowIds.includes(drag.from));
+    };
     return {
       onDragOver: (event: DragEvent<HTMLTableRowElement>) => { if (accepts()) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; setDropTarget(`${kind}:${id}`); } },
       onDrop: (event: DragEvent<HTMLTableRowElement>) => {
@@ -1133,22 +1145,41 @@ export default function RatioOperations({ active }: { active: boolean }) {
   }
   const selectedPnl = op ? pnlFor(op) : [];
   const bothPairedLegsOpen = op && remaining(op.legs[0]) > 0 && remaining(op.legs[1]) > 0;
-  const monitorValues = useMemo(() => view === "monitor" && monitorOrdering.ready ? visibleWatch.map(pair => {
-    const chartPair = monitorChartPair(pair);
-    const reverse = chartPair !== pair;
-    const a = quotes[pair.a.id], b = quotes[pair.b.id], c = referenceCQuote(quotes, pair);
-    const [ratioA, ratioB] = reverse ? [b, a] : [a, b];
-    return { id: pair.id, pair, chartPair, reverse, a, b, c,
-      result: calculateRatio(ratioA, ratioB, c), updatedAt: ratioUpdatedAt(ratioA, ratioB, c) };
-  }) : [], [view, monitorOrdering.ready, visibleWatch, quotes]);
-  const monitorRows = useMemo(() => projectGrid(monitorValues, "watch", monitorSort, ({ pair, a, b, c, result, updatedAt }, column) => {
+  const monitorValues = useMemo(() => {
+    if (view !== "monitor" || !monitorOrdering.ready) return [];
+    const tradedDays = new Map<number, number>();
+    const tradedToday = (tradedAt?: number) => {
+      if (tradedAt === undefined) return false;
+      const day = tradedDays.get(tradedAt) ?? marketDay(tradedAt);
+      tradedDays.set(tradedAt, day);
+      return day === today;
+    };
+    return visibleWatch.map(pair => {
+      const chartPair = monitorChartPair(pair);
+      const reverse = chartPair !== pair;
+      const a = quotes[pair.a.id], b = quotes[pair.b.id], c = referenceCQuote(quotes, pair);
+      const [ratioA, ratioB] = reverse ? [b, a] : [a, b];
+      const result = calculateRatio(ratioA, ratioB, c);
+      const band = closeBands.get(pair.id);
+      const deviation = band && tradedToday(a?.tradedAt) && tradedToday(b?.tradedAt) && (!pair.c || tradedToday(c?.tradedAt))
+        ? ratioDeviation(result.ratio, band) : undefined;
+      return { id: pair.id, pair, chartPair, reverse, a, b, c, band, deviation, result, updatedAt: ratioUpdatedAt(ratioA, ratioB, c) };
+    });
+  }, [view, monitorOrdering.ready, visibleWatch, quotes, closeBands, today]);
+  const filteredMonitorValues = useMemo(() => threshold ? monitorValues.filter(row => (row.deviation?.level ?? 0) >= threshold) : monitorValues,
+    [monitorValues, threshold]);
+  useEffect(() => {
+    const drag = gridDragRef.current;
+    if (threshold && drag?.kind === "watch" && !filteredMonitorValues.some(row => row.id === drag.from)) clearGridDrag();
+  }, [filteredMonitorValues, threshold]);
+  const monitorRows = useMemo(() => projectGrid(filteredMonitorValues, "watch", monitorSort, ({ pair, a, b, c, result, updatedAt }, column) => {
     if (column === "pair") return pairLabel(pair);
     if (column === "updated") return updatedAt;
     if (column === "a") return a?.issue ? undefined : a?.last;
     if (column === "b") return b?.issue ? undefined : b?.last;
     if (column === "c") return c?.issue ? undefined : c?.last;
     return column === "daily" ? result.change : shownRatio(result.ratio, !!pair.c || sameCurrency(pair.a, pair.b));
-  }), [monitorValues, monitorSort, projectGrid]);
+  }), [filteredMonitorValues, monitorSort, projectGrid]);
   const pnlCurrencies = [...new Set(book.operations.flatMap(o => o.legs.map(l => l.instrument.currency)))].sort();
   const sortCurrency = pnlCurrencies.includes(pnlCurrency) ? pnlCurrency : pnlCurrencies[0] || "ARS";
   const operationsRows = projectGrid(book.operations.filter(o => all || !isClosed(o)), "operations", operationsSort, (operation, column) => {
@@ -1164,6 +1195,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
     return undefined;
   });
   const monitorRowIds = monitorRows.map(row => row.id), operationsRowIds = operationsRows.map(row => row.id);
+  const visibleWatchSelection = new Set(monitorRowIds.filter(id => watchSelection.has(id)));
   const allVisibleSelected = monitorRows.length > 0 && visibleWatchSelection.size === monitorRows.length;
   const removingWatchGroup = watchEditor?.kind === "remove-group";
   const watchDialogLabel = removingWatchGroup ? "Eliminar grupo" : watchEditor?.kind === "group" ? "Nuevo grupo" :
@@ -1331,6 +1363,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
             <ToolbarIcon name="clear" size={14} />Eliminar grupo
           </button>}
         </div>
+        {threshold > 0 && <small>{monitorRows.length} de {visibleWatch.length} ratios</small>}
       </div>}
       {visibleWatchSelection.size > 0 && <div className="ro-watch-bulk">
         <span role="status">{visibleWatchSelection.size} {visibleWatchSelection.size === 1 ? "ratio seleccionado" : "ratios seleccionados"}</span>
@@ -1346,25 +1379,44 @@ export default function RatioOperations({ active }: { active: boolean }) {
       <div>
       <div ref={watchTable} className="ro-table-wrap ro-grid-wrap ro-monitor-wrap"><table className="ro-monitor-table"><thead><tr>
         <GridSortHeader label="Par A/B" column="pair" sort={monitorSort} disabled={!monitorOrdering.ready} onSort={key => changeGridSort("watch", key)}
-          leading={<><GridColumnPicker label="Monitor" columns={monitorColumns} preferences={monitorPreferences} iconOnly />
+          leading={<><GridColumnPicker label="Monitor" columns={monitorColumns} preferences={monitorPreferences} iconOnly>
+            <div className="ro-band-settings">
+              <strong>Bandas del indicador</strong>
+              <div className="ro-band-field" role="group" aria-label="Tipo de banda del indicador">
+                <span>Tipo de banda</span><div className="ro-band-choices">{indicatorModes.map(([mode, caption]) =>
+                  <button key={mode} type="button" aria-pressed={indicator.value.mode === mode} aria-disabled={!indicator.ready || indicator.busy}
+                    onClick={() => void indicator.change("mode", mode)}>{caption}</button>)}</div>
+              </div>
+              <div className="ro-band-field" role="group" aria-label="Período del indicador">
+                <span>Período</span><div className="ro-band-choices">{indicatorPeriods.map(([months, caption]) =>
+                  <button key={months} type="button" aria-pressed={indicator.value.months === months} aria-disabled={!indicator.ready || indicator.busy}
+                    onClick={() => void indicator.change("months", months)}>{caption}</button>)}</div>
+              </div>
+              {indicator.error && <small role="alert">{indicator.error}</small>}
+            </div>
+            <strong>Columnas visibles</strong>
+          </GridColumnPicker>
             <input type="checkbox" className="ro-watch-check" aria-label="Seleccionar filas visibles" disabled={!available || !monitorRows.length}
               checked={allVisibleSelected} ref={element => { if (element) element.indeterminate = !allVisibleSelected && visibleWatchSelection.size > 0; }}
               onChange={event => setWatchSelection(new Set(event.target.checked ? monitorRowIds : []))} /></>} />
         {monitorColumns.map(([column, label]) => showMonitor(column) && (column !== "c" || hasReference) && <GridSortHeader key={column} label={label} column={column} sort={monitorSort} disabled={!monitorOrdering.ready} onSort={key => changeGridSort("watch", key)} />)}
         <th scope="col">Grupo</th>
-        <th scope="col">Acciones</th></tr></thead><tbody>{ready && monitorRows.map(({ pair: p, chartPair, reverse, a, b, c, result, updatedAt }) => {
+        <th scope="col" aria-label="Acciones del par"><div className="ro-deviation-filter" role="group" aria-label="Filtrar ratios por desvío">
+          <ToolbarIcon name="filter" size={13} />
+          {deviationFilters.map(([limit, caption, name]) => <button key={limit} type="button" aria-label={name} title={name}
+            aria-pressed={threshold === limit} disabled={!ready} onClick={() => {
+              if (scope && threshold !== limit) { clearGridDrag(); setDeviationFilter({ scope, threshold: limit }); }
+            }}>{caption}</button>)}
+        </div></th></tr></thead><tbody>{ready && monitorRows.map(({ pair: p, chartPair, reverse, a, b, c, result, updatedAt, band, deviation }) => {
         const label = pairLabel(p);
         const rate = isRateInstrument(p.a) || isRateInstrument(p.b);
         const monitorOnly = isMonitorOnly(p.a) || isMonitorOnly(p.b);
         const formula = reverse ? "B/A" : "A/B";
         const reference = referenceCFormula(p.c);
-        const band = closeBands.get(p.id);
-        const deviation = band && tradedToday(a?.tradedAt) && tradedToday(b?.tradedAt) &&
-          (!p.c || tradedToday(c?.tradedAt)) ? ratioDeviation(result.ratio, band) : undefined;
-        const deviationLabel = deviation && `${formatRatioDeviation(deviation.z)} · ${movingCloseCount} cierres coincidentes`;
+        const deviationLabel = deviation && band && `${formatRatioDeviation(deviation.z)} · ${band.closes.length} cierres coincidentes · ${indicator.value.mode === "static" ? "Estáticas" : "Móviles"} · ${indicator.value.months === 1 ? "1 mes" : "3 meses"}`;
         const selectedHistory = historyPair === p;
         const alert = monitorAlerts.markers.get(p.id);
-        return <tr key={p.id} data-row-id={p.id} {...rowDrop("watch", p.id)} onClick={event => {
+        return <tr key={p.id} ref={restoreMonitorFocus} data-row-id={p.id} {...rowDrop("watch", p.id)} onClick={event => {
           if (!(event.target as Element).closest("button,input,select,a")) setHistorySelection({ pairId: p.id });
         }} className={dropTarget === `watch:${p.id}` ? "ro-drop-target" : gridDrag?.from === p.id ? "ro-dragging" : selectedHistory ? "ro-selected" : undefined}><td><div className="ro-pair-cell">
           <input type="checkbox" className="ro-watch-check" aria-label={`Seleccionar ${label}`} disabled={!available}
@@ -1382,7 +1434,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
           {showMonitor("ratio") && <td className="ro-ratio" title={result.issue || (p.c ? `((${formula}) ÷ ${reference} − 1) × 100. Diferencia absoluta |${formula} − ${reference}| entre paréntesis.` : undefined)}>
             <span className="ro-monitor-ratio-value">
               <OptionQuoteValue key={pairKey(p)} value={result.ratio} formatValue={n => p.c ? ratioLabel(n, "percent", result.absoluteDifference).replace(/^\+/, "") : pairRatioLabel(n, p.a, p.b)} />
-              {deviation && band && scope && <button type="button" className="ro-deviation-chip" data-level={deviation.level} ref={focusHistoryWhenChipIsRemoved}
+              {deviation && band && scope && <button type="button" className="ro-deviation-chip" data-level={deviation.level} ref={restoreMonitorFocus}
                 title={deviationLabel} aria-label={`Ver histórico de ${label} · ${deviationLabel}`}
                 aria-controls={selectedHistory && historySample ? historyPanelId : undefined}
                 onClick={event => setHistorySelection({ pairId: p.id, trigger: event.currentTarget,
@@ -1405,7 +1457,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
             <button type="button" disabled={!available} aria-label={`Quitar par ${label}`} onClick={() => void commit(base => ({ ...base, watch: base.watch.filter(x => x.id !== p.id) }))}><ToolbarIcon name="close" /></button>
           </div></td></tr>;
       })}</tbody></table></div>
-      {ready && monitorOrdering.ready && !monitorRows.length && <p className="ro-empty">{monitorFilter === undefined ?
+      {ready && monitorOrdering.ready && !monitorRows.length && <p className="ro-empty">{threshold > 0 && visibleWatch.length ?
+        `No hay ratios fuera de ±${threshold}σ con los datos disponibles.` : monitorFilter === undefined ?
         "Agregá un par al Monitor. Cuando decidas entrar, pulsá Abrir operación." : "Todavía no hay ratios en este grupo."}</p>}
       </div>
       {historyChartPair && marketContextId && <RatioHistory id={historyPanelId}
@@ -1415,7 +1468,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
         read={market.readHistory} official={official} closeWindow={historySample?.band}
         onLeaveCloseWindow={() => setHistorySelection(selection => selection && { ...selection, sample: undefined })} onClose={() => {
           const trigger = historySelection?.trigger;
-          (trigger?.isConnected ? trigger : historyButton.current)?.focus();
+          (trigger?.isConnected ? trigger : historyButton.current ?? watchTable.current?.querySelector<HTMLButtonElement>(".ro-deviation-filter button[aria-pressed=true]"))?.focus();
           setHistorySelection(undefined);
         }} />}
       </div>
