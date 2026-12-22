@@ -34,6 +34,7 @@ function AutomaticOfficialDollar() {
   }
   return <section className="official-dollar-options" aria-label="Actualización de A 3500">
     <p>ChuchoTriz puede consultar al BCRA el A 3500 al abrir el histórico de Ratios.</p>
+    <p>El mismo permiso permite consultar el CER al abrir la curva de Bonos CER.</p>
     {enabled !== true && <button type="button" disabled={enabled === undefined && !error} onClick={activate}>Activar actualización automática de A 3500</button>}
     {enabled && <p role="status">Actualización automática de A 3500 activada.</p>}
     {error && <p role="alert">No se pudo activar la actualización automática.</p>}

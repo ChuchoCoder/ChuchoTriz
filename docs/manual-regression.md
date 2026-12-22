@@ -536,6 +536,38 @@ vigente. La vista muestra los vencimientos contractuales. [Convenciones de
 BYMA](https://www.iamc.com.ar/informesmes/), [calendario
 bursátil](https://www.byma.com.ar/mercado/calendario-bursatil).
 
+### Curva de bonos CER
+
+Abrí **Curva y tabla → Bonos CER** en Matriz. Verificá veinte especies ARS a
+24 h agrupadas en BONCER cero cupón, BONCER con cupón, LECER y Canje CER.
+Comprobá rueda y liquidación, fecha del CER y cobertura de TIR. Seleccioná TX28
+en el gráfico y comprobá que el detalle muestre los intereses y las
+amortizaciones pendientes en pesos al CER de liquidación.
+
+Dejá activado solo **Canje CER**. La tabla queda con las cinco especies de
+canje. Al volver a activar una familia, el ajuste se traza por separado para
+cada grupo con suficientes puntos. Esto aplica a ambas curvas al comparar.
+
+Con **Comparar** activado, seleccioná **Rueda histórica** y verificá el
+cierre a 24 h, la fecha de liquidación y la fijación CER en el detalle.
+En **Promedio**, cambiá **Desde** y verificá que el gráfico y la tabla se
+actualicen juntos. Cada bono indica cuántas ruedas con TIR válida entraron
+en su promedio. Las ruedas sin cierre operado o sin CER quedan fuera del
+cálculo. Al desactivar **Comparar**, la curva actual sigue disponible.
+
+Ejecutá `node tools/qa/run.mjs --group=bonos-cer` con el paquete compilado
+para comprobar en claro y oscuro la carga del índice, el reintento ante un CER
+faltante, la cobertura de la curva, el filtro por familia, la selección del amortizante y la comparación
+con cobertura parcial. El caso también incorpora una especie después de abrir
+la pantalla y comprueba que se carguen sus cierres sin actualizar a mano.
+El procedimiento y
+la [validación en Matriz](qa/fuentes-curva-cer.md#validación-de-la-vista-en-matriz)
+usan el calendario bursátil para liquidar y el calendario bancario para fijar
+el CER. Al cambiar de año, el comparador conserva las ruedas anteriores con
+liquidación confirmada. Cuando falte cobertura para la rueda actual, ingresá las
+fechas confirmadas para esa rueda. Cerca del corte de un pago, el punto queda
+pendiente cuando el derecho al cobro sea incierto.
+
 ## Ejecutar antes de un PR
 
 Desde el checkout del cambio, con dependencias instaladas (`npm ci --ignore-scripts --no-audit`):
