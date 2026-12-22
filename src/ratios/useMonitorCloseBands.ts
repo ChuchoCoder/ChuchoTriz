@@ -1,25 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { dailyRatioPoints, dayMilliseconds, latestCloseBand, type CloseBand, type DailyClose, type DailyHistory, type HistoryPair, type ReadDailyHistory } from "./dailyRatioHistory";
+import { dailyRatioPoints, dayMilliseconds, monitorCloseBand, type CloseBand, type DailyClose, type DailyHistory, type DailyRange, type HistoryPair, type ReadDailyHistory } from "./dailyRatioHistory";
 import { spotId, type OfficialDollar } from "./officialDollar";
 
 interface MonitorPair extends HistoryPair { id: string }
-interface Snapshot { key: string; recent: DailyHistory; older: DailyHistory; recentReadAt: Map<string, number> }
-interface MonitorBands { key: string; selection: MonitorPair[]; bands: Map<string, CloseBand> }
+interface Snapshot { key: string; from: number; history: DailyHistory; readAt: Map<string, number> }
+interface MonitorBands { key: string; from: number; to: number; selection: MonitorPair[]; bands: Map<string, CloseBand> }
 
 const noBands = new Map<string, CloseBand>();
 const recentCacheMs = 5 * 60_000;
 const retryDelayMs = 31_000; // The reader caches empty results and failures for 30 seconds.
+const recentLookback = 90 * dayMilliseconds; // Prefix returned by ratioDailyHistory for a recent request.
 const pairIds = ({ a, b, c }: HistoryPair) => c === undefined ? [a, b] : [a, b, c];
 const hasSeries = (history: DailyHistory, id: string) => Object.hasOwn(history, id);
 
-function closeBand(pair: HistoryPair, recent: DailyHistory, today: number, official?: OfficialDollar, spotQuote?: DailyClose, older?: DailyHistory) {
-  const ids = pairIds(pair);
-  if (!ids.every(id => hasSeries(recent, id) && (!older || hasSeries(older, id)))) return;
-  const history = older ? Object.fromEntries(ids.map(id => [id, { points: [...older[id].points, ...recent[id].points] }])) : recent;
-  return latestCloseBand(dailyRatioPoints(pair, history, official, spotQuote), today, pair.c === spotId);
+function closeBand(pair: HistoryPair, history: DailyHistory, range: DailyRange, today: number, official?: OfficialDollar, spotQuote?: DailyClose) {
+  if (!pairIds(pair).every(id => hasSeries(history, id))) return;
+  return monitorCloseBand(dailyRatioPoints(pair, history, official, spotQuote), range, today, pair.c === spotId);
 }
 
-export function useMonitorCloseBands(contextId: string | undefined, today: number, pairs: MonitorPair[], read: ReadDailyHistory,
+export function useMonitorCloseBands(contextId: string | undefined, today: number, { from, to }: DailyRange, pairs: MonitorPair[], read: ReadDailyHistory,
   official?: OfficialDollar, spotQuote?: DailyClose) {
   // Live quotes recreate the watch rows. Only changes to the historical formula change this selection.
   const pairKey = JSON.stringify(pairs);
@@ -55,57 +54,48 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
       controller = run;
       const { signal } = run;
       const lastClose = today - dayMilliseconds;
-      const previous = cache.current?.key === key ? cache.current : undefined;
-      const keepWatched = (history: DailyHistory) => Object.fromEntries(ids.filter(id => hasSeries(history, id)).map(id => [id, history[id]]));
-      // Keep only series still used by the Monitor, with one copy per instrument and range.
+      const readFrom = Math.min(lastClose, from + recentLookback);
+      const previous = cache.current?.key === key && cache.current.from <= readFrom ? cache.current : undefined;
+      const history = previous?.history ?? {};
+      // Keep one copy per instrument. A wider cached range also serves narrower settings.
       const data: Snapshot = {
-        key,
-        recent: keepWatched(previous?.recent ?? {}),
-        older: keepWatched(previous?.older ?? {}),
-        recentReadAt: new Map(ids.map(id => [id, previous?.recentReadAt.get(id) ?? 0])),
+        key, from: previous?.from ?? readFrom,
+        history: Object.fromEntries(ids.filter(id => hasSeries(history, id)).map(id => [id, history[id]])),
+        readAt: new Map(ids.map(id => [id, previous?.readAt.get(id) ?? 0])),
       };
       const bands = new Map<string, CloseBand>();
       const updateBand = (pair: MonitorPair) => {
-        const band = closeBand(pair, data.recent, today, official, reference) ?? closeBand(pair, data.recent, today, official, reference, data.older);
+        const band = closeBand(pair, data.history, { from, to }, today, official, reference);
         if (band) bands.set(pair.id, band);
         else bands.delete(pair.id);
       };
       const publish = () => {
         cache.current = data;
-        setResult({ key, selection, bands: new Map(bands) });
+        setResult({ key, from, to, selection, bands: new Map(bands) });
       };
-      const load = async (wanted: string[], range: "recent" | "older") => {
+      const readSelection = async (retry: boolean) => {
         // Recheck recent closes after a long pause, since Matriz may have since finalized a close.
         const now = Date.now();
-        const missing = wanted.filter(id => !hasSeries(data[range], id) || id !== spotId && !data[range][id].points.length ||
-          (range === "recent" && now - (data.recentReadAt.get(id) ?? 0) >= recentCacheMs));
+        const missing = ids.filter(id => !hasSeries(data.history, id) || id !== spotId && !data.history[id].points.length ||
+          now - (data.readAt.get(id) ?? 0) >= recentCacheMs);
         let needsRetry = false;
         // The historical reader accepts at most three legs. Finish each batch before starting the next.
         for (let index = 0; index < missing.length && !signal.aborted; index += 3) {
           const batch = missing.slice(index, index + 3);
           try {
-            const history = await read({ contextId, ids: batch, from: lastClose, to: lastClose, refresh: false,
-              older: range === "older" ? true : undefined }, signal);
-            if (signal.aborted) return false;
-            const fetched = batch.filter(id => hasSeries(history, id) && !history[id].issue);
-            needsRetry ||= fetched.length < batch.length || fetched.some(id => id !== spotId && !history[id].points.length);
+            const response = await read({ contextId, ids: batch, from: data.from, to: lastClose, refresh: false }, signal);
+            if (signal.aborted) return;
+            const fetched = batch.filter(id => hasSeries(response, id) && !response[id].issue);
+            needsRetry ||= fetched.length < batch.length || fetched.some(id => id !== spotId && !response[id].points.length);
             if (fetched.length) {
-              data[range] = { ...data[range], ...Object.fromEntries(fetched.map(id => [id, history[id]])) };
-              if (range === "recent") fetched.forEach(id => data.recentReadAt.set(id, Date.now()));
+              fetched.forEach(id => { data.history[id] = response[id]; data.readAt.set(id, Date.now()); });
               new Set(fetched.flatMap(id => byInstrument.get(id) ?? [])).forEach(updateBand);
               publish();
             }
           } catch { needsRetry = true; }
         }
-        return needsRetry;
-      };
-      const readSelection = async (retry: boolean) => {
-        const retryRecent = await load(ids, "recent");
         if (signal.aborted) return;
-        const sparse = selection.filter(pair => !bands.has(pair.id) && pairIds(pair).every(id => hasSeries(data.recent, id)));
-        const retryOlder = await load([...new Set(sparse.flatMap(pairIds))], "older");
-        if (signal.aborted) return;
-        if (!retry && (retryRecent || retryOlder)) retryTimer = setTimeout(() => void readSelection(true), retryDelayMs);
+        if (!retry && needsRetry) retryTimer = setTimeout(() => void readSelection(true), retryDelayMs);
         else if (controller === run) controller = undefined;
       };
       selection.forEach(updateBand);
@@ -116,7 +106,7 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
     document.addEventListener("visibilitychange", syncVisibility);
     start();
     return () => { document.removeEventListener("visibilitychange", syncVisibility); pause(); };
-  }, [contextId, key, today, selection, read, official, spotDay, spotValue]);
+  }, [contextId, key, today, from, to, selection, read, official, spotDay, spotValue]);
 
-  return result?.key === key && result?.selection === selection ? result.bands : noBands;
+  return result?.key === key && result?.from === from && result?.to === to && result?.selection === selection ? result.bands : noBands;
 }

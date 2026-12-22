@@ -57,11 +57,11 @@ export function useGridColumns(scope: string | undefined, kind: string, columns:
   return { has: (column: string) => (loaded ? state.visible : columns.map(([id]) => id)).includes(column), change, disabled: !loaded || !!state?.busy || !!key && writing.current.has(key), error: loaded ? state.error : undefined };
 }
 
-export function GridColumnPicker({ label, columns, preferences, iconOnly = false }: {
-  label: string; columns: Columns; preferences: ReturnType<typeof useGridColumns>; iconOnly?: boolean;
+export function GridColumnPicker({ label, columns, preferences, iconOnly = false, children }: {
+  label: string; columns: Columns; preferences: ReturnType<typeof useGridColumns>; iconOnly?: boolean; children?: ReactNode;
 }) {
   const id = useId();
-  const name = `Columnas de ${label}`;
+  const name = children ? `Configurar ${label}` : `Columnas de ${label}`;
   const nativePopover = typeof HTMLElement.prototype.showPopover === "function";
   const focusedControl = useRef<HTMLInputElement | HTMLButtonElement>(null);
   useEffect(() => {
@@ -76,13 +76,14 @@ export function GridColumnPicker({ label, columns, preferences, iconOnly = false
     void preferences.change(column, checked);
   }
   const options = <>
+    {children}
     {columns.map(([id, name]) => <label key={id}><input type="checkbox" checked={preferences.has(id)} disabled={preferences.disabled}
       onChange={event => change(event.currentTarget, id, event.currentTarget.checked)} />{name}</label>)}
     <button type="button" disabled={preferences.disabled} onClick={event => change(event.currentTarget)}>Restablecer columnas</button>
     {preferences.error && <small role="alert">{preferences.error}</small>}
   </>;
   if (iconOnly && nativePopover) return <>
-    <button type="button" className="ro-column-gear" aria-label={name} title="Mostrar u ocultar columnas"
+    <button type="button" className="ro-column-gear" aria-label={name} title={children ? "Configurar el Monitor" : "Mostrar u ocultar columnas"}
       aria-haspopup="dialog" aria-controls={id} popoverTarget={id}><ToolbarIcon name="settings" size={15} /></button>
     <div id={id} popover="auto" className="ro-column-options ro-column-popover" role="dialog" aria-label={name}
       onToggle={event => { if (event.newState === "closed") focusedControl.current = null; }}>{options}</div>
@@ -96,7 +97,7 @@ export function GridColumnPicker({ label, columns, preferences, iconOnly = false
     details.open = false;
     details.querySelector("summary")?.focus();
   }}>
-    <summary className="ro-column-gear" aria-label={name} title="Mostrar u ocultar columnas"><ToolbarIcon name="settings" size={15} /></summary>
+    <summary className="ro-column-gear" aria-label={name} title={children ? "Configurar el Monitor" : "Mostrar u ocultar columnas"}><ToolbarIcon name="settings" size={15} /></summary>
     <div className="ro-column-options ro-column-menu" aria-label={name}>{options}</div>
   </details>;
   return <details className="ro-columns">

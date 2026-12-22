@@ -475,7 +475,7 @@ async (page, group) => {
     await readyMonitor.waitFor();
     await contrast('TH-31', 'Agregar ratio arriba de la grilla', addRatio);
     await iconContrast('TH-31', 'Icono de Agregar ratio', addRatio.locator('svg'));
-    const columns = panel.getByRole('button', { name: 'Columnas de Monitor', exact: true });
+    const columns = panel.getByRole('button', { name: 'Configurar Monitor', exact: true });
     await iconContrast('TH-31', 'Engranaje de columnas del Monitor', columns.locator('svg'));
     const gearPlacement = await columns.evaluate(button => {
       const header = button.closest('th');
@@ -484,7 +484,7 @@ async (page, group) => {
     });
     if (!gearPlacement) throw Error('El engranaje debe quedar a la izquierda de Par A/B en el primer encabezado');
     await columns.press('Enter');
-    const columnsMenu = panel.getByRole('dialog', { name: 'Columnas de Monitor', exact: true });
+    const columnsMenu = panel.getByRole('dialog', { name: 'Configurar Monitor', exact: true });
     await contrast('TH-31', 'Opción Último A del menú de columnas', columnsMenu.locator('label').filter({ hasText: 'Último A' }));
     const menuBox = await columnsMenu.boundingBox(), gearBox = await columns.boundingBox();
     if (!menuBox || !gearBox || Math.abs(menuBox.x - gearBox.x) > 2 || Math.abs(menuBox.y - gearBox.y - gearBox.height - 4) > 2) {
