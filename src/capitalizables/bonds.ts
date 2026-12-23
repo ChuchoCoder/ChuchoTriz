@@ -5,7 +5,10 @@ import listedBonds from "./bondMarketCatalog.json";
 export const bondCurrencies = { USD: "USD MEP", ARS: "ARS", EXT: "USD cable" } as const;
 export type BondCurrency = keyof typeof bondCurrencies;
 export type BondSpecies = { ticker: string; currency: BondCurrency; legacyCable?: true };
-export type BondQuote = { value?: number; reference?: number; at?: number; factor?: number; issue?: string };
+export type BondQuote = {
+  instrumentId?: string; catalogConflict?: boolean;
+  value?: number; reference?: number; at?: number; factor?: number; issue?: string;
+};
 export type MepPair = { ars: string; usd: string };
 export const defaultMepPair: MepPair = { ars: "AL30", usd: "AL30D" };
 export const bondCategoryLabels = { soberano: "Soberano Hard Dollar", on: "ON", subsoberano: "Subsoberano" } as const;

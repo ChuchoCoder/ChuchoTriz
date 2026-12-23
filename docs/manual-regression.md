@@ -491,9 +491,12 @@ especie preservando el flujo USD, la conversión manual y una fila sin cotizaci�
 los bonos sin sondeo hasta abrir su vista. En Matriz, comparar las especies
 de los instrumentos de referencia, moneda, plazo, unidad y hora de último negocio.
 Al abrir Bonos USD se muestra el indicador de búsqueda mientras se esperan
-las primeras cotizaciones. La columna **Var. diaria %** compara el último
-operado con la referencia diaria de Matriz para la especie de la moneda
-seleccionada y muestra `—` cuando falta un dato.
+las primeras cotizaciones. Si Matriz devuelve una lectura vacía o incompleta
+durante la rueda, la tabla, el detalle y el gráfico conservan el último precio,
+la TIR y la duración disponibles por especie. Una operación nueva con precio,
+hora y unidad válidos actualiza los valores. La columna **Var. diaria %**
+compara el último operado con la referencia diaria de Matriz para la especie
+de la moneda seleccionada y muestra `—` cuando falta un dato.
 La variación positiva va en verde y la negativa en rojo. Cualquier encabezado
 ordena la grilla de menor a mayor al activarlo. Volvé a activarlo para invertir
 el orden. Los valores faltantes quedan al final y el bono seleccionado conserva
@@ -527,14 +530,23 @@ defecto. **Referencia MEP** abre una pantalla aparte para seleccionar o
 guardar otro par desde la curva o la configuración de instrumentos.
 La curva en pesos muestra el precio implícito y las horas de los dos últimos
 negocios, de la misma rueda. Si hace falta, se puede indicar un MEP manual
-para esa rueda. La regresión comprueba los guardados, el par de referencia y
-que una pata de otra rueda deje la TIR pendiente.
+para esa rueda. La regresión comprueba los guardados y el par de referencia.
+Ante una lectura incompleta se conserva el MEP ya validado para ese par y esa
+rueda. Si Matriz cambia el identificador nativo o la unidad de una especie,
+la vista espera una cotización válida con la nueva identificación y unidad.
+Al cambiar de rueda, la TIR en pesos queda pendiente hasta contar con una
+referencia válida para la rueda activa.
 Cuando falta cobertura del calendario BYMA, la TIR requiere la fecha de
 liquidación 24 h informada por Matriz, ingresada para esa rueda. Al corte de
 un pago, contrastar fechas de registro y acreditación contra el aviso
 vigente. La vista muestra los vencimientos contractuales. [Convenciones de
 BYMA](https://www.iamc.com.ar/informesmes/), [calendario
 bursátil](https://www.byma.com.ar/mercado/calendario-bursatil).
+
+La regresión de continuidad pasó en Chrome compartido con cotizaciones
+simuladas, con 123 comprobaciones en oscuro y 123 en claro. El caso de bonos
+verificó la tabla y el gráfico tras una lectura sin catálogo, y el cambio de
+TIR al recibir la siguiente operación válida.
 
 ### Curva de bonos CER
 
@@ -894,6 +906,25 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 2. Si el cambio toca una ruta de arranque o interacción frecuente, agrega trabajo recurrente o altera una lectura, compará builds del commit base y del candidato con el mismo fixture, secuencia y tamaño de datos. Usá el perfil compartido con CPU limitada (4× como punto de partida). Incluí reposo y uso activo cuando apliquen. Reproducí varias pestañas si el costo puede multiplicarse por pestaña.
 3. Elegí una métrica que capture el riesgo. Para trabajo recurrente, contá solicitudes, suscripciones, callbacks o renders y medí tiempo de JavaScript y del hilo principal por separado. Para una interacción, medí desde la entrada hasta la actualización visible. Para carga inicial o memoria, registrá respectivamente el volumen y la latencia de arranque o las muestras tras abrir y cerrar la herramienta. Repetí las corridas y registrá mediana y variación.
 4. Verificá que el ahorro conserve el comportamiento del recorrido afectado, incluida la frescura de datos al reanudar y la respuesta del ticket si comparte la página. Anotá en el PR los commits, escenario, CPU, resultados y límites del fixture. Si una métrica empeora, investigá la causa o documentá la decisión con los datos. Si la comparación resulta inconclusa, registrala así.
+
+Para la continuidad de **Bonos USD** se comparó `8bbf579` con el candidato previo a la revisión
+en Chrome compartido, CPU 4×, caché HTTP desactivada y 60 bonos simulados en
+pesos. Se midieron cuatro corridas de base y tres del candidato final. Ambos
+hacían cero lecturas con la vista cerrada, una al abrir y dos adicionales
+durante un ciclo en reposo y otro con una operación nueva. Ambos suscribían
+61 especies, incluida la pata USD del MEP.
+
+| Medición | Base, mediana (rango) | Candidato, mediana (rango) |
+| --- | ---: | ---: |
+| Clic hasta el primer gráfico | 1.329 ms (1.147–1.693) | 1.325 ms (1.073–1.356) |
+| JavaScript durante el ciclo en reposo | 104 ms (61–112) | 95 ms (85–99) |
+| Hilo principal durante el ciclo en reposo | 202 ms (140–223) | 189 ms (166–274) |
+| JavaScript durante el ciclo con cambio de precio | 90 ms (63–139) | 92 ms (43–96) |
+| Hilo principal durante el ciclo con cambio de precio | 225 ms (155–849) | 175 ms (101–199) |
+| Respuesta de mercado hasta el nuevo precio en pantalla | 71 ms (49–121) | 76 ms (30–79) |
+
+Los rangos se superponen en el fixture y la comparación de tiempos quedó
+inconclusa.
 
 Para el filtro de desvío se alternaron tres corridas por build de `8f4000d`
 y `7a8825e`, con nueve pares simulados, tema oscuro, CPU a 4× y caché del

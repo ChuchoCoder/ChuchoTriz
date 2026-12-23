@@ -59,7 +59,11 @@ async page => {
         }
         if (event.data?.kind === 'request' && event.data.method === 'bondCurveMarket') {
           window.curveFixture.bonds++;
+          window.curveFixture.bondRequest = event.data.id;
           window.curveFixture.bondSpecies = event.data.params.species.map(item => item.ticker);
+        }
+        if (event.data?.kind === 'response' && event.data.id === window.curveFixture.bondRequest) {
+          window.curveFixture.bondResponses = window.curveFixture.bonds;
         }
       });
       window.mainStore.seriesStore = { getDailySeries: async (id, from, to) => {
@@ -644,10 +648,46 @@ async page => {
       (await bondDetail.innerText()).includes('3,50'), 'Reabrir conserva el bono con sus flujos y la exclusión de AL30');
     await curve.getByLabel('Cotización', { exact: true }).selectOption('ARS');
     await mepStatus.filter({ hasText: /GD30\/GD30D · 1\.524,19/ }).waitFor();
-    await page.evaluate(() => { window.mainStore.securityStore.securities.find(s => s.id === 'GD30D-24h').md.lstdStr = '2026-11-30T15:01:05Z'; });
+    const gd30Row = bondTable.getByRole('row').filter({ has: page.getByRole('button', { name: 'GD30', exact: true }) });
+    const bondChart = curve.getByRole('region', { name: 'Curva de rendimientos' });
+    const gd30Point = bondChart.getByRole('button', { name: /^GD30 · Actual/ });
+    const previousRow = await gd30Row.innerText();
+    const previousPoint = await gd30Point.getAttribute('aria-label');
+    const beforePartialRead = await page.evaluate(() => {
+      const { bondSecurities } = window.curveFixture;
+      window.mainStore.securityStore.securities = [];
+      bondSecurities.find(security => security.id === 'GD30D-24h').md = { lst: 62 };
+      return window.curveFixture.bonds;
+    });
+    await page.waitForFunction(before => window.curveFixture.bondResponses > before, beforePartialRead);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    check(await gd30Row.innerText() === previousRow && await gd30Point.getAttribute('aria-label') === previousPoint &&
+      (await mepStatus.innerText()).includes('1.524,19') && await bondChart.getByText(/La curva aparecerá/).count() === 0,
+      'Una lectura sin catálogo ni libros conserva precio, TIR, duración, MEP y gráfico');
+    await page.evaluate(() => {
+      const { bondSecurities } = window.curveFixture;
+      bondSecurities.find(security => security.id === 'GD30D-24h').md = { lst: 63, lstdStr: '2026-12-01T15:02:05Z' };
+      window.mainStore.securityStore.securities = bondSecurities;
+    });
+    await mepStatus.filter({ hasText: /GD30\/GD30D · 1\.500,00/ }).waitFor({ timeout: 9000 });
+    check(await gd30Row.innerText() !== previousRow && await gd30Point.getAttribute('aria-label') !== previousPoint,
+      'Una nueva operación válida actualiza la TIR en la fila y el gráfico');
+    await page.evaluate(() => {
+      const { bondSecurities } = window.curveFixture;
+      const index = bondSecurities.findIndex(security => security.id === 'GD30D-24h');
+      const id = 'GD30D-relisted-24h';
+      bondSecurities[index] = { ...bondSecurities[index], id, md: {} };
+      bondSecurities.find(security => security.id === 'GD30-24h').securityMepId = id;
+    });
     await mepStatus.filter({ hasText: /Esperando precios de ambas patas/ }).waitFor({ timeout: 9000 });
-    check(await bondTable.getByText('MEP de referencia no disponible').count() > 0,
-      'La TIR queda pendiente con una pata de la referencia en otra rueda');
+    check((await gd30Row.innerText()).includes('94.500,00 ARS') && await gd30Point.count() === 0,
+      'Un ID nuevo en la pata USD conserva el precio en pesos y espera el MEP de la especie nueva');
+    await page.evaluate(() => {
+      window.curveFixture.bondSecurities.find(security => security.id === 'GD30D-relisted-24h').md =
+        { lst: 64, lstdStr: '2026-12-01T15:03:05Z' };
+    });
+    await mepStatus.filter({ hasText: /GD30\/GD30D · 1\.476,56/ }).waitFor({ timeout: 9000 });
+    check(await gd30Point.isVisible(), 'El nuevo ID vuelve a formar el MEP y actualiza el gráfico al recibir su primer negocio');
     await page.evaluate(async () => {
       const { securities } = window.mainStore.securityStore;
       securities.push(...[['DIC26', '20261230'], ['ENE27', '20270129']].map(([code, maturityDateStr]) => ({
