@@ -312,7 +312,7 @@
     const knownCable = new Set(species.filter(item => item.currency === "EXT" && item.legacyCable === true).map(item => item.ticker));
     const selected = new Map(species.map(({ ticker, currency }) => [keyOf(ticker, currency), undefined]));
     const mepIds = new Set(), cableIds = new Set(), candidates = new Map();
-    const unknownVenue = new Set();
+    const unknownVenue = new Set(), oppositeVenue = new Set();
     for (const security of c.ss.securities) {
       if (security?.marketId !== "bm" || String(security.settlementType) !== "2" ||
         security.isProduct || security.isPortfolio || !/^D[A-Z]{5}$/.test(security.cfiCode) || !text(security.id)) continue;
@@ -327,7 +327,11 @@
     }
     for (const [security, ticker] of candidates) {
       const mep = mepIds.has(security.id), cable = cableIds.has(security.id);
-      if (security.currency !== "ARS" && mep && (cable || security.currency === "EXT")) continue;
+      if (security.currency !== "ARS" && mep && (cable || security.currency === "EXT")) {
+        unknownVenue.add(keyOf(ticker, "USD"));
+        unknownVenue.add(keyOf(ticker, "EXT"));
+        continue;
+      }
       // Prefer the catalog's relations when Matriz uses USD for both venues.
       let currency = security.currency;
       if (currency === "USD" && !mep) {
@@ -338,21 +342,26 @@
           continue;
         }
       }
+      if (currency === "USD") oppositeVenue.add(keyOf(ticker, "EXT"));
+      if (currency === "EXT") oppositeVenue.add(keyOf(ticker, "USD"));
       const code = keyOf(ticker, currency);
       if (!selected.has(code)) continue;
       const previous = selected.get(code);
       if (previous === undefined) selected.set(code, security);
       else if (previous?.id !== security.id) selected.set(code, null);
     }
+    const hasCatalogConflict = code => selected.get(code) === null ||
+      (selected.get(code) === undefined && (unknownVenue.has(code) || oppositeVenue.has(code)));
     let referenceIssue, referencePending;
     if (reference !== undefined) {
       const { ars, usd } = reference || {};
       check(symbol(ars) && symbol(usd) && ars !== usd && selected.has(keyOf(ars, "ARS")) &&
         selected.has(keyOf(usd, "USD")), "Selección de referencia MEP inválida.");
-      const pesos = selected.get(keyOf(ars, "ARS")), dollars = selected.get(keyOf(usd, "USD"));
+      const arsKey = keyOf(ars, "ARS"), usdKey = keyOf(usd, "USD");
+      const pesos = selected.get(arsKey), dollars = selected.get(usdKey);
       if (!pesos || !dollars) {
         referenceIssue = "El par MEP no tiene dos especies únicas a 24 h.";
-        referencePending = pesos !== null && dollars !== null && !unknownVenue.has(keyOf(usd, "USD"));
+        referencePending = !hasCatalogConflict(arsKey) && !hasCatalogConflict(usdKey);
       } else {
         const sameMep = pesos.securityMepId === dollars.id || dollars.securityMepId === pesos.id;
         const cable = pesos.securityCableId === dollars.id || dollars.securityCableId === pesos.id;
@@ -373,12 +382,13 @@
       return instrument ? [instrument] : [];
     }) : undefined;
     return { connected: true, contextId: c.contextId, cerCatalog, referenceIssue, referencePending, quotes: Object.fromEntries([...selected].map(([code, security]) => {
-      if (!security) return [code, { issue: security === null ? "Especie 24 h ambigua"
+      if (!security) return [code, { catalogConflict: hasCatalogConflict(code), issue: security === null ? "Especie 24 h ambigua"
         : unknownVenue.has(code) ? "Plaza USD MEP o cable sin confirmar" : "Especie 24 h fuera del catálogo" }];
       const instrument = descriptor(security);
       if (!instrument) return [code, { issue: "Especie 24 h fuera del catálogo" }];
       const value = quote(security, instrument);
-      return [code, { value: value.last, reference: value.reference, at: value.tradedAt, factor: instrument.priceFactor, issue: value.issue }];
+      return [code, { instrumentId: instrument.id, value: value.last, reference: value.reference, at: value.tradedAt,
+        factor: instrument.priceFactor, issue: value.issue }];
     })) };
   }
   async function curveHistory(c, params, op, selected, cerSelection) {

@@ -38,6 +38,7 @@ it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s"
   const quoted = new Set(["AL30","AL30D","AL30C","GD30","GD30D","GD30C","YMCJO","YMCJD","YMCJC","BA37D","BA7DD","BA7DC"]);
   let al30Reference = 50;
   let al30Usd = 60;
+  let al30UsdId = "AL30D-24h";
   const emptyQuotes = { connected: true, quotes: {} };
   call.mockClear().mockResolvedValueOnce(emptyQuotes).mockResolvedValueOnce(emptyQuotes).mockResolvedValueOnce(emptyQuotes)
     .mockImplementation(async (_method, { species }: { species: BondSpecies[] }) => ({
@@ -45,7 +46,7 @@ it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s"
       [`${ticker}/${currency}`, currency === "EXT" && ticker === "BA7DC" ? { issue: "Especie 24 h fuera del catálogo" }
         : { value: currency === "ARS" ? 90000 : ticker === "AL30D" ? al30Usd : 60,
           reference: ticker === "AL30D" ? al30Reference : ticker === "GD30D" ? 75 : undefined,
-          factor: .01, at: Date.now() }])),
+          factor: .01, at: Date.now(), instrumentId: ticker === "AL30D" ? al30UsdId : `${ticker}-24h` }])),
   }));
   const get = <T extends Element>(selector: string) => container.querySelector<T>(selector)!;
   const changeCurrency = async (currency: string) => {
@@ -135,6 +136,24 @@ it.each(["light", "dark"])("coordina curva, detalle y cotización en el tema %s"
     await advancePoll();
     expect(get('[aria-label="MEP de referencia"]').textContent).toContain("1.451,61 ARS/USD");
     expect(reading()[1]).not.toBe(originalReading[1]);
+    expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(4);
+    al30UsdId = "AL30D-relisted-24h";
+    call.mockResolvedValueOnce({ connected: true, quotes: { "AL30D/USD": { instrumentId: al30UsdId, factor: .01 } } });
+    await advancePoll();
+    expect(get('[aria-label="MEP de referencia"]').textContent).toContain("Esperando precios de ambas patas");
+    expect(reading().slice(0, 2)).toEqual(["90.000,00 ARS", "—"]);
+    al30Usd = 63;
+    await advancePoll();
+    expect(get('[aria-label="MEP de referencia"]').textContent).toContain("1.428,57 ARS/USD");
+    expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(4);
+    call.mockResolvedValueOnce({ connected: true, quotes: {
+      "GD30/ARS": { issue: "Especie 24 h ambigua", catalogConflict: true },
+    } });
+    await advancePoll();
+    expect(reading()).toEqual(["—", "—", "—"]);
+    expect(get(".ct-bond-detail").textContent).toContain("Especie 24 h ambigua");
+    expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(3);
+    await advancePoll();
     expect(container.querySelectorAll(".ct-curve-point")).toHaveLength(4);
     await changeCurrency("EXT");
     const subsoberano = [...container.querySelectorAll<HTMLButtonElement>("tbody button")].find(button => button.textContent === "BA7DC")!;

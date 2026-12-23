@@ -66,7 +66,8 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
   const pairName = `${pair.ars}/${pair.usd}`;
   const mepInput = reference.session === session && reference.pair === pairName ? reference.value : "";
   const retained = usdMarket?.session === session ? usdMarket : undefined;
-  const automatic = mepPair && retained?.mep?.pair === pairName ? retained.mep.value : undefined;
+  const automatic = mepPair && retained?.mep?.pair.ars === mepPair.ars && retained.mep.pair.usd === mepPair.usd
+    ? retained.mep.value : undefined;
   const manualMep = /^\d+(?:[.,]\d+)?$/.test(mepInput.trim()) ? Number(mepInput.trim().replace(",", ".")) : undefined;
   const mep = mepInput.trim() ? manualMep : automatic?.rate;
   const rows = useMemo(() => {

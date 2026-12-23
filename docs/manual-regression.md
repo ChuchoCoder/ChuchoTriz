@@ -532,8 +532,10 @@ La curva en pesos muestra el precio implícito y las horas de los dos últimos
 negocios, de la misma rueda. Si hace falta, se puede indicar un MEP manual
 para esa rueda. La regresión comprueba los guardados y el par de referencia.
 Ante una lectura incompleta se conserva el MEP ya validado para ese par y esa
-rueda. Al cambiar de rueda, la TIR en pesos queda pendiente hasta contar con
-una referencia válida para la rueda activa.
+rueda. Si Matriz cambia el identificador nativo o la unidad de una especie,
+la vista espera una cotización válida con la nueva identificación y unidad.
+Al cambiar de rueda, la TIR en pesos queda pendiente hasta contar con una
+referencia válida para la rueda activa.
 Cuando falta cobertura del calendario BYMA, la TIR requiere la fecha de
 liquidación 24 h informada por Matriz, ingresada para esa rueda. Al corte de
 un pago, contrastar fechas de registro y acreditación contra el aviso
@@ -905,7 +907,7 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 3. Elegí una métrica que capture el riesgo. Para trabajo recurrente, contá solicitudes, suscripciones, callbacks o renders y medí tiempo de JavaScript y del hilo principal por separado. Para una interacción, medí desde la entrada hasta la actualización visible. Para carga inicial o memoria, registrá respectivamente el volumen y la latencia de arranque o las muestras tras abrir y cerrar la herramienta. Repetí las corridas y registrá mediana y variación.
 4. Verificá que el ahorro conserve el comportamiento del recorrido afectado, incluida la frescura de datos al reanudar y la respuesta del ticket si comparte la página. Anotá en el PR los commits, escenario, CPU, resultados y límites del fixture. Si una métrica empeora, investigá la causa o documentá la decisión con los datos. Si la comparación resulta inconclusa, registrala así.
 
-Para la continuidad de **Bonos USD** se comparó `8bbf579` con el candidato
+Para la continuidad de **Bonos USD** se comparó `8bbf579` con el candidato previo a la revisión
 en Chrome compartido, CPU 4×, caché HTTP desactivada y 60 bonos simulados en
 pesos. Se midieron cuatro corridas de base y tres del candidato final. Ambos
 hacían cero lecturas con la vista cerrada, una al abrir y dos adicionales

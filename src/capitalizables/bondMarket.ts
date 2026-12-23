@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { isMatrizHost } from "../matrizHost";
 import { MarketReader } from "../optionsSimulator/market";
-import { currentBondTrade, evaluateMep, pricePerHundred, type BondQuote, type BondSpecies, type MepPair } from "./bonds";
+import { currentBondTrade, evaluateMep, pricePerHundred, quoteKey, type BondQuote, type BondSpecies, type MepPair } from "./bonds";
 import { currentSession, marketDay } from "./calendar";
-import type { Instrument } from "./model";
+import { positive, type Instrument } from "./model";
 
 type UsdMarket = {
   session: string;
   quotes: Record<string, BondQuote>;
-  mep?: { pair: string; value: NonNullable<ReturnType<typeof evaluateMep>> };
+  mep?: { pair: MepPair; value: NonNullable<ReturnType<typeof evaluateMep>> };
 };
 
 type Snapshot = { key: string; quotes: Record<string, BondQuote>; at: number; attempt: number; issue?: string; referenceIssue?: string;
@@ -19,8 +19,15 @@ function retainUsdMarket(previous: UsdMarket | undefined, snapshot: Snapshot, re
   const session = currentSession(today) ?? today;
   const retained = previous?.session === session ? previous : undefined;
   const quotes = { ...retained?.quotes };
+  let mep = retained?.mep;
   // Matriz can replace the book with a partial update before the next complete trade.
   for (const [key, quote] of Object.entries(snapshot.quotes)) {
+    const cached = quotes[key];
+    if (quote.catalogConflict || (cached && ((quote.instrumentId && cached.instrumentId !== quote.instrumentId) ||
+      (positive(quote.factor) && cached.factor !== quote.factor)))) {
+      delete quotes[key];
+      if (mep && (key === quoteKey(mep.pair.ars, "ARS") || key === quoteKey(mep.pair.usd, "USD"))) mep = undefined;
+    }
     const last = quotes[key];
     const dailyReference = quote.reference ?? last?.reference;
     if (last && quote.at === last.at && quote.value === last.value && quote.factor === last.factor &&
@@ -30,13 +37,12 @@ function retainUsdMarket(previous: UsdMarket | undefined, snapshot: Snapshot, re
       quotes[key] = { ...trade, reference: dailyReference };
     }
   }
-  let mep = retained?.mep;
   if (reference) {
-    const pair = `${reference.ars}/${reference.usd}`;
-    if (mep?.pair !== pair || (snapshot.referenceIssue && !referencePending)) mep = undefined;
+    if (mep?.pair.ars !== reference.ars || mep?.pair.usd !== reference.usd ||
+      (snapshot.referenceIssue && !referencePending)) mep = undefined;
     if (!snapshot.issue && !snapshot.referenceIssue) {
       const value = evaluateMep(reference, quotes, session, snapshot.at);
-      if (value) mep = { pair, value };
+      if (value) mep = { pair: reference, value };
     }
   }
   return { session, quotes, mep };
