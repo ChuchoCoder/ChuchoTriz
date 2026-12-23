@@ -39,13 +39,12 @@ test('requires the exact Max Capital origin in the content script and reader res
       /Only the reviewed Matriz resources/);
   }
 });
-test('permits only the BCRA optional origin and the reviewed worker without exposing it', () => {
-  const optional_host_permissions = ['https://api.bcra.gob.ar/*'];
-  const scoped = { ...manifest(), optional_host_permissions, background: { service_worker: 'src/bcraA3500Worker.ts', type: 'module' } };
+test('permits the reviewed BCRA worker without granting host permissions or exposing the worker', () => {
+  const bcraOrigin = ['https://api.bcra.gob.ar/*'];
+  const scoped = { ...manifest(), background: { service_worker: 'src/bcraA3500Worker.ts', type: 'module' } };
   assert.doesNotThrow(() => assertManifest(scoped));
   for (const change of [
-    { optional_host_permissions: ['https://api.bcra.gob.ar/*', 'https://other.example/*'] },
-    { host_permissions: optional_host_permissions }, { optional_host_permissions: undefined },
+    { optional_host_permissions: bcraOrigin }, { host_permissions: bcraOrigin },
     { background: { service_worker: 'src/main.tsx', type: 'module' } },
     { background: { service_worker: 'src/bcraA3500Worker.ts', type: 'module', scripts: [] } },
   ]) assert.throws(() => assertManifest({ ...scoped, ...change }));

@@ -57,6 +57,8 @@ async (page, _group, peer) => {
   const coverage = section.getByLabel('Cobertura TIR real');
   await section.getByText('Consultando CER del BCRA…').waitFor();
   check(await coverage.innerText() === '0/20 con TIR', 'El estado de carga conserva los instrumentos');
+  check(await section.getByRole('button', { name: 'Configurar acceso al BCRA' }).count() === 0,
+    'Bonos CER consulta el índice al abrir sin pedir activación');
   await page.waitForFunction(() => window.cerFixture.reply !== null);
   await page.evaluate(() => window.cerFixture.reply('missing'));
   await section.getByText('El BCRA no devolvió el CER de la fecha requerida.').waitFor();

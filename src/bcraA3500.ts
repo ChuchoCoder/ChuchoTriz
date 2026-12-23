@@ -1,18 +1,16 @@
-export const bcraOrigin = "https://api.bcra.gob.ar/*";
 export const officialDollarApi = "https://api.bcra.gob.ar/estadisticas/v4.0/monetarias/5";
 export const cerApi = "https://api.bcra.gob.ar/estadisticas/v4.0/monetarias/30";
 export const cerCache = "BondCurve:CER:Cache";
 export const officialDollarCache = "Ratios:A3500:Cache";
-export const officialDollarEnabled = "Ratios:A3500:Enabled";
 export const officialDollarImport = "Ratios:OfficialDollar:";
 export const dayMs = 86_400_000;
 export const maxBcraDays = 367;
 export type OfficialDollar = Readonly<Partial<Record<string, number>>>;
 export type A3500Cache = { rates?: OfficialDollar; checked?: Partial<Record<string, number>> };
-export type A3500Request = { type: "a3500:sync"; dates: string[]; retry?: boolean } | { type: "a3500:options" };
-export type A3500Status = "ready" | "permission" | "unavailable";
+export type A3500Request = { type: "a3500:sync"; dates: string[]; retry?: boolean };
+export type A3500Status = "ready" | "unavailable";
 export type CerRequest = { type: "cer:sync"; date: string; retry?: boolean };
-export type CerReading = number | "permission" | "missing" | "unavailable";
+export type CerReading = number | "missing" | "unavailable";
 export type CerHistoryRequest = { type: "cer:history"; dates: string[]; retry?: boolean };
 export type CerHistoryReading = { rates: OfficialDollar; issue?: Exclude<CerReading, number> };
 

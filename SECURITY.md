@@ -35,11 +35,12 @@ issues públicos. Usar el canal privado habitual con el propietario.
 - ESLint analiza JS/JSX/MJS/CJS/TS/TSX de src y public. Rechaza usos directos de eval,
   Function, callbacks dinámicos de temporizadores, imports remotos/dinámicos y sinks
   de HTML inseguro. Los fixtures *.test.* están excluidos y no se distribuyen.
-- scripts/check-free.mjs mantiene la autoridad única del manifest y paquete: solo
-  storage, los dominios de Matriz y recursos explícitos. Para el A 3500 admite un
-  único worker MV3, no expuesto como recurso web, y acceso opcional a
-  `https://api.bcra.gob.ar/*`. El worker construye la URL fija de la serie 5,
-  recibe solo fechas cerradas y consulta sin credenciales ni redirecciones.
+- scripts/check-free.mjs valida el manifest y el paquete: solo admite
+  storage, los dominios de Matriz y recursos explícitos. El único worker MV3,
+  no expuesto como recurso web, consulta mediante CORS las URLs fijas de las series
+  5 (A 3500) y 30 (CER) de `https://api.bcra.gob.ar`. Recibe solo fechas cerradas
+  y consulta sin credenciales ni redirecciones. El manifiesto no declara
+  permisos de host obligatorios ni opcionales.
   El mismo worker coordina las escrituras locales del editor y la recuperación
   de preferencias. Acepta mensajes de la propia extensión, valida los campos
   que se pueden escribir y no usa la red para esas escrituras.

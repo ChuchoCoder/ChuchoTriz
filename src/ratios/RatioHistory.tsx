@@ -1,4 +1,4 @@
-import { officialDollarEnabled, type A3500Request, type A3500Status } from "../bcraA3500";
+import type { A3500Request, A3500Status } from "../bcraA3500";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import ToolbarIcon from "../ToolbarIcon";
 import { createPortal } from "react-dom";
@@ -32,19 +32,10 @@ function missingA3500Dates(history: DailyHistory | undefined, a: string, b: stri
 function useA3500Sync(current: string[], previous: string[], visible: boolean) {
   const key = current.length || previous.length ? JSON.stringify([current, previous]) : "";
   const [response, setResponse] = useState<{ key: string; status: A3500Status }>();
-  const [enabled, setEnabled] = useState(0);
   const [retry, setRetry] = useState<{ key: string; attempt: number }>();
   const usedRetry = useRef<typeof retry>(undefined);
   const attempt = retry?.key === key ? retry.attempt : 0;
-  const requestKey = JSON.stringify([key, enabled, attempt]);
-  useEffect(() => {
-    if (!visible || !key || !chrome.runtime?.sendMessage || !chrome.storage?.onChanged) return;
-    const update: Parameters<typeof chrome.storage.onChanged.addListener>[0] = (changes, area) => {
-      if (area === "local" && officialDollarEnabled in changes) setEnabled(n => n + 1);
-    };
-    chrome.storage.onChanged.addListener(update);
-    return () => chrome.storage.onChanged.removeListener(update);
-  }, [visible, key]);
+  const requestKey = JSON.stringify([key, attempt]);
   useEffect(() => {
     if (!visible || !key || !chrome.runtime?.sendMessage) return;
     let alive = true;
@@ -54,20 +45,14 @@ function useA3500Sync(current: string[], previous: string[], visible: boolean) {
     void Promise.all(groups.map(dates => chrome.runtime.sendMessage<A3500Request, A3500Status>({
       type: "a3500:sync", dates, retry: force,
     }))).then(statuses => {
-      const status = statuses.every(status => status === "ready") ? "ready"
-        : statuses.includes("permission") ? "permission" : "unavailable";
+      const status = statuses.every(status => status === "ready") ? "ready" : "unavailable";
       if (alive) setResponse({ key: requestKey, status });
     }, () => { if (alive) setResponse({ key: requestKey, status: "unavailable" }); });
     return () => { alive = false; };
   }, [visible, key, requestKey, retry]);
   const retrySync = () => setRetry({ key, attempt: attempt + 1 });
-  const openOptions = () => {
-    void chrome.runtime.sendMessage<A3500Request, A3500Status>({ type: "a3500:options" }).then(status => {
-      if (status !== "ready") setResponse({ key: requestKey, status: "unavailable" });
-    }, () => setResponse({ key: requestKey, status: "unavailable" }));
-  };
   return { status: key && typeof globalThis.chrome?.runtime?.sendMessage === "function" ? response?.key === requestKey ? response.status : "loading" : undefined,
-    retrySync, openOptions };
+    retrySync };
 }
 
 const rangePresets = [["1", "1 mes"], ["3", "3 meses"], ["6", "6 meses"], ["12", "12 meses"]] as const;
@@ -501,9 +486,6 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       </p>}
     </>}
     {a3500.status === "loading" && <p className="ct-ratio-history-status" role="status">Buscando A 3500 en el BCRA…</p>}
-    {a3500.status === "permission" && <button className="ct-ratio-history-retry" type="button" onClick={a3500.openOptions}>
-      Activar actualización automática de A 3500
-    </button>}
     {a3500.status === "unavailable" && <>
       <p className="ct-ratio-history-status" role="status">No se pudo actualizar el A 3500. Se muestran los datos disponibles.</p>
       <button className="ct-ratio-history-retry" type="button" onClick={a3500.retrySync}>Reintentar A 3500</button>

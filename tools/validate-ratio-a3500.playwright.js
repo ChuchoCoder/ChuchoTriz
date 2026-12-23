@@ -29,26 +29,19 @@ async page => {
     await page.getByRole('button', { name: 'Panel de ratios - ChuchoTriz', exact: true }).click();
     await open.waitFor();
     assert((await records()).length === 0, 'No BCRA requests at startup or with the Ratios widget idle.');
-    await open.click();
-    await activate.waitFor();
-    assert((await records()).length === 0, 'A 3500 is not fetched without the optional permission.');
-    await activate.click();
-    await page.waitForFunction(() => window.a3500Fixture.options === 1);
-    checks.push('The opt-in action opens the extension options through the production worker.');
-
-    await page.evaluate(async () => {
+    await page.evaluate(() => {
       const fixture = window.a3500Fixture;
-      fixture.permission = true;
       fixture.hold = new Promise(resolve => { fixture.release = resolve; });
-      await chrome.storage.local.set({ 'Ratios:A3500:Enabled': Date.now() });
     });
+    await open.click();
     await loading.waitFor();
     await page.waitForFunction(() => window.a3500Fixture.calls.length === 1);
     await page.evaluate(() => { window.a3500Fixture.release(); window.a3500Fixture.hold = null; });
     await loading.waitFor({ state: 'hidden' });
     await summary.waitFor();
     const count = Number.parseInt(await summary.innerText(), 10);
-    assert(count > 20 && (await records())[0].to < '2040-02-13', 'Opt-in fills dated closes and never requests the in-progress BCRA session.');
+    assert(count > 20 && (await records())[0].to < '2040-02-13' && await activate.count() === 0,
+      'A 3500 fills dated closes without an activation step and never requests the in-progress BCRA session.');
     assert((await graph.locator('.ct-ratio-history-line').getAttribute('d')).split('M').length > 2 &&
       await graph.locator('path[data-sigma]').count() === 4, 'Official quotes fill the series without bridging Matriz gaps or removing the bands.');
     await graph.press('ArrowLeft');
@@ -76,11 +69,6 @@ async page => {
     await loading.waitFor({ state: 'hidden' });
     assert(Number.parseInt(await summary.innerText(), 10) > count && (await records()).length === 3,
       'Retry downloads the missing earlier range and updates the chart without reloading.');
-    const syncs = await page.evaluate(() => window.a3500Fixture.syncs);
-    await page.evaluate(() => chrome.storage.local.set({ 'Ratios:A3500:Enabled': Date.now() + 1 }));
-    await page.waitForFunction(before => window.a3500Fixture.syncs > before, syncs);
-    await loading.waitFor({ state: 'hidden' });
-    assert((await records()).length === 3, 'A later sync honors the negative cache after a successful manual retry.');
 
     const earliest = (await records())[2].from;
     const previousWeek = new Date(Date.parse(earliest) - 7 * 86400000).toISOString().slice(0, 10);

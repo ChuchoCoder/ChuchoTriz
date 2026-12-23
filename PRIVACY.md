@@ -100,12 +100,11 @@ tabla** consulta cotizaciones, referencias y cierres de Matriz según la vista.
 Las configuraciones de instrumentos, flujos, pares de referencia y referencias
 cambiarias cargadas por el usuario se guardan en `chrome.storage.local`.
 
-El histórico de Ratios con DLR/SPOT puede consultar la serie pública A 3500
-directamente al BCRA si se activa la actualización automática en Chrome.
-La consulta contiene únicamente la serie y el rango de fechas, sin
-credenciales ni datos de instrumentos, cuentas u operaciones. La respuesta
-queda en `chrome.storage.local` dentro del perfil. Si se retira el permiso,
-la extensión deja de consultar al BCRA y conserva la serie guardada.
+El histórico de Ratios con referencia A 3500 y la curva de Bonos CER
+consultan series públicas del BCRA cuando necesitan datos. La consulta contiene
+la serie, el rango de fechas y el límite de resultados. Se envía sin credenciales
+ni datos de instrumentos, cuentas u operaciones. Los valores descargados
+quedan en `chrome.storage.local` dentro del perfil.
 
 La extensión no incorpora analítica, servidores propios, cuentas de usuario ni
 pagos. No lee contraseñas, cookies ni tokens de autenticación. Las comunicaciones

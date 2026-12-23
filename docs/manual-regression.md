@@ -837,9 +837,26 @@ y ciclos de lectura del Monitor. El alcance visual se validó con el fixture
 en escritorio y a 420 px.
 
 Para la actualización del A 3500, `ratio-a3500` comprueba el histórico de Ratios
-con el BCRA simulado. Incluye carga bajo demanda, caché, reintento y las ruedas
-previas de las bandas móviles. `a3500-options` comprueba la pantalla de Opciones
-con el permiso concedido, denegado y con error, además del foco de teclado.
+con el BCRA simulado. Incluye carga bajo demanda sin activación, caché,
+reintento y las ruedas previas de las bandas móviles. `a3500-options` comprueba
+que se puede abrir Opciones en ambos temas sin el control de autorización.
+`bonos-cer` comprueba que el CER se consulta al abrir la curva y permite
+reintentar cuando el índice de la fecha requerida falta.
+
+El 23/12/2026 pasaron `a3500-options`, `ratio-a3500` y `bonos-cer` en claro
+y oscuro con el paquete local 0.0.51. El worker empaquetado también obtuvo
+datos del BCRA para el 03/12/2026 en un service worker de prueba en Chrome
+con las APIs de extensión simuladas y solicitudes CORS reales.
+
+En Chrome compartido de ChuchoTriz Free se instaló el paquete con CORS
+compilado sobre `87f69e5`. Chrome mostró el mismo ID de extensión sin permiso
+de host para el BCRA. Se confirmó el almacenamiento local tras recargar.
+El worker instalado recibió HTTP 200 y `Access-Control-Allow-Origin: *`
+para A 3500 y CER del 17/09/2025. Al repetir ambas consultas usó la caché,
+con cero solicitudes adicionales. En Matriz Cocos, **Bonos CER** descargó
+el índice del 11/12/2026 y mostró 14/14 bonos con TIR. En el histórico
+**MEP AL30 vs DLR/SPOT** se observaron 58 cierres coincidentes y la fuente
+**A 3500 · BCRA** en el detalle de un cierre.
 
 Smoke, regression y cada `--group` ejecutan los casos en ambos temas por
 defecto. El claro y el oscuro usan orígenes loopback distintos con su propia
@@ -925,6 +942,19 @@ durante un ciclo en reposo y otro con una operación nueva. Ambos suscribían
 
 Los rangos se superponen en el fixture y la comparación de tiempos quedó
 inconclusa.
+
+Para el acceso al BCRA por CORS se comparó la base `87f69e5` con el
+paquete candidato 0.0.51 en Chrome compartido, con CPU 4×, tema oscuro y
+caché HTTP desactivada. Se alternaron tres corridas por paquete con el mismo
+widget y A 3500 simulado. La base se probó con el permiso ya concedido.
+La mediana hasta mostrar el botón del widget fue de 430 a 454 ms
+(353–681 y 362–494 ms). Del clic en el histórico hasta completar la carga
+del A 3500 fue de 401 a 468 ms (345–668 y 256–589 ms). Los rangos se
+superponen. Ambos paquetes hicieron cero consultas al arrancar y en 500 ms
+de reposo con el widget abierto, una al abrir el histórico y cero adicionales
+en 500 ms con el histórico abierto. En Opciones y Bonos CER, la revisión de
+código confirmó que se retiraron las suscripciones de activación. Al
+reaplicar el cambio se verificaron los mismos módulos compilados.
 
 Para el filtro de desvío se alternaron tres corridas por build de `8f4000d`
 y `7a8825e`, con nueve pares simulados, tema oscuro, CPU a 4× y caché del
@@ -1278,7 +1308,7 @@ En el cálculo aislado de 50 operaciones con 20 cierres parciales cada una, el p
 | TH-36 | `theme-controls` | Paleta y contraste de cada trazo en el menú y la barra lateral. Incluye el Butterfly, el icono de copiar con líneas, pestañas seleccionadas y las acciones de copiar y actualizar dentro de Operaciones de opciones. |
 | TH-37 | `theme-controls` | Contraste de los iconos al seleccionar Cotizaciones, Posición actual y Análisis, cerrar el selector de estrategias y editar o confirmar un preset. |
 | TH-38 | `theme-widgets` | Contraste de los iconos de agregar, editar, invertir y cerrar en Ratios, del engranaje de columnas en reposo y al pasar el puntero, y del cierre del aviso del gráfico. |
-| TH-39 | `a3500-options` | Contraste, foco de teclado y activación de A 3500 en Opciones, incluida la denegación y el reintento tras errores. |
+| TH-39 | `a3500-options` | Opciones abre en claro y oscuro sin el control de autorización del BCRA. |
 | TH-40–TH-43 | `theme-controls` | Controles de copia de Chrome, apertura por teclado, aviso cuando falta una copia, cancelación, recuperación del formato de fecha y restauración del orden manual, grupos y pertenencia de los pares del Monitor. Chrome Sync está simulado en el fixture. |
 | TH-44 | `theme-controls` | Copia de operaciones abiertas con cierre parcial, conservación de registros locales, error ante una revisión concurrente, recuperación repetida y contraste de los controles y mensajes. |
 | TH-45 | `theme-controls` | Contraste del aviso si falla el guardado del orden del Monitor y recuperación del orden anterior. |
