@@ -7,7 +7,7 @@ import { installToolStyles } from "../toolStyles";
 import { missingPriceFactor, numberLabel, pairLabel, type RatioPair, type RatioQuote } from "./model";
 import {
   closedHistoryRange, currentDailyPoint, dailyRatioPoints, datedSpotReference, dayMilliseconds, displayValue, historicalBands, marketDay, maxHistoryDays, monthRange, movingCloseCount,
-  type BandMode, type CloseBand, type DailyHistory, type DailyRange, type Deviation, type ReadDailyHistory,
+  type BandMode, type CloseBand, type DailyHistory, type DailyRange, type Deviation, type MonitorBandPreferences, type ReadDailyHistory,
 } from "./dailyRatioHistory";
 import { isoDay, officialDollarApi, officialDollarSource, officialDollarAt, referenceSourceLabels, saveOfficialDollar, spotId, useOfficialDollar, type OfficialDollar } from "./officialDollar";
 import { readRatioHistory } from "./tradingMarket";
@@ -298,9 +298,11 @@ function ImportOfficialDollar({ from, to, onImported }: DailyRange & { onImporte
   </details>;
 }
 
+export type RatioHistoryCloseWindow = CloseBand & Pick<MonitorBandPreferences, "months">;
+
 export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read, official, closeWindow, onLeaveCloseWindow, onClose }: {
   id: string; pair: RatioPair; reverse: boolean; label: string; contextId: string; quotes?: Record<string, RatioQuote>;
-  read: ReadDailyHistory; official?: OfficialDollar; closeWindow?: CloseBand; onLeaveCloseWindow?(): void; onClose(): void;
+  read: ReadDailyHistory; official?: OfficialDollar; closeWindow?: RatioHistoryCloseWindow; onLeaveCloseWindow?(): void; onClose(): void;
 }) {
   const titleId = useId(), dateFormId = useId();
   const datesButton = useRef<HTMLButtonElement>(null);
@@ -322,6 +324,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     return () => document.removeEventListener("visibilitychange", syncVisibility);
   }, []);
   const end = marketDay(Date.now());
+  const activePreset = closeWindow ? String(closeWindow.months) : preset;
   const range = useMemo(() => closeWindow?.range ?? (preset === "custom" && custom ? custom : monthRange(end, Number(preset))),
     [closeWindow, preset, custom, end]);
   const mode = closeWindow ? "static" : bandMode;
@@ -445,11 +448,13 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     <div className="ct-ratio-history-controls">
       <div className="ct-ratio-history-toggles" role="group" aria-label="Rango histórico">
         <span>Rango</span>
-        {rangePresets.map(([value, caption]) => <button key={value} type="button" aria-pressed={!closeWindow && preset === value} onClick={() => {
-          setPreset(value); setEditing(false); setDateIssue("");
+        {rangePresets.map(([value, caption]) => <button key={value} type="button" aria-pressed={activePreset === value} onClick={() => {
+          setEditing(false); setDateIssue("");
+          if (closeWindow && activePreset === value) return;
+          setPreset(value);
           if (closeWindow) { setBandMode("static"); onLeaveCloseWindow?.(); }
         }}>{caption}</button>)}
-        <button ref={datesButton} type="button" aria-pressed={!!closeWindow || preset === "custom"} aria-expanded={editing}
+        <button ref={datesButton} type="button" aria-pressed={activePreset === "custom"} aria-expanded={editing}
           aria-controls={editing ? dateFormId : undefined}
           onClick={() => { setEditing(open => !open); setDateIssue(""); }}>Fechas</button>
       </div>

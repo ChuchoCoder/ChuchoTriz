@@ -766,6 +766,16 @@ que repite el último precio de AL30 sin su hora conserva **Últ. valor** y
 el punto **En curso** de MEP AL30, sin nuevas lecturas de cierres. La misma
 prueba reprodujo la desaparición en el build base `7581c02`.
 
+El 23 de diciembre de 2026, el perfil Playwright compartido con datos
+simulados pasó 79 comprobaciones de `ratio-history` y 16 de
+`ratio-deviation` en cada tema. Abrir el histórico desde **2σ** selecciona
+**1 mes** o **3 meses** según la señal, conserva sus cierres y niveles y
+permite inspeccionar sus fechas exactas. Volver a pulsar el período
+seleccionado conserva el trazado y las bandas sin solicitar más cierres.
+La revisión del código confirmó que el período se toma de la muestra al
+abrir el gráfico y que las rutas de arranque y reposo mantienen las mismas
+lecturas y suscripciones.
+
 El grupo `intraday` del 18 de diciembre de 2026 pasó 108 comprobaciones en
 claro y 108 en oscuro. En los popups de Ratio cubre las cinco ruedas, la rueda
 anterior cuando Hoy está vacío, los rangos deshabilitados, el foco de teclado,

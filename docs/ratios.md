@@ -543,11 +543,13 @@ el par queda disponible en **Todos**.
 El indicador de **Ratio / brecha** usa las mismas bandas que el filtro. La
 flecha muestra la dirección y el tooltip muestra el desvío con signo, la
 cantidad de cierres y la configuración. Hacé clic o pulsá **Enter** sobre el
-chip para abrir el histórico con una copia de los cierres y de los niveles de
-la señal, junto al punto de hoy cuando hay datos válidos. Los controles del
-gráfico siguen siendo independientes. El Monitor reutiliza las series y las
-vuelve a consultar al retomar la vista cuando la última lectura tiene al menos
-cinco minutos. Hace un reintento si la lectura falla o llega vacía.
+chip para abrir el histórico con **1 mes** o **3 meses** seleccionado según la
+señal. El gráfico conserva los cierres y niveles de esa señal y muestra el
+punto de hoy cuando hay datos válidos. Podés ver las fechas exactas con
+**Fechas** o elegir otro período para volver al histórico normal. El Monitor
+reutiliza las series y las vuelve a consultar al retomar la vista cuando la
+última lectura tiene al menos cinco minutos. Hace un reintento si la lectura
+falla o llega vacía.
 
 En **Ratios → Monitor**, hacé clic en la fila del par o pulsá **Histórico** con el teclado.
 El gráfico aparece a la derecha de la tabla o debajo si el Monitor es angosto.
