@@ -1,5 +1,5 @@
 import {
-  bcraOrigin, cerApi, cerCache, dayMs, decodeBcraRates, maxBcraDays, officialDollarApi, officialDollarCache, officialDollarImport,
+  cerApi, cerCache, dayMs, decodeBcraRates, maxBcraDays, officialDollarApi, officialDollarCache, officialDollarImport,
   validDay, validRate, type A3500Cache, type A3500Status, type CerHistoryReading, type CerReading, type OfficialDollar,
 } from "./bcraA3500";
 import { applyPreferenceWrite } from "./preferencesStorage";
@@ -24,7 +24,7 @@ async function downloadRates(from: string, to: string, series: BcraSeries) {
   const url = new URL(series.url);
   url.search = new URLSearchParams({ desde: from, hasta: to, limit: String(maxBcraDays) }).toString();
   const response = await fetch(url, {
-    credentials: "omit", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10_000),
+    mode: "cors", credentials: "omit", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) throw Error("No se pudo consultar el BCRA.");
   const text = await response.text();
@@ -35,7 +35,7 @@ async function downloadRates(from: string, to: string, series: BcraSeries) {
 }
 
 async function sync(dates: string[], today: string, retry: boolean, series: BcraSeries):
-  Promise<{ rates: OfficialDollar; issue?: "permission" | "unavailable" }> {
+  Promise<{ rates: OfficialDollar; issue?: "unavailable" }> {
   const { cache, importPrefix } = series;
   const imports = importPrefix ? dates.map(date => importPrefix + date) : [];
   const values = await chrome.storage.local.get([cache, ...imports]);
@@ -48,7 +48,6 @@ async function sync(dates: string[], today: string, retry: boolean, series: Bcra
     return retry || typeof seen !== "number" || !Number.isFinite(seen) || seen > now || now - seen >= expiration;
   });
   if (!uncovered.length) return { rates };
-  if (!await chrome.permissions.contains({ origins: [bcraOrigin] })) return { rates, issue: "permission" };
 
   const from = uncovered[0], to = uncovered[uncovered.length - 1];
   let downloaded;
@@ -96,10 +95,6 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
     void applyPreferenceWrite(message).then(reply, error => {
       reply({ error: error instanceof Error ? error.message : "No se pudo guardar la configuración." });
     });
-    return true;
-  }
-  if (message.type === "a3500:options") {
-    void chrome.runtime.openOptionsPage().then(() => reply("ready"), () => reply("unavailable"));
     return true;
   }
   if (message.type !== "a3500:sync" && message.type !== "cer:sync" && message.type !== "cer:history") return;

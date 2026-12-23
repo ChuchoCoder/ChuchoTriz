@@ -9,8 +9,7 @@ const response = (rows: Array<[string, number]>, count = rows.length, id = 5) =>
 type Reply = A3500Status | CerReading | CerHistoryReading;
 type Listener = (request: unknown, sender: { id: string }, reply: (status: Reply) => void) => boolean | undefined;
 let listener: Listener;
-let items: Record<string, unknown>, fetcher: ReturnType<typeof vi.fn>, permission: ReturnType<typeof vi.fn>;
-let openOptions: ReturnType<typeof vi.fn>;
+let items: Record<string, unknown>, fetcher: ReturnType<typeof vi.fn>;
 const send = (request: A3500Request) => new Promise<Reply>(resolve => listener(request, { id: "extension" }, resolve));
 const sync = (dates: string[], retry?: boolean) => send({ type: "a3500:sync", dates, retry });
 
@@ -19,13 +18,10 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(today + "T19:00:00Z"));
   items = {};
-  permission = vi.fn().mockResolvedValue(true);
-  openOptions = vi.fn().mockResolvedValue(undefined);
   fetcher = vi.fn();
   vi.stubGlobal("fetch", fetcher);
   vi.stubGlobal("chrome", {
-    permissions: { contains: permission },
-    runtime: { id: "extension", openOptionsPage: openOptions, onMessage: {
+    runtime: { id: "extension", onMessage: {
       addListener: (callback: Listener) => { listener = callback; },
     } },
     storage: { local: {
@@ -42,24 +38,14 @@ afterEach(() => {
 });
 
 describe("A 3500 worker", () => {
-  it("requiere autorización antes de conectarse y abre la configuración de la extensión", async () => {
-    permission.mockResolvedValue(false);
-    expect(await sync([early])).toBe("permission");
-    expect(permission).toHaveBeenCalledWith({ origins: ["https://api.bcra.gob.ar/*"] });
-    expect(fetcher).not.toHaveBeenCalled();
-    expect(await send({ type: "a3500:options" })).toBe("ready");
-    expect(openOptions).toHaveBeenCalledOnce();
-  });
-
-  it("consulta un rango fijo, solo fechas, y comparte los datos entre solicitudes simultáneas", async () => {
+  it("consulta sin permisos de host un rango fijo y comparte los datos entre solicitudes simultáneas", async () => {
     fetcher.mockImplementation(async () => response([[early, 1618], [later, 1624]]));
     expect(await Promise.all([sync([later, early]), sync([later])])).toEqual(["ready", "ready"]);
     expect(fetcher).toHaveBeenCalledOnce();
     const [url, init] = fetcher.mock.calls[0];
     expect(String(url)).toBe("https://api.bcra.gob.ar/estadisticas/v4.0/monetarias/5?desde=2026-12-03&hasta=2026-12-09&limit=367");
-    expect(init).toMatchObject({ credentials: "omit", redirect: "error", cache: "no-store" });
+    expect(init).toMatchObject({ mode: "cors", credentials: "omit", redirect: "error", cache: "no-store" });
     expect(items[officialDollarCache]).toEqual({ rates: { [early]: 1618, [later]: 1624 }, checked: {} });
-    permission.mockResolvedValue(false);
     expect(await sync([early])).toBe("ready");
     expect(fetcher).toHaveBeenCalledOnce();
   });
@@ -113,11 +99,8 @@ describe("CER worker", () => {
   const history = (dates: string[], retry = false) => new Promise<Reply>(resolve =>
     listener({ type: "cer:history", dates, retry }, { id: "extension" }, resolve));
 
-  it("consulta la fecha exacta, distingue permiso y serie, y comparte una caché CER", async () => {
+  it("consulta la fecha exacta sin permisos de host, valida la serie y comparte una caché CER", async () => {
     items[officialDollarCache] = { rates: { [early]: 1600 } };
-    permission.mockResolvedValue(false);
-    expect(await cer(early)).toBe("permission");
-    permission.mockResolvedValue(true);
     fetcher.mockImplementationOnce(async () => response([[early, 1600]]))
       .mockImplementationOnce(async () => response([[early, 882.13642360883]], 1, 30));
     expect(await cer(early)).toBe("unavailable");

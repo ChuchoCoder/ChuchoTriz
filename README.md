@@ -119,9 +119,9 @@ comprobaciones con la extensión instalada en la
 ## Datos y distribución
 
 Las preferencias y los registros manuales de Ratios se guardan en el perfil
-de Chrome. Los widgets usan el guardado del dashboard de Matriz. Si activás la
-actualización automática del A 3500 desde el histórico de Ratios, Chrome
-solicita permiso para consultar la API pública del BCRA.
+de Chrome. Los widgets usan el guardado del dashboard de Matriz. El histórico de
+Ratios con referencia A 3500 y la curva de Bonos CER consultan las series
+públicas del BCRA bajo demanda, sin pedir permisos adicionales.
 
 - [Privacidad y tratamiento de datos](PRIVACY.md)
 - [Mantenimiento y distribución](docs/distribution.md)

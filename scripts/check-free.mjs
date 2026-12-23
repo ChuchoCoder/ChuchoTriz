@@ -8,7 +8,6 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
 const hosts = ['https://*.xoms.com.ar/*', 'https://matriz.maxcapital.matrizoms.com.ar/*', 'https://remarkets.matriz.com.ar/*'];
 const matrizResources = ['options-market-reader.js', 'options-position-reader.js', 'options-executions-reader.js', 'ratios-reader.js', 'ratio-operations-reader.js', 'ratio-chart-reader.js', 'ticket-position.js', 'mini-order-draft.js', 'heatmap-reader.js', 'ppc-chart-reader.js'];
-const bcraHost = 'https://api.bcra.gob.ar/*';
 const sourceWorker = 'src/bcraA3500Worker.ts';
 const builtWorkerLoader = 'service-worker-loader.js';
 const workerLoaderImport = /^import ['"]\.\/(assets\/bcraA3500Worker\.ts-[\w-]+\.js)['"];?\s*$/;
@@ -35,13 +34,12 @@ export function filesIn(directory, base = directory) {
 export function assertManifest(manifest, built = false) {
   assert(manifest.manifest_version === 3, 'Manifest V3 required');
   assert(same(manifest.permissions, ['storage']), 'Only the storage permission is allowed');
-  if ('background' in manifest || 'optional_host_permissions' in manifest) {
-    assert(same(manifest.optional_host_permissions, [bcraHost]), 'Only optional access to the BCRA API host is allowed');
+  if ('background' in manifest) {
     const background = manifest.background;
     assert(background && Object.keys(background).length === 2 && background.type === 'module' &&
       background.service_worker === (built ? builtWorkerLoader : sourceWorker), 'Unexpected BCRA worker entry');
   }
-  for (const key of ['action', 'host_permissions', 'optional_permissions',
+  for (const key of ['action', 'host_permissions', 'optional_host_permissions', 'optional_permissions',
     'externally_connectable', 'declarative_net_request', 'sandbox', 'devtools_page', 'side_panel', 'update_url', 'key']) {
     assert(!(key in manifest), `Unexpected manifest capability: ${key}`);
   }
@@ -117,7 +115,7 @@ export function checkFree({ built = false, directory = root, distDirectory = joi
     assert(files.includes('manifest.json'), 'Missing packaged manifest');
     const manifest = JSON.parse(read('manifest.json'));
     assertManifest(manifest, true);
-    assert(same(manifest.optional_host_permissions, input.optional_host_permissions), 'Stale or changed BCRA permission');
+    assert(Boolean(manifest.background) === Boolean(input.background), 'Stale or changed BCRA worker entry');
     let workerPath;
     if (input.background) {
       assert(files.includes(builtWorkerLoader), 'Missing packaged BCRA worker loader');

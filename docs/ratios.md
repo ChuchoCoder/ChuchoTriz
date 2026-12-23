@@ -594,12 +594,10 @@ sin alguno de los precios positivos o sin una referencia válida tampoco
 entran en las bandas. Hoy usa las
 cotizaciones de Matriz y se muestra como **En curso**.
 
-Si faltan observaciones, **Activar actualización automática de A 3500** abre
-las opciones de la extensión. Pulsá el botón de activación allí y concedé el
-permiso de Chrome para la API del BCRA. Al consultar el histórico, ChuchoTriz
-busca las observaciones faltantes y las guarda localmente para el Monitor y el
-widget. Si la consulta falla, el histórico conserva los datos disponibles y
-ofrece **Reintentar A 3500**.
+Al abrir el histórico con referencia A 3500, ChuchoTriz consulta al BCRA las
+observaciones faltantes y las guarda localmente para el Monitor y el widget.
+Si la consulta falla, el histórico conserva los datos disponibles y ofrece
+**Reintentar A 3500**.
 
 También podés desplegar **Actualizar A 3500**, abrir el JSON del BCRA del
 período elegido y pegarlo en el gráfico. La importación se guarda localmente.

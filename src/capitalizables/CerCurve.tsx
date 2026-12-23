@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { cerApi, officialDollarEnabled, type A3500Request, type A3500Status, type CerReading, type CerRequest } from "../bcraA3500";
+import { cerApi, type CerReading, type CerRequest } from "../bcraA3500";
 import ToolbarIcon from "../ToolbarIcon";
 import { useBondMarket } from "./bondMarket";
 import { quoteKey, type BondSpecies } from "./bonds";
@@ -22,14 +22,6 @@ const amount = (value?: number, suffix = "") => value === undefined ? "—" : mo
 function useCer(date: string | undefined, active: boolean) {
   const [version, setVersion] = useState(0);
   const [result, setResult] = useState<{ date: string; version: number; reading: CerReading }>();
-  useEffect(() => {
-    if (!active || !chrome.storage?.onChanged) return;
-    const listener: Parameters<typeof chrome.storage.onChanged.addListener>[0] = (changes, area) => {
-      if (area === "local" && officialDollarEnabled in changes) setVersion(value => value + 1);
-    };
-    chrome.storage.onChanged.addListener(listener);
-    return () => chrome.storage.onChanged.removeListener(listener);
-  }, [active]);
   useEffect(() => {
     if (!active || !date) return;
     let current = true;
@@ -54,7 +46,6 @@ export default function CerCurve({ settings, update, setHidden }: CurveViewProps
   const { cerSelected: selected, cerHiddenGroups: hidden, cerComparing: comparing, cerMode: mode, cerAverageStart, cerHistoricalDay } = settings;
   const visibleBonds = useMemo(() => cerBonds.filter(bond => !hidden.includes(bond.group)), [hidden]);
   const [manual, setManual] = useState({ session: "", settlement: "", fixing: "" });
-  const [optionsIssue, setOptionsIssue] = useState(false);
   const { snapshot, supported, visible, reader } = useBondMarket(species, undefined, visibleBonds.length > 0, true);
   const now = snapshot?.at ?? Date.now();
   const today = marketDay(now);
@@ -95,19 +86,9 @@ export default function CerCurve({ settings, update, setHidden }: CurveViewProps
   const marketIssue = supported ? snapshot?.issue : "Abrí Curva y tabla dentro de Matriz para ver cotizaciones.";
   const comparable = points.filter(point => historical.get(point.ticker)?.tir !== undefined).length;
 
-  function openOptions() {
-    setOptionsIssue(false);
-    void chrome.runtime.sendMessage<A3500Request, A3500Status>({ type: "a3500:options" }).then(
-      status => setOptionsIssue(status !== "ready"), () => setOptionsIssue(true),
-    );
-  }
-
   return <div className="ct-bond-curve">
     <div className="ct-curve-heading">
       <div><h2>Bonos CER</h2><p className="ct-curve-muted">TIR real anual · 30/360 · BYMA 24 h · Último operado</p></div>
-      {(reading === "permission" || history.indexIssue === "permission") && <button type="button" className="ct-tool-icon-button" onClick={openOptions}>
-        <ToolbarIcon name="settings" />Configurar acceso al BCRA
-      </button>}
       {(reading === "missing" || reading === "unavailable") && <button type="button" className="ct-tool-icon-button" onClick={refresh}>
         <ToolbarIcon name="refresh" />Reintentar CER
       </button>}
@@ -144,17 +125,14 @@ export default function CerCurve({ settings, update, setHidden }: CurveViewProps
     {marketIssue && <p role="status">{marketIssue}</p>}
     {loadingMarket && <p className="ct-curve-loading" role="status"><span aria-hidden="true" />Buscando cotizaciones a 24 h en Matriz…</p>}
     {supported && rows.length > 0 && fixing && reading === undefined && <p role="status">Consultando CER del BCRA…</p>}
-    {reading === "permission" && <p role="status">Autorizá el acceso al BCRA para calcular los rendimientos.</p>}
     {reading === "missing" && <p role="status">El BCRA no devolvió el CER de la fecha requerida.</p>}
     {reading === "unavailable" && <p role="status">No se pudo consultar el CER del BCRA.</p>}
     {comparing && !period && <p role="status">Elegí un período con liquidaciones confirmadas por el calendario bursátil.</p>}
     {history.loadingCloses && <p role="status">Cargando cierres a 24 h de Matriz…</p>}
     {history.loadingIndices && <p role="status">Consultando CER para la comparación…</p>}
     {history.issue && <p role="status">{history.issue}</p>}
-    {history.indexIssue && <p role="status">{history.indexIssue === "permission" ? "Autorizá el acceso al BCRA para completar la comparación."
-      : history.indexIssue === "missing" ? "Faltan datos CER para algunas ruedas del período."
+    {history.indexIssue && <p role="status">{history.indexIssue === "missing" ? "Faltan datos CER para algunas ruedas del período."
       : "No se pudo completar la consulta histórica al BCRA."}</p>}
-    {optionsIssue && <p role="alert">No se pudo abrir la configuración de ChuchoTriz.</p>}
     {!detail ? <p className="ct-curve-empty">Seleccioná al menos una familia para ver sus instrumentos.</p> : <div className="ct-bond-grid">
       <div className="ct-bond-main">
         <section className="ct-curve-card ct-bond-chart" aria-label="Curva CER">
