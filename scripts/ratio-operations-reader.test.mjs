@@ -589,6 +589,12 @@ test('bond curve distinguishes Matriz MEP and cable relations and verifies the r
   assert.match(result.quotes['AL30C/USD'].issue, /catálogo/);
   const wrong = await f.request('bondCurveMarket', { species, reference: { ars: 'AL30', usd: 'AL30C' } });
   assert.match(wrong.result.referenceIssue, /especies únicas/);
+  const requestMep = () => f.request('bondCurveMarket', { species, reference: { ars: 'AL30', usd: 'AL30D' } });
+  const mepIndex = f.securities.findIndex(security => security.symbolStr === 'AL30D');
+  const [mep] = f.securities.splice(mepIndex, 1);
+  assert.equal((await requestMep()).result.referencePending, true);
+  f.securities.push(mep, { ...mep, id: 'duplicate-AL30D-24h' });
+  assert.equal((await requestMep()).result.referencePending, false);
   f.securities.push({ ...base, id: 'BA37D-24h', symbolStr: 'BA37D', description: 'BONO A USD 2037' },
     { ...base, id: 'BA7DD-24h', symbolStr: 'BA7DD', currency: 'USD', description: 'BONO A USD 2037' });
   const province = await f.request('bondCurveMarket', {

@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useBondMarket } from "./bondMarket";
 import ToolbarIcon from "../ToolbarIcon";
-import { bondCurrencies, bondGroups, bondMarkets, bondSeriesLabels, bonds, defaultMepPair, evaluateBond, evaluateMep, getBondSeries, quoteKey,
+import { bondCurrencies, bondGroups, bondMarkets, bondSeriesLabels, bonds, defaultMepPair, evaluateBond, getBondSeries, quoteKey,
   type Bond, type BondGroup, type BondCurrency, type BondSpecies } from "./bonds";
 import BondConfiguration from "./BondConfiguration";
 import BondMepConfiguration from "./BondMepConfiguration";
 import { useBondPreferences } from "./bondPreferences";
-import { calendarEnd, calendarStart, dayMilliseconds, marketDay, previousSession, settlementDate, tradingDay, validDate } from "./calendar";
+import { currentSession, dayMilliseconds, marketDay, settlementDate, validDate } from "./calendar";
 import { formatDate } from "./Configuration";
 import { YieldChart } from "./CurveChart";
 import { bondColumns, type CurveViewProps } from "./curveViewPreferences";
@@ -52,14 +52,12 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
     }
     return [...wanted.values()];
   }, [currency, visibleItems, mepPair]);
-  const { snapshot, supported } = useBondMarket(species, mepPair, !configuring && !configuringMep && !!data && !!species.length);
+  const { snapshot, usdMarket, supported } = useBondMarket(species, mepPair, !configuring && !configuringMep && !!data && !!species.length);
   useEffect(() => {
     if (returning) { heading.current?.focus(); setReturning(false); }
   }, [returning]);
-  const now = snapshot?.at ?? Date.now();
-  const today = marketDay(now);
-  const covered = today >= calendarStart && today <= calendarEnd;
-  const session = covered && !tradingDay(today) ? previousSession(today) ?? today : today;
+  const today = marketDay(Date.now());
+  const session = currentSession(today) ?? today;
   const calendarSettlement = settlementDate(session);
   const enteredDate = manual.session === session ? manual.value : "";
   const weekday = new Date(enteredDate).getUTCDay();
@@ -67,28 +65,34 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
   const settlement = calendarSettlement ?? (validDate(enteredDate) && enteredDate > session && weekday > 0 && weekday < 6 ? enteredDate : undefined);
   const pairName = `${pair.ars}/${pair.usd}`;
   const mepInput = reference.session === session && reference.pair === pairName ? reference.value : "";
-  const automatic = mepPair && !snapshot?.referenceIssue ? evaluateMep(mepPair, snapshot?.quotes, session, now) : undefined;
+  const retained = usdMarket?.session === session ? usdMarket : undefined;
+  const automatic = mepPair && retained?.mep?.pair === pairName ? retained.mep.value : undefined;
   const manualMep = /^\d+(?:[.,]\d+)?$/.test(mepInput.trim()) ? Number(mepInput.trim().replace(",", ".")) : undefined;
   const mep = mepInput.trim() ? manualMep : automatic?.rate;
-  const rows = useMemo(() => visibleItems.map(bond => {
-    const ticker = bond.species[currency];
-    return { bond, ...evaluateBond(bond, currency, ticker ? snapshot?.quotes[quoteKey(ticker, currency)] : undefined, session, now, settlement, mep) };
-  }), [visibleItems, currency, snapshot, session, now, settlement, mep]);
+  const rows = useMemo(() => {
+    const now = Date.now();
+    return visibleItems.map(bond => {
+      const ticker = bond.species[currency];
+      const key = ticker && quoteKey(ticker, currency);
+      const quote = key ? retained?.quotes[key] ?? snapshot?.quotes[key] : undefined;
+      return { bond, ...evaluateBond(bond, currency, quote, session, now, settlement, mep) };
+    });
+  }, [visibleItems, currency, retained, snapshot, session, today, settlement, mep]);
   const active = rows.find(row => row.bond.id === selected) ?? rows[0];
   const hasVisibleBonds = rows.some(row => !hiddenBonds.has(row.bond.id));
   const points = useMemo(() => rows.flatMap(row => hiddenBonds.has(row.bond.id) || row.duration === undefined || row.tir === undefined ? []
     : [{ ticker: row.bond.id, label: row.ticker, x: row.duration, y: row.tir, bondSeries: getBondSeries(row.bond) }]), [rows, hiddenBonds]);
   const issue = !species.length ? undefined : !supported ? "Abrí Curva y tabla dentro de Matriz para ver cotizaciones." : snapshot?.issue;
   // A subscription can return an empty book before Matriz delivers its first market update.
-  const loadingQuotes = supported && species.length > 0 && (!snapshot ||
-    !snapshot.issue && snapshot.attempt < 3 && !rows.some(row => row.at !== undefined));
+  const loadingQuotes = supported && species.length > 0 && (!snapshot || !snapshot.issue && snapshot.attempt < 3) &&
+    !rows.some(row => row.at !== undefined);
   const tableRows = useMemo(() => {
     if (!sort) return rows;
     const value = (row: (typeof rows)[number]) => {
       switch (sort.column) {
         case "show": return Number(!hiddenBonds.has(row.bond.id));
         case "nextPayment": return row.flows[0]?.date;
-        case "status": return issue ?? (loadingQuotes ? undefined : row.issue);
+        case "status": return (row.price === undefined ? issue : undefined) ?? (loadingQuotes ? undefined : row.issue);
         default: return row[sort.column];
       }
     };
@@ -243,7 +247,8 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
                   {change === undefined ? "—" : `${change} %`}
                 </td>
                 <td>{amount(row.tir, " %")}</td><td>{amount(row.duration, " a")}</td>
-                <td>{formatDate(row.flows[0]?.date)}</td><td>{formatDate(row.maturity)}</td><td>{issue ?? (loadingQuotes ? "—" : row.issue ?? "—")}</td>
+                <td>{formatDate(row.flows[0]?.date)}</td><td>{formatDate(row.maturity)}</td>
+                <td>{(row.price === undefined ? issue : undefined) ?? (loadingQuotes ? "—" : row.issue ?? "—")}</td>
               </tr>;
             })}</tbody>
           </table>

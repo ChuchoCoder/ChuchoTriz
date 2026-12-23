@@ -344,14 +344,16 @@
       if (previous === undefined) selected.set(code, security);
       else if (previous?.id !== security.id) selected.set(code, null);
     }
-    let referenceIssue;
+    let referenceIssue, referencePending;
     if (reference !== undefined) {
       const { ars, usd } = reference || {};
       check(symbol(ars) && symbol(usd) && ars !== usd && selected.has(keyOf(ars, "ARS")) &&
         selected.has(keyOf(usd, "USD")), "Selección de referencia MEP inválida.");
       const pesos = selected.get(keyOf(ars, "ARS")), dollars = selected.get(keyOf(usd, "USD"));
-      if (!pesos || !dollars) referenceIssue = "El par MEP no tiene dos especies únicas a 24 h.";
-      else {
+      if (!pesos || !dollars) {
+        referenceIssue = "El par MEP no tiene dos especies únicas a 24 h.";
+        referencePending = pesos !== null && dollars !== null && !unknownVenue.has(keyOf(usd, "USD"));
+      } else {
         const sameMep = pesos.securityMepId === dollars.id || dollars.securityMepId === pesos.id;
         const cable = pesos.securityCableId === dollars.id || dollars.securityCableId === pesos.id;
         // Some ONs and provincials expose only matching descriptions in Matriz.
@@ -370,7 +372,7 @@
       const instrument = curveInstrument(security, cerTickers);
       return instrument ? [instrument] : [];
     }) : undefined;
-    return { connected: true, contextId: c.contextId, cerCatalog, ...(referenceIssue ? { referenceIssue } : {}), quotes: Object.fromEntries([...selected].map(([code, security]) => {
+    return { connected: true, contextId: c.contextId, cerCatalog, referenceIssue, referencePending, quotes: Object.fromEntries([...selected].map(([code, security]) => {
       if (!security) return [code, { issue: security === null ? "Especie 24 h ambigua"
         : unknownVenue.has(code) ? "Plaza USD MEP o cable sin confirmar" : "Especie 24 h fuera del catálogo" }];
       const instrument = descriptor(security);
