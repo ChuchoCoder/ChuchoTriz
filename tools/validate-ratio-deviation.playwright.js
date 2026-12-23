@@ -98,7 +98,8 @@ async page => {
     await option.press('Space');
     await option.and(page.locator('[aria-pressed=true][aria-disabled=false]')).waitFor();
   }
-  await mep.locator('.ro-deviation-chip[title$="Estáticas · 3 meses"]').waitFor();
+  const threeMonthChip = mep.locator('.ro-deviation-chip[title$="Estáticas · 3 meses"]');
+  await threeMonthChip.waitFor();
   const ratioColumn = settings.getByRole('checkbox', { name: 'Ratio / brecha', exact: true });
   await ratioColumn.uncheck();
   await monitor.getByRole('columnheader', { name: /Ratio \/ brecha/ }).waitFor({ state: 'detached' });
@@ -106,6 +107,38 @@ async page => {
   await ratioColumn.check();
   await page.keyboard.press('Escape');
   await settings.waitFor({ state: 'hidden' });
+  const readsBefore = await page.evaluate(() => window.ratiosFixture.dailySeriesCalls.length);
+  const closeCount = /\d+ cierres coincidentes/.exec(await threeMonthChip.getAttribute('title'))[0];
+  await threeMonthChip.click();
+  const history = monitor.locator('.ct-ratio-history');
+  const historyMonths = press(history, '3 meses');
+  const dates = press(history, 'Fechas');
+  const chart = history.getByRole('img', { name: 'Gráfico diario de MEP AL30', exact: true });
+  const line = chart.locator('.ct-ratio-history-line');
+  const summary = history.locator('.ct-ratio-history-summary');
+  const thresholds = () => chart.locator('path.ct-ratio-history-mean, path[data-sigma]').evaluateAll(
+    paths => paths.map(path => path.getAttribute('d')),
+  );
+  const closes = await line.getAttribute('d');
+  const signalThresholds = await thresholds();
+  assert(await historyMonths.getAttribute('aria-pressed') === 'true' && await dates.getAttribute('aria-pressed') === 'false' &&
+    (await summary.innerText()).startsWith(closeCount + ' · Media ') && signalThresholds.length === 5,
+  'The deviation chip selects 3 months and displays the original sample and all five levels');
+  await historyMonths.click();
+  assert(await line.getAttribute('d') === closes && JSON.stringify(await thresholds()) === JSON.stringify(signalThresholds) &&
+    await page.evaluate(() => window.ratiosFixture.dailySeriesCalls.length) === readsBefore,
+  'Pressing the selected period keeps the same closes and thresholds without reading them again');
+  const [firstDay, today] = await page.evaluate(() => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(Date.now());
+    const first = new Date(today);
+    first.setUTCDate(1);
+    first.setUTCMonth(first.getUTCMonth() - 3);
+    return [first.toISOString().slice(0, 10), today];
+  });
+  await dates.click();
+  assert(await history.getByLabel('Desde').inputValue() === firstDay && await history.getByLabel('Hasta').inputValue() === today,
+    'The 3-month signal retains its calendar-month dates with today plotted separately');
+  await press(history, 'Cerrar histórico de Ratios').click();
   await page.setViewportSize({ width: 420, height: 900 });
   await two.scrollIntoViewIfNeeded();
   assert(await filter.evaluate(node => {

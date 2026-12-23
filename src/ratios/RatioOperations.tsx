@@ -3,7 +3,7 @@ import { InstrumentPicker } from "./RatiosDashboard";
 import RatioOrderBook from "./RatioOrderBook";
 import RatioCloseHistory from "./RatioCloseHistory";
 import { RatioChartLink } from "./RatioChart";
-import { RatioHistory } from "./RatioHistory";
+import { RatioHistory, type RatioHistoryCloseWindow } from "./RatioHistory";
 import { IntradayChartButton, IntradayDialog } from "./IntradayChart";
 import ToolbarIcon from "../ToolbarIcon";
 import { saveTradingBook, tradingStorageKey } from "./tradingStorage";
@@ -17,7 +17,7 @@ import { numeric } from "../optionsSimulator/model";
 import { useRatioMarket } from "./tradingMarket";
 import { useMonitorAlerts, useMonitorAlertPreferences } from "./useMonitorAlerts";
 import { alertPairKey, type AlertPair, type RatioAlert } from "./monitorAlertSignals";
-import { closedHistoryRange, dailyRatioPoints, datedSpotReference, formatRatioDeviation, marketDay, monitorBandRange, monthRange, ratioDeviation, staticCloseBand, type CloseBand } from "./dailyRatioHistory";
+import { closedHistoryRange, dailyRatioPoints, datedSpotReference, formatRatioDeviation, marketDay, monitorBandRange, monthRange, ratioDeviation, staticCloseBand } from "./dailyRatioHistory";
 import { useMonitorBandPreferences } from "./useMonitorBandPreferences";
 import { useMonitorCloseBands } from "./useMonitorCloseBands";
 import { spotId, useOfficialDollar } from "./officialDollar";
@@ -40,7 +40,7 @@ const views = [
 type GridKind = "watch" | "operations";
 interface HistorySelection {
   pairId: string;
-  sample?: { band: CloseBand; scope: string; pair: TradingPair };
+  sample?: { band: RatioHistoryCloseWindow; scope: string; pair: TradingPair };
   trigger?: HTMLButtonElement;
 }
 
@@ -1438,7 +1438,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
                 title={deviationLabel} aria-label={`Ver histórico de ${label} · ${deviationLabel}`}
                 aria-controls={selectedHistory && historySample ? historyPanelId : undefined}
                 onClick={event => setHistorySelection({ pairId: p.id, trigger: event.currentTarget,
-                  sample: { band: { ...band }, scope, pair: p } })}>{deviation.arrow}{deviation.level}σ</button>}
+                  sample: { band: { ...band, months: indicator.value.months }, scope, pair: p } })}>{deviation.arrow}{deviation.level}σ</button>}
             </span>
           </td>}
           {showMonitor("daily") && <td className={`ro-daily ${signed(result.change)}`} title={result.referenceIssue || result.issue || "(Ratio actual / ratio de referencia diaria − 1) × 100"}>{result.change === undefined ? "—" : dailyLabel(result.change)}</td>}

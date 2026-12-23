@@ -190,11 +190,12 @@ async page => {
   const chipChart = graph('MEP AL30');
   await chipChart.waitFor();
   const chipDates = panel.getByRole('button', { name: 'Fechas', exact: true });
+  const chipMonth = panel.getByRole('button', { name: '1 mes', exact: true });
   const summary = panel.locator('.ct-ratio-history-summary');
-  assert(await chipDates.getAttribute('aria-pressed') === 'true' &&
+  assert(await chipMonth.getAttribute('aria-pressed') === 'true' && await chipDates.getAttribute('aria-pressed') === 'false' &&
     (await summary.innerText()).startsWith(closeSummary + ' · Media ') &&
     await chipChart.locator('.ct-ratio-history-in-progress').count() === 1 && (await calls()).length === beforeTicks,
-  'Clicking the chip plots the already loaded closes with the live point and the same thresholds');
+   'Clicking the chip selects 1 month and plots the already loaded closes with the live point and the same thresholds');
   const number = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
   const expectedBands = [2, 1, 0, -1, -2].map(limit =>
     (limit === 0 ? 'Media ' : (limit > 0 ? '+' : '−') + Math.abs(limit) + 'σ ') + number.format(mean + limit * sigma));
@@ -327,8 +328,12 @@ async page => {
     rows.map(row => row.querySelector('dt').textContent + ' ' + row.querySelector('dd').textContent));
   assert(latestBands.length === 5 && latestBands[2].startsWith('Media ') && JSON.stringify(await inspectedBands()) === JSON.stringify(latestBands),
     'The moving axis labels match the tooltip for the most recent plotted day');
-  await mep.press('ArrowLeft');
-  const previousBands = await inspectedBands();
+  // Consecutive sessions can share the same rounded labels.
+  let previousBands = latestBands;
+  for (let i = 0; i < 8 && JSON.stringify(previousBands) === JSON.stringify(latestBands); i++) {
+    await mep.press('ArrowLeft');
+    previousBands = await inspectedBands();
+  }
   assert(await point.getAttribute('datetime') < latestDay && previousBands.length === 5 &&
     JSON.stringify(previousBands) !== JSON.stringify(latestBands) &&
     JSON.stringify(await bandLabels(mep).allTextContents()) === JSON.stringify(latestBands),
@@ -570,7 +575,7 @@ async page => {
     }), 'The chip stays in view on a narrow Monitor and keeps its fixed window when the chart changes');
   await monitorChip.press('Enter');
   await chipChart.waitFor();
-  assert(await chipDates.getAttribute('aria-pressed') === 'true' &&
+  assert(await chipMonth.getAttribute('aria-pressed') === 'true' &&
     await panel.locator('header strong').evaluate(title => title === document.activeElement),
   'The focused chip opens its own range from the keyboard even when another history is already open');
   await chipDates.click();
@@ -582,11 +587,11 @@ async page => {
   await chipChart.waitFor();
   await page.evaluate(() => window.ratiosFixture.connected(false));
   await chipChart.locator('.ct-ratio-history-in-progress').waitFor({ state: 'detached' });
-  assert(await chipDates.getAttribute('aria-pressed') === 'true' && (await summary.innerText()).startsWith(closeSummary),
+  assert(await chipMonth.getAttribute('aria-pressed') === 'true' && (await summary.innerText()).startsWith(closeSummary),
     'Losing the live connection preserves the selected close range and removes the provisional quote');
   await page.evaluate(() => window.ratiosFixture.connected(true));
   await chipChart.locator('.ct-ratio-history-in-progress').waitFor({ state: 'attached' });
-  assert(await chipDates.getAttribute('aria-pressed') === 'true' && (await summary.innerText()).startsWith(closeSummary),
+  assert(await chipMonth.getAttribute('aria-pressed') === 'true' && (await summary.innerText()).startsWith(closeSummary),
     'Reconnecting in the same account resumes the provisional quote in the same range');
   await page.evaluate(() => window.ratiosFixture.price('AL30-2', 95000));
   const spotLabel = 'MEP AL30 vs DLR/SPOT';
