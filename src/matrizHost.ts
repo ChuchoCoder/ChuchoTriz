@@ -1,4 +1,5 @@
 const xomsHost = /^(?:.+\.)?xoms\.com\.ar$/;
+export const COCOS_MATRIZ_ORIGIN = "https://matriz.cocos.xoms.com.ar";
 
 export function isMatrizHost(hostname: string) {
   return xomsHost.test(hostname) ||

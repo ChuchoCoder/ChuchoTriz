@@ -179,6 +179,39 @@
       return [id, { points }];
     }));
   }
+  async function optionDailyHistory(c, { underlyingId, expiration, ids, refresh }, op) {
+    const { today, scope, store } = dailyMarket(c);
+    const expiry = typeof expiration === "string" && /^\d{8}$/.test(expiration)
+      ? Date.parse(expiration.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3")) : NaN;
+    check(expiry >= today && new Date(expiry).toISOString().slice(0, 10).replaceAll("-", "") === expiration &&
+      text(underlyingId) && Array.isArray(ids) && ids.length > 0 && ids.length <= 6 &&
+      ids.every(id => text(id) && id !== underlyingId) && new Set(ids).size === ids.length,
+    "Selección inválida para el histórico de bases.");
+    const underlyings = c.ss.underlyingsForMatrix;
+    check(Array.isArray(underlyings) && underlyings.some(s => s?.id === underlyingId && s.currency === "ARS" &&
+      s.marketId === "bm" && /^ES/.test(s.cfiCode) && s.settlementType === "2"),
+    "El subyacente ya no está disponible en pesos a 24 h.");
+    const validate = () => {
+      const wanted = new Set(ids);
+      const options = Array.isArray(c.ss.options) ? c.ss.options.filter(s => wanted.has(s?.id)) : [];
+      check(options.length === ids.length && new Set(options.map(s => s.id)).size === ids.length &&
+        options.every(s => s.underlying === underlyingId && s.marketId === "bm" && s.currency === "ARS" &&
+          s.settlementType === "2" && /^O[CP]ASPS$/.test(s.cfiCode) && s.refData?.maturityDateStr === expiration),
+      "Cambió el catálogo de las bases seleccionadas.");
+    };
+    validate();
+    // Matriz reuses option IDs. A bounded window in the current annual cycle
+    // keeps old series out even when the endpoint advertises earlier pages.
+    const from = Math.max(today - 60 * DAY, expiry - 300 * DAY), to = today - DAY;
+    const instruments = [underlyingId, ...ids];
+    if (from > to) return Object.fromEntries(instruments.map(id => [id, { points: [] }]));
+    const entries = await Promise.all(instruments.map(async id =>
+      [id, await readDailySeries({ scope, store }, id, from, to, refresh === true, op, true)]));
+    current(op);
+    check(dailyMarket(context()).scope === scope, "Cambió el contexto durante la lectura de bases.");
+    validate();
+    return Object.fromEntries(entries);
+  }
   async function dollarFuturesHistory(c, { from, to, refresh }, op) {
     const market = dailyMarket(c);
     check(!document.hidden && Number.isSafeInteger(from) && Number.isSafeInteger(to) && from % DAY === 0 && to % DAY === 0 &&
@@ -575,7 +608,10 @@
     const reply = payload => { if (channels.has(m.channel) && !retired.has(m.id)) window.postMessage({ channel: m.channel, kind: "response", id: m.id, ...payload }, location.origin); };
     let quoteRead;
     try {
-      const daily = ["ratioDailyHistory", "curveHistory", "cerCurveHistory", "dollarFuturesHistory"].includes(m.method);
+      if (m.method === "optionDailyHistory") {
+        check(location.origin === "https://matriz.cocos.xoms.com.ar", "Entre bases está disponible solo para usuarios de Cocos Pro.");
+      }
+      const daily = ["ratioDailyHistory", "curveHistory", "cerCurveHistory", "dollarFuturesHistory", "optionDailyHistory"].includes(m.method);
       check(daily || ["ratioContext", "ratioHistoryContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "ratioWatchAlerts", "curveMarket", "bondCurveMarket"].includes(m.method), "Método no permitido por el lector de ratios.");
       const c = context(), p = m.params || {}, op = { channel: m.channel, id: m.id, contextId: c.contextId, deadline: Date.now() + (daily ? 20000 : 14000) };
       if (m.method === "ratioHistoryContext") {
@@ -639,6 +675,7 @@
         watchAlertQuotes(c, m.channel, p.ids, p.references);
         reply({ result: true }); return;
       }
+      if (m.method === "optionDailyHistory") { reply({ result: await optionDailyHistory(c, p, op) }); return; }
       if (daily) { reply({ result: await ratioDailyHistory(c, p, op) }); return; }
       if (m.method === "ratioSearch") {
         check(typeof p.query === "string" && p.query.length <= 60, "Búsqueda de instrumento inválida.");

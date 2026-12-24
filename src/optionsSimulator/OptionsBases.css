@@ -1,0 +1,85 @@
+.ct-bases { --bases-l1: var(--sim-profit); --bases-l2: var(--sim-theory); --bases-l3: var(--sim-accent); --bases-focus: var(--sim-theory); --bases-warm: #ffd18d; font-size: 12px; flex: 1 0 auto; min-width: 0; }
+.ct-free-settings-panel[data-color-scheme="light"] .ct-bases { --bases-warm: #8a4908; }
+.ct-bases button, .ct-bases select, .ct-bases input { font: inherit; color: var(--sim-text); background: var(--sim-field); border: 1px solid var(--sim-border); border-radius: 5px; min-height: 26px; padding: 3px 6px; }
+.ct-bases button { cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.ct-bases button:hover:not(:disabled) { border-color: var(--sim-accent); }
+.ct-bases button:disabled, .ct-bases select:disabled { opacity: .68; cursor: default; }
+.ct-bases button:focus-visible, .ct-bases select:focus-visible, .ct-bases input:focus-visible, .ct-bases-scroll:focus-visible { outline: 2px solid var(--sim-theory); outline-offset: 1px; }
+.ct-bases button[aria-pressed="true"] { background: color-mix(in srgb, var(--sim-accent) 14%, var(--sim-field)); border-color: var(--sim-accent); font-weight: 700; }
+.ct-bases-toolbar, .ct-bases-status, .ct-bases-card > header, .ct-bases-card > footer, .ct-bases-focus-strip {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px;
+}
+.ct-bases-toolbar { margin: 0 0 6px; }
+.ct-bases-toolbar label, .ct-bases-card label { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; color: var(--sim-muted); }
+.ct-bases select, .ct-bases input { width: auto; height: 26px; margin: 0; }
+.ct-bases-toolbar input { width: 60px; }
+.ct-bases-toolbar .ct-bases-right { margin-inline-start: auto; }
+.ct-bases-segment { display: inline-flex; gap: 3px; flex-wrap: wrap; }
+.ct-bases-status { margin: 3px 0 7px; padding: 3px 6px; color: var(--sim-muted); border-inline-start: 2px solid var(--sim-border); }
+.ct-bases-layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(280px,330px); align-items: start; gap: 8px; }
+.ct-bases-history-layout { grid-template-columns: minmax(330px,.9fr) minmax(575px,1.1fr); }
+.ct-bases-card { min-width: 0; background: var(--sim-card); border: 1px solid color-mix(in srgb, var(--sim-border) 75%, transparent); border-radius: 7px; overflow: hidden; }
+.ct-bases-card > header { justify-content: flex-start; padding: 6px 8px 5px; }
+.ct-bases-card > header > div:first-child, .ct-bases-card > header > h3:first-child { margin-inline-end: auto; }
+.ct-bases-card > header h3 { margin: 0; font-size: 14px; line-height: 1.25; }
+.ct-bases-card small, .ct-bases-note, .ct-bases-guide, .ct-bases-card footer { color: var(--sim-muted); font-size: 11px; }
+.ct-bases-card footer, .ct-bases-guide { padding: 4px 8px; border-top: 1px solid color-mix(in srgb, var(--sim-border) 50%, transparent); }
+.ct-bases-pill { color: var(--sim-muted); border: 1px solid var(--sim-border); border-radius: 5px; padding: 2px 6px; white-space: nowrap; }
+.ct-bases-scroll { overflow: auto; }
+.ct-bases table { width: 100%; border-collapse: collapse; color: var(--sim-text); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ct-bases table th, .ct-bases table td { padding: 3px 5px; border-bottom: 1px solid color-mix(in srgb, var(--sim-border) 40%, transparent); }
+.ct-bases table th:first-child { text-align: left; }
+.ct-bases thead { color: var(--sim-muted); font-size: 11px; }
+.ct-bases tbody tr:last-child > * { border-bottom: 0; }
+.ct-bases tr[data-focus="true"] { background: color-mix(in srgb, var(--bases-focus) 14%, var(--sim-card)); }
+.ct-bases table th button { padding: 1px 4px; min-height: 22px; }
+.ct-bases table.ct-bases-matrix { border-collapse: separate; border-spacing: 4px; table-layout: fixed; min-width: 550px; text-align: center; }
+.ct-bases table.ct-bases-matrix th, .ct-bases table.ct-bases-matrix td { padding: 0; border: 0; }
+.ct-bases-matrix th:first-child { width: 75px; padding-left: 4px; }
+.ct-bases-matrix td > button { width: 100%; min-height: 42px; padding: 2px; display: grid; align-content: center; gap: 0; white-space: normal; line-height: 1.2; }
+.ct-bases-matrix b { font-size: 12px; }
+.ct-bases-matrix small { font-size: 10px; }
+.ct-bases [data-signal="relative"] { color: var(--bases-warm); background: color-mix(in srgb, var(--bases-warm) 13%, var(--sim-field)); }
+.ct-bases [data-signal="edge"] { color: var(--sim-loss); background: color-mix(in srgb, var(--sim-loss) 12%, var(--sim-field)); }
+.ct-bases-detail .ct-bases-ticket, .ct-bases-detail .ct-bases-alternative { padding: 5px 7px; margin: 0 7px 5px; background: var(--sim-field); border-radius: 5px; }
+.ct-bases-detail table { min-width: 0; table-layout: auto; }
+.ct-bases-ticket > strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.ct-bases-ticket > div { display: flex; justify-content: space-between; gap: 4px 8px; flex-wrap: wrap; }
+.ct-bases-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin: 0 7px 5px; gap: 4px; }
+.ct-bases-metrics > div { border-radius: 5px; padding: 3px 5px; background: var(--sim-field); min-width: 0; }
+.ct-bases-metrics dt { color: var(--sim-muted); font-size: 10px; }
+.ct-bases-metrics dd { margin: 0; font-weight: 650; font-size: 14px; font-variant-numeric: tabular-nums; }
+.ct-bases-note { margin: 4px 8px; }
+.ct-bases-alternative { display: flex; gap: 4px 6px; align-items: center; justify-content: space-between; }
+.ct-bases-alternative button { flex: none; }
+.ct-bases-history-table { max-height: clamp(180px, var(--bases-available-height, calc(100dvh - 275px)), 630px); }
+.ct-bases-history-table table { min-width: 570px; }
+.ct-bases-history-table thead th { position: sticky; top: 0; background: var(--sim-card); box-shadow: inset 0 -1px var(--sim-border); }
+.ct-bases-comparison, .ct-bases-focus-strip { display: flex; gap: 4px; flex-wrap: wrap; padding: 0 8px 4px; }
+.ct-bases [data-series="0"] { --bases-line: var(--bases-l1); }
+.ct-bases [data-series="1"] { --bases-line: var(--bases-l2); }
+.ct-bases [data-series="2"] { --bases-line: var(--bases-l3); }
+.ct-bases-comparison button { color: var(--bases-line); }
+.ct-bases-active-base { margin-inline-start: auto; display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 3px 6px; border: 1px solid var(--bases-focus); border-radius: 5px; padding: 3px 5px; }
+.ct-bases-active-base strong { color: var(--bases-focus); }
+.ct-bases-active-base span { color: var(--sim-muted); }
+.ct-bases-plot { position: relative; width: 100%; height: clamp(180px, var(--bases-available-height, calc(100dvh - 285px)), 500px); }
+.ct-bases-plot svg { display: block; cursor: crosshair; }
+.ct-bases-plot text { fill: var(--sim-muted); font: 11px system-ui,sans-serif; }
+.ct-bases-plot .ct-bases-focus-label { fill: var(--bases-focus); font-weight: 750; }
+.ct-bases-gridline { stroke: var(--sim-border); opacity: .45; }
+.ct-bases-spot-line { stroke: var(--sim-muted); stroke-dasharray: 4 4; }
+.ct-bases-focus rect { fill: var(--bases-focus); opacity: .14; }
+.ct-bases-focus line { stroke: var(--bases-focus); stroke-width: 1.5; }
+.ct-bases-reference { stroke: var(--bases-warm); stroke-width: 1.8; stroke-dasharray: 5 4; fill: none; }
+.ct-bases-series-line { stroke: var(--bases-line); stroke-width: 1.8; fill: none; }
+.ct-bases-dot { fill: var(--bases-line); }
+.ct-bases-selected-dot { fill: var(--bases-line); stroke: var(--sim-card); stroke-width: 2; }
+.ct-bases-whisker { stroke: var(--sim-loss); stroke-width: 2; }
+.ct-bases-plot-tip { display: grid; gap: 2px; position: absolute; right: 8px; top: 6px; pointer-events: none; background: var(--sim-field); border: 1px solid var(--sim-border); padding: 4px 7px; border-radius: 5px; }
+.ct-bases-no-plot { color: var(--sim-muted); padding: 8px; }
+.ct-bases-guide { margin-top: 4px; }
+.ct-bases-guide summary { cursor: pointer; }
+.ct-bases-guide p { margin: 4px 0; }
+@media (max-width: 1050px) { .ct-bases-history-layout { grid-template-columns: minmax(0,1fr); } .ct-bases-history-table { max-height: none; } }
+@media (max-width: 850px) { .ct-bases-layout { grid-template-columns: minmax(0,1fr); } .ct-bases-toolbar .ct-bases-right { margin-inline-start: 0; } }

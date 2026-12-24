@@ -21,6 +21,7 @@ type QuoteLevel = { price: number; size: number; depthUnverified?: true };
 export type ChainGreek = "gamma" | "theta" | "vega";
 export interface Quote {
   bid?: QuoteLevel; ask?: QuoteLevel;
+  bestBid?: QuoteLevel; bestAsk?: QuoteLevel;
   last?: number; referencePrice?: number; seq?: number; impliedVolatility?: number; delta?: number;
   nativeGreeks?: Partial<Record<ChainGreek, number>>;
   nominalVolume?: number; changePercent?: number; lastTradeAt?: number;
@@ -70,7 +71,7 @@ export class MarketReader {
     });
     document.documentElement.append(this.script);
   }
-  async call<T>(method: "heatmap" | "catalog" | "snapshot" | "caucion" | "positions" | "verifyPositionContext" | "executions" | "intradayExecutions" | "ratiosState" | "ratiosSearch" | "ratiosAdd" | "ratiosEdit" | "ratiosRemove" | "ratiosResize" | "ratiosColumns" | "dollarAdd" | "dollarEdit" | "quantityAdd" | "quantityEdit" | "bookIntraday" | "ratioIntradayHistory" | "ratioIntradayQuotes" | "ratioDailyHistory" | "ratioHistoryContext" | "curveMarket" | "bondCurveMarket" | "dollarFuturesHistory" | "curveHistory" | "cerCurveHistory" | "ratioContext" | "ratioSearch" | "ratioQuotes" | "ratioReferenceFactors" | "ratioWatchAlerts" | "ppcChart" | "ratioChart" | "verifyExecutionContext", params = {}, options?: { signal: AbortSignal; canDispatch?: () => boolean }): Promise<T> {
+  async call<T>(method: "heatmap" | "catalog" | "snapshot" | "caucion" | "positions" | "verifyPositionContext" | "executions" | "intradayExecutions" | "ratiosState" | "ratiosSearch" | "ratiosAdd" | "ratiosEdit" | "ratiosRemove" | "ratiosResize" | "ratiosColumns" | "dollarAdd" | "dollarEdit" | "quantityAdd" | "quantityEdit" | "bookIntraday" | "ratioIntradayHistory" | "ratioIntradayQuotes" | "ratioDailyHistory" | "optionDailyHistory" | "ratioHistoryContext" | "curveMarket" | "bondCurveMarket" | "dollarFuturesHistory" | "curveHistory" | "cerCurveHistory" | "ratioContext" | "ratioSearch" | "ratioQuotes" | "ratioReferenceFactors" | "ratioWatchAlerts" | "ppcChart" | "ratioChart" | "verifyExecutionContext", params = {}, options?: { signal: AbortSignal; canDispatch?: () => boolean }): Promise<T> {
     const { signal, canDispatch } = options ?? {};
     await this.ready;
     if (this.disposed || signal?.aborted || canDispatch?.() === false) throw Error("Lectura cerrada.");
@@ -85,7 +86,7 @@ export class MarketReader {
       const finished = () => signal?.removeEventListener("abort", abort);
       const timer = setTimeout(() => retire(Error("La lectura de Matriz no respondió a tiempo.")),
         this.resource === "options-market-reader.js" ? 5000 : this.resource === "ratio-chart-reader.js" ? 30000 :
-        method === "ratioIntradayHistory" || method === "ratioDailyHistory" || method === "curveHistory" || method === "cerCurveHistory" || method === "dollarFuturesHistory" || method === "bookIntraday" ? 22000 : 15000);
+        method === "ratioIntradayHistory" || method === "ratioDailyHistory" || method === "optionDailyHistory" || method === "curveHistory" || method === "cerCurveHistory" || method === "dollarFuturesHistory" || method === "bookIntraday" ? 22000 : 15000);
       this.pending.set(id, { resolve: value => { finished(); resolve(value as T); }, reject: error => { finished(); reject(error); }, timer });
       signal?.addEventListener("abort", abort, { once: true });
       const requestParams = method === "intradayExecutions" || method === "verifyExecutionContext" && "day" in params ?

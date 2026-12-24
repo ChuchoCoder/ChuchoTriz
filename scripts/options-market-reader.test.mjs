@@ -30,10 +30,13 @@ function fixture() {
 }
 test('projects catalog, native metrics, monetary factor and mirrored book with no private account data', async () => {
   const f = fixture(), catalog = (await f.call('catalog')).result;
+  Object.assign(f.contracts[0].md, { bid: 5.5, bsz: 3, ask: 5.75, asz: 7 });
   assert.equal(catalog.contracts.length, 2); assert.equal(catalog.contracts[0].factor, 100);
   assert.equal(catalog.contracts[0].strikeCurrency, 'ARS');
   const snapshot = (await f.call('snapshot', { underlyingId: 'GGAL', ids: ['GGAL', 'option-0', 'option-1'] })).result;
   assert.equal(snapshot.instruments['option-0'].bid.price, 5); assert.equal(snapshot.instruments['option-0'].ask.size, 20);
+  assert.deepEqual({ ...snapshot.instruments['option-0'].bestBid }, { price: 5.5, size: 3 });
+  assert.deepEqual({ ...snapshot.instruments['option-0'].bestAsk }, { price: 5.75, size: 7 });
   assert.equal(snapshot.instruments['option-0'].impliedVolatility, 40); assert.equal(snapshot.instruments['option-1'].delta, -.5);
   assert.equal(snapshot.instruments['option-0'].lastTradeAt, Date.parse('2026-11-03T17:00:00Z'));
   assert.equal(JSON.stringify({ catalog, snapshot }).includes('PRIVATE_ACCOUNT'), false);
@@ -46,6 +49,7 @@ test('preserves displayed fallback quotes without confirming depth from an incom
   const snapshot = (await f.call('snapshot', { underlyingId: 'GGAL', ids: ['option-0'] })).result;
   assert.equal(snapshot.instruments['option-0'].ask.size, 20);
   assert.equal(snapshot.instruments['option-0'].ask.depthUnverified, true);
+  assert.deepEqual({ ...snapshot.instruments['option-0'].bestAsk }, { price: 6, size: 20 });
   assert.equal(snapshot.instruments['option-0'].bid.depthUnverified, undefined);
 });
 test('projects only opted-in finite raw Gamma, Theta and Vega for options', async () => {
@@ -195,7 +199,7 @@ test('detects a replaced socket on the same connection wrapper before the next s
 test('does not seed a new connection with retained quotes before live data arrives', async () => {
   const f = fixture();
   const params = { underlyingId: 'GGAL', ids: ['option-0', 'option-1'] };
-  f.contracts[0].md.seq = 1000;
+  Object.assign(f.contracts[0].md, { seq: 1000, ask: 5.75, asz: 7 });
   const read = async () => (await f.call('snapshot', params)).result;
   const prior = await read();
   f.store.webSocketConnectionStatus = false;
@@ -206,18 +210,21 @@ test('does not seed a new connection with retained quotes before live data arriv
   const retained = await read();
   assert.notEqual(retained.contextRevision, prior.contextRevision);
   assert.equal(retained.instruments['option-0'].ask, undefined);
+  assert.equal(retained.instruments['option-0'].bestAsk, undefined);
   assert.equal(retained.instruments['option-0'].seq, undefined);
 
   // Book updates can arrive before the market-data sequence changes.
   f.contracts[0].book.askBook1 = 7;
   const bookFirst = await read();
   assert.equal(bookFirst.instruments['option-0'].ask.price, 7);
+  assert.equal(bookFirst.instruments['option-0'].bestAsk, undefined);
   assert.equal(bookFirst.instruments['option-0'].seq, undefined);
 
   f.contracts[0].book.askBook1 = 8;
-  f.contracts[0].md.seq = 1;
+  Object.assign(f.contracts[0].md, { seq: 1, ask: 7.75, asz: 11 });
   const live = await read();
   assert.equal(live.instruments['option-0'].ask.price, 8);
+  assert.deepEqual({ ...live.instruments['option-0'].bestAsk }, { price: 7.75, size: 11 });
   assert.equal(live.instruments['option-0'].seq, 1);
   assert.ok(live.instruments['option-1'], 'the chain includes instruments still awaiting fresh quotes');
   assert.equal(live.instruments['option-1'].ask, undefined);

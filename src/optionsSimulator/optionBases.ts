@@ -1,0 +1,110 @@
+import type { DailyHistory } from "../ratios/dailyRatioHistory";
+import type { Contract, Quote } from "./market";
+
+export type OptionKind = Contract["kind"];
+export type Bias = "up" | "down";
+export type BasePair = readonly [number, number];
+export type DailyMetric = "fill" | "price" | "ratio" | "inverse";
+
+export const MAX_BASES = 6;
+export const pairKey = ([low, high]: BasePair) => `${low}/${high}`;
+export const optionKindLabel = (kind: OptionKind) => kind === "call" ? "Call" : "Put";
+export const positive = (value?: number): value is number => value !== undefined && Number.isFinite(value) && value > 0;
+
+export function comparableContract(contract: Contract) {
+  return contract.currency === "ARS" && contract.strikeCurrency === "ARS" && contract.settlement === "2" &&
+    positive(contract.factor) && positive(contract.nominalsPerContract);
+}
+
+export function uniqueBases(contracts: readonly Contract[], kind: OptionKind) {
+  const byStrike = new Map<number, Contract | undefined>();
+  for (const contract of contracts) {
+    if (contract.kind !== kind) continue;
+    byStrike.set(contract.strike, byStrike.has(contract.strike) ? undefined : contract);
+  }
+  return [...byStrike.values()].filter((item): item is Contract => !!item).sort((a, b) => a.strike - b.strike);
+}
+
+export function visibleBases(bases: readonly Contract[], anchor?: number) {
+  if (bases.length <= MAX_BASES) return bases;
+  const index = anchor === undefined ? Math.floor(bases.length / 2) : bases.reduce((best, contract, i) =>
+    Math.abs(contract.strike - anchor) < Math.abs(bases[best].strike - anchor) ? i : best, 0);
+  const start = Math.max(0, Math.min(index - Math.floor(MAX_BASES / 2), bases.length - MAX_BASES));
+  return bases.slice(start, start + MAX_BASES);
+}
+
+export function pairsOf(bases: readonly Contract[]): BasePair[] {
+  return bases.flatMap(({ strike: low }, i) => bases.slice(i + 1).map(({ strike: high }) => [low, high] as const));
+}
+
+export function verticalDirection(kind: OptionKind, bias: Bias, [low, high]: BasePair) {
+  const longVertical = (kind === "call") === (bias === "up");
+  return { longVertical, buy: bias === "up" ? low : high, sell: bias === "up" ? high : low,
+    name: `${bias === "up" ? "Bull" : "Bear"} ${optionKindLabel(kind)}` };
+}
+
+type Level = NonNullable<Quote["bid"]>;
+export function indicativeMid(quote?: Quote) {
+  const bid = confirmedLevel(quote, "bid"), ask = confirmedLevel(quote, "ask");
+  return bid && ask ? (bid.price + ask.price) / 2 : undefined;
+}
+
+export function confirmedLevel(quote: Quote | undefined, side: "bid" | "ask"): Level | undefined {
+  const level = side === "bid" ? quote?.bestBid : quote?.bestAsk;
+  const contra = side === "bid" ? quote?.bestAsk : quote?.bestBid;
+  if (!level || level.depthUnverified || !positive(level.price) || !positive(level.size) ||
+      positive(contra?.price) && (side === "ask" ? level.price < contra.price : level.price > contra.price)) return;
+  return level;
+}
+
+export function pairAtBook(kind: OptionKind, bias: Bias, pair: BasePair, contracts: ReadonlyMap<number, Contract>,
+  quotes: Readonly<Record<string, Quote>>, fees: number, history: readonly number[]) {
+  const side = verticalDirection(kind, bias, pair);
+  const width = pair[1] - pair[0];
+  const buy = contracts.get(side.buy), sell = contracts.get(side.sell);
+  const compatible = !!(buy && sell && comparableContract(buy) && comparableContract(sell) &&
+    buy.underlyingId === sell.underlyingId && buy.expiration === sell.expiration && buy.kind === kind && sell.kind === kind &&
+    buy.factor === sell.factor && buy.nominalsPerContract === sell.nominalsPerContract && positive(width));
+  const ask = confirmedLevel(buy && quotes[buy.id], "ask"), bid = confirmedLevel(sell && quotes[sell.id], "bid");
+  const gross = compatible && ask && bid ? bid.price - ask.price : undefined;
+  const cash = gross === undefined ? undefined : gross - fees;
+  const size = cash !== undefined && ask && bid ? Math.min(ask.size, bid.size) : undefined;
+  const price = cash === undefined ? undefined : side.longVertical ? -cash : cash;
+  const fill = price === undefined ? undefined : 100 * price / width;
+  const rank = fill === undefined || history.length < 8 ? undefined
+    : Math.round(100 * history.filter(value => value <= fill).length / history.length);
+  const preferred = rank !== undefined && (side.longVertical ? rank <= 20 : rank >= 80);
+  const edge = cash === undefined ? undefined : side.longVertical ? cash : cash - width;
+  const worst = cash === undefined ? undefined : side.longVertical ? cash : cash - width;
+  const best = cash === undefined ? undefined : side.longVertical ? width + cash : cash;
+  const equilibrium = price !== undefined && price >= 0 && price <= width
+    ? kind === "call" ? pair[0] + price : pair[1] - price : undefined;
+  return { ...side, width, buy, sell, compatible, ask, bid, gross, cash, size, fill, rank, preferred, edge, worst, best, equilibrium };
+}
+
+export function closeMaps(history?: DailyHistory) {
+  return new Map(Object.entries(history ?? {}).map(([id, item]) => [
+    id, new Map(item.points.map(({ day, value }) => [day, value])),
+  ]));
+}
+
+export function dailyPair(kind: OptionKind, pair: BasePair, low?: number, high?: number, n = 1.5, inverseN = 1.5) {
+  if (!positive(low) || !positive(high)) return;
+  const price = kind === "call" ? low - high : high - low;
+  return { price, fill: 100 * price / (pair[1] - pair[0]), relative: low / high,
+    ratio: n * high - low, inverse: low - inverseN * high };
+}
+
+export function localPremium(bases: readonly Contract[], focused: number, read: (contract: Contract) => number | undefined) {
+  const i = bases.findIndex(item => item.strike === focused);
+  const base = bases[i], left = bases[i - 1], right = bases[i + 1];
+  const value = base && read(base);
+  const a = left && read(left), b = right && read(right);
+  if (!base || !left || !right || a === undefined || b === undefined ||
+      left.factor !== base.factor || right.factor !== base.factor ||
+      left.nominalsPerContract !== base.nominalsPerContract || right.nominalsPerContract !== base.nominalsPerContract)
+    return { value };
+  const weight = (base.strike - left.strike) / (right.strike - left.strike);
+  const reference = (1 - weight) * a + weight * b;
+  return { value, reference, deviation: value === undefined ? undefined : value - reference, left, right, weight };
+}

@@ -6,6 +6,47 @@ import { webcrypto } from 'node:crypto';
 
 const source = readFileSync(new URL('../public/ratio-operations-reader.js', import.meta.url), 'utf8');
 
+test('option closes are bounded to the listed expiry and exclude the current wheel and nontraded bars', async () => {
+  const day = Date.parse('2026-12-24'), duration = 86_400_000;
+  const f = fixture('4.24.9', class extends Date { static now() { return day + 12 * 3_600_000; } });
+  const ss = f.ms.securityStore;
+  const base = id => ({ id, currency: 'ARS', marketId: 'bm', settlementType: '2', underlying: 'GGAL',
+    cfiCode: 'OCASPS', refData: { maturityDateStr: '20270219' } });
+  ss.underlyingsForMatrix = [{ id: 'GGAL', marketId: 'bm', currency: 'ARS', cfiCode: 'ESXXXX', settlementType: '2' }];
+  ss.options = [base('a'), base('b')];
+  const reads = [];
+  f.ms.seriesStore = { getDailySeries: async (id, from, to) => {
+    reads.push([id, from, to]);
+    return { nextTime: day - 365 * duration, series: [
+      { date: day, close: 900, volume: 20 },
+      { date: day - duration, close: 100, volume: 10 },
+      { date: day - 2 * duration, close: 200, volume: 0 },
+      { date: day - 365 * duration, close: 300, volume: 20 },
+    ] };
+  } };
+  const { contextId } = (await f.request('ratioHistoryContext')).result;
+  const params = { contextId, underlyingId: 'GGAL', expiration: '20270219', ids: ['a', 'b'] };
+  const { result } = await f.request('optionDailyHistory', params);
+  assert.deepEqual(structuredClone(result.a.points), [{ day: day - duration, value: 100 }]);
+  assert.deepEqual(reads.map(read => read[0]), ['GGAL', 'a', 'b']);
+  assert.ok(reads.every(([, from, to]) => from === (day - 60 * duration) / 1000 && to === day / 1000 - 1));
+  ss.options[1].refData.maturityDateStr = '20270416';
+  assert.match((await f.request('optionDailyHistory', params)).error, /Cambió el catálogo/);
+  assert.equal(reads.length, 3);
+});
+
+test('rejects option history outside the exact Cocos HTTPS origin before reading the native store', async () => {
+  for (const origin of ['https://matriz.maxcapital.matrizoms.com.ar', 'https://remarkets.matriz.com.ar',
+    'http://matriz.cocos.xoms.com.ar', 'https://matriz.cocos.xoms.com.ar:8443',
+    'https://matriz.cocos.xoms.com.ar.example.org', 'http://127.0.0.1:3000']) {
+    const f = fixture('4.24.9', Date, origin);
+    const { contextId } = await f.context();
+    Object.defineProperty(f.ms, 'securityStore', { get() { throw Error('Restricted request touched the native store'); } });
+    const response = await f.request('optionDailyHistory', { contextId, underlyingId: 'GGAL', expiration: '20270219', ids: ['a'] });
+    assert.match(response.error, /solo para usuarios de Cocos Pro/);
+  }
+});
+
 test('ratio reads depend on capabilities, not a release number or a visible version footer', async () => {
   const f = fixture(), initial = await f.context();
   for (const footer of ['Versión: 4.24.5', 'Versión: 99.0-beta', '']) {
@@ -109,7 +150,7 @@ test('projects A3 future contract units without scaling the native quote', async
   assert.equal((await f.quotes([future.id])).result.instruments[future.id].last, 1610);
 });
 
-function fixture(version = '4.24.4', clock = Date) {
+function fixture(version = '4.24.4', clock = Date, origin = 'https://matriz.cocos.xoms.com.ar') {
   let receive, id = 0;
   const replies = [], subscriptions = [];
   const s = (id, cfiCode, currency = 'ARS', factor = 1) => ({ id, symbolStr: id, currency, cfiCode, marketId: 'bm', settlementType: '2',
@@ -121,7 +162,7 @@ function fixture(version = '4.24.4', clock = Date) {
   const window = { mainStore: ms, addEventListener: (_, fn) => { receive = fn; }, postMessage: data => replies.push(structuredClone(data)) };
   const document = { currentScript: { dataset: { channel: 'test' } }, body: { innerText: `Versión: ${version}` } };
   const timers = new Map();
-  runInNewContext(source, { window, document, location: { origin: 'https://matriz.cocos.xoms.com.ar' }, crypto: webcrypto, TextEncoder, Date: clock,
+  runInNewContext(source, { window, document, location: { origin }, crypto: webcrypto, TextEncoder, Date: clock,
     setTimeout: (fn, ms) => { timers.set(fn, ms); return fn; }, clearTimeout: fn => timers.delete(fn) });
   const message = data => receive({ source: window, data: { channel: 'test', ...data } });
   const request = async (method, params = {}) => { const key = 'r' + (++id); await message({ id: key, kind: 'request', method, params }); return replies.find(r => r.id === key); };
