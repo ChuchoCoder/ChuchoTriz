@@ -65,12 +65,16 @@
   }
   function snapshotOf(sec, includeNativeGreeks) {
     const md = sec.md || {}, book = sec.book || {};
+    // Matriz exposes the best punta and its quantity in md. Book1 is depth.
+    const best = (side, size) => positive(md[side]) && positive(md[size])
+      ? { price: md[side], size: md[size] } : undefined;
     const level = (side, size) => {
       const price = finite(book[side + "Book1"]), quantity = finite(book[size + "Book1"]);
-      if (positive(price) && positive(quantity)) return { price, size: quantity, book: true };
-      if (!positive(md[side]) || !positive(md[size])) return undefined;
+      if (positive(price) && positive(quantity)) return { price, size: quantity };
+      const native = best(side, size);
+      if (!native) return undefined;
       // Keep the quote visible, but an incomplete book cannot confirm executable size.
-      return { price: md[side], size: md[size],
+      return { ...native,
         ...(price !== undefined || quantity !== undefined ? { depthUnverified: true } : {}) };
     };
     const impliedVolatility = computedNumber(sec, "impliedVolatility");
@@ -84,7 +88,8 @@
         nativeGreeks = { gamma, theta, vega };
       }
     }
-    return { bid: level("bid", "bsz"), ask: level("ask", "asz"), last: finite(md.lst), referencePrice: finite(md.refp),
+    return { bid: level("bid", "bsz"), ask: level("ask", "asz"),
+      bestBid: best("bid", "bsz"), bestAsk: best("ask", "asz"), last: finite(md.lst), referencePrice: finite(md.refp),
       seq: finite(md.seq), impliedVolatility, delta: computedNumber(greeks, "ggd"),
       ...(nativeGreeks && { nativeGreeks }),
       nominalVolume: finite(md.von), changePercent: finite(sec.change), lastTradeAt: tradeTimestamp(md.lstdStr) };
@@ -103,9 +108,11 @@
     }
     const sameLevel = side => quote[side]?.price === retained[side]?.price &&
       quote[side]?.size === retained[side]?.size && quote[side]?.depthUnverified === retained[side]?.depthUnverified;
-    if (!sequenceChanged && sameLevel("bid") && sameLevel("ask") && quote.last === retained.last &&
+    if (!sequenceChanged && ["bid", "ask", "bestBid", "bestAsk"].every(sameLevel) && quote.last === retained.last &&
         quote.referencePrice === retained.referencePrice && quote.lastTradeAt === retained.lastTradeAt) return {};
-    return { ...quote, seq: undefined };
+    // Legacy depth can update ahead of md after reconnect. Entre bases needs
+    // the native top from the new sequence domain before estimating the spread.
+    return { ...quote, bestBid: undefined, bestAsk: undefined, seq: undefined };
   }
   function tradeTimestamp(raw) {
     const timestamp = typeof raw === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(raw) ? Date.parse(raw) : NaN;

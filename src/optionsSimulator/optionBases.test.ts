@@ -3,10 +3,10 @@ import type { Contract, Quote } from "./market";
 import { dailyPair, pairAtBook } from "./optionBases";
 
 const pair = [100, 110] as const;
-const level = (price: number) => ({ price, size: 10, book: true as const });
+const level = (price: number) => ({ price, size: 10 });
 const lower = { id: "low", symbol: "LOW", underlyingId: "GGAL", strike: 100, expiration: "20270219",
   currency: "ARS", strikeCurrency: "ARS", settlement: "2", factor: 100, nominalsPerContract: 100 } as const;
-const quotes = { low: { bid: level(7), ask: level(8) }, high: { bid: level(3), ask: level(4) } };
+const quotes = { low: { bestBid: level(7), bestAsk: level(8) }, high: { bestBid: level(3), bestAsk: level(4) } };
 const calls = new Map<number, Contract>([[100, { ...lower, kind: "call" }],
   [110, { ...lower, kind: "call", id: "high", strike: 110 }]]);
 const puts = new Map<number, Contract>([[100, { ...lower, kind: "put" }],
@@ -29,7 +29,7 @@ it("uses the correct sides, signed entry flow and expiry bounds for the four ver
 it("never prices a cross from fallback quotes, a crossed book or incompatible option factors", () => {
   const fallback: Record<string, Quote> = { ...quotes, low: { ask: { price: 2, size: 10 } } };
   expect(pairAtBook("call", "up", pair, calls, fallback, 0, []).cash).toBeUndefined();
-  const crossed = { ...quotes, low: { bid: level(7), ask: level(2) } };
+  const crossed = { ...quotes, low: { bestBid: level(7), bestAsk: level(2) } };
   expect(pairAtBook("call", "up", pair, calls, crossed, 0, []).edge).toBeUndefined();
   const mismatched = new Map(calls);
   mismatched.set(110, { ...mismatched.get(110)!, factor: 10 });

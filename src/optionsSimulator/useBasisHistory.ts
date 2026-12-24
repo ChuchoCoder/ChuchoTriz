@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { marketDay, type DailyHistory } from "../ratios/dailyRatioHistory";
 import { MarketReader } from "./market";
 
 export function useBasisHistory(underlyingId: string, expiration: string, ids: readonly string[], revision?: number) {
   const selection = JSON.stringify(ids);
   const key = JSON.stringify([underlyingId, expiration, selection, revision, marketDay(Date.now())]);
-  const [attempt, setAttempt] = useState(0);
+  const [requestedRetry, setRequestedRetry] = useState<{ key: string; id: number }>();
+  const attempt = requestedRetry?.key === key ? requestedRetry.id : 0;
+  const completedRetry = useRef(0);
   const [reply, setReply] = useState<{ key: string; attempt: number; data?: DailyHistory; issue?: string }>();
   const enabled = !!underlyingId && !!expiration && ids.length > 0 && revision !== undefined;
 
@@ -19,16 +21,19 @@ export function useBasisHistory(underlyingId: string, expiration: string, ids: r
       const controller = pending = new AbortController();
       const canDispatch = () => !controller.signal.aborted && !document.hidden;
       const options = { signal: controller.signal, canDispatch };
+      const refresh = attempt > completedRetry.current;
       try {
         const context = await client.call<{ contextId: string }>("ratioHistoryContext", {}, options);
         const data = await client.call<DailyHistory>("optionDailyHistory",
-          { contextId: context.contextId, underlyingId, expiration, ids: JSON.parse(selection), refresh: attempt > 0 }, options);
+          { contextId: context.contextId, underlyingId, expiration, ids: JSON.parse(selection), refresh }, options);
         if (canDispatch()) {
+          if (refresh) completedRetry.current = attempt;
           completed = true;
           setReply({ key, attempt, data });
         }
       } catch (error) {
         if (canDispatch()) {
+          if (refresh) completedRetry.current = attempt;
           completed = true;
           setReply({ key, attempt, issue: error instanceof Error ? error.message : "No se pudieron leer los cierres." });
         }
@@ -53,5 +58,5 @@ export function useBasisHistory(underlyingId: string, expiration: string, ids: r
 
   const current = enabled && reply?.key === key && reply.attempt === attempt ? reply : undefined;
   return { data: current?.data, issue: current?.issue, loading: enabled && !current,
-    retry: () => setAttempt(value => value + 1) };
+    retry: () => setRequestedRetry(previous => ({ key, id: (previous?.id ?? 0) + 1 })) };
 }

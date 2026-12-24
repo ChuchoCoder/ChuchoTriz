@@ -1179,7 +1179,7 @@ async (page, group) => {
     await selectCall();
     const draft = await b('Editar Contratos pata 1').innerText();
     const tabs = page.getByRole('tablist', { name: 'Vistas del simulador' });
-    equal(await tabs.getByRole('tab').allTextContents(), ['Armado', 'Análisis', 'Operaciones'], 'Simulator tab order');
+    equal(await tabs.getByRole('tab').allTextContents(), ['Armado', 'Análisis', 'Entre bases', 'Operaciones'], 'Simulator tab order');
     equal(await b('Operaciones de opciones').count(), 0, 'No separate menu entry');
     await simulatorTab('Armado').press('End');
     await b('Copiar Calls y Puts').waitFor();
@@ -1475,7 +1475,8 @@ async (page, group) => {
       underlying.settlementType = '2';
       store.securities = [underlying, ...store.options];
       for (const base of store.options) {
-        base.book = { bidBook1: base.md.bid, askBook1: base.md.ask, bszBook1: 25, aszBook1: 15 };
+        base.book = { bidBook1: base.md.bid - .1, askBook1: base.md.ask + .1, bszBook1: 90, aszBook1: 80 };
+        Object.assign(base.md, { bsz: 25, asz: 15 });
       }
       const today = Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()));
       window.basesHistoryReads = 0;
@@ -1522,7 +1523,10 @@ async (page, group) => {
       'Curve detail shows all columns without horizontal scrolling');
     await panel.getByRole('button', { name: 'Ver pares con 100' }).click();
     equal(await panel.getByRole('table', { name: 'Radar de pares' }).locator('button:enabled').count(), 5, 'Focused strike filters the radar');
-    pass('bases-curve', 'Base activa, curva de cierres y filtro de pares.');
+    await panel.getByRole('button', { name: 'Histórico', exact: true }).click();
+    await panel.getByLabel('Par de la tabla', { exact: true }).selectOption('70/80');
+    equal(await panel.getByLabel('Par de la tabla', { exact: true }).inputValue(), '70/80', 'Radar filter does not constrain the historical pair');
+    pass('bases-curve', 'Base activa, curva de cierres y filtro exclusivo del Radar.');
   } else if (group === 'layout') {
     await openSimulator(); await selectCall();
     for (const width of [1024, 1920]) {

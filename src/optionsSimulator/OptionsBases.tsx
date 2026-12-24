@@ -4,7 +4,7 @@ import { installToolStyles } from "../toolStyles";
 import { marketDay } from "../ratios/dailyRatioHistory";
 import { useOptionMarket, type Catalog, type Contract } from "./market";
 import { useBasisHistory } from "./useBasisHistory";
-import { closeMaps, comparableContract, dailyPair, indicativeMid, localPremium, optionKindLabel, pairAtBook, pairKey,
+import { closeMaps, comparableContract, confirmedLevel, dailyPair, indicativeMid, localPremium, optionKindLabel, pairAtBook, pairKey,
   pairsOf, positive, uniqueBases, visibleBases, type BasePair, type Bias, type DailyMetric, type OptionKind } from "./optionBases";
 import BasesPlot, { isoDate, maturityLabel, percent, shortDate, show, signed, useBasesHeight } from "./BasesPlot";
 import styles from "./OptionsBases.css?inline";
@@ -57,7 +57,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const otherBases = useMemo(() => uniqueBases(listed, otherKind), [listed, otherKind]);
   const bases = useMemo(() => visibleBases(allBases, anchor), [allBases, anchor]);
   const contractMap = useMemo(() => new Map(bases.map(item => [item.strike, item])), [bases]);
-  const otherMap = useMemo(() => new Map(otherBases.map(item => [item.strike, item])), [otherBases]);
+  const otherMap = useMemo(() => new Map(visibleBases(otherBases, anchor).map(item => [item.strike, item])), [otherBases, anchor]);
   const ids = useMemo(() => bases.map(item => item.id), [bases]);
   const quoteIds = useMemo(() => [...ids, ...bases.flatMap(item => {
     const other = otherMap.get(item.strike);
@@ -79,7 +79,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const spot = reading.data?.instruments[underlyingId]?.last ?? spotClose;
   const filteredStrike = filter !== undefined && contractMap.has(filter) ? filter : undefined;
   const pairs = useMemo(() => pairsOf(bases), [bases]);
-  const allowedPairs = filteredStrike !== undefined ? pairs.filter(item => inPair(item, filteredStrike)) : pairs;
+  const allowedPairs = view === "radar" && filteredStrike !== undefined ? pairs.filter(item => inPair(item, filteredStrike)) : pairs;
   const middle = Math.max(0, Math.floor(bases.length / 2) - 1);
   const defaultPair = pairs.find(item => item[0] === bases[middle]?.strike && item[1] === bases[middle + 1]?.strike);
   const pair = allowedPairs.find(item => pairKey(item) === selection) ??
@@ -212,7 +212,9 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
         ? pairAtBook(otherKind, bias, pair, otherMap, quotes, safeFees, []) : undefined} contracts={contractMap} quotes={quotes}
         close={getClose} day={lastDay} fees={safeFees}
         onCurve={strike => { setFeatured(strike); setView("curve"); }}
-        onHistory={() => showHistory(pair)} onOther={() => { setKind(otherKind); setComparison(undefined); }}
+        onHistory={() => showHistory(pair)} onOther={() => {
+          setKind(otherKind); setSelection(pairKey(pair)); setComparison(undefined);
+        }}
         onCompare={() => togglePair(pair)} compared={watched.some(item => pairKey(item) === pairKey(pair))} canCompare={watched.length < 3}
         common={sessions.filter(day => !!closeOf(pair, day)).length} />}
     </div>}
@@ -301,8 +303,11 @@ function BookDetails({ item, result, other, contracts, quotes, close, day, fees,
       <thead><tr><th scope="col">Base</th><th scope="col">BID · cant.</th><th scope="col">ASK · cant.</th><th scope="col">Cierre</th></tr></thead>
       <tbody>{item.map(strike => {
         const quote = quotes[contracts.get(strike)?.id ?? ""];
-        const level = (entry: (typeof quote)["ask"]) => entry?.book ? show(entry.price) + " · " + show(entry.size,0) : "—";
-        return <tr key={strike}><th scope="row">{show(strike)}</th><td>{level(quote?.bid)}</td><td>{level(quote?.ask)}</td><td>{show(close(strike, day))}</td></tr>;
+        const level = (side: "bid" | "ask") => {
+          const entry = confirmedLevel(quote, side);
+          return entry ? show(entry.price) + " · " + show(entry.size,0) : "—";
+        };
+        return <tr key={strike}><th scope="row">{show(strike)}</th><td>{level("bid")}</td><td>{level("ask")}</td><td>{show(close(strike, day))}</td></tr>;
       })}</tbody>
     </table></div>
     <p className="ct-bases-note">Gastos: {show(fees)} ARS/u · {common} cierres comunes{result.rank !== undefined && " · P" + result.rank}</p>
@@ -340,10 +345,7 @@ function CurveView({ kind, bases, focus, source, sessions, date, spot, getClose,
   const rows = bases.map(item => ({ item, ...localPremium(bases, item.strike, valueOf) }));
   const relation = positive(spot) ? focus === spot ? "ATM" : (kind === "call" ? focus < spot : focus > spot) ? "ITM" : "OTM" : undefined;
   const distance = positive(spot) ? (focus/spot - 1)*100 : undefined;
-  const confirmed = (item: Contract | undefined, side: "ask" | "bid") => {
-    const level = item && quotes[item.id]?.[side];
-    return level?.book && !level.depthUnverified && indicativeMid(item && quotes[item.id]) !== undefined ? level.price : undefined;
-  };
+  const confirmed = (item: Contract | undefined, side: "ask" | "bid") => confirmedLevel(item && quotes[item.id], side)?.price;
   const askLeft = confirmed(currentPoint.left, "ask"), askRight = confirmed(currentPoint.right, "ask"), bid = confirmed(current, "bid");
   const atBook = currentPoint.weight !== undefined && askLeft !== undefined && askRight !== undefined && bid !== undefined
     ? bid - ((1 - currentPoint.weight) * askLeft + currentPoint.weight * askRight) : undefined;

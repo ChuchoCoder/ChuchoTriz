@@ -45,15 +45,14 @@ export function verticalDirection(kind: OptionKind, bias: Bias, [low, high]: Bas
 
 type Level = NonNullable<Quote["bid"]>;
 export function indicativeMid(quote?: Quote) {
-  const { bid, ask } = quote ?? {};
-  return positive(bid?.price) && positive(ask?.price) && bid.price <= ask.price
-    ? (bid.price + ask.price) / 2 : undefined;
+  const bid = confirmedLevel(quote, "bid"), ask = confirmedLevel(quote, "ask");
+  return bid && ask ? (bid.price + ask.price) / 2 : undefined;
 }
 
-function confirmedLevel(quote: Quote | undefined, side: "bid" | "ask"): Level | undefined {
-  const level = quote?.[side];
-  const contra = quote?.[side === "ask" ? "bid" : "ask"];
-  if (!level?.book || level.depthUnverified || !positive(level.price) || !positive(level.size) ||
+export function confirmedLevel(quote: Quote | undefined, side: "bid" | "ask"): Level | undefined {
+  const level = side === "bid" ? quote?.bestBid : quote?.bestAsk;
+  const contra = side === "bid" ? quote?.bestAsk : quote?.bestBid;
+  if (!level || level.depthUnverified || !positive(level.price) || !positive(level.size) ||
       positive(contra?.price) && (side === "ask" ? level.price < contra.price : level.price > contra.price)) return;
   return level;
 }

@@ -219,6 +219,7 @@
   "src/optionsSimulator/optionBases.ts",
   "src/optionsSimulator/optionBases.test.ts",
   "src/optionsSimulator/useBasisHistory.ts",
+  "src/optionsSimulator/useBasisHistory.test.tsx",
   "src/optionsSimulator/caucionRate.ts",
   "src/optionsSimulator/caucionRate.test.ts",
   "src/optionsSimulator/market.test.ts",

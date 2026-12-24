@@ -17,10 +17,11 @@ export function optionTicketRestriction(contract: Contract, contracts: readonly 
     return "Más de un contrato comparte este símbolo";
   }
 }
-type QuoteLevel = { price: number; size: number; depthUnverified?: true; book?: true };
+type QuoteLevel = { price: number; size: number; depthUnverified?: true };
 export type ChainGreek = "gamma" | "theta" | "vega";
 export interface Quote {
   bid?: QuoteLevel; ask?: QuoteLevel;
+  bestBid?: QuoteLevel; bestAsk?: QuoteLevel;
   last?: number; referencePrice?: number; seq?: number; impliedVolatility?: number; delta?: number;
   nativeGreeks?: Partial<Record<ChainGreek, number>>;
   nominalVolume?: number; changePercent?: number; lastTradeAt?: number;
