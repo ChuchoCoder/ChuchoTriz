@@ -10,6 +10,7 @@ import DeferredTool from "../DeferredTool";
 import MarketChain, { SignedQuantityInput } from "./MarketChain";
 import ToolbarIcon from "../ToolbarIcon";
 import { preloadOptionTicket } from "../Matriz";
+import { COCOS_MATRIZ_ORIGIN } from "../matrizHost";
 import { formatExpiryDays, formatOptionAmount, formatOptionExpiry, formatOptionInput, formatOptionNumber, formatOptionVolatility } from "./format";
 import { adjustStrategyQuantity, adjustStrategyWidth, setStrategyPrice, shiftStrategyStrikes, strategyPriceReferences, type StrikeMarket } from "./strategyAdjustments";
 import { PositionAccountingConflict, savePositionAccounting, saveUnderlyingCost, signedPositionQuantity, validHistoricalPremium } from "./positionStorage";
@@ -24,9 +25,11 @@ const PRICE_SLIDER_STEPS = 200;
 const simulatorViews = [
   { id: "build", label: "Armado", icon: "build" },
   { id: "analysis", label: "Análisis", icon: "analysis" },
+  { id: "bases", label: "Entre bases", icon: "curve" },
   { id: "operations", label: "Operaciones", icon: "copy" },
 ] as const;
 type SimulatorView = typeof simulatorViews[number]["id"];
+const loadOptionsBases = () => import("./OptionsBases");
 const loadOptionsOperations = () => import("../OptionsOperations");
 
 function Field({ label, value, onChange, type = "number", slider, ...attributes }: {
@@ -370,10 +373,12 @@ function ResultsChart({ strategy, currency, scenarioDate, selectedPrice, onPrice
 export default function OptionsSimulator({ active = true, marketReference = false, operationsOpen, onOperationsChange }: {
   active?: boolean; marketReference?: boolean; operationsOpen?: boolean; onOperationsChange?: (open: boolean) => void;
 }) {
-  const [simulationView, setSimulationView] = useState<"build" | "analysis">("build");
+  const canOpenBases = location.origin === COCOS_MATRIZ_ORIGIN;
+  const [simulationView, setSimulationView] = useState<Exclude<SimulatorView, "operations">>("build");
   const [localOperationsOpen, setLocalOperationsOpen] = useState(false);
   const showOperations = operationsOpen ?? localOperationsOpen;
   const view: SimulatorView = showOperations ? "operations" : simulationView;
+  const basesActive = active && canOpenBases && view === "bases";
   const [scenarioPoint, setScenarioPoint] = useState<{ context: string; price: string }>();
   const viewport = useRef<HTMLDivElement>(null);
   const volatilityDetails = useRef<HTMLDetailsElement>(null);
@@ -382,7 +387,8 @@ export default function OptionsSimulator({ active = true, marketReference = fals
     ...initialSimulation(), underlying: "", spot: "", rangeMin: undefined, rangeMax: undefined, legs: [],
   }));
   const [automaticCaucion, setAutomaticCaucion] = useState(true);
-  const [chainContext, setChainContext] = useState<{ currency?: Simulation["currency"]; version: string; ticketCatalog?: Contract[] }>();
+  const [chainContext, setChainContext] = useState<{ currency?: Simulation["currency"]; version: string; ticketCatalog?: Contract[];
+    underlyingId?: string; expiration?: string }>();
   const [ticketNotice, setTicketNotice] = useState("");
   const [loadingTicket, setLoadingTicket] = useState(false);
   const ticketRequest = useRef<AbortController>(undefined);
@@ -400,7 +406,8 @@ export default function OptionsSimulator({ active = true, marketReference = fals
   const holding = underlyingExposure(valuationInput.position);
   const hasExposure = !!(allLegs.length || holding?.quantity || valuationInput.position?.underlyingUnavailable);
   const rateCurrency = hasExposure ? input.currency : chainContext?.currency ?? input.currency;
-  const { supported: caucionSupported, reference: caucion } = useCaucionMarket(active && !showOperations && marketReference && automaticCaucion &&
+  const { supported: caucionSupported, reference: caucion } = useCaucionMarket(active && !showOperations && view !== "bases" &&
+    marketReference && automaticCaucion &&
     (rateCurrency === "ARS" || chainContext?.currency === "ARS"));
   const supportsCaucion = marketReference && caucionSupported !== false;
   const useAutomaticCaucion = supportsCaucion && automaticCaucion;
@@ -628,8 +635,9 @@ export default function OptionsSimulator({ active = true, marketReference = fals
       zoom={zoom} fullRange={chartView.full} outOfRange={chartView.outOfRange} onZoom={level => setChartZoom({ context: scenarioContext, level })}
       onPriceChange={price => setScenarioPrice(formatOptionInput(price))} compact={view === "build"} />;
   return <div ref={viewport} className="ct-sim" aria-label="Simulador de opciones">
-    <div className="ct-sim-topbar"><div ref={setToolbarHost} className={showOperations ? "ct-sim-operation-controls" : "ct-sim-market-controls"} />
-    {!showOperations && <label className="ct-sim-include-position"><input type="checkbox" checked={includePosition}
+    <div className="ct-sim-topbar"><div ref={setToolbarHost} hidden={view === "bases"}
+      className={showOperations ? "ct-sim-operation-controls" : "ct-sim-market-controls"} />
+    {!showOperations && view !== "bases" && <label className="ct-sim-include-position"><input type="checkbox" checked={includePosition}
       onChange={event => setIncludePosition(event.target.checked)} /> Incluir posición actual en Análisis</label>}
     <div className="ct-sim-view-tabs" role="tablist" aria-label="Vistas del simulador" onKeyDown={event => {
       if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
@@ -644,6 +652,14 @@ export default function OptionsSimulator({ active = true, marketReference = fals
       aria-selected={view === key} tabIndex={view === key ? 0 : -1} onClick={() => changeView(key)}><ToolbarIcon name={icon} />{label}</button>)}</div>
     </div>
     <span role="status" className="ct-sim-sr">{status}</span>
+    <div id={`${menusId}-bases-panel`} role="tabpanel" aria-labelledby={`${menusId}-bases-tab`} hidden={view !== "bases"}>
+      {!canOpenBases && view === "bases" && <p className="ct-sim-bases-restricted" role="status">
+        <ToolbarIcon name="alert" />
+        <span><strong>Disponible solo para usuarios de Cocos Pro.</strong> Para usar Entre bases, iniciá sesión en Matriz de Cocos.</span>
+      </p>}
+      {canOpenBases && <DeferredTool active={basesActive} keepMounted load={loadOptionsBases}
+        toolProps={{ active: basesActive, initial: chainContext }} />}
+    </div>
     <div id={`${menusId}-build-panel`} role="tabpanel" aria-labelledby={`${menusId}-build-tab`} hidden={view !== "build"} className="ct-sim-market-layout"><MarketChain active={active && view === "build"} toolbar={toolbarHost} input={input} setInput={setInput} onStrikeMarket={setStrikeMarket} onNewStrategy={() => setChartZoom(undefined)}
       onIncludePosition={() => setIncludePosition(true)}
       automaticCaucion={useAutomaticCaucion} caucion={caucion} usdRate={usdRate} onMarketContext={setChainContext}

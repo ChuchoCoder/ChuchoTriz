@@ -67,7 +67,7 @@
     const md = sec.md || {}, book = sec.book || {};
     const level = (side, size) => {
       const price = finite(book[side + "Book1"]), quantity = finite(book[size + "Book1"]);
-      if (positive(price) && positive(quantity)) return { price, size: quantity };
+      if (positive(price) && positive(quantity)) return { price, size: quantity, book: true };
       if (!positive(md[side]) || !positive(md[size])) return undefined;
       // Keep the quote visible, but an incomplete book cannot confirm executable size.
       return { price: md[side], size: md[size],

@@ -2,7 +2,7 @@ import { themes } from './themes.mjs';
 
 const smoke = ['opening', 'presets', 'autocomplete', 'mini-layout', 'quotes', 'columns', 'tooltip',
   'preload', 'position', 'operations', 'analysis'];
-const regression = ['oracle', 'editing', 'accounting', 'scope', 'roll', 'limits', 'reader-errors', 'layout'];
+const regression = ['oracle', 'editing', 'accounting', 'scope', 'roll', 'limits', 'reader-errors', 'layout', 'option-bases'];
 const extra = [
   { group: 'theme-controls', file: 'qa/browser-theme-cases.js', fixture: 'preview' },
   { group: 'a3500-options', file: 'qa/browser-theme-cases.js', fixture: 'preview' },

@@ -703,6 +703,21 @@ usa su propio grupo de concurrencia. También podés ejecutarla localmente con
 
 ## Temas claro y oscuro
 
+El grupo `option-bases` del paquete Free verifica, en cada tema, el Radar de
+calls y puts, el tamaño del libro, los cierres con huecos, las proporciones sin
+relecturas y la navegación de la curva al par. También verifica el aviso
+Cocos Pro y que la vista queda sin cargar fuera del origen habilitado.
+Pasaron 4 casos en claro y 4 en oscuro con el paquete compilado. El fixture
+emula el origen habilitado solo para los casos positivos. Ejecutá
+`node tools/qa/run.mjs --group=option-bases` después de empaquetar.
+
+El 24/12/2026, Cocos Matriz 4.24.9 mostró las tres vistas para calls y puts de
+GGAL con el selector nativo de tema. En ambos temas, el 23/12 el vertical
+5400/5600 cerró en 111,53 para calls y 73,16 para puts. La vista leyó 24 ruedas del
+subyacente y distinguió los huecos de las patas. El gráfico y la tabla quedaron
+por encima del mini formulario. En ese corte, el Radar real mostró cierres
+fechados por falta de puntas confirmadas. El fixture ejercitó la ruta con libro.
+
 El grupo `login-deep-links` pasó 17 comprobaciones en claro y 17 en oscuro
 con el paquete compilado y el login simulado. Ejecutá
 `npm run test:smoke -- --group=login-deep-links`. El caso comprueba el clic y
@@ -918,6 +933,22 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 `tool-loading` en claro y oscuro, con 282 comprobaciones en el fixture.
 
 ## Rendimiento
+
+Para **Entre bases** se comparó `f83143c` con el candidato en Chrome compartido
+con CPU 4×, caché desactivada y la misma cadena simulada. Se alternaron tres
+corridas. Ninguno leyó opciones con el Simulador cerrado. El candidato cargó
+el módulo de Entre bases al abrir su pestaña y realizó una consulta de
+histórico por selección, sin repetición en la muestra de reposo de 1,9 s.
+
+| Medición | Base, mediana (rango) | Candidato, mediana (rango) |
+| --- | ---: | ---: |
+| Clic en Simulador hasta primera cotización de Armado | 1.820 ms (1.332–2.341) | 2.558 ms (1.304–2.564) |
+| JavaScript durante 2 s de reposo en Armado | 169 ms (152–463) | 229 ms (44–577) |
+| Hilo principal durante 2 s de reposo en Armado | 210 ms (201–548) | 274 ms (132–673) |
+| Lecturas de cotizaciones durante el reposo en Armado | 1 (1–1) | 1 (0–1) |
+| Clic en Entre bases hasta el primer cierre | — | 1.361 ms (1.328–1.452) |
+
+Los rangos de Armado se superponen. La comparación de tiempos es inconclusa.
 
 1. Identificá qué trabajo cambia al cargar Matriz, con la herramienta cerrada, al usarla y al dejarla abierta. Revisá observadores del DOM, timers, suscripciones, lecturas, renders y memoria según las rutas tocadas. Comprobá quién inicia cada recurso, cuándo se pausa o libera y cómo recupera datos vigentes al reabrir, navegar o volver a la pestaña.
 2. Si el cambio toca una ruta de arranque o interacción frecuente, agrega trabajo recurrente o altera una lectura, compará builds del commit base y del candidato con el mismo fixture, secuencia y tamaño de datos. Usá el perfil compartido con CPU limitada (4× como punto de partida). Incluí reposo y uso activo cuando apliquen. Reproducí varias pestañas si el costo puede multiplicarse por pestaña.

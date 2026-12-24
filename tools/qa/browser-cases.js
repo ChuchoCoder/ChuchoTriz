@@ -1438,6 +1438,91 @@ async (page, group) => {
     await page.evaluate(() => { const report = window.mainStore.portfolioStore.detailedPositionReport; report.types = []; window.mainStore.portfolioStore.getDetailedPositionReport = async () => report; });
     await reloadPosition(); await page.getByText('No hay posición abierta en esta cadena. Podés ingresar una posición manual.', { exact: true }).waitFor();
     pass('SM-08/SM-09-errors', 'Empty/error readers and stale-account clearing, sanitized failures and recovery');
+  } else if (group === 'option-bases') {
+    await page.setViewportSize({ width: 1440, height: 670 });
+    const openBases = async () => {
+      await openSimulator();
+      await page.waitForFunction(() => {
+        const quote = document.querySelector('[aria-label="Comprar DEMO CALL 100 en simulación"]');
+        return quote && !quote.disabled && !quote.innerText.includes('—');
+      });
+      const tab = page.getByRole('tab', { name: 'Entre bases', exact: true });
+      await tab.click();
+      await tab.and(page.locator('[aria-selected="true"]')).waitFor();
+    };
+    await openBases();
+    await page.getByText('Disponible solo para usuarios de Cocos Pro.', { exact: true }).waitFor();
+    equal(await page.getByRole('region', { name: 'Histórico entre bases' }).count(), 0, 'Restricted origin does not mount the feature');
+    assert(await page.evaluate(() => !performance.getEntriesByType('resource').some(entry => /\/OptionsBases-[\w-]+\.js$/.test(entry.name))),
+      'Restricted origin avoids loading the feature chunk');
+    pass('bases-access', 'Aviso Cocos Pro en un origen ajeno, sin montar ni descargar la vista.');
+
+    // Emulate the allowed origin in the loopback fixture only. The shipped
+    // package and the first (restricted) check use the exact production policy.
+    const fixtureOrigin = new URL(fixtureUrl).origin;
+    const scopedFiles = url => url.origin === fixtureOrigin &&
+      (/^\/assets\/(?:OptionsSimulator|ChuchoTrizTools|matrizHost)-[\w-]+\.js$/.test(url.pathname) ||
+        url.pathname === '/ratio-operations-reader.js');
+    await page.route(scopedFiles, async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replaceAll('https://matriz.cocos.xoms.com.ar', fixtureOrigin);
+      await route.fulfill({ response, body });
+    });
+    await reset();
+    await page.evaluate(() => {
+      const market = window.mainStore, store = market.securityStore;
+      const underlying = store.underlyingsForMatrix[0];
+      underlying.settlementType = '2';
+      store.securities = [underlying, ...store.options];
+      for (const base of store.options) {
+        base.book = { bidBook1: base.md.bid, askBook1: base.md.ask, bszBook1: 25, aszBook1: 15 };
+      }
+      const today = Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()));
+      window.basesHistoryReads = 0;
+      market.seriesStore = { getDailySeries: async id => {
+        window.basesHistoryReads++;
+        const base = store.securities.find(row => row.id === id);
+        return { series: Array.from({ length: 12 }, (_, i) => ({ date: today - (12 - i) * 86_400_000,
+          close: base.md.lst + i / 10, volume: id === 'put-100' && i === 4 ? 0 : 10 })) };
+      } };
+    });
+    await openBases();
+    const panel = page.getByRole('region', { name: 'Histórico entre bases' });
+    await panel.getByRole('table', { name: 'Radar de pares' }).waitFor();
+    await panel.getByRole('button', { name: 'Par 100/110', exact: true }).click();
+    await panel.getByRole('heading', { name: 'Bull Call 100/110' }).waitFor();
+    await panel.getByText('15 disponibles en el libro', { exact: false }).waitFor();
+    await panel.getByRole('button', { name: 'Puts', exact: true }).click();
+    await panel.getByRole('heading', { name: 'Bull Put 100/110' }).waitFor();
+    await panel.getByRole('button', { name: '↓ Bajista' }).click();
+    await panel.getByRole('heading', { name: 'Bear Put 100/110' }).waitFor();
+    pass('bases-radar', 'Calls y puts, dirección y tamaño confirmado en el libro.');
+    await panel.getByRole('button', { name: 'Ver histórico' }).click();
+    await panel.getByRole('img', { name: 'Evolución de los pares por rueda' }).waitFor();
+    const table = panel.getByRole('table', { name: 'Cierres de opciones' });
+    equal(await table.locator('tbody tr').count(), 12, 'Ruedas históricas');
+    equal(await table.locator('tbody tr').nth(7).locator('td').nth(2).innerText(), '—', 'Hueco de put sin operaciones');
+    const layout = await panel.evaluate(root => {
+      const chart = root.querySelector('.ct-bases-plot').getBoundingClientRect();
+      const table = root.querySelector('.ct-bases-history-table').getBoundingClientRect();
+      const bottom = root.closest('.ct-sim').getBoundingClientRect().bottom;
+      return { beside: table.left > chart.right, fits: chart.bottom <= bottom + 1 && table.bottom <= bottom + 1,
+        overflow: document.documentElement.scrollWidth > innerWidth };
+    });
+    assert(layout.beside && layout.fits && !layout.overflow, 'Compact historical chart and table fit in the panel at 1440×670');
+    const reads = await page.evaluate(() => window.basesHistoryReads);
+    await panel.getByLabel('Proporción directa').selectOption('2');
+    equal(await page.evaluate(() => window.basesHistoryReads), reads, 'Proportion changes do not reload history');
+    pass('bases-historical', 'Dos paneles lado a lado, cierres coincidentes, huecos y proporciones sin red.');
+    await panel.getByRole('button', { name: 'Curva de primas', exact: true }).click();
+    await panel.getByRole('img', { name: 'Primas por strike con base activa' }).waitFor();
+    await panel.getByRole('group', { name: 'Base activa' }).getByRole('button', { name: '100', exact: true }).click();
+    await panel.getByRole('heading', { name: 'Base 100', exact: true }).waitFor();
+    assert(await panel.getByRole('table', { name: 'Desvíos por base' }).evaluate(el => el.scrollWidth <= el.parentElement.clientWidth + 1),
+      'Curve detail shows all columns without horizontal scrolling');
+    await panel.getByRole('button', { name: 'Ver pares con 100' }).click();
+    equal(await panel.getByRole('table', { name: 'Radar de pares' }).locator('button:enabled').count(), 5, 'Focused strike filters the radar');
+    pass('bases-curve', 'Base activa, curva de cierres y filtro de pares.');
   } else if (group === 'layout') {
     await openSimulator(); await selectCall();
     for (const width of [1024, 1920]) {

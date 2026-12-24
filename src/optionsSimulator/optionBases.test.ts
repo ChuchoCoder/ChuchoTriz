@@ -1,0 +1,39 @@
+import { expect, it } from "vitest";
+import type { Contract, Quote } from "./market";
+import { dailyPair, pairAtBook } from "./optionBases";
+
+const pair = [100, 110] as const;
+const level = (price: number) => ({ price, size: 10, book: true as const });
+const lower = { id: "low", symbol: "LOW", underlyingId: "GGAL", strike: 100, expiration: "20270219",
+  currency: "ARS", strikeCurrency: "ARS", settlement: "2", factor: 100, nominalsPerContract: 100 } as const;
+const quotes = { low: { bid: level(7), ask: level(8) }, high: { bid: level(3), ask: level(4) } };
+const calls = new Map<number, Contract>([[100, { ...lower, kind: "call" }],
+  [110, { ...lower, kind: "call", id: "high", strike: 110 }]]);
+const puts = new Map<number, Contract>([[100, { ...lower, kind: "put" }],
+  [110, { ...lower, kind: "put", id: "high", strike: 110 }]]);
+
+it("uses the correct sides, signed entry flow and expiry bounds for the four vertical directions", () => {
+  const callBuy = pairAtBook("call", "up", pair, calls, quotes, 1, []);
+  expect(callBuy).toMatchObject({ cash: -6, worst: -6, best: 4, equilibrium: 106, size: 10, name: "Bull Call" });
+  const callSell = pairAtBook("call", "down", pair, calls, quotes, 1, []);
+  expect(callSell).toMatchObject({ cash: 2, worst: -8, best: 2, equilibrium: 102, name: "Bear Call" });
+  const putQuotes = { low: quotes.high, high: quotes.low };
+  expect(pairAtBook("put", "down", pair, puts, putQuotes, 1, [])).toMatchObject({
+    cash: -6, worst: -6, best: 4, equilibrium: 104, name: "Bear Put",
+  });
+  expect(pairAtBook("put", "up", pair, puts, putQuotes, 1, [])).toMatchObject({
+    cash: 2, worst: -8, best: 2, equilibrium: 108, name: "Bull Put",
+  });
+});
+
+it("never prices a cross from fallback quotes, a crossed book or incompatible option factors", () => {
+  const fallback: Record<string, Quote> = { ...quotes, low: { ask: { price: 2, size: 10 } } };
+  expect(pairAtBook("call", "up", pair, calls, fallback, 0, []).cash).toBeUndefined();
+  const crossed = { ...quotes, low: { bid: level(7), ask: level(2) } };
+  expect(pairAtBook("call", "up", pair, calls, crossed, 0, []).edge).toBeUndefined();
+  const mismatched = new Map(calls);
+  mismatched.set(110, { ...mismatched.get(110)!, factor: 10 });
+  expect(pairAtBook("call", "up", pair, mismatched, quotes, 0, []).compatible).toBe(false);
+  expect(dailyPair("put", pair, 3, 7)).toMatchObject({ price: 4, fill: 40 });
+  expect(dailyPair("call", pair, undefined, 3)).toBeUndefined();
+});

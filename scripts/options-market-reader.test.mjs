@@ -34,6 +34,7 @@ test('projects catalog, native metrics, monetary factor and mirrored book with n
   assert.equal(catalog.contracts[0].strikeCurrency, 'ARS');
   const snapshot = (await f.call('snapshot', { underlyingId: 'GGAL', ids: ['GGAL', 'option-0', 'option-1'] })).result;
   assert.equal(snapshot.instruments['option-0'].bid.price, 5); assert.equal(snapshot.instruments['option-0'].ask.size, 20);
+  assert.equal(snapshot.instruments['option-0'].bid.book, true);
   assert.equal(snapshot.instruments['option-0'].impliedVolatility, 40); assert.equal(snapshot.instruments['option-1'].delta, -.5);
   assert.equal(snapshot.instruments['option-0'].lastTradeAt, Date.parse('2026-11-03T17:00:00Z'));
   assert.equal(JSON.stringify({ catalog, snapshot }).includes('PRIVATE_ACCOUNT'), false);
@@ -46,6 +47,7 @@ test('preserves displayed fallback quotes without confirming depth from an incom
   const snapshot = (await f.call('snapshot', { underlyingId: 'GGAL', ids: ['option-0'] })).result;
   assert.equal(snapshot.instruments['option-0'].ask.size, 20);
   assert.equal(snapshot.instruments['option-0'].ask.depthUnverified, true);
+  assert.equal(snapshot.instruments['option-0'].ask.book, undefined);
   assert.equal(snapshot.instruments['option-0'].bid.depthUnverified, undefined);
 });
 test('projects only opted-in finite raw Gamma, Theta and Vega for options', async () => {

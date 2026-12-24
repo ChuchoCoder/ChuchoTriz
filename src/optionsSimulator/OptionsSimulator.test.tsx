@@ -1260,18 +1260,37 @@ it("separates build and analysis while preserving legs, market selection and sce
   await act(async () => byLabel<HTMLButtonElement>("Comprar CALL 100 en simulación").click());
   await fill("Prima pata 1", "7,5");
   await showAnalysis();
-  const panels = container.querySelectorAll<HTMLElement>('[role="tabpanel"]');
-  expect(panels[0].hidden).toBe(true); expect(panels[1].hidden).toBe(false);
+  const build = container.querySelector<HTMLElement>(".ct-sim-market-layout")!;
+  const analysis = container.querySelector<HTMLElement>(".ct-sim-analysis-panel")!;
+  expect(build.hidden).toBe(true); expect(analysis.hidden).toBe(false);
   expect(byLabel("Patas analizadas").textContent).toContain("Compra 1× CALL 100");
   await act(async () => byLabel<HTMLButtonElement>("Precio +10%").click());
   await act(async () => byLabel<HTMLButtonElement>("VI +5 pp").click());
   await showBuild();
-  expect(panels[0].hidden).toBe(false); expect(panels[1].hidden).toBe(true);
+  expect(build.hidden).toBe(false); expect(analysis.hidden).toBe(true);
   expect(byLabel<HTMLButtonElement>("Editar Prima pata 1").textContent).toBe("7,5");
   expect(byLabel<HTMLSelectElement>("Subyacente de opciones").value).toBe("GGAL");
   await showAnalysis();
   expect(byLabel<HTMLInputElement>("Precio del escenario").value).toBe("110");
   expect(byLabel<HTMLInputElement>("Cambio de VI (pp)").value).toBe("5");
+});
+
+it.each([
+  "https://matriz.maxcapital.matrizoms.com.ar",
+  "http://matriz.cocos.xoms.com.ar",
+  "https://matriz.cocos.xoms.com.ar:8443",
+  "https://matriz.cocos.xoms.com.ar.example.org",
+  "chrome-extension://test",
+])("shows the Cocos Pro notice without mounting the bases tool at %s", async origin => {
+  vi.stubGlobal("location", { origin, hostname: new URL(origin).hostname });
+  await mount(true);
+  await act(async () => button("Entre bases").click());
+  const panel = container.querySelector<HTMLElement>('[id$="-bases-panel"]');
+  expect(panel?.hidden).toBe(false);
+  expect(panel?.textContent).toContain("Disponible solo para usuarios de Cocos Pro.");
+  expect(container.querySelector(".ct-bases")).toBeNull();
+  await showBuild();
+  expect(panel?.hidden).toBe(true);
 });
 
 it("shows a live chart below the legs and shares its scenario with the full analysis chart", async () => {

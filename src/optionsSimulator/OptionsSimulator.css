@@ -21,6 +21,8 @@
 .ct-sim-market-layout[hidden], .ct-sim-analysis-panel[hidden], .ct-sim-operations-panel[hidden] { display: none; }
 .ct-sim-operations-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .ct-sim-operations-panel > .ct-operations { padding: 0; }
+.ct-sim-bases-restricted { display: flex; align-items: center; gap: 8px; margin: 0; padding: 7px 9px; border: 1px solid var(--sim-border); border-radius: 5px; background: var(--sim-card); }
+.ct-sim-bases-restricted svg { flex-shrink: 0; }
 .ct-sim label { color: inherit; font: inherit; margin: 0; }
 .ct-sim :is(input, select):where(:not(.ct-operations-toolbar *)) { display: block; width: 100%; min-width: 0; height: 34px; border: 1px solid var(--sim-border); border-radius: 5px; background: var(--sim-field); color: var(--sim-text); padding: 5px 9px; font: inherit; }
 .ct-sim input::placeholder { color: var(--sim-muted); opacity: 1; }

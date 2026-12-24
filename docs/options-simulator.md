@@ -1,5 +1,18 @@
 # Simulador de opciones de Free
 
+## Entre bases
+
+Entre bases está disponible para usuarios de **Cocos Pro** desde
+`https://matriz.cocos.xoms.com.ar`. En otros sitios, la pestaña muestra cómo acceder.
+
+En Matriz, abrí **Simulador de opciones → Entre bases**. Seleccioná el subyacente, vencimiento y **Calls** o **Puts**. **Centrar en** mueve el grupo de hasta seis bases de pesos a 24 h alrededor de un strike.
+
+- **Radar** muestra las dos patas del vertical para el sesgo elegido, su débito o crédito a puntas confirmadas, el tamaño visible, los gastos ingresados y el resultado al vencimiento. Cuando faltan puntas, la celda muestra el último cierre común con su fecha. Los gastos se ingresan en ARS por unidad.
+- **Histórico** compara hasta tres pares con el gráfico y la tabla lado a lado. Incluye el costo del vertical, el porcentaje de su ancho, el cociente de primas y los ratios con proporciones independientes. Cada hueco indica que falta al menos una pata operada en esa rueda.
+- **Curva de primas** marca el strike seleccionado y su distancia respecto del subyacente. Se puede cambiar entre los cierres de una rueda y el libro. **Ver pares con** abre el Radar filtrado por esa base.
+
+El histórico consulta hasta 60 días calendario para contratos vigentes y excluye la rueda en curso. El percentil usa los cierres disponibles del par y el límite del vertical se evalúa a puntas observadas después de los gastos ingresados. La vigencia de las puntas, el riesgo de pata y la asignación se evalúan por separado.
+
 El simulador se abre desde el icono de ChuchoTriz en Matriz, pestaña **Simulador de
 opciones**. La cadena conserva el diseño de Premium: calls a la izquierda, strike
 central y puts a la derecha, con BID/ASK, cantidades, VI, delta, Theta teórico,
