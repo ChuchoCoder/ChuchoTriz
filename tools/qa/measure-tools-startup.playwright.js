@@ -14,7 +14,7 @@ async (sharedPage, { before, after, only }) => {
     presets: { trigger: '#MiniOrderForm .preset-settings-button', ready: 'input[role="searchbox"]:enabled' },
     menu: { trigger: startup.settings, ready: ':is(.ct-opt-chain tbody tr td, .ro-defaults:enabled)' },
     simulator: { label: 'Simulador de opciones', ready: '.ct-opt-chain tbody tr td' },
-    executions: { label: 'Operaciones de opciones', ready: '.ct-operations-group .ct-operations-copy-button:enabled' },
+    executions: { label: 'Operaciones de opciones', nestedLabel: 'Operaciones', ready: '.ct-operations-group .ct-operations-copy-button:enabled' },
     ratios: { label: 'Ratios', ready: '.ro-defaults:enabled' },
   };
   if (only && !Object.hasOwn(tools, only)) throw Error('Unknown startup tool: ' + only);
@@ -76,9 +76,10 @@ async (sharedPage, { before, after, only }) => {
       document.addEventListener('click', event => {
         if (!event.isTrusted || !(event.target instanceof Element)) return;
         const tab = event.target.closest('.ct-tools-tabs .ct-tool-icon-button');
+        const simulatorTab = event.target.closest('.ct-sim-view-tabs [role="tab"]');
         const tool = Object.entries(tools).find(([, target]) => target.trigger
           ? event.target.closest(target.trigger)
-          : tab?.textContent.trim() === target.label);
+          : tab?.textContent.trim() === target.label || (target.nestedLabel && simulatorTab?.textContent.trim() === target.nestedLabel));
         if (!tool) return;
         const [name, target] = tool;
         if (marked(name + '-click')) return;
@@ -113,13 +114,19 @@ async (sharedPage, { before, after, only }) => {
           await openPresets.click();
           await hasMark('ct-presets-ready');
         }
-        const trigger = target.label ? panel.getByRole('button', { name: target.label, exact: true }) : page.locator(target.trigger);
+        let trigger = target.label ? panel.getByRole('button', { name: target.label, exact: true }) : page.locator(target.trigger);
+        const nested = !!target.nestedLabel && !await trigger.count();
+        if (nested) {
+          await panel.getByRole('button', { name: tools.simulator.label, exact: true }).click();
+          trigger = panel.getByRole('tab', { name: target.nestedLabel, exact: true });
+        }
         await trigger.click();
         await hasMark('ct-' + name + '-ready');
-        const [click, ready] = await page.evaluate(tool => ['click', 'ready'].map(suffix =>
-          performance.getEntriesByName('ct-' + tool + '-' + suffix, 'mark')[0].startTime), name);
+        const [click, ready, entry] = await page.evaluate(({ name, nested }) => [
+          `ct-${name}-click`, `ct-${name}-ready`, nested ? 'ct-simulator-click' : `ct-${name}-click`,
+        ].map(mark => performance.getEntriesByName(mark, 'mark')[0].startTime), { name, nested });
         const assets = (await getAssets()).filter(asset => asset.startMs >= round(click) && asset.endMs <= round(ready));
-        (result.firstUse[variant][name] ??= []).push({ readyMs: round(ready - click), assets });
+        (result.firstUse[variant][name] ??= []).push({ readyMs: round(ready - click), entryMs: round(ready - entry), assets });
       }
     }
   } finally {

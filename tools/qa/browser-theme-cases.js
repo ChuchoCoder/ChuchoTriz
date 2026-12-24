@@ -73,7 +73,6 @@ async (page, group) => {
     const shortcutIcons = [
       ['Ratios', ['green', 'red']], ['Curva y tabla', ['axis', 'cyan']],
       ['Simulador de opciones', ['axis', 'red', 'green', 'red']],
-      ['Operaciones de opciones', ['muted', 'blue', 'blue']],
       ['P/L de hoy', ['axis', 'green', 'red']],
       ['Mapa de la rueda', ['green', 'red']],
     ];
@@ -279,9 +278,15 @@ async (page, group) => {
     await discard.click();
     await listedTicker.waitFor({ state: 'visible' });
     cases.push({ id: 'TH-35', status: 'PASS', detail: 'Papelera junto al ticker, nombre accesible, foco y descarte de la eliminación' });
-    await panel.getByRole('button', { name: 'Operaciones de opciones' }).click();
-    await iconContrast('TH-36', 'Operaciones seleccionada', panel.getByRole('button', { name: 'Operaciones de opciones' }).locator('svg.ct-tool-icon'));
+    await panel.getByRole('button', { name: 'Simulador de opciones' }).click();
+    const operationsTab = panel.getByRole('tab', { name: 'Operaciones', exact: true });
+    await checkPalette('Operaciones dentro del simulador', operationsTab.locator('svg'), ['muted', 'blue', 'blue']);
+    await operationsTab.click();
+    await contrast('TH-36', 'Pestaña Operaciones seleccionada', operationsTab);
+    await iconContrast('TH-36', 'Ícono de Operaciones seleccionado', operationsTab.locator('svg'));
     await contrast('TH-07', 'Encabezado de una ejecución', panel.locator('.ct-operations-group h3').first());
+    await contrast('TH-07', 'Formato de números', panel.locator('.ct-sim-topbar').getByRole('combobox', { name: 'Formato de números' }));
+    await contrast('TH-07', 'Formato de fecha', panel.locator('.ct-sim-topbar').getByRole('combobox', { name: 'Formato de fecha' }));
     await checkPalette('Copiar dentro de Operaciones', panel.locator('.ct-operations-copy-button:enabled svg').first(), ['muted', 'blue', 'blue']);
     await checkPalette('Actualizar dentro de Operaciones', panel.getByRole('button', { name: 'Actualizar desde Matriz' }).locator('svg'), ['cyan']);
     await page.evaluate(() => {
@@ -573,7 +578,6 @@ async (page, group) => {
       ['Ratios', '.ro-steps'],
       ['Simulador de opciones', '.ct-sim th'],
       ['P/L de hoy', '.ct-pnl'],
-      ['Operaciones de opciones', '.ct-operations-group h3'],
     ];
     for (const [name, selector] of targets) {
       const button = rail.getByRole('link', { name, exact: true });
@@ -593,13 +597,20 @@ async (page, group) => {
         await iconContrast('TH-28', 'Icono activo de P/L de hoy', button.locator('svg'));
       }
     }
-    const executions = rail.getByRole('link', { name: 'Operaciones de opciones', exact: true });
+    const simulator = rail.getByRole('link', { name: 'Simulador de opciones', exact: true });
+    await simulator.click();
+    await operationsTab.click();
+    await panel.locator('.ct-operations-group h3').first().waitFor();
+    if (await rail.getByRole('link', { name: 'Operaciones de opciones', exact: true }).count() !== 0
+      || await simulator.getAttribute('aria-current') !== 'page') {
+      throw Error('Operaciones debe mantener seleccionado el acceso único al simulador');
+    }
     await page.mouse.move(2, 2);
-    await iconContrast('TH-28', 'Icono activo de Operaciones de opciones', executions.locator('svg'));
+    await iconContrast('TH-28', 'Ícono activo del simulador en Operaciones', simulator.locator('svg'));
     await panel.getByRole('button', { name: 'Volver a Matriz' }).press('Escape');
-    if (!await executions.evaluate(button => button === document.activeElement)) throw Error('Escape debe devolver el foco al acceso abierto');
+    if (!await simulator.evaluate(button => button === document.activeElement)) throw Error('Escape debe devolver el foco al acceso del simulador');
     await page.reload();
-    await executions.waitFor();
+    await simulator.waitFor();
     await menu.click();
     await panel.getByRole('heading', { name: 'ChuchoTriz · Configuración', exact: true }).waitFor();
     await presetsTab.waitFor();
@@ -616,12 +627,12 @@ async (page, group) => {
       throw Error('Un cambio recibido desde almacenamiento debe mantener el foco en el editor');
     }
     await preference.check();
-    await executions.waitFor();
+    await simulator.waitFor();
     await rail.evaluate(element => { element.style.display = 'none'; });
     await panel.getByRole('button', { name: 'Ratios', exact: true }).waitFor();
     await generalTab.waitFor();
     await rail.evaluate(element => element.style.removeProperty('display'));
-    await executions.waitFor();
+    await simulator.waitFor();
     await panel.getByRole('heading', { name: 'ChuchoTriz · Configuración', exact: true }).waitFor();
     await preference.uncheck();
     await panel.getByRole('button', { name: 'General', pressed: true }).waitFor();

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import ToolbarIcon, { MatrizRefreshButton } from "./ToolbarIcon";
 import { MarketReader } from "./optionsSimulator/market";
 import { executionClipboard, executionFormatters, groupExecutions, normalizeExecutionLocale, type ExecutionGroup, type ExecutionLocale, type OptionExecution, type OptionKind } from "./optionExecutions";
@@ -138,7 +139,7 @@ function useExecutionLocales(embedded: boolean) {
   return { locales, pending, issue, save };
 }
 
-export default function OptionsOperations({ embedded }: { embedded: boolean }) {
+export default function OptionsOperations({ embedded, toolbarHost }: { embedded: boolean; toolbarHost?: HTMLElement | null }) {
   const reader = useRef<MarketReader | null>(null);
   const readRevision = useRef(0);
   const [report, setReport] = useState<ExecutionReport>();
@@ -243,12 +244,11 @@ export default function OptionsOperations({ embedded }: { embedded: boolean }) {
     } finally { setBusy(false); }
   }
 
-  if (!embedded) return <section className="ct-operations" aria-label="Operaciones de opciones">
+  if (!embedded) return <section className="ct-operations ct-operations-theme" aria-label="Operaciones de opciones">
     <p>Abrí ChuchoTriz dentro de Matriz para consultar las operaciones de la cuenta activa.</p>
   </section>;
 
-  return <section className="ct-operations" aria-label="Operaciones de opciones">
-    <div className="ct-operations-toolbar">
+  const toolbar = <div className="ct-operations-toolbar ct-operations-theme">
       <MatrizRefreshButton busy={busy} hasReport={!!report} onRefresh={() => void refresh()} />
       <label>Formato de números <select value={locales.numbers} disabled={busy || localePending}
         onChange={event => { setCopyNotice(undefined); void saveLocale("numbers", event.target.value); }}>
@@ -260,7 +260,9 @@ export default function OptionsOperations({ embedded }: { embedded: boolean }) {
       </select></label>
       {groups.length > 0 && <label><input type="checkbox" checked={averaged} disabled={busy}
         onChange={event => { setAveraged(event.target.checked); setCopyNotice(undefined); }} /> Agrupar por strike</label>}
-    </div>
+    </div>;
+  return <section className="ct-operations ct-operations-theme" aria-label="Operaciones de opciones">
+    {toolbarHost ? createPortal(toolbar, toolbarHost) : toolbar}
     {localeIssue && <p role="alert">{localeIssue}</p>}
     {!report && !busy && !issue && <p>Actualizá para ver las ejecuciones de opciones de la cuenta activa.</p>}
     {report?.unmatched ? <p role="status">{report.unmatched} {report.unmatched === 1 ? "ejecución quedó fuera" : "ejecuciones quedaron fuera"} porque faltan datos para identificarlas o copiarlas.</p> : null}

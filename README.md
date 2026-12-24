@@ -18,8 +18,7 @@ para acceder a las herramientas.
 | --- | --- |
 | **Ratios** | Compará pares, organizalos en grupos y consultá gráficos intradiarios e históricos. Registrá aperturas y cierres manuales, seguí objetivos y estimá el P&L neto con gastos y costo de préstamo para la pata short. [Guía de Ratios](docs/ratios.md) |
 | **Curva y tabla** | Compará la TEM de letras y capitalizables en pesos, la TNA de futuros de dólar y la TIR y duración de bonos USD. [Detalle por instrumento](#curva-y-tabla) |
-| **Simulador de opciones** | Usá la cadena de Matriz para armar estrategias con calls y puts, importar posiciones y simular escenarios de precio, fecha y volatilidad. Consultá el gráfico de resultados y la pérdida máxima al vencimiento. [Guía del simulador](docs/options-simulator.md) |
-| **Operaciones de opciones** | Consultá las ejecuciones de la cuenta activa, agrupá por strike y copiá Calls, Puts o ambos a una planilla. [Columnas y formatos](#operaciones-de-opciones) |
+| **Simulador de opciones** | Armá estrategias con la cadena de Matriz, importá posiciones y simulá escenarios de precio, fecha y volatilidad. Desde Operaciones podés consultar y copiar las ejecuciones de la cuenta activa. [Guía del simulador](docs/options-simulator.md) · [Columnas y formatos](#operaciones-de-opciones) |
 | **P&L del día en TradingView** | Desde **P/L de hoy**, el gráfico abre con **P&L del día** activo, velas de 5 minutos desde la rueda anterior y solo volumen. En otros gráficos, pulsá ese control para ver ↑ Long o ↓ Short, nominales, PPC móvil y P&L bruto abierto y cerrado. [Alcance y validación](docs/manual-regression.md#ppc-en-el-gráfico-de-matriz) |
 | **P/L de hoy** | Seguí el resultado realizado y pendiente de la rueda por moneda, con detalle por instrumento y ejecución. Revisá los saldos iniciales reconstruidos, las partidas por conciliar y los costos estimados. [Detalle de la vista](docs/manual-regression.md#validación-de-pl-de-hoy) · [Derechos de mercado](docs/pnl-derechos-mercado.md#aplicación-en-chuchotriz-free) |
 | **Mapa de la rueda** | Explorá los paneles de BYMA, A3 y FCI por tipo de instrumento y moneda o plaza. El área representa el monto efectivo negociado y el color, la variación diaria del precio cuando está disponible. [Datos y detalle del mapa](docs/manual-regression.md#mapa-de-la-rueda) |
@@ -46,7 +45,7 @@ intradiario del instrumento.
 
 ### Operaciones de opciones
 
-La pestaña carga las ejecuciones de la cuenta activa al entrar y al pulsar
+En **Simulador de opciones → Operaciones**, la pestaña carga las ejecuciones de la cuenta activa al entrar y al pulsar
 **Actualizar desde Matriz**. Las organiza por subyacente y vencimiento.
 **Agrupar por strike** viene activado y calcula el precio promedio ponderado
 por serie, con compras y ventas separadas.

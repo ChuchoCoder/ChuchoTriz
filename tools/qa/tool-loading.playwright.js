@@ -17,6 +17,7 @@ async page => {
   const ticket = page.locator('#MiniOrderForm');
   const panel = page.getByRole('region', { name: 'Configuración de ChuchoTriz' });
   const tab = name => panel.getByRole('button', { name, exact: true });
+  const operationsTab = panel.getByRole('tab', { name: 'Operaciones', exact: true });
   const openPresets = async () => {
     await ticket.getByRole('button', { name: 'Configurar cantidades rápidas de AL30' }).click();
     await panel.locator('input[role="searchbox"]:enabled').waitFor();
@@ -118,7 +119,7 @@ async page => {
       assert(count(simulator) === 1 && !count(operations) && !count(ratios), 'Only the selected simulator is requested and its loading state is visible');
       assert(await statusContrast(status) >= 4.5, 'Loading text meets the 4.5:1 contrast minimum');
       await page.keyboard.press('Tab');
-      assert(await tab('Operaciones de opciones').evaluate(button => button.matches(':focus-visible')), 'Keyboard focus moves to the next tool while loading');
+      assert(await tab('P/L de hoy').evaluate(button => button.matches(':focus-visible')), 'Keyboard focus moves to the next tool while loading');
       await tab('Cantidades rápidas').click();
       await panel.locator('input[role="searchbox"]:enabled').waitFor();
     } finally {
@@ -147,7 +148,8 @@ async page => {
     await tab('Simulador de opciones').click();
     await panel.locator('.ct-sim').waitFor();
     await page.evaluate(() => { window.originalSimulatorPane = document.querySelector('.ct-sim'); });
-    await tab('Operaciones de opciones').click();
+    assert(!count(operations) && !seen.includes('/options-executions-reader.js'), 'Armado does not preload Operations or its reader');
+    await operationsTab.click();
     await panel.getByRole('button', { name: 'Copiar Calls y Puts' }).waitFor();
     assert(count(operations) === 1 && !count(ratios), 'Options executions load on their own first visit');
     await panel.getByRole('button', { name: 'Volver a Matriz' }).click();
@@ -163,10 +165,12 @@ async page => {
     await page.route(operations, reject);
     try {
       await openPresets();
-      await tab('Operaciones de opciones').click();
+      await tab('Simulador de opciones').click();
+      await operationsTab.click();
       const alert = panel.getByRole('alert').filter({ hasText: 'No se pudo cargar esta herramienta' });
       await alert.waitFor();
       assert(await statusContrast(alert) >= 4.5, 'Error text meets the 4.5:1 contrast minimum');
+      await tab('Simulador de opciones').focus();
       await page.keyboard.press('Tab');
       assert(await tab('P/L de hoy').evaluate(button => button.matches(':focus-visible')) && count(pnl) === 0,
         'Keyboard focus moves to P/L without downloading the tool');

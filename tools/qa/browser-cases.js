@@ -11,6 +11,8 @@ async (page, group) => {
   const pass = (id, detail) => cases.push({ id, status: 'PASS', detail });
   const open = () => page.getByRole('link', { name: /Configuración/ }).click();
   const openSimulator = async () => { await open(); await b('Simulador de opciones').click(); };
+  const simulatorTab = name => page.getByRole('tab', { name, exact: true });
+  const openOperations = async () => { await openSimulator(); await simulatorTab('Operaciones').click(); };
   const value = async (name, expected) => {
     try { await page.waitForFunction(({ name, expected }) => [...document.querySelectorAll('input')].some(e => e.getAttribute('aria-label') === name && e.value === expected), { name, expected }); }
     catch { throw Error(`${name}: expected ${expected}, got ${await label(name).inputValue()}`); }
@@ -133,7 +135,6 @@ async (page, group) => {
     for (const [name, slug, heading] of [
       ['Ratios', 'ratios', 'Ratios'],
       ['Simulador de opciones', 'simulador', 'Simulador de opciones'],
-      ['Operaciones de opciones', 'operaciones', 'Operaciones de opciones'],
       ['Configuración (ChuchoTriz)', 'configuracion', 'ChuchoTriz · Configuración'],
     ]) {
       const link = sidebar.getByRole('link', { name, exact: true });
@@ -172,9 +173,20 @@ async (page, group) => {
       await page.evaluate(href => history.replaceState({ native: 'chart' }, '', href), cleanChart.href);
       await page.waitForURL(routedChart.href);
     }
-    await sidebar.getByRole('link', { name: 'Operaciones de opciones', exact: true }).and(
-      page.locator('a[href="' + routedChart.href.replace('chuchotriz=simulador', 'chuchotriz=operaciones') + '"]'),
-    ).waitFor();
+    equal(await sidebar.getByRole('link', { name: 'Operaciones de opciones', exact: true }).count(), 0, 'Operations has no sidebar shortcut');
+    const operationsChart = new URL(routedChart.href);
+    operationsChart.searchParams.set('chuchotriz', 'operaciones');
+    await simulatorTab('Operaciones').click();
+    await page.waitForURL(operationsChart.href);
+    await simulatorLink.and(page.locator('[aria-current=page]')).waitFor();
+    await page.goBack();
+    await page.waitForURL(routedChart.href);
+    equal(await simulatorTab('Armado').getAttribute('aria-selected'), 'true', 'Back restores the simulator view');
+    await page.goForward();
+    await page.waitForURL(operationsChart.href);
+    await page.getByRole('tabpanel', { name: 'Operaciones', exact: true }).waitFor();
+    await page.goBack();
+    await page.waitForURL(routedChart.href);
     await b('Volver a Matriz').press('Escape');
     await page.waitForURL(cleanChart.href);
     assert(await simulatorLink.evaluate(link => link === document.activeElement), 'Closing a direct tool link restores its own sidebar link');
@@ -1163,8 +1175,22 @@ async (page, group) => {
     pass('SM-08', 'Imported +2/-1 position, unknown premiums blank, adjustments survive mode switches');
   } else if (group === 'operations') {
     await page.evaluate(() => chrome.storage.local.set({ OptionsOperationsLocale:'es-AR' }));
-    await open(); await b('Operaciones de opciones').click();
+    await openSimulator();
+    await selectCall();
+    const draft = await b('Editar Contratos pata 1').innerText();
+    const tabs = page.getByRole('tablist', { name: 'Vistas del simulador' });
+    equal(await tabs.getByRole('tab').allTextContents(), ['Armado', 'Análisis', 'Operaciones'], 'Simulator tab order');
+    equal(await b('Operaciones de opciones').count(), 0, 'No separate menu entry');
+    await simulatorTab('Armado').press('End');
     await b('Copiar Calls y Puts').waitFor();
+    assert(await simulatorTab('Operaciones').evaluate(tab => tab === document.activeElement), 'End selects and focuses Operations');
+    const operations = page.getByRole('tabpanel', { name: 'Operaciones', exact: true });
+    await operations.getByRole('table', { name: 'Calls', exact: true }).waitFor();
+    const tablesFit = await operations.locator('.ct-operations-table').evaluateAll(tables =>
+      tables.map(table => table.scrollWidth <= table.clientWidth + 1));
+    equal(tablesFit, [true, true], 'Calls and Puts show all columns at desktop width');
+    equal(await page.getByLabel('Subyacente de opciones', { exact: true }).count(), 0, 'Operations hides the chain controls');
+    equal(await page.locator('.ct-sim-topbar').getByRole('combobox').count(), 2, 'Both format selectors share the topbar with the tabs');
     const numberFormat = page.getByRole('combobox', { name:'Formato de números', exact:true });
     const dateFormat = page.getByRole('combobox', { name:'Formato de fecha', exact:true });
     equal(await numberFormat.inputValue(), 'es-AR', 'Legacy preference retained for numbers');
@@ -1173,13 +1199,14 @@ async (page, group) => {
     assert(await grouping.isChecked(), 'Executions grouped by default');
     equal(await page.getByRole('table', { name: 'Calls', exact: true }).locator('tbody tr').count(), 2, 'Grouped call rows');
     await grouping.uncheck();
-    await b('Cantidades rápidas').click();
+    await simulatorTab('Operaciones').press('ArrowRight');
+    equal(await b('Editar Contratos pata 1').innerText(), draft, 'Wrapping back to Armado retains the draft');
     await page.evaluate(async () => {
       const store = window.mainStore.orderEventStore;
       const rows = await store.getOrderEventsForAccountReport('DEMO-NO-BROKER');
       store.getOrderEventsForAccountReport = async () => rows.filter(row => row.id !== 2);
     });
-    await b('Operaciones de opciones').click();
+    await simulatorTab('Armado').press('ArrowLeft');
     await b('Copiar Calls y Puts').waitFor();
     assert(await grouping.isChecked(), 'Grouping defaults on re-entry');
     const callQuantities = await page.getByRole('table', { name: 'Calls', exact: true }).locator('tbody tr td:nth-child(2)').allTextContents();
@@ -1253,7 +1280,8 @@ async (page, group) => {
     } finally { await page.evaluate(() => { navigator.clipboard.writeText = window.ctCopyOriginal; delete window.ctCopyOriginal; delete window.ctCopy; }); }
     pass('SM-09', 'Automatic load/re-entry refresh, grouping by default, manual refresh and clipboard over synthetic executions');
     await numberFormat.selectOption('es-AR'); await dateFormat.selectOption('en-US');
-    await page.reload(); await open(); await b('Operaciones de opciones').click(); await b('Copiar Calls y Puts').waitFor();
+    await page.reload(); await b('Copiar Calls y Puts').waitFor();
+    equal(await simulatorTab('Operaciones').getAttribute('aria-selected'), 'true', 'The existing Operations URL opens the nested tab after reload');
     equal(await numberFormat.inputValue(), 'es-AR', 'Number preference survives reload');
     equal(await dateFormat.inputValue(), 'en-US', 'Date preference survives reload independently');
     pass('SM-09-format-storage', 'Legacy regional setting inherited and independent mixed preferences preserved across reload');
@@ -1395,7 +1423,7 @@ async (page, group) => {
     assert(await b('Bajar strikes de toda la estrategia').isDisabled(), 'Outer lower strike boundary');
     pass('RG-02-limits', 'Preview/build correspondence, quantity floor/ceiling, upper/lower chain boundaries');
   } else if (group === 'reader-errors') {
-    await open(); await b('Operaciones de opciones').click(); await b('Copiar Calls y Puts').waitFor();
+    await openOperations(); await b('Copiar Calls y Puts').waitFor();
     await page.evaluate(() => { window.mainStore.profileStore.activeAccount = 'DEMO-SECOND'; });
     await page.getByRole('alert').filter({ hasText: 'Cambió la cuenta' }).waitFor();
     equal(await b('Copiar Calls y Puts').count(), 0, 'Stale account executions removed');
@@ -1404,7 +1432,7 @@ async (page, group) => {
     await page.evaluate(() => { window.mainStore.orderEventStore.getOrderEventsForAccountReport = async () => { throw Error('synthetic-private-marker'); }; });
     await b('Actualizar desde Matriz').click(); await page.getByRole('alert').filter({ hasText: 'No se pudo leer' }).waitFor();
     assert(!(await page.getByRole('alert').innerText()).includes('synthetic-private-marker'), 'Reader sanitizes errors');
-    await b('Simulador de opciones').click();
+    await simulatorTab('Armado').click();
     await page.evaluate(() => { window.mainStore.portfolioStore.getDetailedPositionReport = async () => { throw Error('synthetic-private-marker'); }; });
     await b('Posición actual').click(); await page.getByText('No se pudo actualizar la posición de Matriz. Revisá la conexión y volvé a intentar.', { exact: true }).waitFor();
     await page.evaluate(() => { const report = window.mainStore.portfolioStore.detailedPositionReport; report.types = []; window.mainStore.portfolioStore.getDetailedPositionReport = async () => report; });

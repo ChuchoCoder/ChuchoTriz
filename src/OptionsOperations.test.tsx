@@ -7,11 +7,14 @@ import OptionsOperations from "./OptionsOperations";
 import type { OptionExecution } from "./optionExecutions";
 
 const { executions, dispose, verifyContext } = vi.hoisted(() => ({ executions: vi.fn(), dispose: vi.fn(), verifyContext:vi.fn() }));
-vi.mock("./optionsSimulator/market", () => ({ MarketReader: class {
-  call(method: string) { return method === "executions" ? executions() : verifyContext(); }
-  dispose = dispose;
-} }));
-vi.mock("./optionsSimulator/OptionsSimulator", () => ({ default: () => null }));
+vi.mock("./optionsSimulator/market", () => ({
+  MarketReader: class {
+    call(method: string) { return method === "executions" ? executions() : verifyContext(); }
+    dispose = dispose;
+  },
+  useCaucionMarket: () => ({ supported: false }),
+}));
+vi.mock("./optionsSimulator/MarketChain", () => ({ default: () => null }));
 vi.mock("./InstrumentPresetsOptions", () => ({ default: () => null }));
 
 const row: OptionExecution = {
@@ -39,7 +42,7 @@ afterEach(async () => {
   host.remove(); vi.unstubAllGlobals();
 });
 const button = (text: string) => [...host.querySelectorAll("button")].find(node => node.textContent === text)!;
-const checkbox = () => host.querySelector<HTMLInputElement>('.ct-operations input[type="checkbox"]')!;
+const checkbox = () => host.querySelector<HTMLInputElement>('.ct-operations-toolbar input[type="checkbox"]')!;
 const cells = () => [...host.querySelectorAll('table[aria-label="Calls"] tbody td')].map(cell => cell.textContent);
 const copyButton = (label: string) => [...host.querySelectorAll("button")]
   .find(node => node.querySelector('.ct-operations-copy-label > [aria-hidden]')?.textContent === label)!;
@@ -222,7 +225,10 @@ it("loads grouped executions immediately on entering and refreshes them on re-en
   }
   await act(async () => root.render(<Tools />));
   expect(executions).not.toHaveBeenCalled();
-  await act(async () => button("Operaciones de opciones").click());
+  await act(async () => { button("Simulador de opciones").click(); });
+  await act(async () => { await vi.dynamicImportSettled(); });
+  expect(executions).not.toHaveBeenCalled();
+  await act(async () => button("Operaciones").click());
   expect(executions).toHaveBeenCalledTimes(1);
   expect(checkbox().checked).toBe(true);
   expect(cells()).toHaveLength(4);
@@ -231,10 +237,10 @@ it("loads grouped executions immediately on entering and refreshes them on re-en
 
   await act(async () => checkbox().click());
   expect(cells()).toHaveLength(8);
-  await act(async () => button("Cantidades rápidas").click());
+  await act(async () => button("Armado").click());
   expect(dispose).toHaveBeenCalledTimes(1);
   executions.mockResolvedValue(report(5));
-  await act(async () => button("Operaciones de opciones").click());
+  await act(async () => button("Operaciones").click());
   expect(executions).toHaveBeenCalledTimes(2);
   expect(checkbox().checked).toBe(true);
   expect(cells()[1]).toBe("9");

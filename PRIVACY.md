@@ -46,7 +46,7 @@ El guardado de estrategias está retirado
 de la interfaz; el simulador no lee ni sobrescribe datos guardados por versiones
 anteriores.
 
-La pestaña **Operaciones de opciones** consulta el reporte de ejecuciones de la
+La pestaña **Operaciones** del **Simulador de opciones** consulta el reporte de ejecuciones de la
 cuenta activa automáticamente cada vez que se entra en la pestaña y al pulsar
 **Actualizar desde Matriz**. El identificador de cuenta
 y los eventos originales quedan dentro de Matriz. La pestaña conserva en memoria

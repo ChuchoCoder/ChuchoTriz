@@ -22,7 +22,7 @@ const toolPaths = {
   pnl: "pnl",
   presets: "configuracion",
   general: "general",
-} as const satisfies Record<ChuchoTrizTool | "menu", string>;
+} as const satisfies Record<ChuchoTrizTool | "menu" | "executions", string>;
 type MenuRoute = keyof typeof toolPaths;
 const pathTools = new Map(Object.entries(toolPaths).map(([tool, path]) => [path as string, tool as MenuRoute]));
 const shortcutTabs = toolTabs.filter(tool => tool.id !== "presets" && tool.id !== "general");
@@ -129,7 +129,7 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
   const navigationReady = sidebar.enabled !== null;
   const splitNavigation = observeRail && railVisible;
   const menuTool = sidebar.enabled === true ? "presets" : "ratios";
-  const tab = selectedTool === "menu" ? menuTool : selectedTool;
+  const tab = selectedTool === "menu" ? menuTool : selectedTool === "executions" ? "simulator" : selectedTool;
 
   function openPanel(tool: MenuRoute, resolveTrigger?: PresetSettingsRequest["returnFocus"]) {
     returnFocus.current = resolveTrigger ?? null;
@@ -471,6 +471,11 @@ export function SettingsMenu({ presetRequest }: { presetRequest?: PresetSettings
         event.preventDefault(); event.stopPropagation(); close();
       }}>
       <ChuchoTrizTools tab={tab} onTabChange={tool => { setTab(tool); navigateToTool(tool); }} embedded
+        operationsOpen={selectedTool === "executions"} onOperationsChange={open => {
+          const route = open ? "executions" : "simulator";
+          setTab(route);
+          navigateToTool(route);
+        }}
         active={panelOpen && (selectedTool !== "menu" || navigationReady)}
         marketPath={new URL(hostUrl).pathname} onMarketPanel={navigateMarketPanel}
         tabHref={tool => toolUrl(hostUrl, tool)}

@@ -14,6 +14,11 @@ la tenencia de la cuenta activa para el subyacente y vencimiento seleccionados.
 Si el reporte está vacío o falla la consulta, podés completar la posición a mano.
 Al alternar entre los modos, el borrador conserva los cambios que ingresaste.
 
+**Operaciones**, a la derecha de **Análisis**, muestra las ejecuciones de la
+cuenta activa. Podés actualizar el reporte, agrupar por strike y copiar Calls,
+Puts o ambos. Al volver a **Armado** o **Análisis**, recuperás el borrador de la
+estrategia. [Columnas y formatos de copia](../README.md#operaciones-de-opciones).
+
 Para cambiar el strike de una pata simulada, arrastrá su BID o ASK
 seleccionado al strike central o a la misma punta de otra fila. La grilla
 resalta los destinos con una punta válida del mismo tipo y lado y sin otra
