@@ -712,7 +712,7 @@ emula el origen habilitado solo para los casos positivos. Ejecutá
 `node tools/qa/run.mjs --group=option-bases` después de empaquetar.
 
 El 24/12/2026, Cocos Matriz 4.24.9 mostró las tres vistas para calls y puts de
-GGAL con el selector nativo de tema. En ambos temas, el 23/12 el vertical
+GGAL con el selector nativo de tema y la pestaña Operaciones disponible. En ambos temas, el 23/12 el vertical
 5400/5600 cerró en 111,53 para calls y 73,16 para puts. La vista leyó 24 ruedas del
 subyacente y distinguió los huecos de las patas. El gráfico y la tabla quedaron
 por encima del mini formulario. En ese corte, el Radar real mostró cierres
@@ -934,7 +934,7 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 
 ## Rendimiento
 
-Para **Entre bases** se comparó `f83143c` con el candidato en Chrome compartido
+Para **Entre bases** se comparó `444eeaa` con el candidato revisado en Chrome compartido
 con CPU 4×, caché desactivada y la misma cadena simulada. Se alternaron tres
 corridas. Ninguno leyó opciones con el Simulador cerrado. El candidato cargó
 el módulo de Entre bases al abrir su pestaña y realizó una consulta de
@@ -942,11 +942,11 @@ histórico por selección, sin repetición en la muestra de reposo de 1,9 s.
 
 | Medición | Base, mediana (rango) | Candidato, mediana (rango) |
 | --- | ---: | ---: |
-| Clic en Simulador hasta primera cotización de Armado | 1.820 ms (1.332–2.341) | 2.558 ms (1.304–2.564) |
-| JavaScript durante 2 s de reposo en Armado | 169 ms (152–463) | 229 ms (44–577) |
-| Hilo principal durante 2 s de reposo en Armado | 210 ms (201–548) | 274 ms (132–673) |
-| Lecturas de cotizaciones durante el reposo en Armado | 1 (1–1) | 1 (0–1) |
-| Clic en Entre bases hasta el primer cierre | — | 1.361 ms (1.328–1.452) |
+| Clic en Simulador hasta primera cotización de Armado | 1.397 ms (1.215–1.546) | 1.474 ms (1.432–1.724) |
+| JavaScript durante 2 s de reposo en Armado | 89 ms (64–240) | 261 ms (41–276) |
+| Hilo principal durante 2 s de reposo en Armado | 145 ms (87–313) | 340 ms (108–373) |
+| Lecturas de cotizaciones durante el reposo en Armado | 0 (0–1) | 1 (0–1) |
+| Clic en Entre bases hasta el primer cierre | — | 740 ms (547–763) |
 
 Los rangos de Armado se superponen. La comparación de tiempos es inconclusa.
 
