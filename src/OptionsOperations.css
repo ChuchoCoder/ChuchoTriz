@@ -1,8 +1,12 @@
-.ct-operations {
+.ct-operations-theme {
   --ops-bg: #151d2b;
   --ops-field: #202b3d;
   --ops-text: #e8edf6;
   --ops-border: #64748b;
+  color: var(--ops-text);
+  color-scheme: dark;
+}
+.ct-operations {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -10,11 +14,9 @@
   gap: 10px;
   padding: 12px;
   overflow: auto;
-  color-scheme: dark;
-  color: var(--ops-text);
   background: var(--ops-bg);
 }
-.ct-free-settings-panel[data-color-scheme="light"] .ct-operations {
+.ct-free-settings-panel[data-color-scheme="light"] .ct-operations-theme {
   --ops-bg: #f5f6fa;
   --ops-field: #fff;
   --ops-text: #202837;

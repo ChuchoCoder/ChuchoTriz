@@ -1,5 +1,6 @@
-import { Component, useEffect, useId, useState, type ComponentType, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import type { PresetEditorRequest } from "./InstrumentPresetsOptions";
+import DeferredTool from "./DeferredTool";
 import GeneralSettings from "./GeneralSettings";
 import type { useBooleanPreference } from "./GeneralPreferences";
 import ToolbarIcon from "./ToolbarIcon";
@@ -8,7 +9,6 @@ import "./ratios/RatiosDashboard.css";
 import "./ratios/IntradayChart.css";
 import "./ratios/RatioChart.css";
 
-const loadOptionsOperations = () => import("./OptionsOperations");
 const loadIntradayPnl = () => import("./IntradayPnl");
 const loadOptionsSimulator = () => import("./optionsSimulator/OptionsSimulator");
 const loadHeatmap = () => import("./heatmap/Heatmap");
@@ -17,42 +17,6 @@ const loadRatioOperations = () => import("./ratios/RatioOperations");
 const loadSyncControls = () => import("./SyncSnapshotControls");
 const loadInstrumentPresets = () => import("./InstrumentPresetsOptions");
 
-const loadError = <p className="ct-tool-status" role="alert">No se pudo cargar esta herramienta. Recargá la página para volver a intentarlo.</p>;
-
-class ToolBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-
-  static getDerivedStateFromError() { return { failed: true }; }
-
-  render() {
-    return this.state.failed ? loadError : this.props.children;
-  }
-}
-
-type ToolModule<Props> = { default: ComponentType<Props> };
-
-function DeferredTool<Props extends object>({ active, keepMounted = false, loading, load, toolProps }: {
-  active: boolean; keepMounted?: boolean; loading?: ReactNode; load: () => Promise<ToolModule<Props>>; toolProps: Props;
-}) {
-  const [module, setModule] = useState<ToolModule<Props> | null>();
-  useEffect(() => {
-    if (!active || module !== undefined) return;
-    // Commit the tool as soon as its module resolves, without React's Suspense fallback delay.
-    let cancelled = false;
-    void load().then(
-      next => { if (!cancelled) setModule(next); },
-      () => { if (!cancelled) setModule(null); },
-    );
-    return () => { cancelled = true; };
-  }, [active, load, module]);
-
-  if (!active && (!keepMounted || !module)) return null;
-  if (module === null) return loadError;
-  if (!module) return loading === undefined ? <p className="ct-tool-status" role="status">Cargando herramienta…</p> : loading;
-  const Tool = module.default;
-  return <ToolBoundary><Tool {...toolProps} /></ToolBoundary>;
-}
-
 const presetsTab = { id: "presets", label: "Cantidades rápidas", icon: "presets" } as const;
 const generalTab = { id: "general", label: "General", icon: "settings" } as const;
 
@@ -60,7 +24,6 @@ export const toolTabs = [
   { id: "ratios", label: "Ratios", icon: "quotes" },
   { id: "capitalizables", label: "Curva y tabla", icon: "curve" },
   { id: "simulator", label: "Simulador de opciones", icon: "simulator" },
-  { id: "executions", label: "Operaciones de opciones", icon: "copy" },
   { id: "pnl", label: "P/L de hoy", icon: "pnl" },
   { id: "heatmap", label: "Mapa de la rueda", icon: "heatmap" },
   presetsTab,
@@ -74,12 +37,13 @@ export function sameTabClick(event: Pick<MouseEvent, "button" | "ctrlKey" | "met
 }
 
 export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, active = true, headerAction,
-  marketPath, onMarketPanel, splitNavigation = false, sidebarPreference, presetRequest, tabHref }: {
+  marketPath, onMarketPanel, splitNavigation = false, sidebarPreference, presetRequest, tabHref, operationsOpen, onOperationsChange }: {
   tab: ChuchoTrizTool; onTabChange: (tab: ChuchoTrizTool) => void;
   embedded?: boolean; active?: boolean; headerAction?: ReactNode; splitNavigation?: boolean;
   sidebarPreference?: ReturnType<typeof useBooleanPreference>; presetRequest?: PresetEditorRequest;
   marketPath?: string; onMarketPanel?: (path: string) => boolean | undefined;
   tabHref?: (tool: ChuchoTrizTool) => string;
+  operationsOpen?: boolean; onOperationsChange?: (open: boolean) => void;
 }) {
   const id = useId();
   const inSettings = tab === "general" || tab === "presets";
@@ -120,10 +84,7 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
     </div>
     <div id={`${id}-simulator`} className="ct-tools-content" hidden={tab !== "simulator"}>
       <DeferredTool active={active && tab === "simulator"} keepMounted load={loadOptionsSimulator}
-        toolProps={{ active: active && tab === "simulator", marketReference: embedded }} />
-    </div>
-    <div id={`${id}-executions`} className="ct-tools-content" hidden={tab !== "executions"}>
-      <DeferredTool active={active && tab === "executions"} load={loadOptionsOperations} toolProps={{ embedded }} />
+        toolProps={{ active: active && tab === "simulator", marketReference: embedded, operationsOpen, onOperationsChange }} />
     </div>
     <div id={`${id}-pnl`} className="ct-tools-content" hidden={tab !== "pnl"}>
       <DeferredTool active={active && tab === "pnl"} load={loadIntradayPnl} toolProps={{ embedded }} />

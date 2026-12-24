@@ -714,9 +714,9 @@ async page => {
   await panel.getByRole("status").filter({ hasText: "No hay ejecuciones para P/L en esta rueda" }).waitFor();
   check(await cards.locator("article").count() === 0 && !await trades.isVisible(),
     "A report with only cauciones yields no currency totals or operations");
-  await settings.getByRole("button", { name: "Operaciones de opciones", exact: true }).click();
-  const options = settings.getByRole("region", { name: "Operaciones de opciones" });
-  const optionsRefresh = options.getByRole("button", { name: "Actualizar desde Matriz", exact: true });
+  await settings.getByRole("button", { name: "Simulador de opciones", exact: true }).click();
+  await settings.getByRole("tab", { name: "Operaciones", exact: true }).click();
+  const optionsRefresh = settings.locator(".ct-sim-topbar").getByRole("button", { name: "Actualizar desde Matriz", exact: true });
   await optionsRefresh.waitFor();
   check(JSON.stringify(await refreshAppearance(optionsRefresh)) === JSON.stringify(pnlRefresh),
     "P/L and Options Operations share the same refresh button and icon");

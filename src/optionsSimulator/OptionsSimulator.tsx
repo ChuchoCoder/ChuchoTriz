@@ -6,6 +6,7 @@ import simulatorStyles from "./OptionsSimulator.css?inline";
 import metricsStyles from "./OptionsMetrics.css?inline";
 import chainStyles from "./MarketChain.css?inline";
 import { installToolStyles } from "../toolStyles";
+import DeferredTool from "../DeferredTool";
 import MarketChain, { SignedQuantityInput } from "./MarketChain";
 import ToolbarIcon from "../ToolbarIcon";
 import { preloadOptionTicket } from "../Matriz";
@@ -20,6 +21,13 @@ installToolStyles([simulatorStyles, metricsStyles, chainStyles].join("\n"));
 // A native double click delivers two click events: 1 + 9 makes ten in total.
 const quantityClickSteps = (detail: number) => detail > 0 && detail % 2 === 0 ? 9 : 1;
 const PRICE_SLIDER_STEPS = 200;
+const simulatorViews = [
+  { id: "build", label: "Armado", icon: "build" },
+  { id: "analysis", label: "Análisis", icon: "analysis" },
+  { id: "operations", label: "Operaciones", icon: "copy" },
+] as const;
+type SimulatorView = typeof simulatorViews[number]["id"];
+const loadOptionsOperations = () => import("../OptionsOperations");
 
 function Field({ label, value, onChange, type = "number", slider, ...attributes }: {
   label: string; value: string; onChange(value: string): void; type?: "number" | "date"; min?: string; max?: string; title?: string; slider?: ReactNode;
@@ -359,12 +367,17 @@ function ResultsChart({ strategy, currency, scenarioDate, selectedPrice, onPrice
   </>;
 }
 
-export default function OptionsSimulator({ active = true, marketReference = false }: { active?: boolean; marketReference?: boolean }) {
-  const [view, setView] = useState<"build" | "analysis">("build");
+export default function OptionsSimulator({ active = true, marketReference = false, operationsOpen, onOperationsChange }: {
+  active?: boolean; marketReference?: boolean; operationsOpen?: boolean; onOperationsChange?: (open: boolean) => void;
+}) {
+  const [simulationView, setSimulationView] = useState<"build" | "analysis">("build");
+  const [localOperationsOpen, setLocalOperationsOpen] = useState(false);
+  const showOperations = operationsOpen ?? localOperationsOpen;
+  const view: SimulatorView = showOperations ? "operations" : simulationView;
   const [scenarioPoint, setScenarioPoint] = useState<{ context: string; price: string }>();
   const viewport = useRef<HTMLDivElement>(null);
   const volatilityDetails = useRef<HTMLDetailsElement>(null);
-  const [marketToolbar, setMarketToolbar] = useState<HTMLDivElement | null>(null);
+  const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   const [input, setInput] = useState<Simulation>(() => ({
     ...initialSimulation(), underlying: "", spot: "", rangeMin: undefined, rangeMax: undefined, legs: [],
   }));
@@ -387,7 +400,7 @@ export default function OptionsSimulator({ active = true, marketReference = fals
   const holding = underlyingExposure(valuationInput.position);
   const hasExposure = !!(allLegs.length || holding?.quantity || valuationInput.position?.underlyingUnavailable);
   const rateCurrency = hasExposure ? input.currency : chainContext?.currency ?? input.currency;
-  const { supported: caucionSupported, reference: caucion } = useCaucionMarket(active && marketReference && automaticCaucion &&
+  const { supported: caucionSupported, reference: caucion } = useCaucionMarket(active && !showOperations && marketReference && automaticCaucion &&
     (rateCurrency === "ARS" || chainContext?.currency === "ARS"));
   const supportsCaucion = marketReference && caucionSupported !== false;
   const useAutomaticCaucion = supportsCaucion && automaticCaucion;
@@ -462,8 +475,11 @@ export default function OptionsSimulator({ active = true, marketReference = fals
   const maxVolatilityShift = Math.floor(Math.min(50, ...legVolatilities.map(volatility => 500 - volatility)));
   const viableVolatilityRange = minVolatilityShift <= maxVolatilityShift;
   const scenarioDay = dateDay(input.scenarioDate) - dateDay(input.valuationDate);
-  function changeView(next: "build" | "analysis") {
-    setView(next);
+  function changeView(next: SimulatorView) {
+    if (next !== "operations") setSimulationView(next);
+    if ((next === "operations") !== showOperations) {
+      (onOperationsChange ?? setLocalOperationsOpen)(next === "operations");
+    }
     if (viewport.current) {
       viewport.current.scrollTop = 0;
       viewport.current.querySelector<HTMLButtonElement>(`[data-view="${next}"]`)?.focus();
@@ -612,26 +628,29 @@ export default function OptionsSimulator({ active = true, marketReference = fals
       zoom={zoom} fullRange={chartView.full} outOfRange={chartView.outOfRange} onZoom={level => setChartZoom({ context: scenarioContext, level })}
       onPriceChange={price => setScenarioPrice(formatOptionInput(price))} compact={view === "build"} />;
   return <div ref={viewport} className="ct-sim" aria-label="Simulador de opciones">
-    <div className="ct-sim-topbar"><div ref={setMarketToolbar} className="ct-sim-market-controls" />
-    <label className="ct-sim-include-position"><input type="checkbox" checked={includePosition}
-      onChange={event => setIncludePosition(event.target.checked)} /> Incluir posición actual en Análisis</label>
-    <div className="ct-sim-view-tabs" role="tablist" aria-label="Armado y análisis" onKeyDown={event => {
+    <div className="ct-sim-topbar"><div ref={setToolbarHost} className={showOperations ? "ct-sim-operation-controls" : "ct-sim-market-controls"} />
+    {!showOperations && <label className="ct-sim-include-position"><input type="checkbox" checked={includePosition}
+      onChange={event => setIncludePosition(event.target.checked)} /> Incluir posición actual en Análisis</label>}
+    <div className="ct-sim-view-tabs" role="tablist" aria-label="Vistas del simulador" onKeyDown={event => {
       if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
       event.preventDefault();
-      const next = event.key === "Home" ? "build" : event.key === "End" ? "analysis" : view === "build" ? "analysis" : "build";
-      changeView(next);
-    }}>{([ ["build", "Armado"], ["analysis", "Análisis"] ] as const).map(([key, label]) => <button key={key} type="button" role="tab" data-view={key}
+      const current = simulatorViews.findIndex(item => item.id === view);
+      const step = event.key === "ArrowLeft" ? -1 : 1;
+      const last = simulatorViews.length - 1;
+      const next = event.key === "Home" ? 0 : event.key === "End" ? last : (current + step + simulatorViews.length) % simulatorViews.length;
+      changeView(simulatorViews[next].id);
+    }}>{simulatorViews.map(({ id: key, label, icon }) => <button key={key} type="button" role="tab" data-view={key}
       className="ct-tool-icon-button" id={`${menusId}-${key}-tab`} aria-controls={`${menusId}-${key}-panel`}
-      aria-selected={view === key} tabIndex={view === key ? 0 : -1} onClick={() => changeView(key)}><ToolbarIcon name={key} />{label}</button>)}</div>
+      aria-selected={view === key} tabIndex={view === key ? 0 : -1} onClick={() => changeView(key)}><ToolbarIcon name={icon} />{label}</button>)}</div>
     </div>
     <span role="status" className="ct-sim-sr">{status}</span>
-    <div id={`${menusId}-build-panel`} role="tabpanel" aria-labelledby={`${menusId}-build-tab`} hidden={view !== "build"} className="ct-sim-market-layout"><MarketChain active={active && view === "build"} toolbar={marketToolbar} input={input} setInput={setInput} onStrikeMarket={setStrikeMarket} onNewStrategy={() => setChartZoom(undefined)}
+    <div id={`${menusId}-build-panel`} role="tabpanel" aria-labelledby={`${menusId}-build-tab`} hidden={view !== "build"} className="ct-sim-market-layout"><MarketChain active={active && view === "build"} toolbar={toolbarHost} input={input} setInput={setInput} onStrikeMarket={setStrikeMarket} onNewStrategy={() => setChartZoom(undefined)}
       onIncludePosition={() => setIncludePosition(true)}
       automaticCaucion={useAutomaticCaucion} caucion={caucion} usdRate={usdRate} onMarketContext={setChainContext}
       loadingTicket={loadingTicket} onLoadTicket={loadTicket}
       deviationReference={chainDeviations} positionMode={positionMode} setPositionMode={setPositionMode} positionAccounting={view === "build" ? historicalCosts : undefined}
       onPremiumChange={(id, value) => updateLeg(id, "premium", value)} onPremiumReview={reviewPremium} />
-    <div className="ct-sim-build-summary"><section key={view} className="ct-sim-card ct-sim-legs-card"><div className="ct-sim-leg-toolbar"><h3>{input.position ? "Ajustes simulados" : "Patas"}</h3>
+    <div className="ct-sim-build-summary"><section key={simulationView} className="ct-sim-card ct-sim-legs-card"><div className="ct-sim-leg-toolbar"><h3>{input.position ? "Ajustes simulados" : "Patas"}</h3>
       <div className="ct-sim-quick-adjustments" aria-label="Ajustar toda la estrategia">{([ ["strike", "Strike"], ["quantity", "Cantidad"] ] as const).map(([kind, label]) =>
         <div key={kind} className="ct-sim-adjustment-group" role="group" aria-label={label}><span>{kind === "quantity" ? "Cant." : label}</span><div>{([-1, 1] as const).map(direction => {
           const result = strategyAdjustment(input, kind, direction);
@@ -814,5 +833,10 @@ export default function OptionsSimulator({ active = true, marketReference = fals
       <p>Al vencimiento se usa valor intrínseco. El teórico usa Black–Scholes–Merton europeo, días calendario / 365, tasa y dividendos continuos, y VI constante por pata más el cambio de escenario. Es una estimación: no modela ejercicio anticipado, dividendos en efectivo, garantías, financiación de primas ni gastos de salida o ejercicio.</p>
       <p>La cadena muestra cotizaciones y métricas nativas de Matriz; la hora de lectura local no certifica frescura bursátil. El Theta teórico es una estimación BSM por unidad y día calendario. Extrínseco es Mid menos intrínseco. Las tasas manuales y los dividendos empiezan en 0%. La tasa automática en ARS usa caución reciente cuando Matriz dispone de esa referencia. Si falta esa referencia o la VI, el resultado al vencimiento sigue disponible. Cambiar la VI no cambia las primas de entrada.</p>
     </details></div>
+    <div id={`${menusId}-operations-panel`} role="tabpanel" aria-labelledby={`${menusId}-operations-tab`}
+      hidden={!showOperations} className="ct-sim-operations-panel">
+      <DeferredTool active={active && showOperations} load={loadOptionsOperations}
+        toolProps={{ embedded: marketReference, toolbarHost }} />
+    </div>
   </div>;
 }

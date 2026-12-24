@@ -6,6 +6,7 @@
 .ct-sim-topbar { position: relative; display: flex; flex-shrink: 0; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 28px; margin-bottom: 6px; }
 .ct-sim-strategy-chevron { flex: none; }
 .ct-sim-market-controls { flex: 1 1 auto; min-width: 0; }
+.ct-sim-operation-controls { flex: 1 1 32rem; min-width: 0; font-size: 13px; }
 .ct-sim label.ct-sim-include-position { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; cursor: pointer; }
 .ct-sim .ct-sim-include-position input { width: auto; height: auto; margin: 0; accent-color: var(--sim-accent); }
 .ct-sim-market-toolbar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
@@ -13,14 +14,17 @@
 .ct-sim-market-toolbar > label select { width: auto; max-width: 150px; height: 27px; padding: 2px 4px; font-size: 11px; }
 .ct-sim-strategy-slot { display: inline-flex; }
 .ct-sim-strategy-slot[inert] { visibility: hidden; }
-.ct-sim-view-tabs { display: flex; gap: 3px; }
+.ct-sim-view-tabs { display: flex; flex-wrap: wrap; gap: 3px; margin-inline-start: auto; }
 .ct-sim-view-tabs button { min-height: 27px; padding: 3px 12px; font-size: 12px; border-color: transparent; background: transparent; color: var(--sim-muted); }
 .ct-sim-view-tabs button[aria-selected="true"] { color: var(--sim-card); border-color: var(--sim-accent); background: var(--sim-accent); font-weight: 700; }
-.ct-sim-market-layout[hidden], .ct-sim-analysis-panel[hidden] { display: none; }
+.ct-sim-view-tabs [data-view="operations"][aria-selected="true"] .ct-tool-icon [stroke] { stroke: currentColor; }
+.ct-sim-market-layout[hidden], .ct-sim-analysis-panel[hidden], .ct-sim-operations-panel[hidden] { display: none; }
+.ct-sim-operations-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.ct-sim-operations-panel > .ct-operations { padding: 0; }
 .ct-sim label { color: inherit; font: inherit; margin: 0; }
-.ct-sim input, .ct-sim select { display: block; width: 100%; min-width: 0; height: 34px; border: 1px solid var(--sim-border); border-radius: 5px; background: var(--sim-field); color: var(--sim-text); padding: 5px 9px; font: inherit; }
+.ct-sim :is(input, select):where(:not(.ct-operations-toolbar *)) { display: block; width: 100%; min-width: 0; height: 34px; border: 1px solid var(--sim-border); border-radius: 5px; background: var(--sim-field); color: var(--sim-text); padding: 5px 9px; font: inherit; }
 .ct-sim input::placeholder { color: var(--sim-muted); opacity: 1; }
-.ct-sim button { min-height: 34px; border: 1px solid var(--sim-border); border-radius: 5px; background: var(--sim-field); color: var(--sim-accent); padding: 6px 12px; font: inherit; cursor: pointer; white-space: nowrap; }
+.ct-sim button:where(:not(.ct-operations-toolbar *)) { min-height: 34px; border: 1px solid var(--sim-border); border-radius: 5px; background: var(--sim-field); color: var(--sim-accent); padding: 6px 12px; font: inherit; cursor: pointer; white-space: nowrap; }
 .ct-sim button:hover:enabled { border-color: var(--sim-accent); }
 .ct-sim button:disabled { opacity: .5; cursor: default; }
 .ct-sim-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; min-width: 0; }
@@ -32,12 +36,12 @@
 .ct-sim-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .ct-sim-section-heading h3 { margin: 0; }
 .ct-sim-table-scroll { overflow-x: auto; }
-.ct-sim table { width: 100%; border-collapse: collapse; min-width: 690px; table-layout: fixed; color: inherit; font: inherit; }
+.ct-sim table:where(:not(.ct-operations *)) { width: 100%; border-collapse: collapse; min-width: 690px; table-layout: fixed; color: inherit; font: inherit; }
 .ct-sim caption { caption-side: bottom; text-align: left; color: var(--sim-muted); font-size: 12px; padding-top: 10px; }
-.ct-sim th { color: var(--sim-muted); font-size: 12px; text-align: left; font-weight: 400; }
-.ct-sim th, .ct-sim td { padding: 6px; border-bottom: 1px solid var(--sim-border); }
-.ct-sim th:first-child { width: 45px; }
-.ct-sim th:last-child { width: 48px; }
+.ct-sim th:where(:not(.ct-operations *)) { color: var(--sim-muted); font-size: 12px; text-align: left; font-weight: 400; }
+.ct-sim :is(th, td):where(:not(.ct-operations *)) { padding: 6px; border-bottom: 1px solid var(--sim-border); }
+.ct-sim th:first-child:where(:not(.ct-operations *)) { width: 45px; }
+.ct-sim th:last-child:where(:not(.ct-operations *)) { width: 48px; }
 .ct-sim td button { width: 30px; min-height: 30px; padding: 0; font-size: 20px; }
 .ct-sim .ct-sim-buy { color: var(--sim-profit); }
 .ct-sim .ct-sim-sell { color: var(--sim-loss); }

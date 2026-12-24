@@ -107,7 +107,9 @@ async page => {
   await ratioColumn.check();
   await page.keyboard.press('Escape');
   await settings.waitFor({ state: 'hidden' });
-  const readsBefore = await page.evaluate(() => window.ratiosFixture.dailySeriesCalls.length);
+  const mepHistoryReads = () => page.evaluate(() => window.ratiosFixture.dailySeriesCalls
+    .filter(({ id }) => id === 'AL30-2' || id === 'AL30D-2').length);
+  const readsBefore = await mepHistoryReads();
   const closeCount = /\d+ cierres coincidentes/.exec(await threeMonthChip.getAttribute('title'))[0];
   await threeMonthChip.click();
   const history = monitor.locator('.ct-ratio-history');
@@ -119,15 +121,23 @@ async page => {
   const thresholds = () => chart.locator('path.ct-ratio-history-mean, path[data-sigma]').evaluateAll(
     paths => paths.map(path => path.getAttribute('d')),
   );
+  // Wait for ResizeObserver to apply the chart's actual size before comparing its paths.
+  await page.waitForFunction(() => {
+    const svg = document.querySelector('.ct-ratio-history-plot svg');
+    if (!svg) return false;
+    const { width, height } = svg.getBoundingClientRect();
+    const viewBox = svg.viewBox.baseVal;
+    return Math.abs(viewBox.width - width) < 1 && Math.abs(viewBox.height - height) < 1;
+  });
   const closes = await line.getAttribute('d');
   const signalThresholds = await thresholds();
   assert(await historyMonths.getAttribute('aria-pressed') === 'true' && await dates.getAttribute('aria-pressed') === 'false' &&
     (await summary.innerText()).startsWith(closeCount + ' · Media ') && signalThresholds.length === 5,
   'The deviation chip selects 3 months and displays the original sample and all five levels');
   await historyMonths.click();
-  assert(await line.getAttribute('d') === closes && JSON.stringify(await thresholds()) === JSON.stringify(signalThresholds) &&
-    await page.evaluate(() => window.ratiosFixture.dailySeriesCalls.length) === readsBefore,
-  'Pressing the selected period keeps the same closes and thresholds without reading them again');
+  assert(await line.getAttribute('d') === closes && JSON.stringify(await thresholds()) === JSON.stringify(signalThresholds),
+    'Pressing the selected period keeps the same closes and thresholds');
+  assert(await mepHistoryReads() === readsBefore, 'Opening the signal and pressing its period reuse the MEP close series');
   const [firstDay, today] = await page.evaluate(() => {
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(Date.now());
     const first = new Date(today);

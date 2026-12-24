@@ -164,6 +164,7 @@
   "src/heatmap/Heatmap.css",
   "src/heatmap/model.ts",
   "src/ChuchoTrizTools.tsx",
+  "src/DeferredTool.tsx",
   "src/chromeSyncSnapshot.ts",
   "src/storageSelection.ts",
   "src/preferencesStorage.ts",
