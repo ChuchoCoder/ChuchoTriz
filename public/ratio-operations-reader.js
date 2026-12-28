@@ -154,25 +154,39 @@
     if (refresh) return readDailySeries(market, id, from, to, true, op);
     const now = Date.now();
     const cached = [...dailyHistory.values()].flatMap(({ coverage, until }) => {
-      if (until <= now || coverage?.id !== id || coverage.tradedOnly) return [];
-      return coverage.pages.filter(page => page.from <= to && page.to >= from).map(page => ({ ...page, points: coverage.points }));
+      if (coverage?.id !== id || coverage.tradedOnly) return [];
+      return coverage.pages.filter(page => page.from <= to && page.to >= from)
+        .map(page => ({ ...page, points: coverage.points, fresh: until > now }));
     });
     cached.sort((left, right) => right.revision - left.revision);
     const points = [];
+    const expired = [];
     let missing = [{ from, to }];
     for (const entry of cached) {
       if (!missing.length) break;
       missing = missing.flatMap(range => {
         const start = Math.max(range.from, entry.from), end = Math.min(range.to, entry.to);
         if (start > end) return [range];
-        points.push(...entry.points.filter(point => point.day >= start && point.day <= end));
+        // Expired coverage still supersedes older pages and must be read again.
+        if (entry.fresh) points.push(...entry.points.filter(point => point.day >= start && point.day <= end));
+        else expired.push({ from: start, to: end });
         const uncovered = [];
         if (range.from < start) uncovered.push({ from: range.from, to: start - DAY });
         if (end < range.to) uncovered.push({ from: end + DAY, to: range.to });
         return uncovered;
       });
     }
-    const results = await Promise.all(missing.map(range => readDailySeries(market, id, range.from, range.to, false, op)));
+    const unread = [...missing.map(range => ({ ...range, refresh: false })), ...expired.map(range => ({ ...range, refresh: true }))];
+    unread.sort((left, right) => left.from - right.from);
+    const requests = [];
+    for (const range of unread) {
+      const previous = requests.at(-1);
+      if (previous && previous.to + DAY === range.from) {
+        previous.to = range.to;
+        previous.refresh ||= range.refresh;
+      } else requests.push(range);
+    }
+    const results = await Promise.all(requests.map(range => readDailySeries(market, id, range.from, range.to, range.refresh, op)));
     const issue = results.find(series => series.issue)?.issue;
     points.push(...results.flatMap(series => series.points));
     points.sort((left, right) => left.day - right.day);

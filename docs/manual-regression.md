@@ -1031,7 +1031,8 @@ paquetes hubo cero lecturas nativas adicionales al abrir el gráfico y durante
 600 ms con un cambio de precio. Si el rango previo excede la cobertura en caché,
 el lector consulta únicamente los intervalos faltantes. La prueba del lector
 verifica que combina los cierres en orden, conserva la página nativa más reciente
-en fechas superpuestas incluso cuando está vacía y reutiliza los intervalos al reabrir.
+en fechas superpuestas incluso cuando está vacía y vuelve a consultar los
+intervalos vencidos sin recuperar cierres anteriores.
 
 Para **Entre bases** se comparó `444eeaa` con el candidato revisado en Chrome compartido
 con CPU 4×, caché desactivada y la misma cadena simulada. Se alternaron tres
