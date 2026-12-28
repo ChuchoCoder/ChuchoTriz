@@ -20,6 +20,7 @@ function positionMethod(trigger: HTMLButtonElement, popup: HTMLParagraphElement)
 
 function observeEarlierContent(button: HTMLButtonElement, reposition: () => void) {
   const view = button.closest(".ct-curve");
+  const panel = view?.closest(".ct-free-settings-panel");
   const ancestors: Element[] = [];
   for (let element: Element | null = button; element && element !== view; element = element.parentElement) {
     ancestors.push(element);
@@ -32,13 +33,14 @@ function observeEarlierContent(button: HTMLButtonElement, reposition: () => void
       for (let sibling = element.previousElementSibling; sibling; sibling = sibling.previousElementSibling) sizes.observe(sibling);
     }
   }
-  const structure = new MutationObserver(() => {
-    observeSizes();
+  const structure = new MutationObserver(records => {
+    if (records.some(record => record.type === "childList")) observeSizes();
     reposition();
   });
   for (const element of ancestors) {
     if (element.parentElement) structure.observe(element.parentElement, { childList: true });
   }
+  if (panel) structure.observe(panel, { attributes: true, attributeFilter: ["style"] });
   observeSizes();
   return () => {
     sizes.disconnect();

@@ -100,6 +100,28 @@ async (page, _group, peer) => {
       const gap = Math.min(Math.abs(popup.top - anchor.bottom), Math.abs(anchor.top - popup.bottom));
       return Math.abs(popup.right - anchor.right) <= 1 && gap <= 8;
     }), 'El teclado abre la metodología CER junto al botón sin sumar altura al gráfico');
+  const nativeHeader = page.locator('.HeaderDMA');
+  const nativeHeight = await nativeHeader.evaluate(element => element.style.height);
+  const originalTriggerTop = await method.evaluate(button => button.getBoundingClientRect().top);
+  try {
+    await nativeHeader.evaluate(element => { element.style.height = `${element.offsetHeight + 32}px`; });
+    await page.waitForFunction(start => {
+      const button = document.querySelector('.ct-curve[data-family="cer"] .ct-curve-method-trigger');
+      const popup = document.querySelector('.ct-curve[data-family="cer"] .ct-curve-method-popover:popover-open');
+      if (!button || !popup) return false;
+      const trigger = button.getBoundingClientRect();
+      const notes = popup.getBoundingClientRect();
+      const gap = Math.min(Math.abs(notes.top - trigger.bottom), Math.abs(trigger.top - notes.bottom));
+      return Math.abs(trigger.top - start) >= 28 && gap <= 8;
+    }, originalTriggerTop);
+    check(true, 'La metodología sigue junto al botón al desplazarse el panel por la altura del encabezado de Matriz');
+  } finally {
+    await nativeHeader.evaluate((element, height) => { element.style.height = height; }, nativeHeight);
+    await page.waitForFunction(start => {
+      const button = document.querySelector('.ct-curve[data-family="cer"] .ct-curve-method-trigger');
+      return button && Math.abs(button.getBoundingClientRect().top - start) <= 1;
+    }, originalTriggerTop);
+  }
   await method.press('Escape');
   check(!await convention.isVisible() && await chart.isVisible() && await method.evaluate(button => button === document.activeElement),
     'Escape cierra la metodología CER y conserva el foco dentro de la curva');

@@ -460,11 +460,11 @@ barra de controles si la lectura falló. El aviso queda a la vista y la barra
 conserva el foco al recuperarse.
 
 En el paquete candidato Free 0.0.51, el fixture local pasó 144 comprobaciones
-de `capitalizables` y 34 de `bonos-cer` en claro. En oscuro pasaron 144 y 34,
+de `capitalizables` y 35 de `bonos-cer` en claro. En oscuro pasaron 144 y 35,
 respectivamente. Se inspeccionaron las cuatro pestañas en ambos temas y se
 verificó el ajuste de controles a 390 px y la metodología a 320, 510 y 650 px.
 La metodología recalcula su posición mientras está abierta si cambia el contenido
-anterior al gráfico, el tamaño de la ventana o el desplazamiento de su contenedor.
+anterior al gráfico, el tamaño de la ventana o la posición o desplazamiento del panel.
 La consulta y el cálculo de datos conservan sus rutas de arranque, reposo e interacción.
 
 En Bonos USD se comparó el posicionamiento anterior (`58d73e8`) con el
