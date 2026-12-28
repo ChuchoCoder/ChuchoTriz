@@ -55,6 +55,10 @@
 .ct-bases-history-table { max-height: clamp(180px, var(--bases-available-height, calc(100dvh - 275px)), 630px); }
 .ct-bases-history-table table { min-width: 570px; }
 .ct-bases-history-table thead th { position: sticky; top: 0; background: var(--sim-card); box-shadow: inset 0 -1px var(--sim-border); }
+.ct-bases-history-table thead th:first-child { width: 91px; }
+.ct-bases .ct-bases-live-row { background: color-mix(in srgb, var(--bases-focus) 9%, var(--sim-card)); }
+.ct-bases-live-row th button { color: var(--bases-focus); }
+.ct-bases-trade-time { display: block; color: var(--sim-muted); font-size: 10px; }
 .ct-bases-comparison, .ct-bases-focus-strip { display: flex; gap: 4px; flex-wrap: wrap; padding: 0 8px 4px; }
 .ct-bases [data-series="0"] { --bases-line: var(--bases-l1); }
 .ct-bases [data-series="1"] { --bases-line: var(--bases-l2); }
@@ -74,6 +78,7 @@
 .ct-bases-reference { stroke: var(--bases-warm); stroke-width: 1.8; stroke-dasharray: 5 4; fill: none; }
 .ct-bases-series-line { stroke: var(--bases-line); stroke-width: 1.8; fill: none; }
 .ct-bases-dot { fill: var(--bases-line); }
+.ct-bases-live-dot { fill: var(--sim-card); stroke: var(--bases-line); stroke-width: 2; }
 .ct-bases-selected-dot { fill: var(--bases-line); stroke: var(--sim-card); stroke-width: 2; }
 .ct-bases-whisker { stroke: var(--sim-loss); stroke-width: 2; }
 .ct-bases-plot-tip { display: grid; gap: 2px; position: absolute; right: 8px; top: 6px; pointer-events: none; background: var(--sim-field); border: 1px solid var(--sim-border); padding: 4px 7px; border-radius: 5px; }

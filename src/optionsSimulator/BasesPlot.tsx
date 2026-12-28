@@ -9,7 +9,7 @@ export const shortDate = (day: number) => isoDate(day).slice(5).split("-").rever
 export const maturityLabel = (value: string) => value.slice(6) + "/" + value.slice(4, 6) + "/" + value.slice(0, 4);
 
 export interface PlotPoint {
-  x: number; y?: number; bid?: number; ask?: number; label?: string;
+  x: number; y?: number; bid?: number; ask?: number; label?: string; live?: boolean;
 }
 
 type PlotConfig = {
@@ -44,7 +44,7 @@ export function useBasesHeight(ref: RefObject<HTMLDivElement | null>, enabled = 
 function pathFor(points: readonly PlotPoint[], x: (value: number) => number, y: (value: number) => number) {
   let pen = false;
   return points.map(point => {
-    if (point.y === undefined) { pen = false; return ""; }
+    if (point.live || point.y === undefined) { pen = false; return ""; }
     const command = pen ? "L" : "M"; pen = true;
     return command + x(point.x) + " " + y(point.y);
   }).join(" ");
@@ -119,8 +119,9 @@ export default function BasesPlot({ active, label, series, children, config }: {
         {line.map(point => <g key={point.x}>
           {point.ask !== undefined && point.bid !== undefined && <line className="ct-bases-whisker"
             x1={x(point.x)} x2={x(point.x)} y1={y(point.ask)} y2={y(point.bid)} />}
-          {point.y !== undefined && <circle className={point.x === config.focus ? "ct-bases-selected-dot" : "ct-bases-dot"}
-            cx={x(point.x)} cy={y(point.y)} r={point.x === config.focus ? 5.5 : 2.8} />}
+          {point.y !== undefined && <circle className={point.live ? "ct-bases-live-dot"
+            : point.x === config.focus ? "ct-bases-selected-dot" : "ct-bases-dot"}
+            cx={x(point.x)} cy={y(point.y)} r={point.x === config.focus ? 5.5 : point.live ? 4 : 2.8} />}
         </g>)}
       </g>)}
     </svg> : <p className="ct-bases-no-plot">Sin datos para graficar.</p>}

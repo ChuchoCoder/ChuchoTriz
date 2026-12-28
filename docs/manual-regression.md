@@ -813,8 +813,11 @@ relecturas y la navegación de la curva al par. Mantiene el cierre del vertical
 cuando falta el del subyacente y excluye pares con lotes distintos de los
 selectores históricos. También verifica el aviso
 Cocos Pro y que la vista queda sin cargar fuera del origen habilitado.
+La fila **Hoy · en curso** comprueba los horarios argentinos separados, el
+punto intradiario y el hueco cuando una pata solo tiene una operación anterior.
+La curva verifica **Hoy · últimas operaciones** con una hora por strike.
 La curva de libro ejercita Calls y Puts, el strike activo, el punto medio por
-nominal y las solicitudes del tipo elegido. Pasaron 5 casos en claro y 5 en
+nominal y las solicitudes del tipo elegido. Pasaron 6 casos en claro y 6 en
 oscuro con el paquete compilado. El fixture
 emula el origen habilitado solo para los casos positivos. Ejecutá
 `node tools/qa/run.mjs --group=option-bases` después de empaquetar.
@@ -1055,6 +1058,13 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 `tool-loading` en claro y oscuro, con 282 comprobaciones en el fixture.
 
 ## Rendimiento
+
+Histórico y la curva de cierres consultaban solo el catálogo al abrir o
+volver a la pestaña. La fila de hoy y la curva de últimas operaciones usan
+el sondeo visible de puntas de Matriz cada 1,5 s, con hasta seis bases del
+tipo elegido y el subyacente. La curva de una rueda cerrada conserva la
+lectura de catálogo sin sondeo. El fixture cuenta los instrumentos por
+snapshot y verifica que los cambios de hoy no relean la serie diaria.
 
 Para la apertura del histórico desde un indicador con **Móviles**, se alternaron
 tres corridas de `e2db3af` y tres del candidato en Chrome compartido, con CPU a

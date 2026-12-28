@@ -1,10 +1,11 @@
-import type { DailyHistory } from "../ratios/dailyRatioHistory";
+import { marketDay, type DailyHistory } from "../ratios/dailyRatioHistory";
 import type { Contract, Quote } from "./market";
 
 export type OptionKind = Contract["kind"];
 export type Bias = "up" | "down";
 export type BasePair = readonly [number, number];
 export type DailyMetric = "fill" | "price" | "ratio" | "inverse";
+export type BasisTrade = { price: number; at: number };
 
 export const MAX_BASES = 6;
 export const pairKey = ([low, high]: BasePair) => `${low}/${high}`;
@@ -22,6 +23,13 @@ function premiumPerNominal(contract: Contract | undefined, price: number) {
   const scale = premiumScale(contract);
   const premium = scale === undefined ? undefined : price * scale;
   return positive(premium) ? premium : undefined;
+}
+
+export function tradeOnMarketDay(quote: Quote | undefined, day: number, readAt: number, contract?: Contract): BasisTrade | undefined {
+  const last = quote?.last, at = quote?.lastTradeAt;
+  if (!positive(last) || !positive(at) || at > readAt || marketDay(at) !== day) return;
+  const price = contract ? premiumPerNominal(contract, last) : last;
+  if (price !== undefined) return { price, at };
 }
 
 export function comparableContract(contract: Contract) {

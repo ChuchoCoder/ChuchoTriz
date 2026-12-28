@@ -1504,6 +1504,9 @@ async (page, group) => {
       await route.fulfill({ response, body });
     });
     await reset();
+    const marketDay = await page.evaluate(() =>
+      new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()));
+    await page.clock.setFixedTime(new Date(marketDay + 'T20:00:00Z'));
     await page.evaluate(() => {
       const market = window.mainStore, store = market.securityStore;
       const underlying = store.underlyingsForMatrix[0];
@@ -1519,6 +1522,11 @@ async (page, group) => {
         if (base.id === 'put-90') base.refData.roundLot = 50;
       }
       const today = Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()));
+      const at = (hour, minute, second = 0) => new Date(today + (hour * 3600 + minute * 60 + second) * 1000).toISOString();
+      underlying.md.lstdStr = at(15, 44, 14);
+      for (const base of store.options) base.md.lstdStr = at(-10, 0);
+      store.options.find(base => base.id === 'put-100').md.lstdStr = at(13, 41, 12);
+      store.options.find(base => base.id === 'put-110').md.lstdStr = at(14, 42, 13);
       window.basesHistoryReads = 0;
       window.basesPlotObservers = new Set();
       const NativeResizeObserver = window.ResizeObserver;
@@ -1535,8 +1543,9 @@ async (page, group) => {
       market.seriesStore = { getDailySeries: async id => {
         window.basesHistoryReads++;
         const base = store.securities.find(row => row.id === id);
-        return { series: Array.from({ length: 12 }, (_, i) => ({ date: today - (12 - i) * 86_400_000,
-          close: base.md.lst + i / 10, volume: (id === 'put-100' && i === 4) || (id === underlying.id && i === 11) ? 0 : 10 })) };
+        return { series: Array.from({ length: 13 }, (_, i) => ({ date: today - (12 - i) * 86_400_000,
+          close: i === 12 ? 999999 : base.md.lst + i / 10,
+          volume: (id === 'put-100' && i === 4) || (id === underlying.id && i === 11) ? 0 : 10 })) };
       } };
     });
     await openBases();
@@ -1551,15 +1560,54 @@ async (page, group) => {
     await panel.getByRole('button', { name: '↓ Bajista' }).click();
     await panel.getByRole('heading', { name: 'Bear Put 100/110' }).waitFor();
     pass('bases-radar', 'Calls y puts, dirección y tamaño confirmado en el libro.');
+    await page.evaluate(() => {
+      window.basesTodaySnapshots = [];
+      window.addEventListener('message', event => {
+        const { kind, method, params } = event.data ?? {};
+        if (event.source === window && kind === 'request' && method === 'snapshot' && params?.bestOnly) {
+          window.basesTodaySnapshots.push(params.ids);
+        }
+      });
+    });
     await panel.getByRole('button', { name: 'Ver histórico' }).click();
     await panel.getByRole('img', { name: 'Evolución de los pares por rueda' }).waitFor();
     const table = panel.getByRole('table', { name: 'Cierres de opciones' });
-    equal(await table.locator('tbody tr').count(), 12, 'Ruedas históricas');
-    const latest = table.locator('tbody tr').first();
+    const closedRows = table.locator('tbody tr:not([data-day="today"])');
+    await closedRows.nth(11).waitFor();
+    equal(await closedRows.count(), 12, 'Ruedas históricas');
+    const todayRow = table.locator('[data-day="today"]');
+    await todayRow.getByRole('button', { name: 'Hoy · en curso', exact: true }).waitFor();
+    await todayRow.getByText('11:42:13', { exact: true }).waitFor();
+    equal(await todayRow.locator('td').nth(2).locator('time').innerText(), '10:41:12', 'Lower leg uses its local trade time');
+    assert(await todayRow.locator('td').nth(5).innerText() !== '—', 'Current vertical requires both legs to have traded today');
+    const historyChart = panel.getByRole('img', { name: 'Evolución de los pares por rueda' });
+    await historyChart.locator('.ct-bases-live-dot').first().waitFor();
+    const liveRequests = await page.evaluate(() => window.basesTodaySnapshots);
+    assert(liveRequests.some(ids => ids.length === 7 && !ids.some(id => id.startsWith('call-'))),
+      'Historical today reads only the active puts and the underlying');
+    const closedReads = await page.evaluate(() => window.basesHistoryReads);
+    await page.evaluate(() => {
+      const quote = window.mainStore.securityStore.options.find(base => base.id === 'put-110').md;
+      window.basesCurrentPutTime = quote.lstdStr;
+      quote.lstdStr = new Date(Date.now() - 86400000).toISOString();
+      quote.seq++;
+    });
+    await page.waitForFunction(() => {
+      const row = document.querySelector('[data-day="today"]');
+      return row?.querySelectorAll('td')[3]?.textContent === '—' && row.querySelectorAll('td')[5]?.textContent === '—';
+    });
+    await page.evaluate(() => {
+      const quote = window.mainStore.securityStore.options.find(base => base.id === 'put-110').md;
+      quote.lstdStr = window.basesCurrentPutTime;
+      quote.seq++;
+    });
+    await todayRow.getByText('11:42:13', { exact: true }).waitFor();
+    equal(await page.evaluate(() => window.basesHistoryReads), closedReads, 'Intraday ticks do not refresh daily closes');
+    const latest = closedRows.first();
     equal(await latest.locator('td').first().innerText(), '—', 'Missing underlying close is left blank');
     equal(await latest.locator('td').nth(2).innerText(), '7,55', 'Option close is shown in ARS per nominal');
     assert(await latest.locator('td').nth(5).innerText() !== '—', 'Vertical close remains visible without the underlying close');
-    equal(await table.locator('tbody tr').nth(7).locator('td').nth(2).innerText(), '—', 'Hueco de put sin operaciones');
+    equal(await closedRows.nth(7).locator('td').nth(2).innerText(), '—', 'Hueco de put sin operaciones');
     for (const label of ['Par de la tabla', 'Agregar par comparado']) {
       equal(await panel.getByLabel(label, { exact: true }).locator('option[value="90/100"]').count(), 0,
         'Incompatible lot sizes stay out of the historical selectors');
@@ -1582,6 +1630,16 @@ async (page, group) => {
     await panel.getByRole('heading', { name: 'Base 100', exact: true }).waitFor();
     assert(await panel.getByRole('table', { name: 'Desvíos por base' }).evaluate(el => el.scrollWidth <= el.parentElement.clientWidth + 1),
       'Curve detail shows all columns without horizontal scrolling');
+    const wheel = panel.getByLabel('Rueda de la curva', { exact: true });
+    const closedWheel = await wheel.inputValue();
+    await wheel.selectOption('today');
+    const curveRows = panel.getByRole('table', { name: 'Desvíos por base' });
+    await curveRows.getByText('10:41:12', { exact: true }).waitFor();
+    const priorPut = curveRows.getByRole('row').filter({ has: page.getByRole('button', { name: '80', exact: true }) });
+    equal(await priorPut.locator('td').first().innerText(), '—', 'A trade from a prior wheel is absent from today’s curve');
+    equal(await priorPut.locator('td').nth(1).innerText(), '—', 'Missing trade has no timestamp');
+    await wheel.selectOption(closedWheel);
+    pass('bases-today', 'Hoy en curso muestra las horas de ambas patas y un punto separado. La curva incluye solo las operaciones de hoy.');
     await page.evaluate(() => {
       const market = window.mainStore, socket = market.dmaWebSocket;
       const original = socket.addSubscription;

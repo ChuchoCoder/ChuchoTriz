@@ -74,7 +74,8 @@
     // Matriz exposes the best punta and its quantity in md. Book1 is depth.
     const best = (side, size) => positive(md[side]) && positive(md[size])
       ? { price: md[side], size: md[size] } : undefined;
-    return { bestBid: best("bid", "bsz"), bestAsk: best("ask", "asz"), last: finite(md.lst), seq: finite(md.seq) };
+    return { bestBid: best("bid", "bsz"), bestAsk: best("ask", "asz"), last: finite(md.lst),
+      seq: finite(md.seq), lastTradeAt: tradeTimestamp(md.lstdStr) };
   }
   function snapshotOf(sec, md, top, includeNativeGreeks) {
     const book = sec.book || {};
@@ -100,7 +101,7 @@
     return { ...top, bid: level("bid", "bsz", top.bestBid), ask: level("ask", "asz", top.bestAsk),
       referencePrice: finite(md.refp), impliedVolatility, delta: computedNumber(greeks, "ggd"),
       ...(nativeGreeks && { nativeGreeks }),
-      nominalVolume: finite(md.von), changePercent: finite(sec.change), lastTradeAt: tradeTimestamp(md.lstdStr) };
+      nominalVolume: finite(md.von), changePercent: finite(sec.change) };
   }
   function quoteAfterReconnect(id, quote, quotes) {
     const baseline = quotes.retained.get(id);
