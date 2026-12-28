@@ -1481,6 +1481,8 @@ async (page, group) => {
       for (const base of store.options) {
         base.book = { bidBook1: base.md.bid - .1, askBook1: base.md.ask + .1, bszBook1: 90, aszBook1: 80 };
         Object.assign(base.md, { bsz: 25, asz: 15 });
+        if (base.id.startsWith('put-')) base.refData.totalAmountFactor = 0.5;
+        if (base.id === 'put-100') Object.assign(base.md, { lst: 14, bid: 13.75, ask: 14.25 });
         if (base.id === 'put-90') base.refData.roundLot = 50;
       }
       const today = Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()));
@@ -1522,6 +1524,7 @@ async (page, group) => {
     equal(await table.locator('tbody tr').count(), 12, 'Ruedas históricas');
     const latest = table.locator('tbody tr').first();
     equal(await latest.locator('td').first().innerText(), '—', 'Missing underlying close is left blank');
+    equal(await latest.locator('td').nth(2).innerText(), '7,55', 'Option close is shown in ARS per nominal');
     assert(await latest.locator('td').nth(5).innerText() !== '—', 'Vertical close remains visible without the underlying close');
     equal(await table.locator('tbody tr').nth(7).locator('td').nth(2).innerText(), '—', 'Hueco de put sin operaciones');
     for (const label of ['Par de la tabla', 'Agregar par comparado']) {
@@ -1546,6 +1549,51 @@ async (page, group) => {
     await panel.getByRole('heading', { name: 'Base 100', exact: true }).waitFor();
     assert(await panel.getByRole('table', { name: 'Desvíos por base' }).evaluate(el => el.scrollWidth <= el.parentElement.clientWidth + 1),
       'Curve detail shows all columns without horizontal scrolling');
+    await page.evaluate(() => {
+      const market = window.mainStore, socket = market.dmaWebSocket;
+      const original = socket.addSubscription;
+      window.basesBookTraffic = [];
+      window.basesBookSnapshots = [];
+      window.addEventListener('message', event => {
+        const { kind, method, params } = event.data ?? {};
+        if (event.source === window && kind === 'request' && method === 'snapshot' && params?.bestOnly) {
+          window.basesBookSnapshots.push(params.ids);
+        }
+      });
+      socket.addSubscription = function (topic, ids) {
+        window.basesBookTraffic.push({ topic, ids });
+        return original.call(this, topic, ids);
+      };
+      socket.socket = {};
+      for (const security of market.securityStore.securities) security.md.seq = 1;
+    });
+    await panel.getByLabel('Fuente de la curva', { exact: true }).selectOption('book');
+    const liveCurve = panel.getByRole('img', { name: 'Primas por strike con base activa' });
+    await liveCurve.locator('.ct-bases-whisker').first().waitFor({ state: 'attached' });
+    const traffic = await page.evaluate(() => window.basesBookTraffic.flatMap(({ topic, ids }) => ids.map(id => [topic, id])));
+    const activeIds = traffic.filter(([topic, id]) => topic === 'md' && id.startsWith('md.put-'));
+    const oppositeIds = traffic.filter(([topic, id]) => topic === 'md' && id.startsWith('md.call-'));
+    equal(activeIds.length, 6, 'Book curve subscribes to its six active puts');
+    equal(oppositeIds.length, 0, 'Book curve md subscriptions for the opposite kind');
+    const requests = await page.evaluate(() => window.basesBookSnapshots);
+    assert(requests.length > 0 && requests.every(ids => ids.length === 7 && !ids.some(id => id.startsWith('call-'))),
+      'Book curve requests only six active puts and the underlying');
+    equal(traffic.filter(([topic]) => topic === 'book').length, 0, 'Book curve needs native top only');
+    const focusRow = panel.getByRole('table', { name: 'Desvíos por base' }).getByRole('row').filter({
+      has: page.getByRole('button', { name: '100', exact: true }),
+    });
+    equal(await focusRow.locator('td').first().innerText(), '7', 'Put book midpoint is shown in ARS per nominal');
+
+    await page.evaluate(() => { window.basesBookSnapshots = []; });
+    await panel.getByRole('button', { name: 'Calls', exact: true }).click();
+    await panel.getByRole('heading', { name: 'Curva de primas · Calls' }).waitFor();
+    await liveCurve.locator('.ct-bases-whisker').first().waitFor({ state: 'attached' });
+    const callRequests = await page.evaluate(() => window.basesBookSnapshots.filter(ids => ids.some(id => id.startsWith('call-'))));
+    assert(callRequests.length > 0 && callRequests.every(ids => ids.length === 7 && !ids.some(id => id.startsWith('put-'))),
+      'Call book curve requests only six active calls and the underlying');
+    pass('bases-book-curve', 'Puntas por nominal y seis bases del tipo activo, sin lecturas del tipo opuesto ni de profundidad.');
+    await panel.getByRole('button', { name: 'Puts', exact: true }).click();
+    await panel.getByLabel('Fuente de la curva', { exact: true }).selectOption('close');
     await panel.getByRole('button', { name: 'Ver pares con 100' }).click();
     equal(await panel.getByRole('table', { name: 'Radar de pares' }).locator('button:enabled').count(), 4,
       'Focused strike filters the radar to compatible pairs');

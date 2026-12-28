@@ -99,6 +99,24 @@ test('native top remains hidden after reconnect until a fresh md sequence arrive
   security.md.seq = 1;
   assert.equal((await read()).bestAsk.price, 6.75);
 });
+test('keeps an unconfirmed instrument hidden across reconnects that read different strikes', async () => {
+  const f = fixture(), [a, b] = f.contracts;
+  Object.assign(a.md, { ask: 5.75, asz: 7, seq: 100 });
+  Object.assign(b.md, { ask: 8, asz: 4, seq: 100 });
+  const read = async (security, bestOnly) => (await f.call('snapshot', {
+    underlyingId: 'GGAL', ids: [security.id], bestOnly,
+  })).result.instruments[security.id];
+  assert.equal((await read(a, false)).ask.price, 6);
+  assert.equal((await read(a, true)).bestAsk.price, 5.75);
+  f.store.dmaWebSocket.socket = {};
+  await read(b, false);
+  f.store.dmaWebSocket.socket = {};
+  assert.equal((await read(a, false)).ask, undefined);
+  assert.equal((await read(a, true)).bestAsk, undefined);
+  a.md.seq = 1;
+  assert.equal((await read(a, true)).bestAsk.price, 5.75);
+  assert.equal((await read(a, false)).ask.price, 6);
+});
 test('preserves displayed fallback quotes without confirming depth from an incomplete book', async () => {
   const f = fixture();
   f.contracts[0].book.aszBook1 = 0;

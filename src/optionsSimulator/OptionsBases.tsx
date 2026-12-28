@@ -62,10 +62,10 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const otherMap = useMemo(() => new Map(visibleBases(otherBases, anchor).map(item => [item.strike, item])), [otherBases, anchor]);
   const ids = useMemo(() => bases.map(item => item.id), [bases]);
   const contractTerms = useMemo(() => JSON.stringify(bases.map(item => [item.strike, item.factor, item.nominalsPerContract])), [bases]);
-  const quoteIds = useMemo(() => [...ids, ...bases.flatMap(item => {
+  const quoteIds = useMemo(() => view !== "radar" ? ids : [...ids, ...bases.flatMap(item => {
     const other = otherMap.get(item.strike);
     return other ? [other.id] : [];
-  })], [bases, ids, otherMap]);
+  })], [bases, ids, otherMap, view]);
   const bookMode = view === "radar" || view === "curve" && source === "book";
   const reading = useOptionMarket(active, bookMode ? underlyingId : "", bookMode ? quoteIds : [], false,
     bookMode ? "top" : "catalog", catalogRefresh);
@@ -80,7 +80,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
     history.retry();
   }, [active, catalog, catalogRefresh, history.retry, reading.catalog, reading.catalogRefresh]);
   const quotes = reading.issue ? emptyQuotes : reading.data?.instruments ?? emptyQuotes;
-  const closes = useMemo(() => closeMaps(history.data), [history.data]);
+  const closes = useMemo(() => closeMaps(history.data, bases), [history.data, bases]);
   const sessions = useMemo(() => [...new Set([...closes.values()].flatMap(series => [...series.keys()]))].sort((a,b) => a-b), [closes]);
   const spotCloses = closes.get(underlyingId);
   const lastDay = sessions.at(-1);
@@ -314,9 +314,10 @@ function BookDetails({ item, result, other, contracts, quotes, close, day, fees,
     <div className="ct-bases-scroll"><table aria-label="Detalle de puntas">
       <thead><tr><th scope="col">Base</th><th scope="col">BID · cant.</th><th scope="col">ASK · cant.</th><th scope="col">Cierre</th></tr></thead>
       <tbody>{item.map(strike => {
-        const quote = quotes[contracts.get(strike)?.id ?? ""];
+        const contract = contracts.get(strike);
+        const quote = quotes[contract?.id ?? ""];
         const level = (side: "bid" | "ask") => {
-          const entry = confirmedLevel(quote, side);
+          const entry = confirmedLevel(contract, quote, side);
           return entry ? show(entry.price) + " · " + show(entry.size,0) : "—";
         };
         return <tr key={strike}><th scope="row">{show(strike)}</th><td>{level("bid")}</td><td>{level("ask")}</td><td>{show(close(strike, day))}</td></tr>;
@@ -352,12 +353,12 @@ function CurveView({ active, kind, bases, focus, source, sessions, date, spot, g
   pickBase(strike: number): void; setPickedDay(day: number): void; onPairs(): void;
 }) {
   const index = bases.findIndex(item => item.strike === focus), current = bases[index];
-  const valueOf = (item: Contract) => source === "close" ? getClose(item.strike, date) : indicativeMid(quotes[item.id]);
+  const valueOf = (item: Contract) => source === "close" ? getClose(item.strike, date) : indicativeMid(item, quotes[item.id]);
   const currentPoint = localPremium(bases, focus, valueOf);
   const rows = bases.map(item => ({ item, ...localPremium(bases, item.strike, valueOf) }));
   const relation = positive(spot) ? focus === spot ? "ATM" : (kind === "call" ? focus < spot : focus > spot) ? "ITM" : "OTM" : undefined;
   const distance = positive(spot) ? (focus/spot - 1)*100 : undefined;
-  const confirmed = (item: Contract | undefined, side: "ask" | "bid") => confirmedLevel(item && quotes[item.id], side)?.price;
+  const confirmed = (item: Contract | undefined, side: "ask" | "bid") => confirmedLevel(item, item && quotes[item.id], side)?.price;
   const askLeft = confirmed(currentPoint.left, "ask"), askRight = confirmed(currentPoint.right, "ask"), bid = confirmed(current, "bid");
   const atBook = currentPoint.weight !== undefined && askLeft !== undefined && askRight !== undefined && bid !== undefined
     ? bid - ((1 - currentPoint.weight) * askLeft + currentPoint.weight * askRight) : undefined;
