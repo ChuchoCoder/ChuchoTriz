@@ -339,6 +339,25 @@ test('hides depth from the last socket after a second reconnect without a market
   option.md.seq = 1;
   assert.equal((await read()).ask.price, 8);
 });
+test('accepts the first reset sequence after a socket reports depth without an md sequence', async () => {
+  const f = fixture(), option = f.contracts[0];
+  Object.assign(option.md, { ask: 5.75, asz: 7, seq: 100 });
+  const read = async bestOnly => (await f.call('snapshot', {
+    underlyingId: 'GGAL', ids: [option.id], bestOnly,
+  })).result.instruments[option.id];
+  assert.equal((await read(false)).seq, 100);
+
+  f.store.dmaWebSocket.socket = {};
+  delete option.md.seq;
+  option.book.askBook1 = 7;
+  assert.equal((await read(false)).ask.price, 7);
+  assert.equal((await read(true)).bestAsk, undefined);
+
+  f.store.dmaWebSocket.socket = {};
+  Object.assign(option.md, { ask: 7.75, seq: 1 });
+  assert.equal((await read(true)).bestAsk.price, 7.75);
+  assert.equal((await read(false)).seq, 1);
+});
 test('keeps a newer cached sequence provisional if the native store advanced while hidden', async () => {
   const f = fixture();
   const params = { underlyingId: 'GGAL', ids: ['option-0'] };

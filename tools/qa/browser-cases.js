@@ -1027,9 +1027,9 @@ async (page, group) => {
       market.dmaWebSocket.socket = {};
       // This fresh quote confirms Armado published the snapshot for the new socket.
       const other = market.securityStore.options.find(option => option.id === 'call-110');
-      Object.assign(other.md, { seq: 1, ask: 5.25 });
+      Object.assign(other.md, { seq: 1, ask: 6.25 });
     });
-    await askPrice(110, '5,25');
+    await askPrice(110, '6,25');
     equal(await ask100.locator('.ct-opt-quote-value').innerText(), '—', 'The second reconnect hides unchanged depth in Armado');
     await page.evaluate(() => {
       const call = window.mainStore.securityStore.options.find(option => option.id === 'call-100');
