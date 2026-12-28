@@ -544,11 +544,16 @@ El indicador de **Ratio / brecha** usa las mismas bandas que el filtro. La
 flecha muestra la dirección y el tooltip muestra el desvío con signo, la
 cantidad de cierres y la configuración. Hacé clic o pulsá **Enter** sobre el
 chip para abrir el histórico con el período y el tipo de banda de la señal.
-En **Estáticas**, el gráfico usa los mismos niveles en todo el rango. En
-**Móviles**, calcula los niveles de cada rueda con los cierres del período
-de **1 mes** o **3 meses** anterior a esa rueda. Si hay datos válidos de hoy,
-su punto muestra los niveles que usó el indicador. Podés ver las fechas
-exactas con **Fechas** o elegir otro período para volver al histórico normal.
+En **Estáticas**, la línea muestra los mismos cierres que el histórico de la
+fila para ese período, hasta la última rueda que devolvió Matriz. Las bandas
+conservan los niveles del indicador y **Muestra de la señal** indica las fechas
+y la cantidad de cierres que se usaron para calcularlos. Si falla la consulta,
+**Histórico parcial** muestra los cierres disponibles y permite reintentar. La
+vista estática de la señal mantiene la fecha en la que se abrió. En **Móviles**,
+las bandas de cada rueda usan los cierres del período de **1 mes** o **3 meses**
+anterior a esa rueda. Si hay datos válidos de hoy, su punto muestra los niveles
+que usó el indicador. **Fechas** muestra el intervalo graficado. Elegí otro
+período o aplicá un intervalo para volver al histórico normal.
 El Monitor reutiliza las series y las vuelve a consultar al retomar la vista cuando la
 última lectura tiene al menos cinco minutos. Hace un reintento si la lectura
 falla o llega vacía.

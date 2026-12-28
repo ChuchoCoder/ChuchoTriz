@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { plotGeometry } from "./RatioHistory";
-import { currentDailyPoint, dailyRatioPoints, dayMilliseconds, formatRatioDeviation, historicalBands, marketDay, monitorBandRange, monitorCloseBand, monthRange, movingMonitorBands, ratioDeviation, spotSignalCloses, type DailyPoint } from "./dailyRatioHistory";
+import { currentDailyPoint, dailyRatioPoints, dayMilliseconds, formatRatioDeviation, historicalBands, marketDay, mergeDailyHistory, monitorBandRange, monitorCloseBand, monthRange, movingMonitorBands, ratioDeviation, readMovingLookback, spotSignalCloses, type DailyPoint } from "./dailyRatioHistory";
 import type { RatioInstrument, RatioPair } from "./model";
 import { parseOfficialDollar, readDollarRate, readOfficialDollarDay, spotId } from "./officialDollar";
 
@@ -52,6 +52,11 @@ describe("histórico diario de Ratios", () => {
     expect(points.map(p => p.value)).toEqual([50, undefined, undefined, 19.999999999999996, 50]);
     const withOfficial = dailyRatioPoints(pair, history, { ...imported, "2027-02-05": 1250 });
     expect(withOfficial.at(-1)).toMatchObject({ source: "bcra", priceC: 1250 });
+    const next = Date.UTC(2027, 1, 6);
+    const following = { a: { points: [{ day: next, value: 1500 }] }, b: { points: [{ day: next, value: 1 }] } };
+    const combined = dailyRatioPoints(pair, mergeDailyHistory(history, following), { ...imported, "2027-02-06": 1250 });
+    expect(combined.find(point => point.day === days[4])?.value).toBeUndefined();
+    expect(combined.at(-1)).toMatchObject({ day: next, source: "bcra", priceC: 1250 });
     const chart = historicalBands(points, { from: days[0], to: days[4] }, "static");
     expect(chart[0].band?.mean).toBeCloseTo(40);
     expect(plotGeometry(chart, 320, 128, true).actual.match(/M/g)).toHaveLength(2);
@@ -63,6 +68,18 @@ describe("histórico diario de Ratios", () => {
     expect(parseOfficialDollar(payload(5, [row]))).toEqual({ "2026-12-03": 1618 });
     for (const invalid of [payload(4, [row]), payload(5, [row, row]), payload(5, [{ ...row, fecha: "2026-02-30" }]),
       payload(5, [{ ...row, valor: 0 }])]) expect(() => parseOfficialDollar(invalid)).toThrow(/A 3500/);
+  });
+
+  it("conserva los cierres de la búsqueda disponible cuando falla parte del rango móvil", async () => {
+    const recent = { a: { points: [row(3, 103)], issue: "Cierres parciales" } };
+    const earlier = { a: { points: [row(1, 101), row(2, 102)] } };
+    const available = await readMovingLookback(async () => recent, async () => earlier, () => false, () => true);
+    expect(available.history?.a).toEqual({ points: [...earlier.a.points, ...recent.a.points], issue: recent.a.issue });
+    const unavailable = async () => { throw new Error("Sin respuesta"); };
+    await expect(readMovingLookback(async () => recent, unavailable, () => false, () => true))
+      .resolves.toMatchObject({ history: recent, error: expect.any(String) });
+    await expect(readMovingLookback(unavailable, async () => earlier, () => false, () => true))
+      .resolves.toMatchObject({ history: earlier, error: expect.any(String) });
   });
 
   it("lee sólo el A 3500 exacto de la rueda y valida el formato del ingreso manual", async () => {

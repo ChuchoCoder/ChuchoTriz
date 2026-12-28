@@ -111,6 +111,26 @@ export function spotSignalCloses(pair: HistoryPair, history: DailyHistory, sampl
   };
 }
 
+export function mergeDailyHistory(earlier: DailyHistory, later: DailyHistory): DailyHistory {
+  return Object.fromEntries([...new Set([...Object.keys(earlier), ...Object.keys(later)])].map(id => {
+    const issue = later[id]?.issue ?? earlier[id]?.issue;
+    return [id, { points: [...(earlier[id]?.points ?? []), ...(later[id]?.points ?? [])], ...(issue ? { issue } : {}) }];
+  }));
+}
+
+export async function readMovingLookback(
+  readRecent: () => Promise<DailyHistory>, readEarlier: () => Promise<DailyHistory>,
+  hasEnough: (history: DailyHistory) => boolean, isActive: () => boolean,
+) {
+  const recent = await readRecent().catch(() => undefined);
+  if (!isActive() || recent && hasEnough(recent)) return { history: recent };
+  const earlier = await readEarlier().catch(() => undefined);
+  return {
+    history: earlier && recent ? mergeDailyHistory(earlier, recent) : earlier ?? recent,
+    error: earlier && recent ? undefined : "No se pudieron buscar todos los cierres previos para las bandas móviles.",
+  };
+}
+
 function deviation(values: number[]): Deviation | undefined {
   if (values.length < 2) return;
   if (values.every(value => value === values[0])) return { mean: values[0], sigma: 0 };

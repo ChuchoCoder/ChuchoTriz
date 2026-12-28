@@ -40,6 +40,7 @@ const views = [
 type GridKind = "watch" | "operations";
 interface HistorySelection {
   pairId: string;
+  reuseMonitorCloses: boolean;
   sample?: { band: RatioHistoryCloseWindow; scope: string; pair: TradingPair };
   trigger?: HTMLButtonElement;
 }
@@ -359,6 +360,10 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const monitorPreferences = useGridColumns(ready ? scope : undefined, "monitor", monitorColumns);
   const monitorOrdering = useMonitorSort(ready ? scope : undefined);
   const indicator = useMonitorBandPreferences(ready ? scope : undefined);
+  function openRowHistory(pairId: string) {
+    setHistorySelection(current => ({ pairId, reuseMonitorCloses: current?.pairId === pairId
+      ? current.reuseMonitorCloses : indicator.value.mode === "static" }));
+  }
   const threshold = deviationFilter?.scope === scope ? deviationFilter?.threshold ?? 0 : 0;
   const operationPreferences = useGridColumns(ready ? scope : undefined, "operations", operationColumns);
   const showMonitor = monitorPreferences.has, showOperation = operationPreferences.has;
@@ -1417,7 +1422,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
         const selectedHistory = historyPair === p;
         const alert = monitorAlerts.markers.get(p.id);
         return <tr key={p.id} ref={restoreMonitorFocus} data-row-id={p.id} {...rowDrop("watch", p.id)} onClick={event => {
-          if (!(event.target as Element).closest("button,input,select,a")) setHistorySelection({ pairId: p.id });
+          if (!(event.target as Element).closest("button,input,select,a")) openRowHistory(p.id);
         }} className={dropTarget === `watch:${p.id}` ? "ro-drop-target" : gridDrag?.from === p.id ? "ro-dragging" : selectedHistory ? "ro-selected" : undefined}><td><div className="ro-pair-cell">
           <input type="checkbox" className="ro-watch-check" aria-label={`Seleccionar ${label}`} disabled={!available}
             checked={visibleWatchSelection.has(p.id)} onChange={event => {
@@ -1437,7 +1442,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
               {deviation && band && scope && <button type="button" className="ro-deviation-chip" data-level={deviation.level} ref={restoreMonitorFocus}
                 title={deviationLabel} aria-label={`Ver histórico de ${label} · ${deviationLabel}`}
                 aria-controls={selectedHistory && historySample ? historyPanelId : undefined}
-                onClick={event => setHistorySelection({ pairId: p.id, trigger: event.currentTarget,
+                onClick={event => setHistorySelection({ pairId: p.id, trigger: event.currentTarget, reuseMonitorCloses: indicator.value.mode === "static",
                   sample: { band: { ...band, ...indicator.value }, scope, pair: p } })}>{deviation.arrow}{deviation.level}σ</button>}
             </span>
           </td>}
@@ -1449,7 +1454,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
             <IntradayChartButton pair={{ ...chartPair, format: defaultRatioFormat(chartPair.a, chartPair.b) }} />
             <button type="button" className="ro-history-button" ref={selectedHistory ? historyButton : undefined} aria-pressed={selectedHistory}
               aria-controls={selectedHistory ? historyPanelId : undefined}
-              aria-label={`Histórico diario de ${label}`} onClick={() => setHistorySelection(selectedHistory ? undefined : { pairId: p.id })}>Histórico</button>
+              aria-label={`Histórico diario de ${label}`} onClick={() => selectedHistory ? setHistorySelection(undefined) : openRowHistory(p.id)}>Histórico</button>
             <button type="button" className="ro-monitor-operation" disabled={!available || monitorOnly} title={monitorOnly ? "A y B deben admitir el registro de una posición." : undefined} onClick={() => begin(p)}>{monitorOnly ? "Sólo monitor" : "Abrir operación"}</button>
             <button type="button" aria-label={`Editar ${label}`} title="Editar ratio" aria-haspopup="dialog" disabled={!available}
               onClick={event => openWatchEditor({ kind: "pair", pairId: p.id }, event.currentTarget)}><GridActionIcon action="edit" /></button>
@@ -1465,7 +1470,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
         pair={{ ...historyChartPair, format: historyChartPair.c ? "percent" : defaultRatioFormat(historyChartPair.a, historyChartPair.b) }}
         reverse={monitorChartPair(historyChartPair) !== historyChartPair}
         label={pairLabel(historyChartPair)} contextId={marketContextId} quotes={historyQuotes}
-        read={market.readHistory} official={official} closeWindow={historySample?.band}
+        read={market.readHistory} official={official} closeWindow={historySample?.band} reuseMonitorCloses={historySelection?.reuseMonitorCloses}
         onLeaveCloseWindow={() => setHistorySelection(selection => selection && { ...selection, sample: undefined })} onClose={() => {
           const trigger = historySelection?.trigger;
           (trigger?.isConnected ? trigger : historyButton.current ?? watchTable.current?.querySelector<HTMLButtonElement>(".ro-deviation-filter button[aria-pressed=true]"))?.focus();
