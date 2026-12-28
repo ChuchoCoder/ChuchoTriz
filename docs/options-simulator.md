@@ -186,9 +186,10 @@ La grilla de Armado marca los niveles de desvío dentro del rango de strikes.
 Usa la referencia de Análisis cuando está disponible y coincide el
 subyacente, el vencimiento y la moneda. Si hace falta una referencia de mercado,
 usa el spot de Matriz, los días desde hoy hasta el vencimiento y la VI nativa
-válida de los strikes más cercanos al spot en la moneda del subyacente. En
-**Config.** de la cadena, **Referencia de desvíos** indica qué fuente, VI y días
-se usaron. La grilla también expone esa información a lectores de pantalla.
+válida de los strikes más cercanos al spot en la moneda del subyacente. Para
+consultar la fuente, la VI y los días, abrí **Config.** en Cotizaciones o **σ**
+junto a Strike en Posición actual. La grilla también expone esa información a
+lectores de pantalla.
 Dentro del rango de strikes, las líneas atraviesan ambos lados por la separación
 entre filas, con etiquetas de precio y sin interferir con los clics de las puntas.
 

@@ -894,9 +894,13 @@ it("keeps position accounting above the single-row header and shows deviations w
   await act(async () => button("Posición actual").click());
   const chain = container.querySelector<HTMLTableElement>(".ct-opt-position-chain")!;
   expect(chain.tHead?.rows).toHaveLength(1);
-  expect(Array.from(chain.tHead!.rows[0].cells, cell => cell.textContent)).toEqual([
+  expect(Array.from(chain.tHead!.rows[0].cells, cell => cell.getAttribute("aria-label") ?? cell.textContent)).toEqual([
     "Acciones", "CALLS · Cant.", "Prima histórica", "Strike", "PUTS · Cant.", "Prima histórica", "Acciones",
   ]);
+  const reference = chain.tHead!.querySelector<HTMLButtonElement>('button[aria-label="Referencia de desvíos"]')!;
+  expect(reference.closest("th")?.getAttribute("aria-label")).toBe("Strike");
+  const referencePanel = document.getElementById(reference.getAttribute("aria-controls")!)!;
+  expect(referencePanel.textContent).toContain(byLabel("Desvíos estándar en la cadena").getAttribute("aria-description"));
   const strikeRow = chain.querySelector<HTMLTableRowElement>('tr[data-option-strike="100"]')!;
   expect(strikeRow.cells[4].contains(byLabel("Cantidad posición PUT 100"))).toBe(true);
   expect(strikeRow.cells[5].contains(byLabel("Prima histórica PUT 100"))).toBe(true);

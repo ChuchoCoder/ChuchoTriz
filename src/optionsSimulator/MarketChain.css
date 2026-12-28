@@ -73,7 +73,7 @@
   width:min(520px, calc(100vw - 20px)); max-height:min(610px, 68dvh); overflow:auto;
   padding:12px; border:1px solid var(--sim-border); border-radius:6px;
   background:var(--sim-card); color:var(--sim-text); box-shadow:0 6px 20px #0005;
-  font-size:12px; font-weight:400; text-align:left;
+  font-size:12px; font-weight:400; text-align:left; white-space:normal;
 }
 @supports (position-area:block-end) {
   .ct-sim .ct-opt-chain-config[popover] {
@@ -90,7 +90,7 @@
 .ct-sim .ct-opt-chain-config .ct-opt-metrics-note { padding:5px 0 8px; }
 .ct-sim .ct-opt-chain-config label { flex-direction:row; align-items:center; }
 .ct-sim .ct-opt-chain-config input[type="checkbox"] { width:auto; height:auto; padding:0; }
-.ct-sim .ct-opt-config-deviation { margin:6px 0 0; }
+.ct-sim .ct-opt-config-deviation { margin:0 0 8px; }
 .ct-sim .ct-opt-config-columns { margin-top:10px; }
 .ct-sim .ct-opt-greek-source { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:6px 0; }
 .ct-sim .ct-opt-greek-source select { width:auto; max-width:100%; }

@@ -1732,10 +1732,10 @@ async (page, group) => {
   } else if (group === 'layout') {
     await page.evaluate(() => {
       const options = window.mainStore.securityStore.options;
-      for (const option of options) option.impliedVolatility = 20;
-      options.push({ ...options[0], id: 'incomplete-option', refData: { ...options[0].refData, strikePrice: 0 } });
+      for (const option of options) option.impliedVolatility = option.id === 'call-100' ? 30 : 20;
+      options.push({ ...options[0], id: 'incomplete-option', fixSymbol: 'DEMO FIX incomplete', refData: { ...options[0].refData, strikePrice: 0 } });
     });
-    await openSimulator(); await selectCall();
+    await openSimulator(); await b('Comprar DEMO CALL 90 en simulación').click();
     const warning = page.locator('.ct-sim-chain-counts').getByText('1 incompletos', { exact: false });
     await warning.waitFor();
     equal(await page.locator('.ct-sim-market-toolbar').getByRole('group', { name: 'Desvíos estándar', exact: true }).count(), 0,
@@ -1789,7 +1789,16 @@ async (page, group) => {
     await page.keyboard.press('ArrowLeft');
     await b('Elegir estrategia').click(); await page.keyboard.press('Escape');
     equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Elegir estrategia', 'Selector restores focus');
-    pass('RG-10', 'Aviso y cuatro niveles de desvío visibles a 1024/1920, con scroll y referencia accesible desde Config.');
+    await loadPosition();
+    await labels.first().waitFor();
+    const reference = b('Referencia de desvíos');
+    await reference.press('Enter');
+    const panel = page.getByRole('group', { name: 'Referencia de desvíos', exact: true });
+    await panel.getByText(/Desvíos de la simulación · VI 30,00 % · \d+ días restantes/).waitFor();
+    equal(await panel.getByLabel('Columnas de cotizaciones').count(), 0, 'Position panel only shows the reference');
+    equal(await b('Posición actual').getAttribute('aria-pressed'), 'true', 'Reference opens without leaving position mode');
+    await b('Listo').click();
+    pass('RG-10', 'Aviso y niveles visibles a 1024/1920, con la referencia correcta en Cotizaciones y Posición actual.');
   } else {
     throw Error(`Unimplemented group ${group}`);
   }

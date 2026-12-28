@@ -713,7 +713,6 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
         <label>Últimos<input aria-label="Antigüedad máxima de la operación en minutos" type="number" min="1" step="1" disabled={!viEnabled} value={viMinutes} onChange={event => setViMinutes(event.target.value)} />min</label>
       </div>
       {viEnabled && !metrics.windowValid && <div className="ct-opt-metrics-note" role="status">Ingresá minutos enteros mayores que cero.</div>}
-      <p className="ct-opt-config-deviation"><strong>Referencia de desvíos</strong><br />{deviationTitle}</p>
       <div className="ct-opt-config-columns" role="group" aria-label="Columnas de cotizaciones">
         <strong>Columnas de cotizaciones</strong>
         <div className="ct-opt-greek-source">
@@ -752,17 +751,26 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
         </ol>
       </div>
       <button type="button" onClick={resetColumns}>Restablecer columnas</button>
-      <button type="button" popoverTarget={nativePopover ? chainConfigId : undefined} popoverTargetAction={nativePopover ? "hide" : undefined}
-        onClick={nativePopover ? undefined : () => configDialog.current?.close()}>Listo</button>
   </>;
-  const configAttributes = { id: chainConfigId, "aria-label": "Configuración de la cadena", className: "ct-opt-chain-config", "data-ct-inline-editor": true };
+  const referenceLabel = "Referencia de desvíos";
+  const chainConfigPanel = <>
+    <p className="ct-opt-config-deviation"><strong>{referenceLabel}</strong><br />{deviationTitle}</p>
+    {!editingPosition && chainConfigContents}
+    <button type="button" popoverTarget={nativePopover ? chainConfigId : undefined} popoverTargetAction={nativePopover ? "hide" : undefined}
+      onClick={nativePopover ? undefined : () => configDialog.current?.close()}>Listo</button>
+  </>;
+  const configAttributes = { id: chainConfigId, "aria-label": editingPosition ? referenceLabel : "Configuración de la cadena",
+    className: "ct-opt-chain-config", "data-ct-inline-editor": true };
   const chainConfig = <>
-    <button type="button" className="ct-opt-config-trigger" popoverTarget={nativePopover ? chainConfigId : undefined} disabled={!savedColumns}
+    <button type="button" className="ct-opt-config-trigger" popoverTarget={nativePopover ? chainConfigId : undefined} disabled={!editingPosition && !savedColumns}
       aria-controls={chainConfigId} aria-haspopup={nativePopover ? undefined : "dialog"} onClick={nativePopover ? undefined : () => configDialog.current?.showModal()}
-      aria-label="Configurar cadena de opciones" title="Configurar columnas y filtro de VI, consultar referencia de desvíos"><ToolbarIcon name="settings" /> Config.</button>
+      aria-label={editingPosition ? referenceLabel : "Configurar cadena de opciones"}
+      title={editingPosition ? referenceLabel : "Configurar columnas y filtro de VI, consultar referencia de desvíos"}>
+      {editingPosition ? "σ" : <><ToolbarIcon name="settings" /> Config.</>}
+    </button>
     {nativePopover
-      ? <div {...configAttributes} popover="auto" role="group">{chainConfigContents}</div>
-      : <dialog {...configAttributes} ref={configDialog}>{chainConfigContents}</dialog>}
+      ? <div {...configAttributes} popover="auto" role="group">{chainConfigPanel}</div>
+      : <dialog {...configAttributes} ref={configDialog}>{chainConfigPanel}</dialog>}
   </>;
   return <section className="ct-sim-card ct-options ct-sim-market">
     {rolling && <RollPicker key={rolling.id} input={input} source={rolling} market={draftMarket} onClose={() => setRollSource(undefined)}
@@ -819,7 +827,7 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
         style={editingPosition ? undefined : marketTableStyle}>
         {editingPosition ? <><colgroup><col className="actions" /><col /><col /><col className="strike" /><col /><col /><col className="actions" /></colgroup>
           <thead><tr><th scope="col" title="Acciones de Calls">Acciones</th><th scope="col" title="Cantidad de Calls · + compra, − venta">CALLS · Cant.</th><th scope="col" title="Prima histórica por unidad de Calls">Prima histórica</th>
-            <th className="ct-opt-strike" scope="col">Strike</th><th scope="col" title="Cantidad de Puts · + compra, − venta">PUTS · Cant.</th><th scope="col" title="Prima histórica por unidad de Puts">Prima histórica</th><th scope="col" title="Acciones de Puts">Acciones</th></tr></thead>
+            <th className="ct-opt-strike" scope="col" aria-label="Strike">Strike {active && chainConfig}</th><th scope="col" title="Cantidad de Puts · + compra, − venta">PUTS · Cant.</th><th scope="col" title="Prima histórica por unidad de Puts">Prima histórica</th><th scope="col" title="Acciones de Puts">Acciones</th></tr></thead>
         </> : <>
         <colgroup>{columnWidths(callColumns)}<col className="strike" />{columnWidths(putColumns)}</colgroup>
         <thead><tr className="ct-sim-chain-legend" aria-label="Resumen de mercado y escala de VI">
