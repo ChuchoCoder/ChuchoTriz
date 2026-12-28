@@ -111,6 +111,7 @@ async (page, _group, peer) => {
         const heading = document.querySelector('.ct-curve[data-family="cer"] .ct-curve-card-heading');
         return innerWidth === expected && heading && heading.clientWidth > 0 && heading.clientWidth <= innerWidth;
       }, width);
+      await method.scrollIntoViewIfNeeded();
       await method.press('Enter');
       const bounds = await convention.evaluate(popup => {
         const box = popup.getBoundingClientRect();

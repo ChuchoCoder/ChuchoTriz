@@ -24,18 +24,24 @@ async page => {
       `${title} cierra la metodología con Escape, conserva el foco y deja la curva abierta`);
     const viewport = page.viewportSize();
     try {
-      await page.setViewportSize({ width: 320, height: 480 });
-      await page.waitForFunction(() => {
-        const heading = document.querySelector('.ct-curve-card-heading');
-        return innerWidth === 320 && heading && heading.clientWidth > 0 && heading.clientWidth <= innerWidth;
-      });
-      await disclosure.press('Enter');
-      check(await notes.isVisible() && await notes.evaluate(popup => {
-        const box = popup.getBoundingClientRect();
-        const viewport = document.documentElement;
-        return box.left >= 0 && box.right <= viewport.clientWidth && box.top >= 0 && box.bottom <= viewport.clientHeight;
-      }), `${title} mantiene toda la metodología visible en una ventana de 320 px`);
-      await disclosure.press('Escape');
+      for (const [width, height] of [[320, 480], [650, 550]]) {
+        await page.setViewportSize({ width, height });
+        await page.waitForFunction(expected => {
+          const heading = document.querySelector('.ct-curve-card-heading');
+          return innerWidth === expected && heading && heading.clientWidth > 0 && heading.clientWidth <= innerWidth;
+        }, width);
+        await disclosure.scrollIntoViewIfNeeded();
+        await disclosure.press('Enter');
+        check(await notes.isVisible() && await disclosure.evaluate(button => {
+          const box = button.nextElementSibling.getBoundingClientRect();
+          const viewport = document.documentElement;
+          const trigger = button.getBoundingClientRect();
+          const hit = document.elementFromPoint(trigger.left + trigger.width / 2, trigger.top + trigger.height / 2);
+          return box.left >= 0 && box.right <= viewport.clientWidth && box.top >= 0 && box.bottom <= viewport.clientHeight &&
+            button.contains(hit) && button === document.activeElement;
+        }), `${title} mantiene visibles la metodología y el botón enfocado a ${width} px`);
+        await disclosure.press('Escape');
+      }
     } finally {
       await page.setViewportSize(viewport);
     }
@@ -938,6 +944,7 @@ async page => {
     const bondOverview = curve.locator('.ct-bond-curve');
     const bondToolbar = bondOverview.getByRole('group', { name: 'Controles de Bonos USD', exact: true });
     const readError = bondOverview.getByRole('alert').filter({ hasText: 'No se pudo leer la configuración de bonos.' });
+    await page.setViewportSize({ width: 390, height: 410 });
     for (const [action, back] of [['Configurar instrumentos', 'Volver a Curva y detalle'], [/^Referencia MEP/, 'Volver']]) {
       const trigger = bondOverview.getByRole('button', { name: action });
       await trigger.click();
@@ -949,10 +956,15 @@ async page => {
       await bondToolbar.and(page.locator(':focus')).waitFor();
       await readError.waitFor();
       const disabled = await trigger.isDisabled();
+      const errorInView = await readError.evaluate(alert => {
+        const bounds = alert.getBoundingClientRect();
+        const scrollport = alert.closest('.ct-curve').getBoundingClientRect();
+        return bounds.top >= scrollport.top - 1 && bounds.bottom <= scrollport.bottom + 1 && bounds.bottom <= innerHeight;
+      });
       await page.evaluate(() => window.setBondPreferencesFailure(false));
       await readError.waitFor({ state: 'hidden' });
-      check(disabled && await trigger.isEnabled() && await bondToolbar.evaluate(toolbar => toolbar === document.activeElement),
-        `Volver desde ${back} conserva el foco en los controles al fallar y recuperarse la configuración de bonos`);
+      check(disabled && errorInView && await trigger.isEnabled() && await bondToolbar.evaluate(toolbar => toolbar === document.activeElement),
+        `Volver desde ${back} muestra el error y conserva el foco en los controles al recuperarse la configuración de bonos`);
     }
   } finally { page.off('request', observe); }
   return { checks };

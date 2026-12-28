@@ -113,34 +113,10 @@
   box-sizing: border-box;
 }
 .ct-curve p.ct-curve-method-popover {
-  max-width: min(320px, calc(100% - 20px));
+  width: min(320px, calc(100% - 20px));
   max-height: calc(100% - 20px);
-  margin: auto;
+  inset: auto;
   overflow: auto;
-}
-@supports (top: anchor(bottom)) {
-  @position-try --ct-curve-method-centered {
-    inset: 10px;
-    margin: auto;
-  }
-  .ct-curve-card-heading { anchor-scope: --ct-curve-method; }
-  .ct-curve-method-trigger { anchor-name: --ct-curve-method; }
-  .ct-curve p.ct-curve-method-popover {
-    position-anchor: --ct-curve-method;
-    inset: auto;
-    top: anchor(bottom);
-    right: anchor(right);
-    margin: 4px 0;
-    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline, --ct-curve-method-centered;
-  }
-  @media (max-width: 680px), (max-height: 400px) {
-    .ct-curve p.ct-curve-method-popover {
-      position-anchor: auto;
-      inset: 10px;
-      margin: auto;
-      position-try-fallbacks: none;
-    }
-  }
 }
 .ct-curve-method-fallback p {
   position: absolute;
