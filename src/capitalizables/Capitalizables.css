@@ -123,6 +123,13 @@
     margin: 4px 0;
     position-try-fallbacks: flip-block, flip-inline;
   }
+  @media (max-width: 500px) {
+    .ct-curve p.ct-curve-method-popover {
+      inset-inline: 10px;
+      margin-inline: auto;
+      position-try-fallbacks: flip-block;
+    }
+  }
 }
 .ct-curve-method-fallback p {
   position: absolute;

@@ -156,9 +156,9 @@ function CapitalizableCurve({ active: marketActive, settings, update }: Pick<Cur
         <p className="ct-curve-coverage">Cobertura TEM · Actual {actual.length}/{rows.length}{comparing && <> · {average ? "Promedio" : "Histórica"} {historical.length}/{rows.length} · Comparables {paired}/{rows.length}</>}</p>
         <div className="ct-curve-grid">
           <section className="ct-curve-card ct-letters-chart" aria-label="Curva de rendimientos">
-            <CurveCardHeading title="TEM bruta (%)">
+            {marketActive && <CurveCardHeading title="TEM bruta (%)">
               Letras y bonos capitalizables en pesos · Liquidación T+1 · Último operado
-            </CurveCardHeading>
+            </CurveCardHeading>}
             {loadingPrices && <p className="ct-curve-loading" role="status">
               <span aria-hidden="true" />Buscando precios actuales en Matriz…
             </p>}

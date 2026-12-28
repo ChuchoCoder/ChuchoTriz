@@ -21,6 +21,22 @@ async page => {
     check(!await notes.isVisible() && await chart.isVisible() &&
       await disclosure.evaluate(button => button === document.activeElement),
       `${title} cierra la metodología con Escape, conserva el foco y deja la curva abierta`);
+    const viewport = page.viewportSize();
+    try {
+      await page.setViewportSize({ width: 320, height: 480 });
+      await page.waitForFunction(() => {
+        const heading = document.querySelector('.ct-curve-card-heading');
+        return innerWidth === 320 && heading && heading.clientWidth > 0 && heading.clientWidth <= innerWidth;
+      });
+      await disclosure.press('Enter');
+      check(await notes.isVisible() && await notes.evaluate(popup => {
+        const box = popup.getBoundingClientRect();
+        return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
+      }), `${title} mantiene toda la metodología visible en una ventana de 320 px`);
+      await disclosure.press('Escape');
+    } finally {
+      await page.setViewportSize(viewport);
+    }
   }
   const modules = [];
   const observe = request => { if (/\/Capitalizables-[\w-]+\.js$/.test(request.url())) modules.push(request.url()); };

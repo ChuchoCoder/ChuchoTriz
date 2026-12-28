@@ -53,7 +53,13 @@ async (page, _group, peer) => {
   const section = page.locator('.ct-curve');
   check(await page.evaluate(() => !window.cerFixture.dates.length && !window.cerFixture.batches.length && !window.cerFixture.closes.length),
     'Letras no consulta el CER ni los cierres CER');
-  await section.getByRole('button', { name: 'Bonos CER', exact: true }).click();
+  const letters = section.locator('.ct-curve-letters');
+  const lettersMethod = letters.getByLabel('Metodología y fuente', { exact: true });
+  await lettersMethod.press('Enter');
+  await letters.locator('.ct-curve-method:popover-open').waitFor();
+  await section.getByRole('button', { name: 'Bonos CER', exact: true }).press('Enter');
+  await page.locator('.ct-curve[data-family="cer"]').waitFor();
+  check(!await letters.locator('.ct-curve-method:popover-open').count(), 'Cambiar de Letras a CER con teclado cierra la metodología anterior');
   const coverage = section.getByLabel('Cobertura TIR real');
   await section.getByText('Consultando CER del BCRA…').waitFor();
   check(await coverage.innerText() === '0/20 con TIR', 'El estado de carga conserva los instrumentos');
@@ -99,6 +105,17 @@ async (page, _group, peer) => {
     'Escape cierra la metodología CER y conserva el foco dentro de la curva');
   const viewport = page.viewportSize();
   try {
+    await page.setViewportSize({ width: 320, height: 480 });
+    await page.waitForFunction(() => {
+      const heading = document.querySelector('.ct-curve[data-family="cer"] .ct-curve-card-heading');
+      return innerWidth === 320 && heading && heading.clientWidth > 0 && heading.clientWidth <= innerWidth;
+    });
+    await method.press('Enter');
+    check(await convention.isVisible() && await convention.evaluate(popup => {
+      const box = popup.getBoundingClientRect();
+      return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
+    }), 'La metodología CER completa queda visible en una ventana de 320 px');
+    await method.press('Escape');
     await page.setViewportSize({ width: 390, height: 650 });
     await page.waitForFunction(() => {
       const curve = document.querySelector('.ct-curve[data-family="cer"]');

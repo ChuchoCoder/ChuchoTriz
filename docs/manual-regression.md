@@ -456,10 +456,10 @@ con Enter y se cierra con Escape, que deja la curva abierta y el foco en el bot�
 Las acciones están en la barra de controles y pasan a otra
 línea si falta ancho. **Reintentar CER** sigue disponible si falla la consulta.
 
-En el paquete candidato Free 0.0.51, el fixture local pasó 135 comprobaciones
-de `capitalizables` y 31 de `bonos-cer` en claro. En oscuro pasaron 135 y 31,
+En el paquete candidato Free 0.0.51, el fixture local pasó 138 comprobaciones
+de `capitalizables` y 33 de `bonos-cer` en claro. En oscuro pasaron 138 y 33,
 respectivamente. Se inspeccionaron las cuatro pestañas en ambos temas y se
-verificó el ajuste de controles a 390 px. La revisión de código cubrió el
+verificó el ajuste de controles a 390 px y la metodología a 320 px. La revisión de código cubrió el
 rendimiento porque el cambio es de presentación. La consulta y el cálculo de
 datos conservan sus rutas de arranque, reposo e interacción.
 
