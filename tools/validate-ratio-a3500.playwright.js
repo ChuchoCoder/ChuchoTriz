@@ -92,6 +92,7 @@ async page => {
       const pesos = { '2040-01-10': 50000, '2040-01-11': 51000, '2040-01-12': 50000,
         '2040-01-13': 50000, '2040-02-08': 80000, '2040-02-09': 51500, '2040-02-10': 50500 };
       window.correctSpotClose = () => { pesos['2040-02-09'] = 56500; };
+      window.removeSpotClose = () => { delete pesos['2040-02-10']; };
       window.mainStore.seriesStore = { ...store, async getDailySeries(id, from, to) {
         if (id !== 'AL30-2' && id !== 'AL30D-2') return store.getDailySeries(id, from, to);
         const series = Object.entries(pesos).map(([day, price]) => ({ date: new Date(day), close: id === 'AL30-2' ? price : 50 }));
@@ -143,24 +144,31 @@ async page => {
     assert((await reportedLine.getAttribute('d')).split('M').length === segments + 1,
       'A newly established A 3500 date without leg closes remains a visible break in the chart.');
 
-    const priorTitle = await spotChip.getAttribute('title');
-    await page.evaluate(() => {
-      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-      window.correctSpotClose();
-      const resumed = Date.now() + 6 * 60000;
-      Date.now = () => resumed;
-      delete document.hidden;
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
-    await page.waitForFunction(title => [...document.querySelectorAll('.ro-deviation-chip')].some(chip =>
-      chip.getAttribute('aria-label')?.startsWith('Ver histórico de MEP AL30 vs DLR/SPOT ·') && chip.title !== title), priorTitle);
-    await spotChip.click();
+    async function reopenAfterRefresh(update) {
+      const priorTitle = await spotChip.getAttribute('title');
+      await page.evaluate(update => {
+        Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+        window[update]();
+        const resumed = Date.now() + 6 * 60000;
+        Date.now = () => resumed;
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, update);
+      await page.waitForFunction(title => [...document.querySelectorAll('.ro-deviation-chip')].some(chip =>
+        chip.getAttribute('aria-label')?.startsWith('Ver histórico de MEP AL30 vs DLR/SPOT ·') && chip.title !== title), priorTitle);
+      await spotChip.click();
+    }
+    await reopenAfterRefresh('correctSpotClose');
     await signalGraph.press('ArrowLeft');
     await signalGraph.press('ArrowLeft');
     assert(await signalTip.locator('time').getAttribute('datetime') === '2040-02-09' &&
       await signalTip.getByText('56.500,00', { exact: true }).isVisible(),
     'Reopening the same chip displays the corrected leg close captured by the Monitor.');
+    await reopenAfterRefresh('removeSpotClose');
+    await signalGraph.press('ArrowLeft');
+    assert(await signalTip.locator('time').getAttribute('datetime') === '2040-02-09',
+      'A close removed from both legs stays out of the reopened signal.');
     assert(errors.length === 0, 'No unhandled browser errors.');
     return { checks };
   } finally {

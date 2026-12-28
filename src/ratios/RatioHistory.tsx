@@ -323,8 +323,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   const needsHistory = !!movingSignal || !closeWindow && (hasClosedDays || mode === "moving");
   const readFrom = movingSignal ? monthRange(from, movingSignal.months).from : closeFrom;
   const previousTo = from - dayMilliseconds;
-  // Spot also needs the visible leg prices to recover closes after A 3500 syncs.
-  const readTo = movingSignal && !spot ? previousTo : closeTo;
+  const readTo = movingSignal ? previousTo : closeTo;
   const includesToday = to === end;
   const { value: todayValue, priceA, priceB, priceC, source } =
     (includesToday && quotes ? currentDailyPoint(pair, end, quotes, reverse) : undefined) ?? {};
@@ -375,8 +374,12 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     );
     return () => controller.abort();
   }, [visible, needsOlder, older, contextId, ids, closeFrom, closeTo, requestKey, attempt, read]);
-  const currentA3500 = useMemo(() => spot && hasClosedDays ? missingA3500Dates(history, a, b, closeFrom, closeTo) : [],
-    [spot, hasClosedDays, history, a, b, closeFrom, closeTo]);
+  const currentA3500 = useMemo(() => {
+    if (!spot || !hasClosedDays) return [];
+    if (movingSignal) return aligned.flatMap(point => point.day <= closeTo && point.priceA !== undefined && point.priceB !== undefined &&
+      officialDollarAt(point.day) === undefined ? [isoDay(point.day)] : []);
+    return missingA3500Dates(history, a, b, closeFrom, closeTo);
+  }, [spot, hasClosedDays, movingSignal, aligned, history, a, b, closeFrom, closeTo]);
   const previousA3500 = useMemo(() => {
     if (!spot || mode !== "moving") return [];
     if (movingSignal) return missingA3500Dates(history, a, b, readFrom, previousTo);

@@ -92,13 +92,13 @@ export function dailyRatioPoints(pair: HistoryPair, history: DailyHistory, impor
 export function spotSignalCloses(pair: HistoryPair, history: DailyHistory, sample: DailyPoint[], from: number, official?: OfficialDollar) {
   const withSample = (id: string, field: "priceA" | "priceB") => {
     const series = history[id];
-    const closes = new Map((series?.points ?? []).map(point => [point.day, point]));
+    const previous = (series?.points ?? []).filter(point => point.day < from);
+    const closes = [...previous];
     for (const point of sample) {
       const value = point[field];
-      if (value !== undefined) closes.set(point.day, { day: point.day, value });
-      else closes.delete(point.day);
+      if (value !== undefined) closes.push({ day: point.day, value });
     }
-    return { ...series, points: [...closes.values()] };
+    return { ...series, points: closes };
   };
   const observed = dailyRatioPoints(pair, { ...history, [pair.a]: withSample(pair.a, "priceA"), [pair.b]: withSample(pair.b, "priceB") }, official);
   const visible = new Map(sample.map(point => [point.day, point]));

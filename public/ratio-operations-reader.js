@@ -101,9 +101,9 @@
       return cached.result;
     }
     if (cached && !refresh && cached.until > Date.now()) return cached.result;
-    const revision = ++dailyReadRevision;
     const entry = { readers: new Set([op]), until: 0 };
     const found = new Map();
+    const pages = [];
     let timer, expired = false, paused = false;
     const query = async () => {
       if (typeof store?.getDailySeries !== "function") return "Matriz no ofrece cierres diarios";
@@ -113,6 +113,7 @@
           paused = true;
           return "Lectura de cierres diarios pausada";
         }
+        const revision = ++dailyReadRevision;
         const response = await store.getDailySeries(id, from / 1000, (end + DAY) / 1000 - 1);
         if (expired) return;
         if (!Array.isArray(response?.series)) return "Respuesta de cierres diarios inválida";
@@ -124,8 +125,9 @@
           if ((tradedOnly ? positive(point.close) && positive(point.volume) : finite(point.close)) && !found.has(day)) found.set(day, point.close);
         }
         const next = dailyDate(response.nextTime);
-        if (next === undefined || next < from || next > end) return;
-        end = Math.min(next, (earliest ?? end) - DAY);
+        const nextEnd = next !== undefined && next >= from && next <= end ? Math.min(next, (earliest ?? end) - DAY) : from - DAY;
+        pages.push({ from: Math.max(from, nextEnd + DAY), to: end, revision });
+        end = nextEnd;
         if (end < from) return;
       }
       return "Matriz devolvió un histórico diario incompleto";
@@ -139,7 +141,7 @@
     }).then(issue => {
       const points = [...found].sort((a, b) => a[0] - b[0]).map(([day, value]) => ({ day, value }));
       entry.until = paused ? 0 : Date.now() + (issue || !points.length ? 30000 : 300000);
-      if (!issue && points.length) entry.coverage = { id, from, to, tradedOnly, points, revision };
+      if (!issue && points.length) entry.coverage = { id, tradedOnly, points, pages };
       return { points, ...(issue ? { issue } : {}) };
     }).finally(() => { clearTimeout(timer); entry.readers.clear(); });
     if (dailyScope === scope) {
@@ -151,8 +153,10 @@
   async function readExactDailySeries(market, id, from, to, refresh, op) {
     if (refresh) return readDailySeries(market, id, from, to, true, op);
     const now = Date.now();
-    const cached = [...dailyHistory.values()].flatMap(({ coverage, until }) =>
-      until > now && coverage?.id === id && !coverage.tradedOnly && coverage.from <= to && coverage.to >= from ? [coverage] : []);
+    const cached = [...dailyHistory.values()].flatMap(({ coverage, until }) => {
+      if (until <= now || coverage?.id !== id || coverage.tradedOnly) return [];
+      return coverage.pages.filter(page => page.from <= to && page.to >= from).map(page => ({ ...page, points: coverage.points }));
+    });
     cached.sort((left, right) => right.revision - left.revision);
     const points = [];
     let missing = [{ from, to }];
