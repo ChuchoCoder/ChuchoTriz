@@ -115,6 +115,7 @@ async page => {
     const labels = () => signalGraph.locator('text[data-band-label]').allTextContents();
     await signal.getByText('Buscando A 3500 en el BCRA…', { exact: true }).waitFor();
     await page.waitForFunction(() => window.a3500Fixture.calls.some(({ from, to }) => from === '2040-02-08' && to === from));
+    await signal.getByText('Cargando cierres diarios…', { exact: true }).waitFor({ state: 'hidden' });
     assert((await signalSummary.innerText()).startsWith('3 cierres coincidentes de 4'),
       'Opening the moving spot signal requests the missing A 3500 inside the visible window.');
     const signalLevels = await labels();
