@@ -6,7 +6,7 @@ import { MarketReader } from "../optionsSimulator/market";
 import { installToolStyles } from "../toolStyles";
 import { missingPriceFactor, numberLabel, pairLabel, type RatioPair, type RatioQuote } from "./model";
 import {
-  closedHistoryRange, currentDailyPoint, dailyRatioPoints, datedSpotReference, dayMilliseconds, displayValue, historicalBands, marketDay, maxHistoryDays, monthRange, movingCloseCount, movingMonitorBands,
+  closedHistoryRange, currentDailyPoint, dailyRatioPoints, datedSpotReference, dayMilliseconds, displayValue, historicalBands, marketDay, maxHistoryDays, monthRange, movingCloseCount, movingMonitorBands, spotSignalCloses,
   type BandMode, type CloseBand, type DailyHistory, type DailyRange, type Deviation, type MonitorBandPreferences, type ReadDailyHistory,
 } from "./dailyRatioHistory";
 import { isoDay, officialDollarApi, officialDollarSource, officialDollarAt, referenceSourceLabels, saveOfficialDollar, spotId, useOfficialDollar, type OfficialDollar } from "./officialDollar";
@@ -391,15 +391,9 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       const band = mean !== undefined && Number.isFinite(sigma) ? { mean, sigma } : undefined;
       const todayBand = includesToday ? band : undefined;
       if (movingSignal && history) {
-        const historyPoints = dailyRatioPoints({ a, b, c, priceFactor, format, reverse }, history, official);
-        // A provisional spot reference never supplies a close before the visible sample.
-        const previous = historyPoints.filter(point => point.day < from && point.source !== "spot");
-        let visible = aligned;
-        if (spot) {
-          const officialCloses = new Map(historyPoints.filter(point => point.day >= from && point.source === "bcra")
-            .map(point => [point.day, point]));
-          visible = aligned.map(point => officialCloses.get(point.day) ?? point);
-        }
+        const historyPair = { a, b, c, priceFactor, format, reverse };
+        const { previous, visible } = spot ? spotSignalCloses(historyPair, history, aligned, from, official)
+          : { previous: dailyRatioPoints(historyPair, history, official), visible: aligned };
         const closed = movingMonitorBands(previous, visible, movingSignal.months);
         return { closed, count: closed.filter(point => point.value !== undefined).length, observed: closed.length, todayBand };
       }

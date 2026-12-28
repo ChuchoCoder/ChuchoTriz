@@ -478,10 +478,11 @@ test('an exact daily range combines cached closes with only the uncovered dates'
   const day = 86400000, last = Date.UTC(2026, 10, 26), first = last - 11 * day;
   const f = fixture('4.24.4', class extends Date { static now() { return last + day + 9 * 3600000; } });
   const ranges = [];
+  let price = 100;
   f.ms.seriesStore = { async getDailySeries(_id, from, to) {
     ranges.push([from * 1000, to * 1000 + 1000 - day]);
     return { series: Array.from({ length: Math.ceil((to - from) * 1000 / day) }, (_, index) => ({
-      date: new Date(from * 1000 + index * day).toISOString(), close: 100 + index,
+      date: new Date(from * 1000 + index * day).toISOString(), close: price + index,
     })) };
   } };
   const params = { contextId: (await f.context()).contextId, ids: ['AL30'], exact: true };
@@ -492,6 +493,13 @@ test('an exact daily range combines cached closes with only the uncovered dates'
   assert.deepEqual(ranges.slice(1), [[first, first + 2 * day], [last - 2 * day, last]]);
   await f.request('ratioDailyHistory', { ...params, from: first, to: last });
   assert.equal(ranges.length, 3, 'The cache covers the exact range with multiple consecutive intervals');
+  price = 200;
+  const refreshed = await f.request('ratioDailyHistory', { ...params, from: first + 2 * day, to: last - 2 * day, refresh: true });
+  const reopened = await f.request('ratioDailyHistory', { ...params, from: first, to: last });
+  assert.deepEqual(reopened.result.AL30.points.slice(2, -2), refreshed.result.AL30.points);
+  assert.deepEqual(reopened.result.AL30.points.slice(0, 2), complete.result.AL30.points.slice(0, 2));
+  assert.deepEqual(reopened.result.AL30.points.slice(-2), complete.result.AL30.points.slice(-2));
+  assert.equal(ranges.length, 4, 'Reopening the range retains newer closes and reads nothing again');
 });
 
 test('reads the dated spot reference without treating the live price as a close', async () => {

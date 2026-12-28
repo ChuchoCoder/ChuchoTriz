@@ -763,9 +763,10 @@ desplazan en cada rueda y el punto de hoy conserva los niveles del Monitor.
 Volver a elegir el tipo y período activos conserva el trazado. La importación
 manual de A 3500 actualiza el cierre histórico sin salir de la señal móvil.
 La prueba en la base `e2db3af` reprodujo la selección incorrecta de **Estáticas**.
-`ratio-a3500` pasó 14 comprobaciones por tema. Incluye la recuperación de un
+`ratio-a3500` pasó 16 comprobaciones por tema. Incluye la recuperación de un
 cierre de DLR/SPOT al recibir el A 3500 faltante, la exclusión de la referencia
-provisoria anterior al rango y la conservación de los cinco niveles de hoy.
+provisoria anterior al rango, la conservación de los cinco niveles de hoy,
+un hueco descubierto al importar y un cierre corregido al volver a abrir la señal.
 
 El grupo `option-bases` del paquete Free verifica, en cada tema, el Radar de
 calls y puts, el tamaño del libro, los cierres con huecos, las proporciones sin
@@ -1022,7 +1023,8 @@ Abrir el chip de un mes de MEP AL30 reutilizó los cierres del Monitor. En ambos
 paquetes hubo cero lecturas nativas adicionales al abrir el gráfico y durante
 600 ms con un cambio de precio. Si el rango previo excede la cobertura en caché,
 el lector consulta únicamente los intervalos faltantes. La prueba del lector
-verifica que combina los cierres en orden y reutiliza los intervalos al reabrir.
+verifica que combina los cierres en orden, conserva la lectura más reciente en
+fechas superpuestas y reutiliza los intervalos al reabrir.
 
 Para **Entre bases** se comparó `444eeaa` con el candidato revisado en Chrome compartido
 con CPU 4×, caché desactivada y la misma cadena simulada. Se alternaron tres

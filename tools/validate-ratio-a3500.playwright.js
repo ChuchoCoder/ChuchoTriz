@@ -91,6 +91,7 @@ async page => {
       const store = window.mainStore.seriesStore;
       const pesos = { '2040-01-10': 50000, '2040-01-11': 51000, '2040-01-12': 50000,
         '2040-01-13': 50000, '2040-02-08': 80000, '2040-02-09': 51500, '2040-02-10': 50500 };
+      window.correctSpotClose = () => { pesos['2040-02-09'] = 56500; };
       window.mainStore.seriesStore = { ...store, async getDailySeries(id, from, to) {
         if (id !== 'AL30-2' && id !== 'AL30D-2') return store.getDailySeries(id, from, to);
         const series = Object.entries(pesos).map(([day, price]) => ({ date: new Date(day), close: id === 'AL30-2' ? price : 50 }));
@@ -105,7 +106,8 @@ async page => {
     await page.getByRole('link', { name: 'Configuración (ChuchoTriz)', exact: true }).click();
     await page.getByRole('button', { name: 'Ratios', exact: true }).click();
     const monitor = page.getByRole('region', { name: 'Operaciones de ratios' });
-    await monitor.getByRole('button', { name: /^Ver histórico de MEP AL30 vs DLR\/SPOT ·/ }).click();
+    const spotChip = monitor.getByRole('button', { name: /^Ver histórico de MEP AL30 vs DLR\/SPOT ·/ });
+    await spotChip.click();
     const signal = monitor.locator('.ct-ratio-history');
     const signalGraph = signal.getByRole('img', { name: 'Gráfico diario de MEP AL30 vs DLR/SPOT', exact: true });
     const signalSummary = signal.locator('.ct-ratio-history-summary').first();
@@ -129,6 +131,36 @@ async page => {
     assert(await signalTip.locator('time').getAttribute('datetime') === '2040-02-08' &&
       await signalTip.getByText('1.512,34', { exact: true }).isVisible(),
     'The recovered wheel uses the official BCRA rate.');
+
+    const reportedLine = signalGraph.locator('.ct-ratio-history-line');
+    const segments = (await reportedLine.getAttribute('d')).split('M').length;
+    await signal.getByText('Actualizar A 3500', { exact: true }).click();
+    await signal.getByLabel('JSON de A 3500', { exact: true }).fill(JSON.stringify({
+      status: 200, results: [{ idVariable: 5, detalle: [{ fecha: '2040-02-07', valor: 1510 }] }],
+    }));
+    await signal.getByRole('button', { name: 'Importar', exact: true }).click();
+    await signalSummary.filter({ hasText: /^4 cierres coincidentes de 5/ }).waitFor();
+    assert((await reportedLine.getAttribute('d')).split('M').length === segments + 1,
+      'A newly established A 3500 date without leg closes remains a visible break in the chart.');
+
+    const priorTitle = await spotChip.getAttribute('title');
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.correctSpotClose();
+      const resumed = Date.now() + 6 * 60000;
+      Date.now = () => resumed;
+      delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForFunction(title => [...document.querySelectorAll('.ro-deviation-chip')].some(chip =>
+      chip.getAttribute('aria-label')?.startsWith('Ver histórico de MEP AL30 vs DLR/SPOT ·') && chip.title !== title), priorTitle);
+    await spotChip.click();
+    await signalGraph.press('ArrowLeft');
+    await signalGraph.press('ArrowLeft');
+    assert(await signalTip.locator('time').getAttribute('datetime') === '2040-02-09' &&
+      await signalTip.getByText('56.500,00', { exact: true }).isVisible(),
+    'Reopening the same chip displays the corrected leg close captured by the Monitor.');
     assert(errors.length === 0, 'No unhandled browser errors.');
     return { checks };
   } finally {

@@ -11,7 +11,7 @@
   const DAY = 86400000, DAILY_LOOKBACK = 90 * DAY, DAILY_MAX_LOOKBACK = 365 * DAY, DAILY_MAX_RANGE = 366 * DAY;
   const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
   const dailyHistory = new Map(), curveSubscribed = new Set();
-  let dailyScope;
+  let dailyScope, dailyReadRevision = 0;
   const finite = n => typeof n === "number" && Number.isFinite(n);
   const positive = n => finite(n) && n > 0;
   const text = (s, max = 240) => typeof s === "string" && s.length > 0 && s.length <= max && !/[\u0000-\u001f\u007f]/.test(s);
@@ -101,6 +101,7 @@
       return cached.result;
     }
     if (cached && !refresh && cached.until > Date.now()) return cached.result;
+    const revision = ++dailyReadRevision;
     const entry = { readers: new Set([op]), until: 0 };
     const found = new Map();
     let timer, expired = false, paused = false;
@@ -138,7 +139,7 @@
     }).then(issue => {
       const points = [...found].sort((a, b) => a[0] - b[0]).map(([day, value]) => ({ day, value }));
       entry.until = paused ? 0 : Date.now() + (issue || !points.length ? 30000 : 300000);
-      if (!issue && points.length) entry.coverage = { id, from, to, tradedOnly, points };
+      if (!issue && points.length) entry.coverage = { id, from, to, tradedOnly, points, revision };
       return { points, ...(issue ? { issue } : {}) };
     }).finally(() => { clearTimeout(timer); entry.readers.clear(); });
     if (dailyScope === scope) {
@@ -152,20 +153,26 @@
     const now = Date.now();
     const cached = [...dailyHistory.values()].flatMap(({ coverage, until }) =>
       until > now && coverage?.id === id && !coverage.tradedOnly && coverage.from <= to && coverage.to >= from ? [coverage] : []);
-    cached.sort((left, right) => left.from - right.from || right.to - left.to);
-    const pieces = [];
-    let start = from;
+    cached.sort((left, right) => right.revision - left.revision);
+    const points = [];
+    let missing = [{ from, to }];
     for (const entry of cached) {
-      if (start > to) break;
-      if (entry.to < start) continue;
-      if (entry.from > start) pieces.push(readDailySeries(market, id, start, entry.from - DAY, false, op));
-      pieces.push({ points: entry.points.filter(point => point.day >= Math.max(start, entry.from) && point.day <= Math.min(to, entry.to)) });
-      start = entry.to + DAY;
+      if (!missing.length) break;
+      missing = missing.flatMap(range => {
+        const start = Math.max(range.from, entry.from), end = Math.min(range.to, entry.to);
+        if (start > end) return [range];
+        points.push(...entry.points.filter(point => point.day >= start && point.day <= end));
+        const uncovered = [];
+        if (range.from < start) uncovered.push({ from: range.from, to: start - DAY });
+        if (end < range.to) uncovered.push({ from: end + DAY, to: range.to });
+        return uncovered;
+      });
     }
-    if (start <= to) pieces.push(readDailySeries(market, id, start, to, false, op));
-    const results = await Promise.all(pieces);
+    const results = await Promise.all(missing.map(range => readDailySeries(market, id, range.from, range.to, false, op)));
     const issue = results.find(series => series.issue)?.issue;
-    return { points: results.flatMap(series => series.points), ...(issue ? { issue } : {}) };
+    points.push(...results.flatMap(series => series.points));
+    points.sort((left, right) => left.day - right.day);
+    return { points, ...(issue ? { issue } : {}) };
   }
   async function ratioDailyHistory(c, params, op) {
     const { ids, from, to } = params;
