@@ -21,8 +21,19 @@
 .ct-sim-market-layout[hidden], .ct-sim-analysis-panel[hidden], .ct-sim-operations-panel[hidden] { display: none; }
 .ct-sim-operations-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .ct-sim-operations-panel > .ct-operations { padding: 0; }
-.ct-sim-bases-restricted { display: flex; align-items: center; gap: 8px; margin: 0; padding: 7px 9px; border: 1px solid var(--sim-border); border-radius: 5px; background: var(--sim-card); }
-.ct-sim-bases-restricted svg { flex-shrink: 0; }
+.ct-sim-bases-restricted {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--sim-border) 32%, transparent);
+  border-inline-start: 3px solid light-dark(#805600, #d5a75d);
+  border-radius: 5px;
+  background: var(--settings-header, light-dark(#e9edf3, #2b3648));
+}
+.ct-sim-bases-restricted strong { display: block; font-size: 15px; }
+.ct-sim-bases-restricted p { margin: 2px 0 0; color: var(--sim-muted); }
 .ct-sim label { color: inherit; font: inherit; margin: 0; }
 .ct-sim :is(input, select):where(:not(.ct-operations-toolbar *)) { display: block; width: 100%; min-width: 0; height: 34px; border: 1px solid var(--sim-border); border-radius: 5px; background: var(--sim-field); color: var(--sim-text); padding: 5px 9px; font: inherit; }
 .ct-sim input::placeholder { color: var(--sim-muted); opacity: 1; }

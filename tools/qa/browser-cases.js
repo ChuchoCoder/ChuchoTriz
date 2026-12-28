@@ -1451,7 +1451,9 @@ async (page, group) => {
       await tab.and(page.locator('[aria-selected="true"]')).waitFor();
     };
     await openBases();
-    await page.getByText('Disponible solo para usuarios de Cocos Pro.', { exact: true }).waitFor();
+    const accessNotice = page.getByRole('tabpanel', { name: 'Entre bases' }).getByRole('status');
+    await accessNotice.getByText('Disponible para usuarios de Cocos Pro', { exact: true }).waitFor();
+    await accessNotice.getByText('Abrí Matriz desde Cocos Pro para consultar Entre bases.', { exact: true }).waitFor();
     equal(await page.getByRole('region', { name: 'Histórico entre bases' }).count(), 0, 'Restricted origin does not mount the feature');
     assert(await page.evaluate(() => !performance.getEntriesByType('resource').some(entry => /\/OptionsBases-[\w-]+\.js$/.test(entry.name))),
       'Restricted origin avoids loading the feature chunk');

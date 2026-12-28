@@ -653,10 +653,13 @@ export default function OptionsSimulator({ active = true, marketReference = fals
     </div>
     <span role="status" className="ct-sim-sr">{status}</span>
     <div id={`${menusId}-bases-panel`} role="tabpanel" aria-labelledby={`${menusId}-bases-tab`} hidden={view !== "bases"}>
-      {!canOpenBases && view === "bases" && <p className="ct-sim-bases-restricted" role="status">
-        <ToolbarIcon name="alert" />
-        <span><strong>Disponible solo para usuarios de Cocos Pro.</strong> Para usar Entre bases, iniciá sesión en Matriz de Cocos.</span>
-      </p>}
+      {!canOpenBases && view === "bases" && <div className="ct-sim-bases-restricted" role="status">
+        <ToolbarIcon name="alert" size={19} />
+        <div>
+          <strong>Disponible para usuarios de Cocos Pro</strong>
+          <p>Abrí Matriz desde Cocos Pro para consultar Entre bases.</p>
+        </div>
+      </div>}
       {canOpenBases && <DeferredTool active={basesActive} keepMounted load={loadOptionsBases}
         toolProps={{ active: basesActive, initial: chainContext }} />}
     </div>

@@ -1287,7 +1287,9 @@ it.each([
   await act(async () => button("Entre bases").click());
   const panel = container.querySelector<HTMLElement>('[id$="-bases-panel"]');
   expect(panel?.hidden).toBe(false);
-  expect(panel?.textContent).toContain("Disponible solo para usuarios de Cocos Pro.");
+  const notice = panel?.querySelector('[role="status"]');
+  expect(notice?.querySelector("strong")?.textContent).toBe("Disponible para usuarios de Cocos Pro");
+  expect(notice?.querySelector("p")?.textContent).toBe("Abrí Matriz desde Cocos Pro para consultar Entre bases.");
   expect(container.querySelector(".ct-bases")).toBeNull();
   await showBuild();
   expect(panel?.hidden).toBe(true);

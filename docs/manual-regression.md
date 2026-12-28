@@ -711,6 +711,11 @@ Pasaron 4 casos en claro y 4 en oscuro con el paquete compilado. El fixture
 emula el origen habilitado solo para los casos positivos. Ejecutá
 `node tools/qa/run.mjs --group=option-bases` después de empaquetar.
 
+El aviso de Entre bases usa el formato de Inflación implícita, con ícono y
+borde de advertencia, título y una indicación debajo. En el paquete compilado,
+`theme-controls` verificó el contraste del título, texto, borde e ícono en
+claro y oscuro. El texto obtuvo 6,52:1 en claro y 6,53:1 en oscuro.
+
 El 24/12/2026, Cocos Matriz 4.24.9 mostró las tres vistas para calls y puts de
 GGAL con el selector nativo de tema y la pestaña Operaciones disponible. En ambos temas, el 23/12 el vertical
 5400/5600 cerró en 111,53 para calls y 73,16 para puts. La vista leyó 24 ruedas del
@@ -949,6 +954,10 @@ histórico por selección, sin repetición en la muestra de reposo de 1,9 s.
 | Clic en Entre bases hasta el primer cierre | — | 740 ms (547–763) |
 
 Los rangos de Armado se superponen. La comparación de tiempos es inconclusa.
+
+Para el cambio visual del aviso de Entre bases alcanza la revisión de código.
+El marcado estático se muestra únicamente al abrir la pestaña fuera de Cocos.
+La regresión `option-bases` comprueba que el módulo sigue sin cargarse en ese caso.
 
 1. Identificá qué trabajo cambia al cargar Matriz, con la herramienta cerrada, al usarla y al dejarla abierta. Revisá observadores del DOM, timers, suscripciones, lecturas, renders y memoria según las rutas tocadas. Comprobá quién inicia cada recurso, cuándo se pausa o libera y cómo recupera datos vigentes al reabrir, navegar o volver a la pestaña.
 2. Si el cambio toca una ruta de arranque o interacción frecuente, agrega trabajo recurrente o altera una lectura, compará builds del commit base y del candidato con el mismo fixture, secuencia y tamaño de datos. Usá el perfil compartido con CPU limitada (4× como punto de partida). Incluí reposo y uso activo cuando apliquen. Reproducí varias pestañas si el costo puede multiplicarse por pestaña.
