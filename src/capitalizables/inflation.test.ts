@@ -36,6 +36,16 @@ it("exige informe publicado y dato observado, y distingue fecha de referencia y 
     { fecha: "2026-12-31", valor: 2 },
   ] }] });
   expect(ipcPublications(schedule, newerIpc)).toEqual([]);
+  const january = {
+    url: "https://www.indec.gob.ar/Calendario/FiltrosCalendario/mes/Febrero-2027/0",
+    html: schedule[0].html.replace("Noviembre de 2026", "Enero de 2027"),
+  };
+  const ipcWithGap = JSON.stringify({ results: [{ idVariable: 27, detalle: [
+    { fecha: "2026-11-30", valor: 1.5 },
+    { fecha: "2026-12-31", valor: 2 },
+    { fecha: "2027-01-31", valor: 1.8 },
+  ] }] });
+  expect(ipcPublications([...schedule, january], ipcWithGap)).toEqual([]);
 });
 
 it("quita el CER ya publicado, mantiene las ruedas sin precio y compara el mismo tramo REM", () => {

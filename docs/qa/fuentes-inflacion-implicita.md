@@ -129,8 +129,9 @@ En la revisión del PR, **Volver a Matriz** pasó a avisar directamente a la
 pestaña de origen para que vuelva a consultar el permiso. Se usa un rango de
 62 días corridos y la interfaz indica cuando hay menos ruedas disponibles.
 Se excluyen los cierres que liquidan en la fecha de pago o después. Una
-edición de REM confirmada y aún ausente del XLSX queda sin medianas, y una
-publicación de IPC más reciente sin fecha verificada deja el cálculo pendiente.
+edición de REM confirmada y aún ausente del XLSX queda sin medianas. Una
+fecha de publicación faltante en la secuencia observada del IPC deja el
+cálculo pendiente.
 Los casos de respuesta inválida o incompleta se verificaron con fuentes
 simuladas y el retorno desde permisos se probó en claro y oscuro.
 

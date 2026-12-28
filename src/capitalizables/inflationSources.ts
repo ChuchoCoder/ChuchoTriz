@@ -42,9 +42,9 @@ export function ipcPublications(schedules: NonNullable<InflationSources["schedul
       if (month && date && observed.has(month)) releases.set(month, { month, day: date, hour: Number(time[1]) + Number(time[2]) / 60 });
     }
   }
-  const latestObserved = [...observed].sort().at(-1);
-  return latestObserved && releases.has(latestObserved)
-    ? [...releases.values()].sort((a, b) => a.day.localeCompare(b.day)) : [];
+  const firstReleaseMonth = [...releases.keys()].sort().at(0);
+  if (!firstReleaseMonth || [...observed].some(month => month >= firstReleaseMonth && !releases.has(month))) return [];
+  return [...releases.values()].sort((a, b) => a.day.localeCompare(b.day));
 }
 
 function remDates(calendar: string, latest: string) {
