@@ -34,7 +34,14 @@ export function visibleBases(bases: readonly Contract[], anchor?: number) {
 }
 
 export function pairsOf(bases: readonly Contract[]): BasePair[] {
-  return bases.flatMap(({ strike: low }, i) => bases.slice(i + 1).map(({ strike: high }) => [low, high] as const));
+  return bases.flatMap((low, i) => bases.slice(i + 1).filter(high => comparablePair(low, high))
+    .map(high => [low.strike, high.strike] as const));
+}
+
+export function comparablePair(low?: Contract, high?: Contract) {
+  return !!(low && high && comparableContract(low) && comparableContract(high) &&
+    low.underlyingId === high.underlyingId && low.expiration === high.expiration && low.kind === high.kind &&
+    low.factor === high.factor && low.nominalsPerContract === high.nominalsPerContract && positive(high.strike - low.strike));
 }
 
 export function verticalDirection(kind: OptionKind, bias: Bias, [low, high]: BasePair) {
@@ -62,12 +69,17 @@ export function pairAtBook(kind: OptionKind, bias: Bias, pair: BasePair, contrac
   const side = verticalDirection(kind, bias, pair);
   const width = pair[1] - pair[0];
   const buy = contracts.get(side.buy), sell = contracts.get(side.sell);
-  const compatible = !!(buy && sell && comparableContract(buy) && comparableContract(sell) &&
-    buy.underlyingId === sell.underlyingId && buy.expiration === sell.expiration && buy.kind === kind && sell.kind === kind &&
-    buy.factor === sell.factor && buy.nominalsPerContract === sell.nominalsPerContract && positive(width));
+  const compatible = buy?.kind === kind && comparablePair(contracts.get(pair[0]), contracts.get(pair[1]));
   const ask = confirmedLevel(buy && quotes[buy.id], "ask"), bid = confirmedLevel(sell && quotes[sell.id], "bid");
   const gross = compatible && ask && bid ? bid.price - ask.price : undefined;
-  const cash = gross === undefined ? undefined : gross - fees;
+  let cash = gross === undefined ? undefined : gross - fees;
+  if (cash !== undefined && ask && bid) {
+    const boundary = side.longVertical ? -width : width;
+    // Net cash and strike width are differences, so rounding depends on the input magnitudes.
+    const tolerance = 4 * Number.EPSILON * Math.max(Math.abs(pair[0]), Math.abs(pair[1]), bid.price, ask.price, fees);
+    if (Math.abs(cash) <= tolerance) cash = 0;
+    else if (Math.abs(cash - boundary) <= tolerance) cash = boundary;
+  }
   const size = cash !== undefined && ask && bid ? Math.min(ask.size, bid.size) : undefined;
   const price = cash === undefined ? undefined : side.longVertical ? -cash : cash;
   const fill = price === undefined ? undefined : 100 * price / width;

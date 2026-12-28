@@ -4,7 +4,7 @@ import { installToolStyles } from "../toolStyles";
 import { marketDay } from "../ratios/dailyRatioHistory";
 import { useOptionMarket, type Catalog, type Contract } from "./market";
 import { useBasisHistory } from "./useBasisHistory";
-import { closeMaps, comparableContract, confirmedLevel, dailyPair, indicativeMid, localPremium, optionKindLabel, pairAtBook, pairKey,
+import { closeMaps, comparableContract, comparablePair, confirmedLevel, dailyPair, indicativeMid, localPremium, optionKindLabel, pairAtBook, pairKey,
   pairsOf, positive, uniqueBases, visibleBases, type BasePair, type Bias, type DailyMetric, type OptionKind } from "./optionBases";
 import BasesPlot, { isoDate, maturityLabel, percent, shortDate, show, signed, useBasesHeight } from "./BasesPlot";
 import styles from "./OptionsBases.css?inline";
@@ -72,16 +72,18 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const history = useBasisHistory(underlyingId, expiration, ids, active ? catalog?.contextRevision : undefined);
   const quotes = reading.issue ? emptyQuotes : reading.data?.instruments ?? emptyQuotes;
   const closes = useMemo(() => closeMaps(history.data), [history.data]);
-  const sessions = useMemo(() => [...(closes.get(underlyingId)?.keys() ?? [])].sort((a,b) => a-b), [closes, underlyingId]);
+  const sessions = useMemo(() => [...new Set([...closes.values()].flatMap(series => [...series.keys()]))].sort((a,b) => a-b), [closes]);
+  const spotCloses = closes.get(underlyingId);
   const lastDay = sessions.at(-1);
   const date = pickedDay !== undefined && sessions.includes(pickedDay) ? pickedDay : lastDay;
-  const spotClose = lastDay !== undefined ? closes.get(underlyingId)?.get(lastDay) : undefined;
+  const lastSpotDay = sessions.findLast(day => spotCloses?.has(day));
+  const spotClose = lastSpotDay !== undefined ? spotCloses?.get(lastSpotDay) : undefined;
   const spot = reading.data?.instruments[underlyingId]?.last ?? spotClose;
   const filteredStrike = filter !== undefined && contractMap.has(filter) ? filter : undefined;
   const pairs = useMemo(() => pairsOf(bases), [bases]);
   const allowedPairs = view === "radar" && filteredStrike !== undefined ? pairs.filter(item => inPair(item, filteredStrike)) : pairs;
   const middle = Math.max(0, Math.floor(bases.length / 2) - 1);
-  const defaultPair = pairs.find(item => item[0] === bases[middle]?.strike && item[1] === bases[middle + 1]?.strike);
+  const defaultPair = pairs.find(item => item[0] === bases[middle]?.strike && item[1] === bases[middle + 1]?.strike) ?? pairs[0];
   const pair = allowedPairs.find(item => pairKey(item) === selection) ??
     (defaultPair && allowedPairs.includes(defaultPair) ? defaultPair : allowedPairs[0]);
   const compared = comparison ?? (defaultPair ? [pairKey(defaultPair), ...pairs.filter(item =>
@@ -92,11 +94,8 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const safeFees = Number.isFinite(parsedFees) ? Math.max(0, parsedFees) : 0;
   const seriesFor = (strike: number) => closes.get(contractMap.get(strike)?.id ?? "");
   const getClose = (strike: number, day?: number) => day === undefined ? undefined : seriesFor(strike)?.get(day);
-  const closeOf = (item: BasePair, day: number) => {
-    const low = contractMap.get(item[0]), high = contractMap.get(item[1]);
-    if (!low || !high || low.factor !== high.factor || low.nominalsPerContract !== high.nominalsPerContract) return;
-    return dailyPair(kind, item, getClose(item[0], day), getClose(item[1], day), ratio, inverse);
-  };
+  const closeOf = (item: BasePair, day: number) =>
+    dailyPair(kind, item, getClose(item[0], day), getClose(item[1], day), ratio, inverse);
   const book = (item: BasePair) => pairAtBook(kind, bias, item, contractMap, quotes, safeFees,
     sessions.flatMap(day => { const close = closeOf(item, day); return close ? [close.fill] : []; }));
   const radar = view === "radar" ? allowedPairs.map(item => [item, book(item)] as const) : [];
@@ -180,7 +179,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
       <section className="ct-bases-card">
         <header><div><h3>Radar {optionKindLabel(kind)} · {bias === "up" ? "Alcista" : "Bajista"}</h3>
           <small>Importes por unidad. En ausencia de puntas se muestra el último cierre común.</small></div>
-          {lastDay !== undefined && <span className="ct-bases-pill">Cierre {shortDate(lastDay)} · {show(spotClose)}</span>}
+          {lastSpotDay !== undefined && <span className="ct-bases-pill">Cierre {shortDate(lastSpotDay)} · {show(spotClose)}</span>}
           {filteredStrike !== undefined && <button type="button" onClick={() => setFilter(undefined)}>Quitar filtro {show(filteredStrike)}</button>}
         </header>
         {!!flagged.length && <div className="ct-bases-comparison" aria-label="Pares para revisar">{flagged.map(([item, result]) =>
@@ -192,7 +191,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
             <tbody>{bases.map((low, i) => <tr key={low.id}><th scope="row">{show(low.strike)}</th>{bases.map((high, j) => {
               if (j <= i) return <td key={high.id} aria-hidden="true">{j === i ? "·" : ""}</td>;
               const item = [low.strike, high.strike] as const, key = pairKey(item), result = radarRows.get(key);
-              const day = sessions.findLast(value => !!closeOf(item, value));
+              const day = result?.compatible ? sessions.findLast(value => !!closeOf(item, value)) : undefined;
               const close = day !== undefined ? closeOf(item, day) : undefined;
               const active = pair !== undefined && pairKey(pair) === key;
               return <td key={high.id}><button type="button" aria-label={"Par " + key} aria-pressed={active}
@@ -202,7 +201,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
                 <b>{result?.cash !== undefined ? cashText(result.cash) : close ? "Cierre " + show(close.price) : "—"}</b>
                 <small>{result?.cash !== undefined ? percent(result.fill) + (result.rank === undefined ? "" : " · P" + result.rank)
                   : close && day !== undefined ? percent(close.fill) + " · " + shortDate(day) :
-                    result?.compatible ? "Sin cierre común" : result ? "Factor distinto" : "Fuera del filtro"}</small>
+                    result?.compatible ? "Sin cierre común" : comparablePair(low, high) ? "Fuera del filtro" : "Factor o lote distinto"}</small>
               </button></td>;
             })}</tr>)}</tbody>
           </table></div>}
@@ -224,7 +223,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
           <label>Período <select aria-label="Período de bases" value={period} onChange={event => setPeriod(event.target.value)}>
             <option value="24">24 ruedas</option><option value="all">Todas</option>
           </select></label>
-          <select aria-label="Agregar par comparado" value="" disabled={watched.length >= 3} onChange={event => {
+          <select aria-label="Agregar par comparado" value="" disabled={!pairs.length || watched.length >= 3} onChange={event => {
             const item = pairs.find(value => pairKey(value) === event.target.value); if (item) togglePair(item);
           }}><option value="">Agregar par…</option>{pairs.filter(item => !watched.some(value => pairKey(item) === pairKey(value)))
             .map(item => <option key={pairKey(item)} value={pairKey(item)}>{pairKey(item)}</option>)}</select>
@@ -237,7 +236,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
       </section>
       <section className="ct-bases-card">
         <header><h3>Cierres por rueda</h3>
-          <label>Par <select aria-label="Par de la tabla" value={pair ? pairKey(pair) : ""} onChange={event => selectPair(event.target.value)}>
+          <label>Par <select aria-label="Par de la tabla" value={pair ? pairKey(pair) : ""} disabled={!pair} onChange={event => selectPair(event.target.value)}>
             {pairs.map(item => <option key={pairKey(item)} value={pairKey(item)}>{pairKey(item)}</option>)}</select></label>
           <label>n +1:−n <select aria-label="Proporción directa" value={ratio} onChange={event => setRatio(Number(event.target.value))}>
             {proportions.map(value => <option key={value} value={value}>{show(value)}</option>)}</select></label>
@@ -251,8 +250,8 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
             <tbody>{sessions.slice(period === "24" ? -24 : 0).reverse().map(day => {
               const low = pair && getClose(pair[0], day), high = pair && getClose(pair[1], day);
               const point = pair && closeOf(pair, day);
-              const spotAt = closes.get(underlyingId)?.get(day);
-              const previous = closes.get(underlyingId)?.get(sessions[sessions.indexOf(day) - 1]);
+              const spotAt = spotCloses?.get(day);
+              const previous = spotCloses?.get(sessions[sessions.indexOf(day) - 1]);
               const change = positive(spotAt) && positive(previous) ? (spotAt / previous - 1) * 100 : undefined;
               return <tr key={day} data-day={day} data-focus={day === date}>
                 <th scope="row"><button type="button" aria-pressed={day === date} onClick={() => setHistoryDay(day)}>{shortDate(day)}</button></th>
@@ -265,7 +264,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
       </section>
     </div>}
     {!!bases.length && view === "curve" && focus !== undefined && <CurveView {...{
-      kind, bases, focus, source, sessions, date, spot: source === "close" && date !== undefined ? closes.get(underlyingId)?.get(date) : spot,
+      kind, bases, focus, source, sessions, date, spot: source === "close" && date !== undefined ? spotCloses?.get(date) : spot,
       getClose, quotes, pickBase, setPickedDay,
       onPairs: () => { setFilter(focus); setView("radar"); },
     }} />}

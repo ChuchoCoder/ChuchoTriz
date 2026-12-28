@@ -213,6 +213,12 @@ test('does not seed a new connection with retained quotes before live data arriv
   assert.equal(retained.instruments['option-0'].bestAsk, undefined);
   assert.equal(retained.instruments['option-0'].seq, undefined);
 
+  // A native top update without a new sequence must not expose retained depth.
+  f.contracts[0].md.ask = 6.75;
+  const topFirst = await read();
+  assert.equal(topFirst.instruments['option-0'].ask, undefined);
+  assert.equal(topFirst.instruments['option-0'].bestAsk, undefined);
+
   // Book updates can arrive before the market-data sequence changes.
   f.contracts[0].book.askBook1 = 7;
   const bookFirst = await read();

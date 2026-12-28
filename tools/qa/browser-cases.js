@@ -1479,6 +1479,7 @@ async (page, group) => {
       for (const base of store.options) {
         base.book = { bidBook1: base.md.bid - .1, askBook1: base.md.ask + .1, bszBook1: 90, aszBook1: 80 };
         Object.assign(base.md, { bsz: 25, asz: 15 });
+        if (base.id === 'put-90') base.refData.roundLot = 50;
       }
       const today = Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()));
       window.basesHistoryReads = 0;
@@ -1486,7 +1487,7 @@ async (page, group) => {
         window.basesHistoryReads++;
         const base = store.securities.find(row => row.id === id);
         return { series: Array.from({ length: 12 }, (_, i) => ({ date: today - (12 - i) * 86_400_000,
-          close: base.md.lst + i / 10, volume: id === 'put-100' && i === 4 ? 0 : 10 })) };
+          close: base.md.lst + i / 10, volume: (id === 'put-100' && i === 4) || (id === underlying.id && i === 11) ? 0 : 10 })) };
       } };
     });
     await openBases();
@@ -1504,7 +1505,14 @@ async (page, group) => {
     await panel.getByRole('img', { name: 'Evolución de los pares por rueda' }).waitFor();
     const table = panel.getByRole('table', { name: 'Cierres de opciones' });
     equal(await table.locator('tbody tr').count(), 12, 'Ruedas históricas');
+    const latest = table.locator('tbody tr').first();
+    equal(await latest.locator('td').first().innerText(), '—', 'Missing underlying close is left blank');
+    assert(await latest.locator('td').nth(5).innerText() !== '—', 'Vertical close remains visible without the underlying close');
     equal(await table.locator('tbody tr').nth(7).locator('td').nth(2).innerText(), '—', 'Hueco de put sin operaciones');
+    for (const label of ['Par de la tabla', 'Agregar par comparado']) {
+      equal(await panel.getByLabel(label, { exact: true }).locator('option[value="90/100"]').count(), 0,
+        'Incompatible lot sizes stay out of the historical selectors');
+    }
     const layout = await panel.evaluate(root => {
       const chart = root.querySelector('.ct-bases-plot').getBoundingClientRect();
       const table = root.querySelector('.ct-bases-history-table').getBoundingClientRect();
@@ -1524,7 +1532,8 @@ async (page, group) => {
     assert(await panel.getByRole('table', { name: 'Desvíos por base' }).evaluate(el => el.scrollWidth <= el.parentElement.clientWidth + 1),
       'Curve detail shows all columns without horizontal scrolling');
     await panel.getByRole('button', { name: 'Ver pares con 100' }).click();
-    equal(await panel.getByRole('table', { name: 'Radar de pares' }).locator('button:enabled').count(), 5, 'Focused strike filters the radar');
+    equal(await panel.getByRole('table', { name: 'Radar de pares' }).locator('button:enabled').count(), 4,
+      'Focused strike filters the radar to compatible pairs');
     await panel.getByRole('button', { name: 'Histórico', exact: true }).click();
     await panel.getByLabel('Par de la tabla', { exact: true }).selectOption('70/80');
     equal(await panel.getByLabel('Par de la tabla', { exact: true }).inputValue(), '70/80', 'Radar filter does not constrain the historical pair');

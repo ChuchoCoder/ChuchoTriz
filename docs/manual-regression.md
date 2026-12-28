@@ -757,7 +757,9 @@ usa su propio grupo de concurrencia. También podés ejecutarla localmente con
 
 El grupo `option-bases` del paquete Free verifica, en cada tema, el Radar de
 calls y puts, el tamaño del libro, los cierres con huecos, las proporciones sin
-relecturas y la navegación de la curva al par. También verifica el aviso
+relecturas y la navegación de la curva al par. Mantiene el cierre del vertical
+cuando falta el del subyacente y excluye pares con lotes distintos de los
+selectores históricos. También verifica el aviso
 Cocos Pro y que la vista queda sin cargar fuera del origen habilitado.
 Pasaron 4 casos en claro y 4 en oscuro con el paquete compilado. El fixture
 emula el origen habilitado solo para los casos positivos. Ejecutá
@@ -1019,6 +1021,11 @@ Los rangos de Armado se superponen. La comparación de tiempos es inconclusa.
 Para el cambio visual del aviso de Entre bases alcanza la revisión de código.
 El marcado estático se muestra únicamente al abrir la pestaña fuera de Cocos.
 La regresión `option-bases` comprueba que el módulo sigue sin cargarse en ese caso.
+
+Al volver a la pestaña de Chrome, Entre bases pide cierres si cambió la fecha
+de mercado. La prueba de `useBasisHistory` comprueba una lectura en el día
+nuevo y ninguna al volver el mismo día. La lista de ruedas se recalcula
+cuando llegan los cierres, sin agregar lecturas al abrir o dejar la vista en reposo.
 
 1. Identificá qué trabajo cambia al cargar Matriz, con la herramienta cerrada, al usarla y al dejarla abierta. Revisá observadores del DOM, timers, suscripciones, lecturas, renders y memoria según las rutas tocadas. Comprobá quién inicia cada recurso, cuándo se pausa o libera y cómo recupera datos vigentes al reabrir, navegar o volver a la pestaña.
 2. Si el cambio toca una ruta de arranque o interacción frecuente, agrega trabajo recurrente o altera una lectura, compará builds del commit base y del candidato con el mismo fixture, secuencia y tamaño de datos. Usá el perfil compartido con CPU limitada (4× como punto de partida). Incluí reposo y uso activo cuando apliquen. Reproducí varias pestañas si el costo puede multiplicarse por pestaña.

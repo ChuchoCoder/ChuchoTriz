@@ -108,7 +108,7 @@
     }
     const sameLevel = side => quote[side]?.price === retained[side]?.price &&
       quote[side]?.size === retained[side]?.size && quote[side]?.depthUnverified === retained[side]?.depthUnverified;
-    if (!sequenceChanged && ["bid", "ask", "bestBid", "bestAsk"].every(sameLevel) && quote.last === retained.last &&
+    if (!sequenceChanged && sameLevel("bid") && sameLevel("ask") && quote.last === retained.last &&
         quote.referencePrice === retained.referencePrice && quote.lastTradeAt === retained.lastTradeAt) return {};
     // Legacy depth can update ahead of md after reconnect. Entre bases needs
     // the native top from the new sequence domain before estimating the spread.

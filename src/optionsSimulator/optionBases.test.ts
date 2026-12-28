@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Contract, Quote } from "./market";
-import { dailyPair, pairAtBook } from "./optionBases";
+import { dailyPair, pairAtBook, pairsOf } from "./optionBases";
 
 const pair = [100, 110] as const;
 const level = (price: number) => ({ price, size: 10 });
@@ -34,6 +34,16 @@ it("never prices a cross from fallback quotes, a crossed book or incompatible op
   const mismatched = new Map(calls);
   mismatched.set(110, { ...mismatched.get(110)!, factor: 10 });
   expect(pairAtBook("call", "up", pair, mismatched, quotes, 0, []).compatible).toBe(false);
+  expect(pairsOf([...mismatched.values()])).toEqual([]);
+  expect(pairsOf([...calls.values()])).toEqual([pair]);
   expect(dailyPair("put", pair, 3, 7)).toMatchObject({ price: 4, fill: 40 });
   expect(dailyPair("call", pair, undefined, 3)).toBeUndefined();
+});
+
+it("preserves a zero downside and finite break-even at the exact credit limit", () => {
+  const atLimit = { low: { bestBid: level(10.05) }, high: { bestAsk: level(0.01) } };
+  expect(pairAtBook("call", "down", pair, calls, atLimit, 0.04, [])).toMatchObject({
+    cash: 10, worst: 0, edge: 0, equilibrium: 110,
+  });
+  expect(pairAtBook("call", "down", pair, calls, atLimit, 0.03, []).edge).toBeCloseTo(0.01);
 });

@@ -49,3 +49,39 @@ it("refreshes only the requested selection and consumes a completed retry", asyn
     vi.unstubAllGlobals();
   }
 });
+
+it("reads new closes on the next market day without re-reading on same-day resume", async () => {
+  call.mockReset().mockResolvedValue({ contextId: "fixture" });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  document.body.append(host);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const time = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2027-02-15T16:00:00Z"));
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  function Panel() {
+    useBasisHistory("GGAL", "20270219", ["a"], 1);
+    return null;
+  }
+  async function changeVisibility(value: boolean) {
+    hidden.mockReturnValue(value);
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+  }
+  const historyCalls = () => call.mock.calls.filter(([method]) => method === "optionDailyHistory");
+  try {
+    await act(async () => root.render(<Panel />));
+    expect(historyCalls()).toHaveLength(1);
+    await changeVisibility(true);
+    await changeVisibility(false);
+    expect(historyCalls()).toHaveLength(1);
+    await changeVisibility(true);
+    time.mockReturnValue(Date.parse("2027-02-16T16:00:00Z"));
+    await changeVisibility(false);
+    expect(historyCalls()).toHaveLength(2);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    time.mockRestore();
+    hidden.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});

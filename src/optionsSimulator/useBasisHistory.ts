@@ -4,7 +4,9 @@ import { MarketReader } from "./market";
 
 export function useBasisHistory(underlyingId: string, expiration: string, ids: readonly string[], revision?: number) {
   const selection = JSON.stringify(ids);
-  const key = JSON.stringify([underlyingId, expiration, selection, revision, marketDay(Date.now())]);
+  const day = marketDay(Date.now());
+  const [, setResumedDay] = useState(day);
+  const key = JSON.stringify([underlyingId, expiration, selection, revision, day]);
   const [requestedRetry, setRequestedRetry] = useState<{ key: string; id: number }>();
   const attempt = requestedRetry?.key === key ? requestedRetry.id : 0;
   const completedRetry = useRef(0);
@@ -45,7 +47,11 @@ export function useBasisHistory(underlyingId: string, expiration: string, ids: r
       if (document.hidden) {
         pending?.abort();
         pending = undefined;
-      } else void read();
+        return;
+      }
+      const nextDay = marketDay(Date.now());
+      if (nextDay !== day) setResumedDay(nextDay);
+      else void read();
     }
     document.addEventListener("visibilitychange", visibilityChanged);
     void read();
@@ -54,7 +60,7 @@ export function useBasisHistory(underlyingId: string, expiration: string, ids: r
       pending?.abort();
       client.dispose();
     };
-  }, [attempt, enabled, expiration, key, selection, underlyingId]);
+  }, [attempt, day, enabled, expiration, key, selection, underlyingId]);
 
   const current = enabled && reply?.key === key && reply.attempt === attempt ? reply : undefined;
   return { data: current?.data, issue: current?.issue, loading: enabled && !current,
