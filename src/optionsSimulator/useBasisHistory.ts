@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { marketDay, type DailyHistory } from "../ratios/dailyRatioHistory";
 import { MarketReader } from "./market";
 
-export function useBasisHistory(underlyingId: string, expiration: string, ids: readonly string[], revision?: number) {
+export function useBasisHistory(underlyingId: string, expiration: string, ids: readonly string[], revision?: number, catalogRevision?: number) {
   const selection = JSON.stringify(ids);
   const day = marketDay(Date.now());
   const [, setResumedDay] = useState(day);
-  const key = JSON.stringify([underlyingId, expiration, selection, revision, day]);
+  const key = JSON.stringify([underlyingId, expiration, selection, revision, catalogRevision, day]);
   const [requestedRetry, setRequestedRetry] = useState<{ key: string; id: number }>();
   const attempt = requestedRetry?.key === key ? requestedRetry.id : 0;
   const completedRetry = useRef(0);
@@ -63,6 +63,6 @@ export function useBasisHistory(underlyingId: string, expiration: string, ids: r
   }, [attempt, day, enabled, expiration, key, selection, underlyingId]);
 
   const current = enabled && reply?.key === key && reply.attempt === attempt ? reply : undefined;
-  return { data: current?.data, issue: current?.issue, loading: enabled && !current,
-    retry: () => setRequestedRetry(previous => ({ key, id: (previous?.id ?? 0) + 1 })) };
+  const retry = useCallback(() => setRequestedRetry(previous => ({ key, id: (previous?.id ?? 0) + 1 })), [key]);
+  return { data: current?.data, issue: current?.issue, loading: enabled && !current, retry };
 }

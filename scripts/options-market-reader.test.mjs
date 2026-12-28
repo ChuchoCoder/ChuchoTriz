@@ -42,6 +42,38 @@ test('projects catalog, native metrics, monetary factor and mirrored book with n
   assert.equal(JSON.stringify({ catalog, snapshot }).includes('PRIVATE_ACCOUNT'), false);
   assert.deepEqual(f.subscriptions.map(s => s.topic), ['md', 'book']);
 });
+test('marks the same 24-hour BYMA underlyings accepted by the option history reader', async () => {
+  const f = fixture();
+  Object.assign(f.underlying, { marketId: 'bm', settlementType: '2' });
+  assert.equal((await f.call('catalog')).result.underlyings[0].basisHistoryEligible, true);
+  delete f.underlying.settlementType;
+  assert.equal((await f.call('catalog')).result.underlyings[0].basisHistoryEligible, undefined);
+});
+test('native top uses only market topics and preserves the full Armado depth budget', async () => {
+  const f = fixture();
+  const makeOptions = (prefix, count) => Array.from({ length: count }, (_, index) => {
+    const id = prefix + index;
+    const security = { ...f.contracts[0], id, md: { ...f.contracts[0].md, ask: 5.75, asz: 7 } };
+    f.contracts.push(security);
+    f.securities.set(id, security);
+    return id;
+  });
+  const top = makeOptions('top-', 255), depth = makeOptions('depth-', 255);
+  async function read(ids, bestOnly) {
+    return f.call('snapshot', { underlyingId: 'GGAL', ids: ['GGAL', ...ids], bestOnly });
+  }
+  for (let i = 0; i < top.length; i += 12) assert.ok((await read(top.slice(i, i + 12), true)).result);
+  const best = (await read([top[0]], true)).result.instruments[top[0]];
+  assert.deepEqual({ ...best.bestAsk }, { price: 5.75, size: 7 });
+  assert.equal(best.ask, undefined);
+  assert.ok(f.subscriptions.every(subscription => subscription.topic === 'md'));
+  for (let i = 0; i < depth.length; i += 150) assert.ok((await read(depth.slice(i, i + 150), false)).result);
+  const topics = name => f.subscriptions.filter(entry => entry.topic === name).flatMap(entry => entry.ids);
+  assert.equal(topics('book').length, 256);
+  assert.equal(topics('md').filter(id => id === 'md.GGAL').length, 1);
+  assert.equal(topics('book').some(id => id.startsWith('book.top-')), false);
+  assert.match((await read([top[0]], false)).error, /Límite de suscripciones/);
+});
 test('preserves displayed fallback quotes without confirming depth from an incomplete book', async () => {
   const f = fixture();
   f.contracts[0].book.aszBook1 = 0;

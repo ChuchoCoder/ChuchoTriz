@@ -50,14 +50,15 @@ function pathFor(points: readonly PlotPoint[], x: (value: number) => number, y: 
   }).join(" ");
 }
 
-export default function BasesPlot({ label, series, children, config }: {
-  label: string; series: readonly PlotPoint[][]; children?: ReactNode; config: PlotConfig;
+export default function BasesPlot({ active, label, series, children, config }: {
+  active: boolean; label: string; series: readonly PlotPoint[][]; children?: ReactNode; config: PlotConfig;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  useBasesHeight(host);
+  useBasesHeight(host, active);
   const [size, setSize] = useState({ width: 540, height: 320 });
   const [hover, setHover] = useState<number>();
   useLayoutEffect(() => {
+    if (!active) return;
     const element = host.current;
     if (!element) return;
     function measure() {
@@ -71,7 +72,7 @@ export default function BasesPlot({ label, series, children, config }: {
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [active]);
   const points = series.flat();
   const xs = [...new Set(points.map(point => point.x))].sort((a,b) => a-b);
   const ys = [...points, ...(config.reference ?? [])].flatMap(point =>

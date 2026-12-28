@@ -1475,6 +1475,8 @@ async (page, group) => {
       const market = window.mainStore, store = market.securityStore;
       const underlying = store.underlyingsForMatrix[0];
       underlying.settlementType = '2';
+      store.underlyingsForMatrix.push({ ...underlying, id: 'no-settlement', symbolStr: 'SIN PLAZO', settlementType: undefined });
+      store.options.push({ ...store.options[0], id: 'other-option', underlying: 'no-settlement' });
       store.securities = [underlying, ...store.options];
       for (const base of store.options) {
         base.book = { bidBook1: base.md.bid - .1, askBook1: base.md.ask + .1, bszBook1: 90, aszBook1: 80 };
@@ -1483,6 +1485,18 @@ async (page, group) => {
       }
       const today = Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()));
       window.basesHistoryReads = 0;
+      window.basesPlotObservers = new Set();
+      const NativeResizeObserver = window.ResizeObserver;
+      window.ResizeObserver = class extends NativeResizeObserver {
+        observe(element) {
+          if (element.matches('.ct-bases-plot')) window.basesPlotObservers.add(this);
+          super.observe(element);
+        }
+        disconnect() {
+          window.basesPlotObservers.delete(this);
+          super.disconnect();
+        }
+      };
       market.seriesStore = { getDailySeries: async id => {
         window.basesHistoryReads++;
         const base = store.securities.find(row => row.id === id);
@@ -1493,6 +1507,7 @@ async (page, group) => {
     await openBases();
     const panel = page.getByRole('region', { name: 'Histórico entre bases' });
     await panel.getByRole('table', { name: 'Radar de pares' }).waitFor();
+    equal(await panel.getByLabel('Subyacente de bases').locator('option').count(), 1, 'Only history-eligible underlyings are selectable');
     await panel.getByRole('button', { name: 'Par 100/110', exact: true }).click();
     await panel.getByRole('heading', { name: 'Bull Call 100/110' }).waitFor();
     await panel.getByText('15 disponibles en el libro', { exact: false }).waitFor();
@@ -1537,7 +1552,18 @@ async (page, group) => {
     await panel.getByRole('button', { name: 'Histórico', exact: true }).click();
     await panel.getByLabel('Par de la tabla', { exact: true }).selectOption('70/80');
     equal(await panel.getByLabel('Par de la tabla', { exact: true }).inputValue(), '70/80', 'Radar filter does not constrain the historical pair');
-    pass('bases-curve', 'Base activa, curva de cierres y filtro exclusivo del Radar.');
+    await page.evaluate(() => {
+      const store = window.mainStore.securityStore;
+      store.options = store.options.filter(base => base.id !== 'put-70');
+    });
+    await panel.getByRole('button', { name: 'Actualizar cierres', exact: true }).click();
+    await panel.getByLabel('Par de la tabla', { exact: true }).locator('option[value="70/80"]').waitFor({ state: 'detached' });
+    assert(await panel.getByLabel('Par de la tabla', { exact: true }).inputValue() !== '70/80',
+      'Refreshing historical closes replaces options removed from the catalog');
+    equal(await page.evaluate(() => window.basesPlotObservers.size), 2, 'Visible plot measures its frame and size');
+    await page.getByRole('tab', { name: 'Armado', exact: true }).click();
+    await page.waitForFunction(() => window.basesPlotObservers.size === 0);
+    pass('bases-curve', 'Base activa, filtro del Radar, actualización de catálogo y pausa de los observadores.');
   } else if (group === 'layout') {
     await openSimulator(); await selectCall();
     for (const width of [1024, 1920]) {

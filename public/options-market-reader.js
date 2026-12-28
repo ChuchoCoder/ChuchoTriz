@@ -4,7 +4,7 @@
   const channel = document.currentScript?.dataset.channel;
   if (!channel) return;
   if (window.__chuchotrizOptionsMarketReader) { window.__chuchotrizOptionsMarketReader.attach(channel); return; }
-  const channels = new Set([channel]), subscribed = new Set(), caucionSubscribed = new Set();
+  const channels = new Set([channel]), subscribed = new Set(), topSubscribed = new Set(), caucionSubscribed = new Set();
   const latestCaucionTrade = new Map();
   let previousContext, revision = 0, signature, catalogRevision = 0, active;
   let observedQuotes = new Map(), retainedQuotes = new Map();
@@ -27,7 +27,7 @@
         retainedQuotes = observedQuotes;
         observedQuotes = new Map();
       }
-      previousContext = next; revision++; subscribed.clear(); caucionSubscribed.clear(); latestCaucionTrade.clear();
+      previousContext = next; revision++; subscribed.clear(); topSubscribed.clear(); caucionSubscribed.clear(); latestCaucionTrade.clear();
     }
     if (!ms.webSocketConnectionStatus) throw Error("Market data desconectado. Esperando reconexión de Matriz.");
     return { ms, revision };
@@ -41,7 +41,8 @@
   }
   function catalogOf(source) {
     const underlyings = source.underlyings.filter(s => s && typeof s.id === "string" && typeof s.symbolStr === "string")
-      .map(s => ({ id: s.id, symbol: s.symbolStr, currency: s.currency }));
+      .map(s => ({ id: s.id, symbol: s.symbolStr, currency: s.currency,
+        ...(s.currency === "ARS" && s.marketId === "bm" && /^ES/.test(s.cfiCode) && s.settlementType === "2" && { basisHistoryEligible: true }) }));
     const byId = new Map(source.underlyings.map(s => [s?.id, s])), seen = new Set(), contracts = [];
     for (const sec of source.options) {
       if (!sec) continue;
@@ -147,8 +148,9 @@
     if (context().revision !== operation.revision) throw Error("Cambió el contexto de mercado durante la lectura.");
   }
   async function snapshot(params, operation, ms) {
-    if (!Array.isArray(params.ids) || !params.ids.length || params.ids.length > 160)
-      throw Error("Selección de opciones inválida (hasta 160 instrumentos por lectura).");
+    const bestOnly = params.bestOnly === true, limit = bestOnly ? 13 : 160;
+    const invalidSelection = "Selección de opciones inválida (hasta " + limit + " instrumentos por lectura).";
+    if (!Array.isArray(params.ids) || !params.ids.length || params.ids.length > limit) throw Error(invalidSelection);
     const requested = new Set(params.ids);
     const source = sources(ms), catalog = catalogOf(source);
     const underlying = source.underlyings.find(u => u.id === params.underlyingId);
@@ -160,14 +162,19 @@
     }
     if (underlying) allowed.set(underlying.id, underlying);
     if (!underlying || requested.size !== params.ids.length || params.ids.some(id => !allowed.has(id)))
-      throw Error("Selección de opciones inválida (hasta 160 instrumentos por lectura).");
-    if (new Set([...subscribed, ...params.ids]).size > 256) throw Error("Límite de suscripciones de lectura alcanzado. Recargá Matriz para cambiar de mercado.");
-    const fresh = params.ids.filter(id => !subscribed.has(id));
-    if (fresh.length) {
-      // Market subscriptions only. Never unsubscribe: other Matriz views share these topics.
-      ms.dmaWebSocket.addSubscription("md", fresh.map(id => "md." + id));
-      ms.dmaWebSocket.addSubscription("book", fresh.map(id => "book." + id));
-      fresh.forEach(id => subscribed.add(id));
+      throw Error(invalidSelection);
+    const marketIds = params.ids.filter(id => !subscribed.has(id) && !topSubscribed.has(id));
+    const depthIds = bestOnly ? [] : params.ids.filter(id => !subscribed.has(id));
+    if (bestOnly ? topSubscribed.size + marketIds.length > 256 : subscribed.size + depthIds.length > 256)
+      throw Error("Límite de suscripciones de lectura alcanzado. Recargá Matriz para cambiar de mercado.");
+    // Never unsubscribe shared Matriz topics. Native top uses a separate budget and no book topics.
+    if (marketIds.length) {
+      ms.dmaWebSocket.addSubscription("md", marketIds.map(id => "md." + id));
+      if (bestOnly) marketIds.forEach(id => topSubscribed.add(id));
+    }
+    if (depthIds.length) {
+      ms.dmaWebSocket.addSubscription("book", depthIds.map(id => "book." + id));
+      depthIds.forEach(id => { subscribed.add(id); topSubscribed.delete(id); });
     }
     const instruments = {};
     for (const id of params.ids) {
@@ -187,7 +194,9 @@
       throw Error("Cambió el catálogo durante la lectura.");
     for (const id of params.ids) {
       const quote = instruments[id];
-      instruments[id] = quoteAfterReconnect(id, quote);
+      const current = quoteAfterReconnect(id, quote);
+      const { bestBid, bestAsk, last, seq } = current;
+      instruments[id] = bestOnly ? { bestBid, bestAsk, last, seq } : current;
       observedQuotes.set(id, quote);
     }
     return { instruments, underlyingId: underlying.id, capturedAt: Date.now(), contextRevision: operation.revision, catalogRevision: catalog.catalogRevision };

@@ -37,12 +37,14 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const [period, setPeriod] = useState("24");
   const [ratio, setRatio] = useState(1.5), [inverse, setInverse] = useState(1.5);
   const [catalog, setCatalog] = useState<Catalog>();
+  const [catalogRefresh, setCatalogRefresh] = useState(0);
+  const retriedCatalog = useRef(0);
   const today = isoDate(marketDay(Date.now())).replaceAll("-", "");
   const optionContracts = useMemo(() => (catalog?.contracts ?? []).filter(contract =>
     comparableContract(contract) && contract.expiration >= today), [catalog, today]);
   const underlyings = useMemo(() => {
     const ids = new Set(optionContracts.map(contract => contract.underlyingId));
-    return (catalog?.underlyings ?? []).filter(item => item.currency === "ARS" && ids.has(item.id));
+    return (catalog?.underlyings ?? []).filter(item => item.basisHistoryEligible && ids.has(item.id));
   }, [optionContracts, catalog]);
   const underlying = underlyings.find(item => item.id === wantedUnderlying) ??
     underlyings.find(item => item.symbol === "GGAL") ?? underlyings[0];
@@ -63,13 +65,20 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
     const other = otherMap.get(item.strike);
     return other ? [other.id] : [];
   })], [bases, ids, otherMap]);
-  const reading = useOptionMarket(active && (view !== "history" && (view !== "curve" || source === "book") || !catalog),
-    underlyingId, quoteIds);
+  const bookMode = view === "radar" || view === "curve" && source === "book";
+  const reading = useOptionMarket(active, bookMode ? underlyingId : "", bookMode ? quoteIds : [], false,
+    bookMode ? "top" : "catalog", catalogRefresh);
   useEffect(() => {
-    if (reading.catalog) setCatalog(previous => previous?.contextRevision === reading.catalog?.contextRevision &&
-      previous?.catalogRevision === reading.catalog?.catalogRevision ? previous : reading.catalog);
+    if (reading.catalog) setCatalog(reading.catalog);
   }, [reading.catalog]);
-  const history = useBasisHistory(underlyingId, expiration, ids, active ? catalog?.contextRevision : undefined);
+  const history = useBasisHistory(underlyingId, expiration, ids, active ? catalog?.contextRevision : undefined,
+    catalog?.catalogRevision);
+  useEffect(() => {
+    if (!active || !catalog || catalog !== reading.catalog ||
+      catalogRefresh !== reading.catalogRefresh || catalogRefresh <= retriedCatalog.current) return;
+    retriedCatalog.current = catalogRefresh;
+    history.retry();
+  }, [active, catalog, catalogRefresh, history.retry, reading.catalog, reading.catalogRefresh]);
   const quotes = reading.issue ? emptyQuotes : reading.data?.instruments ?? emptyQuotes;
   const closes = useMemo(() => closeMaps(history.data), [history.data]);
   const sessions = useMemo(() => [...new Set([...closes.values()].flatMap(series => [...series.keys()]))].sort((a,b) => a-b), [closes]);
@@ -119,9 +128,10 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const shiftWindow = (value: number) => { resetWindow(); setAnchor(value); };
   const pickBase = (value: number) => setFeatured(value);
   const selectPair = (value: string) => setSelection(value);
-  const bookMode = view === "radar" || view === "curve" && source === "book";
   const missingSeries = Object.entries(history.data ?? {}).filter(([, item]) => item.issue);
-  const status = !catalog ? reading.issue ?? "Leyendo el catálogo de Matriz…"
+  const catalogIssue = reading.issue && (!catalog || !bookMode || reading.catalogRefresh !== catalogRefresh);
+  const canRetry = catalogIssue || history.issue || !!missingSeries.length;
+  const status = catalogIssue ? reading.issue : !catalog ? "Leyendo el catálogo de Matriz…"
     : history.issue ?? (history.loading ? "Leyendo cierres de Matriz…"
       : missingSeries.length ? "Algunas series quedaron incompletas."
       : !sessions.length ? "Matriz no devolvió cierres operados para este período."
@@ -171,10 +181,13 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
       {view === "history" && <label className="ct-bases-right">Métrica <select aria-label="Métrica histórica" value={metric}
         onChange={event => setMetric(event.target.value as DailyMetric)}>{Object.entries(metrics).map(([value, label]) =>
           <option key={value} value={value}>{label}</option>)}</select></label>}
+      {(!bookMode && catalog || canRetry) && <button type="button" disabled={history.loading}
+        onClick={() => setCatalogRefresh(previous => previous + 1)}>
+        <ToolbarIcon name="refresh" size={13} />{canRetry ? "Reintentar cierres" : "Actualizar cierres"}</button>}
     </div>
-    {!!status && <div className="ct-bases-status" role="status">{status}{(history.issue || !!missingSeries.length) &&
-      <button type="button" disabled={history.loading} onClick={history.retry}><ToolbarIcon name="refresh" size={13} />Reintentar cierres</button>}</div>}
-    {catalog && !bases.length && <p className="ct-bases-note">El vencimiento no tiene bases comparables en pesos a 24 h para este tipo.</p>}
+    {!!status && <div className="ct-bases-status" role="status">{status}</div>}
+    {catalog && !underlyings.length && <p className="ct-bases-note">Matriz no ofrece subyacentes en pesos a 24 h con bases comparables.</p>}
+    {!!underlyings.length && !bases.length && <p className="ct-bases-note">El vencimiento no tiene bases comparables en pesos a 24 h para este tipo.</p>}
     {!!bases.length && view === "radar" && <div className="ct-bases-layout">
       <section className="ct-bases-card">
         <header><div><h3>Radar {optionKindLabel(kind)} · {bias === "up" ? "Alcista" : "Bajista"}</h3>
@@ -231,7 +244,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
         <div className="ct-bases-comparison">{watched.map((item, index) =>
           <button type="button" data-series={index} key={pairKey(item)} onClick={() => togglePair(item)}
             aria-label={"Quitar " + pairKey(item)}>{pairKey(item)} · {sessions.slice(period === "24" ? -24 : 0).filter(day => closeOf(item,day)).length} ×</button>)}</div>
-        <HistoryPlot metric={metric} sessions={sessions.slice(period === "24" ? -24 : 0)} date={date} watched={watched}
+        <HistoryPlot active={active} metric={metric} sessions={sessions.slice(period === "24" ? -24 : 0)} date={date} watched={watched}
           closeOf={closeOf} onDay={setHistoryDay} />
       </section>
       <section className="ct-bases-card">
@@ -264,7 +277,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
       </section>
     </div>}
     {!!bases.length && view === "curve" && focus !== undefined && <CurveView {...{
-      kind, bases, focus, source, sessions, date, spot: source === "close" && date !== undefined ? spotCloses?.get(date) : spot,
+      active, kind, bases, focus, source, sessions, date, spot: source === "close" && date !== undefined ? spotCloses?.get(date) : spot,
       getClose, quotes, pickBase, setPickedDay,
       onPairs: () => { setFilter(focus); setView("radar"); },
     }} />}
@@ -320,21 +333,21 @@ function BookDetails({ item, result, other, contracts, quotes, close, day, fees,
   </aside>;
 }
 
-function HistoryPlot({ metric, sessions, date, watched, closeOf, onDay }: {
-  metric: DailyMetric; sessions: number[]; date?: number; watched: BasePair[];
+function HistoryPlot({ active, metric, sessions, date, watched, closeOf, onDay }: {
+  active: boolean; metric: DailyMetric; sessions: number[]; date?: number; watched: BasePair[];
   closeOf(pair: BasePair, day: number): ReturnType<typeof dailyPair>; onDay(day: number): void;
 }) {
   const series = watched.map(item => sessions.map((day, i) => ({ x: i, y: closeOf(item, day)?.[metric], label: pairKey(item) })));
   const focus = date !== undefined ? sessions.indexOf(date) : -1;
-  return <BasesPlot label="Evolución de los pares por rueda" series={series} config={{
+  return <BasesPlot active={active} label="Evolución de los pares por rueda" series={series} config={{
     focus: focus >= 0 ? focus : undefined,
     formatX: index => sessions[index] === undefined ? "" : shortDate(sessions[index]),
     formatY: metric === "fill" ? percent : value => show(value), onSelect: index => onDay(sessions[index]),
   }} />;
 }
 
-function CurveView({ kind, bases, focus, source, sessions, date, spot, getClose, quotes, pickBase, setPickedDay, onPairs }: {
-  kind: OptionKind; bases: readonly Contract[]; focus: number; source: "book" | "close"; sessions: number[]; date?: number;
+function CurveView({ active, kind, bases, focus, source, sessions, date, spot, getClose, quotes, pickBase, setPickedDay, onPairs }: {
+  active: boolean; kind: OptionKind; bases: readonly Contract[]; focus: number; source: "book" | "close"; sessions: number[]; date?: number;
   spot?: number; getClose(strike: number, day?: number): number | undefined; quotes: Parameters<typeof pairAtBook>[4];
   pickBase(strike: number): void; setPickedDay(day: number): void; onPairs(): void;
 }) {
@@ -368,7 +381,7 @@ function CurveView({ kind, bases, focus, source, sessions, date, spot, getClose,
           {relation !== undefined && <span>{relation} · {percent(Math.abs(distance ?? 0))} {distance === 0 ? "del subyacente" :
             (distance ?? 0) > 0 ? "sobre el subyacente" : "bajo el subyacente"}</span>}</div>
       </div>
-      <BasesPlot label="Primas por strike con base activa" series={[points]} config={{ focus, spot, reference, minZero: true,
+      <BasesPlot active={active} label="Primas por strike con base activa" series={[points]} config={{ focus, spot, reference, minZero: true,
         formatX: value => show(value, 0), formatY: value => show(value), onSelect: pickBase }} />
     </section>
     <aside className="ct-bases-card ct-bases-detail">

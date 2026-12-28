@@ -1027,6 +1027,15 @@ de mercado. La prueba de `useBasisHistory` comprueba una lectura en el día
 nuevo y ninguna al volver el mismo día. La lista de ruedas se recalcula
 cuando llegan los cierres, sin agregar lecturas al abrir o dejar la vista en reposo.
 
+El Radar y la curva de libro usan `md`. La prueba del lector recorre 256
+instrumentos por esa ruta y luego abre la misma cantidad en Armado. Tras
+explorar Entre bases hay cero suscripciones `book` nuevas. Armado conserva
+las 256 suscripciones de profundidad y reutiliza el `md` del subyacente.
+Histórico y la curva de cierres actualizan el catálogo al abrir, volver a la
+pestaña o actualizar cierres, sin sondeo periódico ni lecturas de puntas.
+`option-bases` verifica el recambio de una base retirada del catálogo y que
+los dos observadores del gráfico se desconectan al volver a Armado.
+
 1. Identificá qué trabajo cambia al cargar Matriz, con la herramienta cerrada, al usarla y al dejarla abierta. Revisá observadores del DOM, timers, suscripciones, lecturas, renders y memoria según las rutas tocadas. Comprobá quién inicia cada recurso, cuándo se pausa o libera y cómo recupera datos vigentes al reabrir, navegar o volver a la pestaña.
 2. Si el cambio toca una ruta de arranque o interacción frecuente, agrega trabajo recurrente o altera una lectura, compará builds del commit base y del candidato con el mismo fixture, secuencia y tamaño de datos. Usá el perfil compartido con CPU limitada (4× como punto de partida). Incluí reposo y uso activo cuando apliquen. Reproducí varias pestañas si el costo puede multiplicarse por pestaña.
 3. Elegí una métrica que capture el riesgo. Para trabajo recurrente, contá solicitudes, suscripciones, callbacks o renders y medí tiempo de JavaScript y del hilo principal por separado. Para una interacción, medí desde la entrada hasta la actualización visible. Para carga inicial o memoria, registrá respectivamente el volumen y la latencia de arranque o las muestras tras abrir y cerrar la herramienta. Repetí las corridas y registrá mediana y variación.

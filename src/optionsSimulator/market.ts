@@ -8,7 +8,7 @@ export interface Contract {
 }
 export interface Catalog {
   contextRevision: number; catalogRevision: number; version: string; excluded: number;
-  underlyings: { id: string; symbol: string; currency: string }[]; contracts: Contract[];
+  underlyings: { id: string; symbol: string; currency: string; basisHistoryEligible?: true }[]; contracts: Contract[];
 }
 export function optionTicketRestriction(contract: Contract, contracts: readonly Contract[]): string | undefined {
   // Matriz lists these option symbols without a settlement suffix.
@@ -106,7 +106,7 @@ export class MarketReader {
 
 type VisibleRead = { signal: AbortSignal; canDispatch: () => boolean };
 
-function pollWhileVisible(delay: number, read: (options: VisibleRead) => Promise<void>, onHide: () => void) {
+function pollWhileVisible(delay: number | undefined, read: (options: VisibleRead) => Promise<void>, onHide: () => void) {
   let timer: ReturnType<typeof setTimeout>, running: AbortController | undefined;
   const pause = () => {
     clearTimeout(timer);
@@ -122,7 +122,7 @@ function pollWhileVisible(delay: number, read: (options: VisibleRead) => Promise
     } finally {
       if (running === controller) {
         running = undefined;
-        if (!document.hidden) timer = setTimeout(() => void tick(), delay);
+        if (!document.hidden && delay !== undefined) timer = setTimeout(() => void tick(), delay);
       }
     }
   };
@@ -186,35 +186,46 @@ export function useCaucionMarket(active: boolean) {
   return { supported, reference: active && reference && isRecentCaucionTrade(reference.tradedAt, Date.now()) ? reference : undefined };
 }
 
-export function useOptionMarket(active: boolean, underlyingId: string, ids: string[], includeNativeGreeks = false) {
-  const [state, setState] = useState<{ catalog?: Catalog; data?: Snapshot; issue?: string; selectionKey?: string }>({});
+export function useOptionMarket(active: boolean, underlyingId: string, ids: string[], includeNativeGreeks = false,
+  mode: "depth" | "top" | "catalog" = "depth", catalogRefresh = 0) {
+  const [state, setState] = useState<{ catalog?: Catalog; data?: Snapshot; issue?: string; selectionKey?: string;
+    catalogRefresh?: number }>({});
   const sequence = useRef<{ context?: number; highest: Map<string, number> }>({ highest: new Map() });
   const requestNativeGreeks = useEffectEvent(() => includeNativeGreeks);
   const selectionKey = JSON.stringify([...new Set(ids)].sort());
   useEffect(() => {
-    const clearQuotes = () => setState(previous => previous.data || previous.issue ? { catalog: previous.catalog } : previous);
+    const clearQuotes = () => setState(previous => previous.data || previous.issue ? {
+      catalog: previous.catalog, catalogRefresh: previous.catalogRefresh,
+    } : previous);
     clearQuotes();
     if (!active) return;
     if (!isMatrizHost(location.hostname)) {
       setState({ issue: "Abrí el simulador desde el icono de ChuchoTriz dentro de Matriz para ver la cadena de mercado." }); return;
     }
     const reader = new MarketReader();
-    const stop = pollWhileVisible(1500, async options => {
+    const stop = pollWhileVisible(mode === "catalog" ? undefined : 1500, async options => {
       try {
         const catalog = await reader.call<Catalog>("catalog", {}, options);
         if (!options.canDispatch()) return;
         if (!catalog || !Array.isArray(catalog.contracts) || !Array.isArray(catalog.underlyings) || !Number.isSafeInteger(catalog.contextRevision)) throw Error("Catálogo inválido.");
         if (sequence.current.context !== catalog.contextRevision) sequence.current = { context: catalog.contextRevision, highest: new Map() };
         const highest = sequence.current.highest;
-        setState(previous => ({ catalog, selectionKey, ...(previous.catalog?.contextRevision === catalog.contextRevision && previous.catalog?.catalogRevision === catalog.catalogRevision ? { data: previous.data } : {}) }));
-        if (underlyingId && ids.length && catalog.underlyings.some(item => item.id === underlyingId)) {
+        setState(previous => {
+          const same = previous.catalog?.contextRevision === catalog.contextRevision &&
+            previous.catalog?.catalogRevision === catalog.catalogRevision && previous.catalog.version === catalog.version &&
+            previous.catalog.excluded === catalog.excluded;
+          return { catalog: same ? previous.catalog : catalog, catalogRefresh, selectionKey, data: same ? previous.data : undefined };
+        });
+        if (mode !== "catalog" && underlyingId && ids.length && catalog.underlyings.some(item => item.id === underlyingId)) {
           const optionIds = (JSON.parse(selectionKey) as string[]).filter(id => id !== underlyingId);
           const includeNativeGreeks = requestNativeGreeks();
           let data: Snapshot | undefined;
           // Same small sequential read groups as Premium; publish only a complete chain.
           for (let offset = 0; offset < Math.max(1, optionIds.length); offset += 23) {
             const batch = [underlyingId, ...optionIds.slice(offset, offset + 23)];
-            const next = await reader.call<Snapshot>("snapshot", { underlyingId, ids: batch, includeNativeGreeks }, options);
+            const next = await reader.call<Snapshot>("snapshot", {
+              underlyingId, ids: batch, includeNativeGreeks, ...(mode === "top" && { bestOnly: true }),
+            }, options);
             if (!options.canDispatch()) return;
             if (next.contextRevision !== catalog.contextRevision || next.catalogRevision !== catalog.catalogRevision || next.underlyingId !== underlyingId ||
               !Number.isFinite(next.capturedAt) || batch.some(id => !next.instruments?.[id])) throw Error("Cambió la selección o el contexto de mercado.");
@@ -225,16 +236,17 @@ export function useOptionMarket(active: boolean, underlyingId: string, ids: stri
             }
             data = { ...next, instruments: { ...data?.instruments, ...Object.fromEntries(batch.map(id => [id, next.instruments[id]])) } };
           }
-          setState({ catalog, data, selectionKey });
+          setState(previous => ({ ...previous, data }));
         }
       } catch (error) {
-        if (options.canDispatch()) setState(previous => ({ catalog: previous.catalog, issue: error instanceof Error ? error.message : "Lectura de mercado no disponible." }));
+        if (options.canDispatch()) setState(previous => ({ catalog: previous.catalog, catalogRefresh: previous.catalogRefresh,
+          issue: error instanceof Error ? error.message : "Lectura de mercado no disponible." }));
       }
     }, clearQuotes);
     return () => {
       stop();
       reader.dispose();
     };
-  }, [active, underlyingId, selectionKey]);
+  }, [active, underlyingId, selectionKey, mode, catalogRefresh]);
   return { ...state, data: active && state.selectionKey === selectionKey ? state.data : undefined };
 }
