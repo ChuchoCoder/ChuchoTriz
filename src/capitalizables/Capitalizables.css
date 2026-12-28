@@ -113,8 +113,13 @@
   margin: auto;
 }
 @supports (top: anchor(bottom)) {
+  .ct-curve-card-heading { anchor-scope: --ct-curve-method; }
+  .ct-curve-method-trigger { anchor-name: --ct-curve-method; }
   .ct-curve p.ct-curve-method-popover {
-    inset: anchor(bottom) anchor(right) auto auto;
+    position-anchor: --ct-curve-method;
+    inset: auto;
+    top: anchor(bottom);
+    right: anchor(right);
     margin: 4px 0;
     position-try-fallbacks: flip-block, flip-inline;
   }

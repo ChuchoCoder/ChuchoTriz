@@ -11,7 +11,12 @@ async page => {
       await view.locator('.ct-curve-toolbar').getByRole('button', { name: action }).isVisible(),
       `${title} muestra la métrica y ubica la acción en los controles`);
     await disclosure.press('Enter');
-    check(await notes.isVisible(), `${title} abre la metodología con teclado`);
+    check(await notes.isVisible() && await disclosure.evaluate(button => {
+      const anchor = button.getBoundingClientRect();
+      const popup = button.nextElementSibling.getBoundingClientRect();
+      const gap = Math.min(Math.abs(popup.top - anchor.bottom), Math.abs(anchor.top - popup.bottom));
+      return Math.abs(popup.right - anchor.right) <= 1 && gap <= 8;
+    }), `${title} abre la metodología junto al botón con teclado`);
     await disclosure.press('Escape');
     check(!await notes.isVisible() && await chart.isVisible() &&
       await disclosure.evaluate(button => button === document.activeElement),

@@ -87,8 +87,13 @@ async (page, _group, peer) => {
     !await convention.isVisible(), 'La curva CER muestra la métrica sin repetir el nombre de la pestaña');
   const chartHeight = await chart.evaluate(element => element.getBoundingClientRect().height);
   await method.press('Enter');
-  check(await convention.isVisible() && await chart.evaluate(element => element.getBoundingClientRect().height) === chartHeight,
-    'El teclado abre la metodología CER sin sumar altura al gráfico');
+  check(await convention.isVisible() && await chart.evaluate(element => element.getBoundingClientRect().height) === chartHeight &&
+    await method.evaluate(button => {
+      const anchor = button.getBoundingClientRect();
+      const popup = button.nextElementSibling.getBoundingClientRect();
+      const gap = Math.min(Math.abs(popup.top - anchor.bottom), Math.abs(anchor.top - popup.bottom));
+      return Math.abs(popup.right - anchor.right) <= 1 && gap <= 8;
+    }), 'El teclado abre la metodología CER junto al botón sin sumar altura al gráfico');
   await method.press('Escape');
   check(!await convention.isVisible() && await chart.isVisible() && await method.evaluate(button => button === document.activeElement),
     'Escape cierra la metodología CER y conserva el foco dentro de la curva');
