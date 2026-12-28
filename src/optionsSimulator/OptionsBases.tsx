@@ -107,15 +107,17 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
     ? pairs.filter(item => inPair(item, filteredStrike)) : pairs, [view, filteredStrike, pairs]);
   const middle = Math.max(0, nearestIndex(bases, center) - 1);
   const defaultPair = pairs.find(item => item[0] === bases[middle]?.strike && item[1] === bases[middle + 1]?.strike) ?? pairs[0];
-  const pair = allowedPairs.find(item => pairKey(item) === selection) ??
+  const requestedPair = allowedPairs.find(item => pairKey(item) === selection) ??
     (defaultPair && allowedPairs.includes(defaultPair) ? defaultPair : allowedPairs[0]);
+  const initialPair = view === "history" ? requestedPair : defaultPair;
   const watched = useMemo(() => {
-    const compared = comparison ?? (defaultPair ? [pairKey(defaultPair), ...pairs.filter(item =>
-      item[0] === defaultPair[1]).slice(0, 1).map(pairKey)] : []);
+    const compared = comparison ?? (initialPair ? [pairKey(initialPair), ...pairs.filter(item =>
+      item[0] === initialPair[1]).slice(0, 1).map(pairKey)] : []);
     const available = compared.flatMap(key => pairs.filter(item => pairKey(item) === key));
-    if (compared.length && !available.length && defaultPair) return [defaultPair];
+    if (compared.length && !available.length && initialPair) return [initialPair];
     return available;
-  }, [comparison, defaultPair, pairs]);
+  }, [comparison, initialPair, pairs]);
+  const pair = view === "history" && watched.length && !watched.includes(requestedPair) ? watched[0] : requestedPair;
   const selectedSeries = pair ? watched.indexOf(pair) : -1;
   const preferredStrike = featured ?? (selection ? Number(selection.split("/")[1]) : undefined);
   const focus = preferredStrike !== undefined && contractMap.has(preferredStrike) ? preferredStrike : atm ?? bases[Math.floor(bases.length / 2)]?.strike;

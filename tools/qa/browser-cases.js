@@ -1818,6 +1818,15 @@ async (page, group) => {
     await panel.getByRole('button', { name: 'Ver histórico del par', exact: true }).click();
     equal(await panel.getByRole('button', { name: 'Quitar 40/160' }).count(), 1,
       'The comparison outside the radar window survives opening another pair');
+    await panel.getByRole('button', { name: 'Quitar 100/110' }).click();
+    await panel.getByRole('button', { name: 'Radar', exact: true }).click();
+    await center.selectOption('110');
+    await panel.getByRole('button', { name: 'Curva de primas', exact: true }).click();
+    await panel.getByRole('button', { name: 'Histórico', exact: true }).click();
+    equal(await panel.getByLabel('Par de la tabla', { exact: true }).inputValue(), '40/160',
+      'Returning from the curve keeps the table on the remaining plotted pair');
+    await panel.locator('.ct-bases-plot g[data-selected=true]').waitFor({ state: 'attached' });
+    equal(await selectedPair.getAttribute('aria-label'), 'Quitar 40/160', 'History still highlights that pair');
     await panel.getByRole('button', { name: 'Curva de primas', exact: true }).click();
     await panel.getByLabel('Elegir base activa').selectOption('100');
     pass('bases-book-curve', 'Todas las bases del tipo activo, sin lecturas del tipo opuesto ni de profundidad.');
