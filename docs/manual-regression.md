@@ -464,7 +464,7 @@ de `capitalizables` y 34 de `bonos-cer` en claro. En oscuro pasaron 144 y 34,
 respectivamente. Se inspeccionaron las cuatro pestañas en ambos temas y se
 verificó el ajuste de controles a 390 px y la metodología a 320, 510 y 650 px.
 La metodología recalcula su posición mientras está abierta si cambia el contenido
-de la vista, el tamaño de la ventana o el desplazamiento de su contenedor.
+anterior al gráfico, el tamaño de la ventana o el desplazamiento de su contenedor.
 La consulta y el cálculo de datos conservan sus rutas de arranque, reposo e interacción.
 
 En Bonos USD se comparó el posicionamiento anterior (`58d73e8`) con el
@@ -474,6 +474,15 @@ con desplazamientos hasta 64 px y la metodología abierta. La mediana de
 `TaskDuration` pasó de 499,1 a 402,2 ms por recorrido, `LayoutDuration` de 113,4
 a 32,3 ms y `ScriptDuration` de 25,7 a 52,3 ms. Los resultados corresponden a
 ese recorrido simulado.
+
+Frente a `69e2cae`, que reposicionaba también al actualizar cotizaciones,
+el candidato pasó de cuatro lecturas de la posición del botón a cero durante
+cuatro actualizaciones de precio. Ambos hicieron cuatro layouts. El tiempo de
+layout del tramo fue 22,9 frente a 30,1 ms; se midió una sola secuencia por versión.
+Al repetir el ensayo de desplazamiento con esta base, la mediana de tareas
+pasó de 428,7 a 468,3 ms (rangos 373,9–499,4 y 456,7–480,0 ms) y ambos
+hacían 47 layouts por recorrido. El solapamiento de los rangos deja
+inconclusa la comparación del tiempo total de desplazamiento.
 
 ### Curva de futuros de dólar
 
