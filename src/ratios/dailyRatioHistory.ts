@@ -148,3 +148,11 @@ export function historicalBands(points: DailyPoint[], { from, to }: DailyRange, 
 export function staticCloseBand(points: DailyPoint[]) {
   return deviation(points.flatMap(point => point.value ?? []));
 }
+
+export function movingMonitorBands(previous: DailyPoint[], points: DailyPoint[], months: MonitorBandPreferences["months"]) {
+  const series = [...previous, ...points];
+  return points.map(point => {
+    const { from, to } = monitorBandRange(point.day, { mode: "moving", months });
+    return { ...point, band: staticCloseBand(series.filter(close => close.day >= from && close.day <= to)) };
+  });
+}

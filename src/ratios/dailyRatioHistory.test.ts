@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { plotGeometry } from "./RatioHistory";
-import { currentDailyPoint, dailyRatioPoints, dayMilliseconds, formatRatioDeviation, historicalBands, marketDay, monitorBandRange, monitorCloseBand, monthRange, ratioDeviation, type DailyPoint } from "./dailyRatioHistory";
+import { currentDailyPoint, dailyRatioPoints, dayMilliseconds, formatRatioDeviation, historicalBands, marketDay, monitorBandRange, monitorCloseBand, monthRange, movingMonitorBands, ratioDeviation, type DailyPoint } from "./dailyRatioHistory";
 import type { RatioInstrument, RatioPair } from "./model";
 import { parseOfficialDollar, readDollarRate, readOfficialDollarDay, spotId } from "./officialDollar";
 
@@ -172,6 +172,23 @@ describe("histórico diario de Ratios", () => {
     });
     expect(monitorCloseBand(points.slice(0, 3), range, date(6))).toBeUndefined();
     expect(monitorCloseBand(points.map(point => ({ ...point, value: 0.1 })), range, date(6))).toBeUndefined();
+  });
+
+  it("desplaza el mes de la señal por rueda y excluye el cierre de la rueda evaluada", () => {
+    const previous = [
+      { day: Date.UTC(2024, 0, 28), value: 99 },
+      { day: Date.UTC(2024, 0, 29), value: 10 },
+      { day: Date.UTC(2024, 1, 28), value: 14 },
+    ];
+    const points = [
+      { day: Date.UTC(2024, 1, 29), value: 18 },
+      { day: Date.UTC(2024, 2, 1), value: 22 },
+      { day: Date.UTC(2024, 2, 30) },
+      { day: Date.UTC(2024, 2, 31), value: 26 },
+    ];
+    expect(movingMonitorBands(previous, points, 1).map(point => point.band)).toEqual([
+      { mean: 12, sigma: 2 }, { mean: 16, sigma: 2 }, { mean: 20, sigma: 2 }, { mean: 20, sigma: 2 },
+    ]);
   });
 
   it("clasifica los dos umbrales estrictos en ambas direcciones y omite el desvío indefinido", () => {

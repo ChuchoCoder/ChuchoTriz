@@ -1438,7 +1438,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
                 title={deviationLabel} aria-label={`Ver histórico de ${label} · ${deviationLabel}`}
                 aria-controls={selectedHistory && historySample ? historyPanelId : undefined}
                 onClick={event => setHistorySelection({ pairId: p.id, trigger: event.currentTarget,
-                  sample: { band: { ...band, months: indicator.value.months }, scope, pair: p } })}>{deviation.arrow}{deviation.level}σ</button>}
+                  sample: { band: { ...band, ...indicator.value }, scope, pair: p } })}>{deviation.arrow}{deviation.level}σ</button>}
             </span>
           </td>}
           {showMonitor("daily") && <td className={`ro-daily ${signed(result.change)}`} title={result.referenceIssue || result.issue || "(Ratio actual / ratio de referencia diaria − 1) × 100"}>{result.change === undefined ? "—" : dailyLabel(result.change)}</td>}

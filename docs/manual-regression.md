@@ -755,6 +755,14 @@ usa su propio grupo de concurrencia. También podés ejecutarla localmente con
 
 ## Temas claro y oscuro
 
+El 28 de diciembre de 2026, `ratio-history` pasó 80 comprobaciones y
+`ratio-deviation` pasó 24 en cada tema con el paquete compilado y datos
+simulados. Los cuatro indicadores **↑1σ**, **↓1σ**, **↑2σ** y **↓2σ** abren el
+histórico con el tipo de banda y período de la señal. Las bandas móviles se
+desplazan en cada rueda y el punto de hoy conserva los niveles del Monitor.
+Volver a elegir el tipo y período activos conserva el trazado. La prueba en la
+base `e2db3af` reprodujo la selección incorrecta de **Estáticas**.
+
 El grupo `option-bases` del paquete Free verifica, en cada tema, el Radar de
 calls y puts, el tamaño del libro, los cierres con huecos, las proporciones sin
 relecturas y la navegación de la curva al par. Mantiene el cierre del vertical
@@ -1001,6 +1009,17 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 `tool-loading` en claro y oscuro, con 282 comprobaciones en el fixture.
 
 ## Rendimiento
+
+Para la apertura del histórico desde un indicador con **Móviles**, se alternaron
+tres corridas de `e2db3af` y tres del candidato en Chrome compartido, con CPU a
+4×, caché HTTP desactivada, tema oscuro y cotizaciones simuladas. Ambos hicieron
+cero lecturas de cierres antes de abrir Ratios y diez al entrar al Monitor.
+Al abrir el chip de MEP AL30, la base mostró bandas estáticas con cero lecturas
+y el candidato leyó una vez los cierres previos de cada pata para trazar las
+bandas móviles. Ambos hicieron cero lecturas adicionales durante 600 ms con
+un cambio de precio. La mediana desde el clic hasta mostrar las bandas fue de
+586 ms (533–727) en la base y 371 ms (301–396) en el candidato. El fixture
+responde localmente y la prueba no mide la latencia de Matriz.
 
 Para **Entre bases** se comparó `444eeaa` con el candidato revisado en Chrome compartido
 con CPU 4×, caché desactivada y la misma cadena simulada. Se alternaron tres
