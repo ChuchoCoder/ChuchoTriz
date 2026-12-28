@@ -90,7 +90,7 @@ export default function BasesPlot({ active, label, series, children, config }: {
   const ticks = xs.filter((value,i) => (i % tickEvery === 0 || i === xs.length - 1) &&
     (config.focus === undefined || value === config.focus || Math.abs(x(config.focus) - x(value)) > 35));
   if (config.focus !== undefined && xs.includes(config.focus) && !ticks.includes(config.focus)) ticks.push(config.focus);
-  const inspected = hover ?? config.focus;
+  const plottedHover = hover !== undefined && xs.includes(hover) ? hover : undefined;
   const nearest = (event: React.PointerEvent<SVGSVGElement> | React.MouseEvent<SVGSVGElement>) => {
     const pixel = event.clientX - event.currentTarget.getBoundingClientRect().left;
     return xs.reduce<number | undefined>((best, value) => best === undefined || Math.abs(x(value) - pixel) < Math.abs(x(best) - pixel) ? value : best, undefined);
@@ -110,7 +110,7 @@ export default function BasesPlot({ active, label, series, children, config }: {
         <rect x={x(config.focus) - 8} y={top} width={16} height={bottom - top} />
         <line x1={x(config.focus)} x2={x(config.focus)} y1={top} y2={bottom} />
       </g>}
-      {hover !== undefined && hover !== config.focus && <line className="ct-bases-spot-line" x1={x(hover)} x2={x(hover)} y1={top} y2={bottom} />}
+      {plottedHover !== undefined && plottedHover !== config.focus && <line className="ct-bases-spot-line" x1={x(plottedHover)} x2={x(plottedHover)} y1={top} y2={bottom} />}
       {ticks.map(value => <text key={value} className={value === config.focus ? "ct-bases-focus-label" : undefined}
         x={x(value)} y={bottom + 17} textAnchor="middle">{config.formatX(value)}</text>)}
       {!!config.reference?.length && <path className="ct-bases-reference" d={pathFor(config.reference, x, y)} />}
@@ -125,9 +125,9 @@ export default function BasesPlot({ active, label, series, children, config }: {
         </g>)}
       </g>)}
     </svg> : <p className="ct-bases-no-plot">Sin datos para graficar.</p>}
-    {hover !== undefined && ys.length > 0 && <div className="ct-bases-plot-tip">
-      <b>{config.formatX(hover)}</b>{series.map((line,index) => {
-        const point = line.find(item => item.x === inspected);
+    {plottedHover !== undefined && ys.length > 0 && <div className="ct-bases-plot-tip">
+      <b>{config.formatX(plottedHover)}</b>{series.map((line,index) => {
+        const point = line.find(item => item.x === plottedHover);
         return <span key={index}>{point?.label ? point.label + " · " : ""}{point?.y === undefined ? "Sin dato" : config.formatY(point.y)}</span>;
       })}
     </div>}

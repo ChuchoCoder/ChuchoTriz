@@ -1066,6 +1066,24 @@ tipo elegido y el subyacente. La curva de una rueda cerrada conserva la
 lectura de catálogo sin sondeo. El fixture cuenta los instrumentos por
 snapshot y verifica que los cambios de hoy no relean la serie diaria.
 
+Se alternaron tres repeticiones por versión en Chrome compartido, en claro,
+con CPU a 4×, caché HTTP desactivada y la misma cadena simulada de 42 ruedas.
+Se usaron ventanas de 3,2 s. En interacción se cambió el par en Histórico
+o el strike activo en Curva. Para Curva se comparó la vista de cierres de
+`9d63797` con la de últimas operaciones del candidato.
+
+| Escenario | JavaScript base | JavaScript candidato | Hilo principal base | Hilo principal candidato |
+| --- | ---: | ---: | ---: | ---: |
+| Histórico en reposo | 2,2 (1,9–3,4) | 73,9 (46,4–125,9) | 12,6 (11,4–18,5) | 97,7 (70,0–161,7) |
+| Histórico en interacción | 146,1 (138,4–154,9) | 200,6 (125,5–230,1) | 307,6 (236,3–347,1) | 408,5 (254,0–434,0) |
+| Curva en reposo | 1,4 (1,0–2,2) | 45,3 (21,9–64,9) | 10,2 (9,8–26,5) | 60,2 (33,0–79,7) |
+| Curva en interacción | 45,2 (27,4–45,8) | 105,1 (82,4–144,7) | 111,6 (91,8–125,3) | 188,7 (128,5–234,2) |
+
+Valores en ms, mediana (rango). La base hizo cero snapshots por ventana y
+el candidato hizo uno o dos, con siete instrumentos por snapshot. En las
+ventanas medidas hubo cero consultas diarias adicionales en las dos
+versiones. Histórico reutiliza las filas y series de cierres entre ticks.
+
 Para la apertura del histórico desde un indicador con **Móviles**, se alternaron
 tres corridas de `e2db3af` y tres del candidato en Chrome compartido, con CPU a
 4×, caché HTTP desactivada, tema oscuro y cotizaciones simuladas. Ambos hicieron

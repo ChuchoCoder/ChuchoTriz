@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ToolbarIcon from "../ToolbarIcon";
 import { installToolStyles } from "../toolStyles";
 import { marketDay } from "../ratios/dailyRatioHistory";
@@ -102,7 +102,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const todaySpot = liveWheel ? tradeOnMarketDay(quotes[underlyingId], todayDay, capturedAt) : undefined;
   const closes = useMemo(() => closeMaps(history.data, bases), [history.data, bases]);
   const sessions = useMemo(() => [...new Set([...closes.values()].flatMap(series => [...series.keys()]))].sort((a,b) => a-b), [closes]);
-  const displayedSessions = sessions.slice(period === "24" ? -24 : 0);
+  const displayedSessions = useMemo(() => sessions.slice(period === "24" ? -24 : 0), [period, sessions]);
   const spotCloses = closes.get(underlyingId);
   const lastDay = sessions.at(-1);
   const date = typeof pickedDay === "number" && sessions.includes(pickedDay) ? pickedDay : lastDay;
@@ -117,20 +117,23 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const defaultPair = pairs.find(item => item[0] === bases[middle]?.strike && item[1] === bases[middle + 1]?.strike) ?? pairs[0];
   const pair = allowedPairs.find(item => pairKey(item) === selection) ??
     (defaultPair && allowedPairs.includes(defaultPair) ? defaultPair : allowedPairs[0]);
-  const compared = comparison ?? (defaultPair ? [pairKey(defaultPair), ...pairs.filter(item =>
-    item[0] === defaultPair[1]).slice(0, 1).map(pairKey)] : []);
-  const watched = compared.flatMap(key => pairs.filter(item => pairKey(item) === key));
+  const watched = useMemo(() => {
+    const compared = comparison ?? (defaultPair ? [pairKey(defaultPair), ...pairs.filter(item =>
+      item[0] === defaultPair[1]).slice(0, 1).map(pairKey)] : []);
+    return compared.flatMap(key => pairs.filter(item => pairKey(item) === key));
+  }, [comparison, defaultPair, pairs]);
   const focus = featured !== undefined && contractMap.has(featured) ? featured : pair?.[1] ?? bases[0]?.strike;
   const parsedFees = Number(fees);
   const safeFees = Number.isFinite(parsedFees) ? Math.max(0, parsedFees) : 0;
-  const seriesFor = (strike: number) => closes.get(contractMap.get(strike)?.id ?? "");
-  const getClose = (strike: number, day?: number) => day === undefined ? undefined : seriesFor(strike)?.get(day);
-  const closeOf = (item: BasePair, day: number) =>
-    dailyPair(kind, item, getClose(item[0], day), getClose(item[1], day), ratio, inverse);
+  const getClose = useCallback((strike: number, day?: number) =>
+    day === undefined ? undefined : closes.get(contractMap.get(strike)?.id ?? "")?.get(day), [closes, contractMap]);
+  const closeOf = useCallback((item: BasePair, day: number) =>
+    dailyPair(kind, item, getClose(item[0], day), getClose(item[1], day), ratio, inverse), [getClose, inverse, kind, ratio]);
   const todayOf = (item: BasePair) =>
     dailyPair(kind, item, todayTrades.get(item[0])?.price, todayTrades.get(item[1])?.price, ratio, inverse);
   const todayPair = pair && todayOf(pair);
-  const todayChange = todaySpot && positive(spotClose) ? (todaySpot.price / spotClose - 1) * 100 : undefined;
+  const priorSpot = lastDay !== undefined ? spotCloses?.get(lastDay) : undefined;
+  const todayChange = todaySpot && positive(priorSpot) ? (todaySpot.price / priorSpot - 1) * 100 : undefined;
   const book = (item: BasePair) => pairAtBook(kind, bias, item, contractMap, quotes, safeFees,
     sessions.flatMap(day => { const close = closeOf(item, day); return close ? [close.fill] : []; }));
   const radar = view === "radar" ? allowedPairs.map(item => [item, book(item)] as const) : [];
@@ -165,7 +168,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const tableScroll = useRef<HTMLDivElement>(null);
   useBasesHeight(tableScroll, active && view === "history" && bases.length > 0);
 
-  function setHistoryDay(day: SelectedWheel) {
+  const setHistoryDay = useCallback((day: SelectedWheel) => {
     setPickedDay(day);
     requestAnimationFrame(() => {
       const host = tableScroll.current;
@@ -176,7 +179,25 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
       if (cell.top < frame.top + headerHeight) host.scrollTop += cell.top - frame.top - headerHeight;
       if (cell.bottom > frame.bottom) host.scrollTop += cell.bottom - frame.bottom;
     });
-  }
+  }, []);
+  const closedRows = useMemo(() => {
+    if (view !== "history") return null;
+    const first = sessions.length - displayedSessions.length;
+    return displayedSessions.map((day, index) => {
+      const low = pair && getClose(pair[0], day), high = pair && getClose(pair[1], day);
+      const point = pair && closeOf(pair, day);
+      const spotAt = spotCloses?.get(day);
+      const previous = spotCloses?.get(sessions[first + index - 1]);
+      const change = positive(spotAt) && positive(previous) ? (spotAt / previous - 1) * 100 : undefined;
+      return <tr key={day} data-day={day} data-focus={day === historyDate}>
+        <th scope="row"><button type="button" aria-pressed={day === historyDate} onClick={() => setHistoryDay(day)}>{shortDate(day)}</button></th>
+        {[show(spotAt), percent(change), show(low), show(high), show(point?.relative), show(point?.price), percent(point?.fill),
+          signed(point?.ratio), signed(point?.inverse)].map((value,i) => <td key={i}>{value}</td>)}
+      </tr>;
+    }).reverse();
+  }, [closeOf, displayedSessions, getClose, historyDate, pair, sessions, setHistoryDay, spotCloses, view]);
+  const closedCounts = useMemo(() => view === "history" ? watched.map(item =>
+    displayedSessions.filter(day => closeOf(item, day)).length) : [], [closeOf, displayedSessions, view, watched]);
 
   return <section className="ct-bases" aria-label="Histórico entre bases">
     <div className="ct-bases-toolbar">
@@ -269,7 +290,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
         </header>
         <div className="ct-bases-comparison">{watched.map((item, index) =>
           <button type="button" data-series={index} key={pairKey(item)} onClick={() => togglePair(item)}
-            aria-label={"Quitar " + pairKey(item)}>{pairKey(item)} · {displayedSessions.filter(day => closeOf(item,day)).length} ×</button>)}</div>
+            aria-label={"Quitar " + pairKey(item)}>{pairKey(item)} · {closedCounts[index]} ×</button>)}</div>
         <HistoryPlot active={active} metric={metric} sessions={displayedSessions} date={historyDate} watched={watched}
           closeOf={closeOf} todayOf={todayOf} trades={todayTrades} onDay={setHistoryDay} />
       </section>
@@ -295,18 +316,8 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
                   {[show(todayPair?.relative), show(todayPair?.price), percent(todayPair?.fill),
                     signed(todayPair?.ratio), signed(todayPair?.inverse)].map((value, i) => <td key={i}>{value}</td>)}
                 </tr>
-              {displayedSessions.slice().reverse().map(day => {
-              const low = pair && getClose(pair[0], day), high = pair && getClose(pair[1], day);
-              const point = pair && closeOf(pair, day);
-              const spotAt = spotCloses?.get(day);
-              const previous = spotCloses?.get(sessions[sessions.indexOf(day) - 1]);
-              const change = positive(spotAt) && positive(previous) ? (spotAt / previous - 1) * 100 : undefined;
-              return <tr key={day} data-day={day} data-focus={day === historyDate}>
-                <th scope="row"><button type="button" aria-pressed={day === historyDate} onClick={() => setHistoryDay(day)}>{shortDate(day)}</button></th>
-                {[show(spotAt), percent(change), show(low), show(high), show(point?.relative), show(point?.price), percent(point?.fill),
-                  signed(point?.ratio), signed(point?.inverse)].map((value,i) => <td key={i}>{value}</td>)}
-              </tr>;
-            })}</tbody>
+                {closedRows}
+            </tbody>
           </table>
         </div>
         <footer>Hoy usa la última operación de cada pata, con su hora (Argentina).</footer>
@@ -377,19 +388,22 @@ function HistoryPlot({ active, metric, sessions, date, watched, closeOf, todayOf
   trades: ReadonlyMap<number, BasisTrade | undefined>; onDay(day: SelectedWheel): void;
 }) {
   const todayIndex = sessions.length;
-  const series = watched.map(item => {
+  const closedSeries = useMemo(() => watched.map(item =>
+    sessions.map((day, i) => ({ x: i, y: closeOf(item, day)?.[metric], label: pairKey(item) }))),
+  [closeOf, metric, sessions, watched]);
+  const series = watched.map((item, index) => {
     const label = pairKey(item);
     const hours = item.map(strike => {
       const trade = trades.get(strike);
       return trade ? tradeClock.format(trade.at) : "—";
     });
-    return [...sessions.map((day, i) => ({ x: i, y: closeOf(item, day)?.[metric], label })),
+    return [...closedSeries[index],
       { x: todayIndex, y: todayOf(item)?.[metric], live: true, label: label + " · " + hours.join(" / ") }];
   });
   const focus = date === "today" ? todayIndex : date !== undefined ? sessions.indexOf(date) : -1;
   return <BasesPlot active={active} label="Evolución de los pares por rueda" series={series} config={{
     focus: focus >= 0 ? focus : undefined,
-    formatX: index => index === todayIndex ? "Hoy" : shortDate(sessions[index]),
+    formatX: index => index === todayIndex ? "Hoy" : sessions[index] === undefined ? "" : shortDate(sessions[index]),
     formatY: metric === "fill" ? percent : value => show(value), onSelect: index => onDay(index === todayIndex ? "today" : sessions[index]),
   }} />;
 }

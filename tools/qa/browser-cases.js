@@ -1543,9 +1543,9 @@ async (page, group) => {
       market.seriesStore = { getDailySeries: async id => {
         window.basesHistoryReads++;
         const base = store.securities.find(row => row.id === id);
-        return { series: Array.from({ length: 13 }, (_, i) => ({ date: today - (12 - i) * 86_400_000,
-          close: i === 12 ? 999999 : base.md.lst + i / 10,
-          volume: (id === 'put-100' && i === 4) || (id === underlying.id && i === 11) ? 0 : 10 })) };
+        return { series: Array.from({ length: 28 }, (_, i) => ({ date: today - (27 - i) * 86_400_000,
+          close: i === 27 ? 999999 : base.md.lst + (i - 15) / 10,
+          volume: (id === 'put-100' && i === 19) || (id === underlying.id && i === 26) ? 0 : 10 })) };
       } };
     });
     await openBases();
@@ -1573,15 +1573,27 @@ async (page, group) => {
     await panel.getByRole('img', { name: 'Evolución de los pares por rueda' }).waitFor();
     const table = panel.getByRole('table', { name: 'Cierres de opciones' });
     const closedRows = table.locator('tbody tr:not([data-day="today"])');
-    await closedRows.nth(11).waitFor();
-    equal(await closedRows.count(), 12, 'Ruedas históricas');
+    await closedRows.nth(23).waitFor();
+    equal(await closedRows.count(), 24, 'Today is shown in addition to the 24 closed sessions');
     const todayRow = table.locator('[data-day="today"]');
     await todayRow.getByRole('button', { name: 'Hoy · en curso', exact: true }).waitFor();
     await todayRow.getByText('11:42:13', { exact: true }).waitFor();
+    equal(await todayRow.locator('td').nth(1).innerText(), '—', 'Today has no daily change without the latest underlying close');
     equal(await todayRow.locator('td').nth(2).locator('time').innerText(), '10:41:12', 'Lower leg uses its local trade time');
     assert(await todayRow.locator('td').nth(5).innerText() !== '—', 'Current vertical requires both legs to have traded today');
     const historyChart = panel.getByRole('img', { name: 'Evolución de los pares por rueda' });
     await historyChart.locator('.ct-bases-live-dot').first().waitFor();
+    const period = panel.getByLabel('Período de bases', { exact: true });
+    await period.selectOption('all');
+    equal(await closedRows.count(), 27, 'All available closed sessions');
+    await historyChart.evaluate(svg => {
+      const bounds = svg.getBoundingClientRect();
+      svg.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: bounds.right - 25, clientY: bounds.top + 40 }));
+    });
+    await panel.locator('.ct-bases-plot-tip').getByText('Hoy', { exact: true }).waitFor();
+    await period.selectOption('24');
+    await panel.locator('.ct-bases-plot-tip').waitFor({ state: 'hidden' });
+    await historyChart.waitFor();
     const liveRequests = await page.evaluate(() => window.basesTodaySnapshots);
     assert(liveRequests.some(ids => ids.length === 7 && !ids.some(id => id.startsWith('call-'))),
       'Historical today reads only the active puts and the underlying');
