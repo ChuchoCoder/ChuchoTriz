@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import ToolbarIcon from "../ToolbarIcon";
 
 function positionMethod(trigger: HTMLButtonElement, popup: HTMLParagraphElement) {
@@ -25,10 +25,20 @@ export default function CurveCardHeading({ title, children }: { title: string; c
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLParagraphElement>(null);
   const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (open && trigger.current && popup.current) positionMethod(trigger.current, popup.current);
+  });
   useEffect(() => {
     const button = trigger.current, method = popup.current;
     if (!open || !button || !method) return;
-    const reposition = () => positionMethod(button, method);
+    let frame = 0;
+    const reposition = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        positionMethod(button, method);
+      });
+    };
     const onScroll = (event: Event) => {
       const target = event.target;
       if (target === document || (target instanceof Element && target.contains(button))) reposition();
@@ -36,6 +46,7 @@ export default function CurveCardHeading({ title, children }: { title: string; c
     window.addEventListener("resize", reposition);
     document.addEventListener("scroll", onScroll, true);
     return () => {
+      cancelAnimationFrame(frame);
       window.removeEventListener("resize", reposition);
       document.removeEventListener("scroll", onScroll, true);
     };

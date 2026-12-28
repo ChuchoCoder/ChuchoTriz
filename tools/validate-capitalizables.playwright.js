@@ -944,6 +944,21 @@ async page => {
     const bondOverview = curve.locator('.ct-bond-curve');
     const bondToolbar = bondOverview.getByRole('group', { name: 'Controles de Bonos USD', exact: true });
     const readError = bondOverview.getByRole('alert').filter({ hasText: 'No se pudo leer la configuración de bonos.' });
+    const bondMethod = bondOverview.getByLabel('Metodología y fuente', { exact: true });
+    await bondMethod.scrollIntoViewIfNeeded();
+    await bondMethod.press('Enter');
+    await page.evaluate(() => window.setBondPreferencesFailure(true));
+    await readError.waitFor();
+    check(await bondMethod.evaluate(button => {
+      const trigger = button.getBoundingClientRect();
+      const popup = button.nextElementSibling.getBoundingClientRect();
+      const hit = document.elementFromPoint(trigger.left + trigger.width / 2, trigger.top + trigger.height / 2);
+      const gap = Math.min(Math.abs(popup.top - trigger.bottom), Math.abs(trigger.top - popup.bottom));
+      return button.contains(hit) && gap <= 8;
+    }), 'La metodología sigue junto al botón cuando aparece un aviso encima del gráfico');
+    await bondMethod.press('Escape');
+    await page.evaluate(() => window.setBondPreferencesFailure(false));
+    await readError.waitFor({ state: 'hidden' });
     await page.setViewportSize({ width: 390, height: 410 });
     for (const [action, back] of [['Configurar instrumentos', 'Volver a Curva y detalle'], [/^Referencia MEP/, 'Volver']]) {
       const trigger = bondOverview.getByRole('button', { name: action });

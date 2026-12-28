@@ -459,15 +459,21 @@ Al volver de la configuración de Bonos USD, el foco vuelve al botón o pasa a l
 barra de controles si la lectura falló. El aviso queda a la vista y la barra
 conserva el foco al recuperarse.
 
-En el paquete candidato Free 0.0.51, el fixture local pasó 143 comprobaciones
-de `capitalizables` y 34 de `bonos-cer` en claro. En oscuro pasaron 143 y 34,
+En el paquete candidato Free 0.0.51, el fixture local pasó 144 comprobaciones
+de `capitalizables` y 34 de `bonos-cer` en claro. En oscuro pasaron 144 y 34,
 respectivamente. Se inspeccionaron las cuatro pestañas en ambos temas y se
 verificó el ajuste de controles a 390 px y la metodología a 320, 510 y 650 px.
-La revisión de código cubrió el
-rendimiento porque el cambio es de presentación. La metodología recalcula su
-posición al abrirse, al redimensionar o al desplazar su contenedor mientras
-está abierta. La consulta y el cálculo de datos conservan sus rutas de
-arranque, reposo e interacción.
+La metodología recalcula su posición mientras está abierta si cambia el contenido
+de la vista, el tamaño de la ventana o el desplazamiento de su contenedor.
+La consulta y el cálculo de datos conservan sus rutas de arranque, reposo e interacción.
+
+En Bonos USD se comparó el posicionamiento anterior (`58d73e8`) con el
+candidato. El fixture oscuro usó seis cotizaciones simuladas, una ventana de
+1200 × 580 px y CPU limitada a 4×. Se alternaron tres recorridos de 48 cuadros
+con desplazamientos hasta 64 px y la metodología abierta. La mediana de
+`TaskDuration` pasó de 499,1 a 402,2 ms por recorrido, `LayoutDuration` de 113,4
+a 32,3 ms y `ScriptDuration` de 25,7 a 52,3 ms. Los resultados corresponden a
+ese recorrido simulado.
 
 ### Curva de futuros de dólar
 
