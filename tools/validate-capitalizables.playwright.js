@@ -31,7 +31,8 @@ async page => {
       await disclosure.press('Enter');
       check(await notes.isVisible() && await notes.evaluate(popup => {
         const box = popup.getBoundingClientRect();
-        return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
+        const viewport = document.documentElement;
+        return box.left >= 0 && box.right <= viewport.clientWidth && box.top >= 0 && box.bottom <= viewport.clientHeight;
       }), `${title} mantiene toda la metodología visible en una ventana de 320 px`);
       await disclosure.press('Escape');
     } finally {

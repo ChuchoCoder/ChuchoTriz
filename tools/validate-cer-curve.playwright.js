@@ -111,10 +111,14 @@ async (page, _group, peer) => {
       return innerWidth === 320 && heading && heading.clientWidth > 0 && heading.clientWidth <= innerWidth;
     });
     await method.press('Enter');
-    check(await convention.isVisible() && await convention.evaluate(popup => {
+    const methodologyBounds = await convention.evaluate(popup => {
       const box = popup.getBoundingClientRect();
-      return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
-    }), 'La metodología CER completa queda visible en una ventana de 320 px');
+      return { left: box.left, right: box.right, top: box.top, bottom: box.bottom,
+        width: document.documentElement.clientWidth, height: document.documentElement.clientHeight };
+    });
+    const { left, right, top, bottom, width, height } = methodologyBounds;
+    check(await convention.isVisible() && left >= 0 && right <= width && top >= 0 && bottom <= height,
+      'La metodología CER completa queda visible en una ventana de 320 px. ' + JSON.stringify(methodologyBounds));
     await method.press('Escape');
     await page.setViewportSize({ width: 390, height: 650 });
     await page.waitForFunction(() => {

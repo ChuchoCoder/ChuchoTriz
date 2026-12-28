@@ -109,8 +109,10 @@
   box-sizing: border-box;
 }
 .ct-curve p.ct-curve-method-popover {
-  max-width: min(320px, calc(100vw - 20px));
+  max-width: min(320px, calc(100% - 20px));
+  max-height: calc(100% - 20px);
   margin: auto;
+  overflow: auto;
 }
 @supports (top: anchor(bottom)) {
   .ct-curve-card-heading { anchor-scope: --ct-curve-method; }
@@ -125,9 +127,10 @@
   }
   @media (max-width: 500px) {
     .ct-curve p.ct-curve-method-popover {
-      inset-inline: 10px;
-      margin-inline: auto;
-      position-try-fallbacks: flip-block;
+      position-anchor: auto;
+      inset: 10px;
+      margin: auto;
+      position-try-fallbacks: none;
     }
   }
 }
