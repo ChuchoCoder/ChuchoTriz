@@ -547,8 +547,10 @@ chip para abrir el histórico con el período y el tipo de banda de la señal.
 En **Estáticas**, la línea muestra los mismos cierres que el histórico de la
 fila para ese período, hasta la última rueda que devolvió Matriz. Las bandas
 conservan los niveles del indicador y **Muestra de la señal** indica las fechas
-y la cantidad de cierres que se usaron para calcularlos. En **Móviles**, las
-bandas de cada rueda usan los cierres del período de **1 mes** o **3 meses**
+y la cantidad de cierres que se usaron para calcularlos. Si falla la consulta,
+**Histórico parcial** muestra los cierres disponibles y permite reintentar. La
+vista estática de la señal mantiene la fecha en la que se abrió. En **Móviles**,
+las bandas de cada rueda usan los cierres del período de **1 mes** o **3 meses**
 anterior a esa rueda. Si hay datos válidos de hoy, su punto muestra los niveles
 que usó el indicador. **Fechas** muestra el intervalo graficado. Elegí otro
 período o aplicá un intervalo para volver al histórico normal.

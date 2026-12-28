@@ -1465,7 +1465,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
         pair={{ ...historyChartPair, format: historyChartPair.c ? "percent" : defaultRatioFormat(historyChartPair.a, historyChartPair.b) }}
         reverse={monitorChartPair(historyChartPair) !== historyChartPair}
         label={pairLabel(historyChartPair)} contextId={marketContextId} quotes={historyQuotes}
-        read={market.readHistory} official={official} closeWindow={historySample?.band}
+        read={market.readHistory} official={official} closeWindow={historySample?.band} reuseMonitorCloses={indicator.value.mode === "static"}
         onLeaveCloseWindow={() => setHistorySelection(selection => selection && { ...selection, sample: undefined })} onClose={() => {
           const trigger = historySelection?.trigger;
           (trigger?.isConnected ? trigger : historyButton.current ?? watchTable.current?.querySelector<HTMLButtonElement>(".ro-deviation-filter button[aria-pressed=true]"))?.focus();

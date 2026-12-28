@@ -7,7 +7,7 @@ import { installToolStyles } from "../toolStyles";
 import { missingPriceFactor, numberLabel, pairLabel, type RatioPair, type RatioQuote } from "./model";
 import {
   closedHistoryRange, currentDailyPoint, dailyRatioPoints, datedSpotReference, dayMilliseconds, displayValue, historicalBands, marketDay, maxHistoryDays, monitorBandRange, monthRange, movingCloseCount, movingMonitorBands, spotSignalCloses,
-  type BandMode, type CloseBand, type DailyHistory, type DailyRange, type Deviation, type MonitorBandPreferences, type ReadDailyHistory,
+  type BandMode, type CloseBand, type DailyHistory, type DailyPoint, type DailyRange, type Deviation, type MonitorBandPreferences, type ReadDailyHistory,
 } from "./dailyRatioHistory";
 import { isoDay, officialDollarApi, officialDollarSource, officialDollarAt, referenceSourceLabels, saveOfficialDollar, spotId, useOfficialDollar, type OfficialDollar } from "./officialDollar";
 import { readRatioHistory } from "./tradingMarket";
@@ -58,7 +58,7 @@ function useA3500Sync(current: string[], previous: string[], visible: boolean) {
 
 const rangePresets = [["1", "1 mes"], ["3", "3 meses"], ["6", "6 meses"], ["12", "12 meses"]] as const;
 type PlotPoints = ReturnType<typeof historicalBands>;
-type ChartPoint = PlotPoints[number] & { inProgress?: true };
+type ChartPoint = PlotPoints[number] & { inProgress?: true; breakBefore?: boolean };
 type HistoryReply = { key: string; history?: DailyHistory; error?: string; signalSample?: RatioHistoryCloseWindow };
 const limits = [-2, -1, 1, 2] as const;
 const descendingLevels = [2, 1, 0, -1, -2] as const;
@@ -117,12 +117,12 @@ export function plotGeometry(points: ChartPoint[], width: number, height: number
     nextLabelY = labelY + labelGap;
     return { ...band, labelY };
   });
-  const path = (valueFor: (point: PlotPoints[number]) => number | undefined) => {
+  const path = (valueFor: (point: PlotPoints[number]) => number | undefined, breaksAt?: (point: ChartPoint) => boolean | undefined) => {
     let continues = false;
     return points.map((point, index) => {
       const value = valueFor(point);
       if (value === undefined) { continues = false; return ""; }
-      const op = continues ? "L" : "M";
+      const op = continues && !breaksAt?.(point) ? "L" : "M";
       continues = true;
       return `${op}${x(index)},${y(value)}`;
     }).join("");
@@ -145,7 +145,7 @@ export function plotGeometry(points: ChartPoint[], width: number, height: number
     labels: labels.map(tick => ({
       ...tick, visible: bandLabels.every(({ labelY }) => Math.abs(labelY - y(tick.value)) >= labelGap),
     })),
-    actual: path(point => point.value),
+    actual: path(point => point.value, point => point.breakBefore),
     mean: referencePath(point => point.band?.mean),
     bands: limits.map(sigma => ({ sigma, path: referencePath(point => point.band && bandValue(point.band, sigma)) })),
   };
@@ -286,9 +286,10 @@ function ImportOfficialDollar({ from, to, onImported }: DailyRange & { onImporte
 
 export type RatioHistoryCloseWindow = CloseBand & MonitorBandPreferences;
 
-export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read, official, closeWindow, onLeaveCloseWindow, onClose }: {
+export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read, official, closeWindow, reuseMonitorCloses, onLeaveCloseWindow, onClose }: {
   id: string; pair: RatioPair; reverse: boolean; label: string; contextId: string; quotes?: Record<string, RatioQuote>;
-  read: ReadDailyHistory; official?: OfficialDollar; closeWindow?: RatioHistoryCloseWindow; onLeaveCloseWindow?(): void; onClose(): void;
+  read: ReadDailyHistory; official?: OfficialDollar; closeWindow?: RatioHistoryCloseWindow; reuseMonitorCloses?: boolean;
+  onLeaveCloseWindow?(): void; onClose(): void;
 }) {
   const titleId = useId(), dateFormId = useId();
   const datesButton = useRef<HTMLButtonElement>(null);
@@ -313,15 +314,16 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   const movingSignal = closeWindow?.mode === "moving" ? closeWindow : undefined;
   const staticSignal = closeWindow?.mode === "static" ? closeWindow : undefined;
   const activePreset = closeWindow ? String(closeWindow.months) : preset;
-  const range = useMemo(() => movingSignal?.range ?? (activePreset === "custom" && custom ? custom : monthRange(end, Number(activePreset))),
-    [movingSignal, activePreset, custom, end]);
+  const staticEnd = staticSignal?.range.to ?? end;
+  const range = useMemo(() => movingSignal?.range ?? (activePreset === "custom" && custom ? custom : monthRange(staticEnd, Number(activePreset))),
+    [movingSignal, activePreset, custom, staticEnd]);
   const mode = closeWindow?.mode ?? bandMode;
   const { from, to } = range;
-  const { from: closeFrom, to: closeTo } = closedHistoryRange(range, end);
+  const { from: closeFrom, to: closeTo } = closedHistoryRange(range, staticEnd);
   const hasClosedDays = from <= closeTo;
   const pairId = pair.id, a = pair.a.id, b = pair.b.id, c = pair.c?.id;
   const spot = c === spotId;
-  const exact = movingSignal ? true : undefined;
+  const exact = movingSignal || mode === "static" && (staticSignal || reuseMonitorCloses) ? true : undefined;
   const needsHistory = hasClosedDays || mode === "moving";
   const readFrom = movingSignal ? monthRange(from, movingSignal.months).from : closeFrom;
   const previousTo = from - dayMilliseconds;
@@ -356,11 +358,20 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     );
     return () => controller.abort();
   }, [needsHistory, visible, contextId, ids, readFrom, readTo, currentResponse, requestKey, attempt, read, exact, movingSignal]);
-  const aligned = useMemo(() => movingSignal
-    ? (movingSignal.observed ?? movingSignal.closes).map(point => ({ ...point, value: displayValue(point.value, format) }))
-    : history ? dailyRatioPoints({ a, b, c, priceFactor, format, reverse }, history, official,
-      spotDay !== undefined && spotValue !== undefined ? { day: spotDay, value: spotValue } : undefined) : [],
-  [movingSignal, history, a, b, c, priceFactor, format, reverse, official, spotDay, spotValue]);
+  const incompleteSignal = !!staticSignal && (!history || ids.some(id => history[id]?.issue));
+  const aligned = useMemo(() => {
+    if (movingSignal) return (movingSignal.observed ?? movingSignal.closes)
+      .map(point => ({ ...point, value: displayValue(point.value, format) }));
+    const points = history ? dailyRatioPoints({ a, b, c, priceFactor, format, reverse }, history, official,
+      spotDay !== undefined && spotValue !== undefined ? { day: spotDay, value: spotValue } : undefined) : [];
+    if (!staticSignal || !incompleteSignal) return points;
+    const available = new Map<number, DailyPoint>((staticSignal.observed ?? staticSignal.closes)
+      .map(point => [point.day, { ...point, value: displayValue(point.value, format) }]));
+    for (const point of points) {
+      if (point.value !== undefined || !available.has(point.day)) available.set(point.day, point);
+    }
+    return [...available.values()].sort((left, right) => left.day - right.day);
+  }, [movingSignal, staticSignal, incompleteSignal, history, a, b, c, priceFactor, format, reverse, official, spotDay, spotValue]);
   const needsOlder = useMemo(() => !closeWindow && mode === "moving" && !!history &&
     (hasToday || aligned.some(point => point.day >= from && point.value !== undefined)) &&
     aligned.filter(point => point.day < from && point.value !== undefined).length < movingCloseCount,
@@ -422,11 +433,11 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     return { closed: spot ? points : matched, count: matched.length, observed: points.length, todayBand };
   }, [closeWindow, movingSignal, history, aligned, range, mode, older?.history, a, b, c, priceFactor, format, percent, reverse, official, spot, includesToday, from, closeTo, end]);
   const points = useMemo<ChartPoint[]>(() => todayValue !== undefined
-    ? [...closed, { day: end, value: todayValue, priceA, priceB, priceC, source, band: todayBand, inProgress: true }]
-    : closed, [closed, end, todayValue, priceA, priceB, priceC, source, todayBand]);
+    ? [...closed, { day: end, value: todayValue, priceA, priceB, priceC, source, band: todayBand, inProgress: true, breakBefore: incompleteSignal }]
+    : closed, [closed, end, todayValue, priceA, priceB, priceC, source, todayBand, incompleteSignal]);
   const lastBand = points.findLast(point => point.value !== undefined)?.band;
   const hasBands = points.some(point => point.band);
-  const noCloses = !movingSignal && hasClosedDays && !!history && !count;
+  const noCloses = !movingSignal && !incompleteSignal && hasClosedDays && !!history && !count;
   const staticSampleRange = staticSignal ? monitorBandRange(staticSignal.range.to, staticSignal) : undefined;
 
   const issues = [pair.a, pair.b, ...(pair.c ? [pair.c] : [])].flatMap(({ id, symbol }) =>
@@ -507,7 +518,8 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       </div>
       <HistoryPlot key={JSON.stringify([requestKey, from, to])} points={points} percent={percent} mode={mode} label={label}
         symbolA={pair.a.symbol} symbolB={pair.b.symbol} symbolC={pair.c?.symbol} />
-      {((history || movingSignal) && hasClosedDays || lastBand && !staticSignal) && <p className="ct-ratio-history-summary">
+      {((history || closeWindow) && hasClosedDays || lastBand) && <p className="ct-ratio-history-summary">
+        {incompleteSignal && "Histórico parcial · "}
         {hasClosedDays && `${count} ${count === 1 ? "cierre coincidente" : "cierres coincidentes"}`}
         {count < observed && ` de ${observed}`}
         {lastBand && !staticSignal && `${hasClosedDays ? " · " : ""}Media ${formatBandAmount(lastBand.mean)}${percent ? "%" : ""} · σ ${formatBandSigma(lastBand.sigma)}${percent ? " p.p." : ""}`}
