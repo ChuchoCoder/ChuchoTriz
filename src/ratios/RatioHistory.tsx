@@ -6,7 +6,7 @@ import { MarketReader } from "../optionsSimulator/market";
 import { installToolStyles } from "../toolStyles";
 import { missingPriceFactor, numberLabel, pairLabel, type RatioPair, type RatioQuote } from "./model";
 import {
-  closedHistoryRange, currentDailyPoint, dailyRatioPoints, datedSpotReference, dayMilliseconds, displayValue, historicalBands, marketDay, maxHistoryDays, mergeDailyHistory, monitorBandRange, monthRange, movingCloseCount, movingMonitorBands, spotSignalCloses,
+  closedHistoryRange, currentDailyPoint, dailyRatioPoints, datedSpotReference, dayMilliseconds, displayValue, historicalBands, marketDay, maxHistoryDays, mergeDailyHistory, monitorBandRange, monthRange, movingCloseCount, movingMonitorBands, readMovingLookback, spotSignalCloses,
   type BandMode, type CloseBand, type DailyHistory, type DailyPoint, type DailyRange, type Deviation, type MonitorBandPreferences, type ReadDailyHistory,
 } from "./dailyRatioHistory";
 import { isoDay, officialDollarApi, officialDollarSource, officialDollarAt, referenceSourceLabels, saveOfficialDollar, spotId, useOfficialDollar, type OfficialDollar } from "./officialDollar";
@@ -387,19 +387,17 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     const controller = new AbortController(), { signal } = controller;
     const refresh = attempt > usedOlderRetry.current;
     if (refresh) usedOlderRetry.current = attempt;
-    const visibleHistory = history;
-    async function readPreviousCloses() {
-      const olderRequest = { contextId, ids, from: closeFrom, to: closeTo, refresh, older: true } as const;
-      if (!exact || !visibleHistory) return read(olderRequest, signal);
-      const recent = await read({ contextId, ids, from: closeFrom - recentLookback, to: closeFrom - dayMilliseconds, refresh, exact }, signal);
-      if (signal.aborted || document.hidden || ids.some(id => recent[id]?.issue)) return recent;
-      const available = dailyRatioPoints(historyPair, mergeDailyHistory(recent, visibleHistory), official, spotReference);
-      if (available.filter(point => point.day < from && point.value !== undefined).length >= movingCloseCount) return recent;
-      const farther = await read(olderRequest, signal);
-      return mergeDailyHistory(farther, recent);
-    }
-    void readPreviousCloses().then(
-      history => { if (!signal.aborted && !document.hidden) setOlderResponse({ key: requestKey, history }); },
+    const readEarlier = () => read({ contextId, ids, from: closeFrom, to: closeTo, refresh, older: true }, signal);
+    const isActive = () => !signal.aborted && !document.hidden;
+    const previous = exact && history ? readMovingLookback(
+      () => read({ contextId, ids, from: closeFrom - recentLookback, to: closeFrom - dayMilliseconds, refresh, exact }, signal),
+      readEarlier,
+      recent => dailyRatioPoints(historyPair, mergeDailyHistory(recent, history), official, spotReference)
+        .filter(point => point.day < from && point.value !== undefined).length >= movingCloseCount,
+      isActive,
+    ) : readEarlier().then(history => ({ history }));
+    void previous.then(
+      reply => { if (isActive()) setOlderResponse({ key: requestKey, ...reply }); },
       () => { if (!signal.aborted && !document.hidden) setOlderResponse({ key: requestKey, error: "No se pudieron buscar cierres previos para las bandas móviles." }); },
     );
     return () => controller.abort();

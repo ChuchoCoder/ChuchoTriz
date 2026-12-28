@@ -118,6 +118,19 @@ export function mergeDailyHistory(earlier: DailyHistory, later: DailyHistory): D
   }));
 }
 
+export async function readMovingLookback(
+  readRecent: () => Promise<DailyHistory>, readEarlier: () => Promise<DailyHistory>,
+  hasEnough: (history: DailyHistory) => boolean, isActive: () => boolean,
+) {
+  const recent = await readRecent().catch(() => undefined);
+  if (!isActive() || recent && hasEnough(recent)) return { history: recent };
+  const earlier = await readEarlier().catch(() => undefined);
+  return {
+    history: earlier && recent ? mergeDailyHistory(earlier, recent) : earlier ?? recent,
+    error: earlier && recent ? undefined : "No se pudieron buscar todos los cierres previos para las bandas móviles.",
+  };
+}
+
 function deviation(values: number[]): Deviation | undefined {
   if (values.length < 2) return;
   if (values.every(value => value === values[0])) return { mean: values[0], sigma: 0 };
