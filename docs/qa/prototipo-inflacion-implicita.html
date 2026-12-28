@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inflación implícita · Prototipo ChuchoTriz</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light;
+    --bg:#f3f6f7; --panel:#fff; --text:#18262d; --muted:#4f6069; --line:#d2dce1;
+    --accent:#076f65; --soft:#dcefeb; --focus:#087e75;
+    --series-0:#9c4e15; --series-1:#076f65; --series-2:#3759b2; --series-3:#864698;
+    --rem:#664d09;
+    font: 15px/1.45 system-ui,sans-serif;
+  }
+  :root[data-theme=dark] {
+    color-scheme: dark;
+    --bg:#141d24; --panel:#1d2932; --text:#e9f2f5; --muted:#b4c4cc; --line:#40515d;
+    --accent:#79e1cd; --soft:#263e43; --focus:#79e1cd;
+    --series-0:#f6b16f; --series-1:#79e1cd; --series-2:#9cbdff; --series-3:#ed9eea;
+    --rem:#ffda77;
+  }
+  * { box-sizing:border-box }
+  [hidden] { display:none !important }
+  body { margin:0; color:var(--text); background:var(--bg) }
+  main { max-width:1540px; padding:10px clamp(10px,1.6vw,24px) 14px; margin:auto }
+  h1,h2,p { margin:0 }
+  h1 { font-size:clamp(21px,2.2vw,27px); letter-spacing:-.025em }
+  h2 { font-size:16px }
+  .topbar, .title-group, .page-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px }
+  .topbar { justify-content:space-between; margin-bottom:8px }
+  .page-actions { gap:5px 7px }
+  .page-actions label { display:flex; gap:5px; align-items:center }
+  .coverage { padding:3px 7px; background:var(--soft); border-radius:5px; color:var(--text); font-size:.77rem }
+  .source, .muted, footer { color:var(--muted) }
+  .source, .muted, footer, label { font-size:.82rem }
+  button,select { background:var(--panel); color:inherit; border:1px solid var(--line); border-radius:6px; font:inherit; min-height:32px; padding:4px 8px; cursor:pointer }
+  .page-actions button,.page-actions select { font-size:.8rem }
+  #demo-case { width:131px }
+  button:hover, button[aria-pressed=true] { background:var(--soft) }
+  :focus-visible { outline:2px solid var(--focus); outline-offset:2px }
+  .sr-only { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+  .grid { display:grid; grid-template-columns:minmax(0,3fr) minmax(280px,1fr); gap:8px; align-items:start }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; min-width:0; overflow:hidden }
+  .panel .note { padding:7px 10px }
+  .table-panel { grid-column:1/-1 }
+  summary { cursor:pointer; font-weight:650 }
+  .table-panel > summary { padding:6px 10px; font-size:.83rem }
+  .table-panel[open] > summary { border-bottom:1px solid var(--line) }
+  .table-wrap { overflow-x:auto }
+  table { width:100%; min-width:520px; table-layout:auto; border-collapse:collapse; font-variant-numeric:tabular-nums }
+  th,td { padding:5px 8px; text-align:left; border-bottom:1px solid var(--line) }
+  th { font-size:.8rem; color:var(--muted) }
+  tbody tr:last-child td { border-bottom:0 }
+  tbody tr[data-selected=true] { background:var(--soft) }
+  td strong { display:block; color:var(--accent) }
+  td .muted { white-space:nowrap }
+  .pick { white-space:nowrap; color:var(--accent); font-weight:650 }
+  .chart-controls, .chart-view { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px }
+  .chart-controls { justify-content:space-between; padding:6px 8px; border-bottom:1px solid var(--line) }
+  .window-control { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
+  .window-control select { min-height:30px; font-size:.82rem; padding:2px 5px }
+  .metric { display:flex; flex-wrap:wrap; gap:2px; padding:2px; background:var(--bg); border-radius:7px }
+  .metric button { min-height:29px; border-color:transparent; background:transparent; font-size:.8rem }
+  .metric button[aria-pressed=true] { color:var(--accent); background:var(--panel); border-color:var(--line); font-weight:650 }
+  .chart { padding:14px 8px 7px; font-variant-numeric:tabular-nums }
+  .plot { position:relative; height:clamp(185px,41vh,290px); margin:8px 10px 0 43px; border-left:1px solid var(--line) }
+  .plot-tick { position:absolute; width:100%; border-top:1px solid var(--line); top:var(--y); pointer-events:none }
+  .plot-tick[data-zero=true] { border-color:var(--muted) }
+  .plot-tick span { position:absolute; right:calc(100% + 8px); transform:translateY(-50%); white-space:nowrap; color:var(--muted); font-size:.75rem }
+  .plot-stem { position:absolute; left:var(--x); top:var(--top); height:var(--height); border-left:1px dashed var(--accent); opacity:.48 }
+  .plot-button { position:absolute; left:var(--x); top:var(--y); transform:translate(-50%,-50%); min-height:0; width:36px; height:36px; border:0; border-radius:50%; background:transparent; padding:0; z-index:2 }
+  .plot-button:hover, .plot-button[aria-pressed=true] { background:var(--soft) }
+  .plot-button::after { content:""; position:absolute; inset:11px; border:3px solid var(--accent); border-radius:50%; background:var(--panel) }
+  .plot-button[aria-pressed=true]::after { background:var(--accent) }
+  .plot-button strong { position:absolute; bottom:calc(100% - 2px); left:50%; transform:translateX(-50%); white-space:nowrap; color:var(--accent); font-size:.85rem }
+  .rem-point { position:absolute; top:var(--y); left:var(--x); height:9px; width:9px; transform:translate(-50%,-50%) rotate(45deg); background:var(--panel); border:2px solid var(--rem); z-index:1; pointer-events:none }
+  .plot:not(.trend) > .rem-point { width:15px; height:15px }
+  .plot-axis { position:relative; height:37px; margin:2px 10px 0 43px }
+  .axis-button { position:absolute; left:var(--x); transform:translateX(-50%); display:grid; gap:0; justify-items:center; color:var(--muted); background:transparent; border:0; min-height:28px; padding:3px 2px; white-space:nowrap; font-size:.75rem }
+  .axis-button[aria-pressed=true] { color:var(--accent); font-weight:700 }
+  .axis-button small { font-size:.67rem }
+  .axis-caption { text-align:center; color:var(--muted); font-size:.75rem }
+  .chart[data-view=trend] { padding-top:5px }
+  .trend-event { margin:0 10px 4px 43px; color:var(--muted); font-size:.76rem }
+  .trend-event strong { color:var(--text) }
+  .trend-regimes { display:grid; margin:0 10px 0 43px; background:var(--bg); border-radius:5px 5px 0 0; font-size:.75rem; text-align:center; color:var(--muted); overflow:hidden }
+  .trend-regimes span { display:grid; place-items:center; padding:3px; min-width:0 }
+  .trend-regimes span + span { border-left:1px dashed var(--muted); background:var(--soft); color:var(--text) }
+  .trend { margin-top:0 }
+  .trend canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none }
+  .trend-day, .trend-release { position:absolute; top:0; bottom:0; left:var(--x); border-left:1px solid var(--line); pointer-events:none }
+  .trend-release { border-color:var(--muted); border-left-style:dashed }
+  .trend-point { position:absolute; left:var(--x); top:var(--y); transform:translate(-50%,-50%); border:0; border-radius:50%; width:19px; height:19px; min-height:0; padding:0; background:transparent; color:var(--series) }
+  .trend-point::after { content:""; position:absolute; inset:5px; border:2px solid var(--series); border-radius:50%; background:var(--panel); pointer-events:none }
+  .trend-point[data-active=true] { z-index:1 }
+  .trend-point[aria-pressed=true], .trend-point:focus-visible { z-index:2 }
+  .trend-point:hover::after, .trend-point[aria-pressed=true]::after { background:var(--series); outline:2px solid var(--panel) }
+  .trend-axis { height:27px }
+  .trend-axis .axis-button { min-width:22px }
+  .chart-legend { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:4px 0 0 8px }
+  .trend-legend { display:flex; flex-wrap:wrap; gap:4px }
+  .trend-legend button { color:var(--series); font-size:.75rem; min-height:26px; font-weight:650; padding:2px 5px }
+  .trend-legend button span { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; background:currentColor }
+  .trend-legend small { margin-left:5px; color:var(--muted); font-weight:400 }
+  .rem-key { display:flex; gap:6px; align-items:center; color:var(--rem); font-size:.75rem }
+  .rem-key::before { content:""; flex:none; width:7px; height:7px; transform:rotate(45deg); border:2px solid currentColor }
+  .rem-key[data-line=true]::before { width:17px; height:0; transform:none; border:0; border-top:2px dashed currentColor }
+  .rem-value { color:var(--rem); font-weight:650 }
+  .details { padding:9px 10px }
+  .detail-heading { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:2px 6px }
+  .detail-heading h2 { font-size:.95rem }
+  .detail-rates { display:flex; flex-wrap:wrap; gap:5px 10px; margin:7px 0 3px }
+  .detail-rates div { flex:1 1 auto }
+  .detail-rates small { display:block; color:var(--muted); font-size:.72rem }
+  .detail-rates strong { display:block; color:var(--accent); font-size:clamp(16px,1.6vw,24px); line-height:1.1; letter-spacing:-.035em; font-variant-numeric:tabular-nums }
+  .detail-rates .rem-value { color:var(--rem) }
+  .detail-rates .gap-value { color:var(--text) }
+  .detail-contract { border-top:1px solid var(--line); margin-top:6px; padding-top:5px; font-size:.78rem }
+  .detail-period { color:var(--muted); font-size:.78rem }
+  dl { display:grid; grid-template-columns:1fr auto; gap:3px 8px; margin:6px 0; font-size:.79rem }
+  dt { color:var(--muted) }
+  dd { margin:0; text-align:right; font-variant-numeric:tabular-nums }
+  footer { margin-top:6px; font-size:.76rem }
+  a { color:var(--accent) }
+  @media(max-width:820px) { .grid { grid-template-columns:minmax(0,1fr) } }
+  @media(max-width:430px) { .chart { padding-inline:6px } .plot, .plot-axis, .trend-regimes, .trend-event { margin-left:36px; margin-right:7px } }
+</style>
+</head>
+<body>
+<main>
+  <header class="topbar">
+    <div class="title-group"><h1>Inflación implícita</h1><span class="source">Prototipo · Matriz</span></div>
+    <strong class="coverage" id="coverage" role="status"></strong>
+    <div class="page-actions">
+      <label for="date">Rueda <select id="date" aria-label="Cierre de la rueda"></select></label>
+      <select id="demo-case" aria-label="Casos de prueba">
+        <option value="" selected>Casos de prueba</option>
+        <option value="latest">Último cierre</option>
+        <option value="before">Antes de publicar el IPC</option>
+        <option value="missing" id="simulate">Simular cotización faltante</option>
+      </select>
+      <button type="button" id="theme" aria-pressed="false">Tema oscuro</button>
+    </div>
+  </header>
+  <div class="grid">
+    <section class="panel" id="grafico" aria-labelledby="plot-title">
+      <h2 id="plot-title" class="sr-only">Inflación de equilibrio por vencimiento</h2>
+      <div class="chart-controls">
+        <div class="chart-view">
+          <div class="metric" role="group" aria-label="Vista del gráfico">
+            <button type="button" data-view="maturity" aria-pressed="true">Por vencimiento</button>
+            <button type="button" data-view="trend" aria-pressed="false">Evolución por rueda</button>
+          </div>
+          <label class="window-control" id="window-control" hidden>Últimas <select id="history-window" aria-label="Cantidad de ruedas"></select> ruedas</label>
+        </div>
+        <div class="metric" id="chart-metric" role="group" aria-label="Indicador del gráfico">
+          <button type="button" data-metric="monthly" aria-pressed="true">Mensual equivalente</button>
+          <button type="button" data-metric="residual" aria-pressed="false">CER acumulado</button>
+        </div>
+      </div>
+      <div class="chart" id="chart"></div>
+    </section>
+    <section class="panel details" id="details" aria-live="polite" aria-label="Detalle del par"></section>
+    <details class="panel table-panel">
+      <summary>Cierres y cálculo por par</summary>
+      <div class="table-wrap" tabindex="0" aria-label="Tabla desplazable de pares">
+        <table>
+          <thead><tr><th scope="col">Par</th><th scope="col">Vencimiento</th><th scope="col">Cierres fijo / CER</th><th scope="col">CER pendiente</th><th scope="col">IPC promedio equivalente</th><th scope="col" id="rem-heading">REM mensual equivalente</th></tr></thead>
+          <tbody id="pairs"></tbody>
+        </table>
+      </div>
+      <p class="note muted">Precios en pesos por VN 100, BYMA a 24 h. El equivalente mensual resume el tramo pendiente de cada par.</p>
+    </details>
+  </div>
+  <footer>Cierres del 9 al 23/12/2026. Fixings 2027 estimados con feriados públicos. Importes sin costos ni impuestos.
+    <a href="https://www.bcra.gob.ar/archivos/Pdfs/PublicacionesEstadisticas/NotasTecnicas/Nota-Tecnica-8-2024.pdf#page=13">Método BCRA</a> ·
+    <a href="https://www.bcra.gob.ar/archivos/Pdfs/comytexord/B13271.pdf#page=2">CER publicado</a> ·
+    <a href="https://www.bcra.gob.ar/archivos/Pdfs/PublicacionesEstadisticas/informes/relevamiento-expectativas-mercado-2026-11.pdf#page=14">REM de noviembre · publicado el 04/12</a>
+  </footer>
+</main>
+<script>
+"use strict";
+const pairs = [
+  { fixed:"S29E7", cer:"X29E7", maturity:"2027-01-29", fixing:"2027-01-15", nominal:111.68, cerBase:815.43451086916 },
+  { fixed:"T30A7", cer:"TZXA7", maturity:"2027-04-30", fixing:"2027-04-16", nominal:157.34, cerBase:651.89806244294 },
+  { fixed:"T31Y7", cer:"TZXY7", maturity:"2027-05-31", fixing:"2027-05-14", nominal:151.56, cerBase:659.67889566652 },
+  { fixed:"T30J7", cer:"TZX27", maturity:"2027-06-30", fixing:"2027-06-15", nominal:156.04, cerBase:200.38801458912 },
+];
+const cerRates = {
+  "2026-11-24": 876.39620001101,
+  "2026-11-25": 877.0321535949,
+  "2026-11-26": 877.6685686561,
+  "2026-11-27": 878.30544552947,
+  "2026-11-30": 880.21885037502,
+  "2026-12-01": 880.85757785067,
+  "2026-12-02": 881.4967688165,
+  "2026-12-03": 882.13642360883,
+  "2026-12-04": 882.77654256423,
+  "2026-12-09": 885.98411158462,
+  "2026-12-11": 887.2704001418,
+  "2026-12-15": 889.84858234182,
+  "2027-01-15": 903.19631107695
+};
+// BCRA, REM de noviembre de 2026, cuadro 10.1. Mediana del IPC nivel general.
+const remReports = [{published:"2026-12-04", medians:{
+  "2026-11":.018, "2026-12":.019, "2027-01":.018, "2027-02":.017, "2027-03":.018, "2027-04":.017, "2027-05":.016,
+}}];
+const sessions = [
+  ["2026-12-09","2026-12-10","2026-11-24","2026-12-15",107.89,107.32,141.649,132.7,132.55,130,133.28,426.65],
+  ["2026-12-10","2026-12-11","2026-11-25","2026-12-15",108.039,107.34,141.799,132.15,132.72,129.75,133.4,425.9],
+  ["2026-12-11","2026-12-14","2026-11-26","2026-12-15",108.24,107.6,141.993,133.55,133.14,129.9,133.727,426.3],
+  ["2026-12-14","2026-12-15","2026-11-27","2026-12-15",108.338,107.65,142.2,132.5,133.499,129.75,134,425.95],
+  ["2026-12-15","2026-12-16","2026-11-30","2027-01-15",108.367,107.494,142.4,132.4,133.87,129.75,134.4,427],
+  ["2026-12-16","2026-12-17","2026-12-01","2027-01-15",108.49,107.55,142.82,132.4,134.502,129.95,134.95,427],
+  ["2026-12-17","2026-12-18","2026-12-02","2027-01-15",108.575,107.669,143.06,132.4,134.7,130.15,135.27,426.8],
+  ["2026-12-18","2026-12-21","2026-12-03","2027-01-15",108.82,107.899,143.42,132.3,135.3,130.35,135.651,426.95],
+  ["2026-12-21","2026-12-22","2026-12-04","2027-01-15",108.854,107.95,143.664,132.7,135.35,130.55,135.75,427.15],
+  ["2026-12-22","2026-12-23","2026-12-09","2027-01-15",108.958,108,143.5,132.9,135.37,130.65,135.85,427.3],
+  ["2026-12-23","2026-12-28","2026-12-11","2027-01-15",109.336,108.36,144.12,133.55,135.85,131.15,136.45,430.45],
+].map(([date, settlement, fixing, publishedThrough, ...prices]) => ({date, settlement, fixing, publishedThrough, prices}));
+
+function firstPendingIpcMonth(cerCutoff) {
+  const cutoff = new Date(cerCutoff);
+  return Date.UTC(cutoff.getUTCFullYear(),cutoff.getUTCMonth() - 1,1);
+}
+
+function ipcWindow(start, end) {
+  const parts = [];
+  let from = Date.parse(start);
+  const finish = Date.parse(end);
+  while (from < finish) {
+    const month = new Date(from);
+    const to = Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 15);
+    const ipcMonth = firstPendingIpcMonth(from);
+    parts.push({month:ipcMonth, weight:(Math.min(finish,to) - from) / (to - from)});
+    from = to;
+  }
+  return parts;
+}
+
+function evaluateRem(date, parts, months) {
+  const report = remReports.findLast(item => item.published <= date);
+  if (!report) return;
+  let logFactor = 0;
+  for (const {month,weight} of parts) {
+    const key = new Date(month).toISOString().slice(0,7);
+    const median = report.medians[key];
+    if (median === undefined) return;
+    logFactor += weight * Math.log1p(median);
+  }
+  return {monthly:Math.expm1(logFactor / months),residual:Math.expm1(logFactor),published:report.published};
+}
+
+function evaluatePair(pair, session, index, simulatedMissing) {
+  const fixedPrice = session.prices[index * 2];
+  const isSimulated = simulatedMissing && index === 2;
+  const cerPrice = isSimulated ? undefined : session.prices[index * 2 + 1];
+  const base = {...pair, fixedPrice, cerPrice, isSimulated};
+  const missingPrice = !fixedPrice || !cerPrice;
+  if (pair.fixing <= session.publishedThrough) return {...base, status:missingPrice ? "Sin cierre comparable" : "CER ya fijado"};
+  const parts = ipcWindow(session.publishedThrough, pair.fixing);
+  const months = parts.reduce((total, part) => total + part.weight, 0);
+  const rem = evaluateRem(session.date,parts,months);
+  if (missingPrice) return {...base, parts, months, rem, status:"Sin cierre comparable"};
+  const nominalFactor = pair.nominal / fixedPrice;
+  const knownCerPayment = 100 * cerRates[session.publishedThrough] / pair.cerBase;
+  const grossFactor = cerPrice * nominalFactor / (100 * cerRates[session.fixing] / pair.cerBase);
+  const residualFactor = cerPrice * nominalFactor / knownCerPayment;
+  return {...base, status:"Comparable", parts, months, rem, knownCerPayment, gross:grossFactor - 1,
+    residual:residualFactor - 1, monthly:Math.pow(residualFactor,1 / months) - 1};
+}
+</script>
+<script>
+"use strict";
+const date = document.querySelector("#date");
+const theme = document.querySelector("#theme");
+const chart = document.querySelector("#chart");
+const detailPanel = document.querySelector("#details");
+const historyWindow = document.querySelector("#history-window");
+const demoCase = document.querySelector("#demo-case");
+const shortDate = new Intl.DateTimeFormat("es-AR",{timeZone:"UTC",day:"2-digit",month:"2-digit",year:"2-digit"});
+const axisDate = new Intl.DateTimeFormat("es-AR",{timeZone:"UTC",day:"2-digit",month:"short"});
+const longMonth = new Intl.DateTimeFormat("es-AR",{timeZone:"UTC",month:"short",year:"2-digit"});
+const fullMonth = new Intl.DateTimeFormat("es-AR",{timeZone:"UTC",month:"long"});
+const compact = new Intl.NumberFormat("es-AR",{minimumFractionDigits:2,maximumFractionDigits:3});
+const percent = new Intl.NumberFormat("es-AR",{style:"percent",minimumFractionDigits:2,maximumFractionDigits:2});
+const displayDate = value => shortDate.format(new Date(value));
+const displayPrice = value => value === undefined ? "—" : compact.format(value);
+const displayRate = value => value === undefined ? "—" : percent.format(value);
+const signedPoints = new Intl.NumberFormat("es-AR",{minimumFractionDigits:2,maximumFractionDigits:2,signDisplay:"exceptZero"});
+const displayGap = (value,reference) => value === undefined || reference === undefined ? "—" : `${signedPoints.format((value - reference) * 100)} pp`;
+const latestDate = sessions.at(-1).date;
+const ipcPublications = sessions.flatMap((session,index) => {
+  const previous = sessions[index - 1];
+  if (!previous || previous.publishedThrough === session.publishedThrough) return [];
+  return [{date:session.date,month:firstPendingIpcMonth(previous.publishedThrough)}];
+});
+let selected = 1;
+let simulatedMissing = false;
+let metric = "monthly";
+let view = new URLSearchParams(location.search).get("vista") === "evolucion" ? "trend" : "maturity";
+let drawCurrentTrend;
+
+for (const session of [...sessions].reverse()) date.add(new Option(displayDate(session.date), session.date));
+for (let count = sessions.length; count > 0; count--) historyWindow.add(new Option(count, count));
+
+const observedRates = sessions.flatMap(session => pairs.map((pair,index) => evaluatePair(pair,session,index,false)))
+  .filter(row => row.status === "Comparable");
+const metrics = {
+  monthly:{name:"Inflación mensual equivalente",unit:"mensual equivalente",step:.005},
+  residual:{name:"CER acumulado pendiente",unit:"CER acumulado",step:.025},
+};
+const dayMs = 86400000;
+const xStart = Date.parse(pairs[0].maturity) - 18 * dayMs;
+const xEnd = Date.parse(pairs.at(-1).maturity) + 18 * dayMs;
+const xPosition = maturity => (Date.parse(maturity) - xStart) / (xEnd - xStart) * 100;
+const plotPercent = new Intl.NumberFormat("es-AR",{style:"percent",maximumFractionDigits:2});
+
+function selectPair(button) {
+  const location = button.classList.contains("plot-button") ? ".plot-button"
+    : button.classList.contains("axis-button") ? ".axis-button"
+    : button.classList.contains("trend-choice") ? ".trend-choice" : ".pick";
+  selected = Number(button.dataset.pair);
+  render();
+  document.querySelector(`${location}[data-pair="${selected}"]`)?.focus({preventScroll:true});
+}
+
+function rangeLabel(parts) {
+  const first = longMonth.format(parts[0].month);
+  const last = longMonth.format(parts.at(-1).month);
+  const partial = parts.at(-1).weight < 1 ? " (mes final parcial)" : "";
+  return (first === last ? first : first + " – " + last) + partial;
+}
+
+function chartScale(step, includeZero) {
+  const allValues = observedRates.flatMap(row => row.rem ? [row[metric],row.rem[metric]] : [row[metric]]);
+  const bottom = Math.floor(Math.min(...allValues) / step);
+  const low = includeZero ? Math.min(0,bottom) : bottom;
+  const high = Math.floor(Math.max(...allValues) / step) + 1;
+  const yPosition = value => (high - value / step) / (high - low) * 100;
+  const ticks = Array.from({length:high - low + 1},(_,index) => high - index).map(tick =>
+    `<div class="plot-tick" aria-hidden="true" data-zero="${tick === 0}" style="--y:${yPosition(tick * step)}%"><span>${plotPercent.format(tick * step)}</span></div>`).join("");
+  return {yPosition,ticks};
+}
+
+function remPoint(x, y) {
+  return `<span class="rem-point" aria-hidden="true" style="--x:${x}%;--y:${y}%"></span>`;
+}
+
+function renderChart(observations) {
+  drawCurrentTrend = undefined;
+  const {name,unit,step} = metrics[metric];
+  const {yPosition,ticks} = chartScale(step,true);
+  const zero = yPosition(0);
+  const points = observations.map((row,index) => {
+    if (row[metric] === undefined) return "";
+    const x = xPosition(row.maturity);
+    const y = yPosition(row[metric]);
+    const label = `${row.fixed} / ${row.cer} · ${displayRate(row[metric])} ${unit}${row.rem ? ` · REM ${displayRate(row.rem[metric])}` : ""}`;
+    return `${selected === index ? `<span class="plot-stem" aria-hidden="true" style="--x:${x}%;--top:${Math.min(y,zero)}%;--height:${Math.abs(y-zero)}%"></span>` : ""}
+      <button class="plot-button" type="button" data-pair="${index}" aria-pressed="${selected === index}" aria-label="${label}" title="${label}" style="--x:${x}%;--y:${y}%"><strong aria-hidden="true">${displayRate(row[metric])}</strong></button>`;
+  }).join("");
+  const remPoints = observations.map(row => row.rem ? remPoint(xPosition(row.maturity),yPosition(row.rem[metric])) : "").join("");
+  const dates = observations.map((row,index) => {
+    const status = row.status === "Comparable" ? "" : row.isSimulated || !row.cerPrice || !row.fixedPrice ? "Sin cierre" : "CER fijado";
+    return `<button type="button" data-pair="${index}" class="axis-button" aria-pressed="${selected === index}" style="--x:${xPosition(row.maturity)}%"
+      aria-label="${displayDate(row.maturity)} · ${row.fixed} / ${row.cer}${status ? ` · ${status}` : ""}">
+      <span>${axisDate.format(new Date(row.maturity))}</span>${status ? `<small>${status}</small>` : ""}</button>`;
+  }).join("");
+  chart.innerHTML = `<div class="plot" role="group" aria-label="${name}">${ticks}${remPoints}${points}</div>
+    <div class="plot-axis" role="group" aria-label="Vencimientos">${dates}</div><p class="axis-caption">Vencimiento · 2027</p>
+    ${remPoints ? '<div class="chart-legend"><p class="rem-key">Mediana REM para el período de cada par</p></div>' : ''}`;
+}
+
+function renderTrend(observations) {
+  const shown = sessions.slice(-Number(historyWindow.value));
+  const {name,unit,step} = metrics[metric];
+  const {yPosition,ticks} = chartScale(metric === "monthly" ? .0025 : step,false);
+  const xPosition = index => (index + .5) * 100 / shown.length;
+  const regimes = shown.flatMap((session,index) =>
+    index === 0 || session.publishedThrough !== shown[index - 1].publishedThrough
+      ? [{index,session,month:firstPendingIpcMonth(session.publishedThrough),start:index === 0 ? 0 : xPosition(index)}] : []);
+  const columns = regimes.map(({start},index) => `${(regimes[index + 1]?.start ?? 100) - start}%`).join(" ");
+  const regimeLabels = regimes.map(({session,month}) => {
+    const lastPublication = ipcPublications.findLast(item => item.date <= session.date);
+    const event = lastPublication ?? ipcPublications[0];
+    const period = `Al cierre faltaba IPC desde ${fullMonth.format(month)}`;
+    const label = event ? `${lastPublication ? "Después" : "Antes"} de publicarse el IPC de ${fullMonth.format(event.month)}` : period;
+    return `<span title="${period}">${label}</span>`;
+  }).join("");
+  const events = regimes.slice(1).map(({session,month},index) =>
+    `<p class="trend-event"><strong>${displayDate(session.date)} · IPC de ${fullMonth.format(regimes[index].month)} publicado.</strong> Desde esa rueda, el cálculo parte de ${fullMonth.format(month)}.</p>`).join("");
+  const series = pairs.map((pair,index) => shown.map((session,column) => {
+    const row = evaluatePair(pair,session,index,simulatedMissing && session.date === date.value);
+    const value = row[metric];
+    return {session,x:xPosition(column),y:value === undefined ? undefined : yPosition(value),value,parts:row.parts,rem:row.rem};
+  }));
+  const remSeries = series[selected].map(({session,x,rem}) => ({session,x,y:rem && yPosition(rem[metric]),published:rem?.published}));
+  const remMarkers = remSeries.map(({x,y}) => y === undefined ? "" : remPoint(x,y)).join("");
+  const points = series.map((points,index) => points.map(({session,x,y,value,parts,rem}) => {
+    if (value === undefined) return "";
+    const pair = pairs[index];
+    const label = `${displayDate(session.date)} · ${pair.fixed} / ${pair.cer} · ${displayRate(value)} ${unit} · IPC ${rangeLabel(parts)}${rem ? ` · REM ${displayRate(rem[metric])}` : ""}`;
+    return `<button type="button" class="trend-point" data-day="${session.date}" data-pair="${index}" data-active="${index === selected}" style="--x:${x}%;--y:${y}%;--series:var(--series-${index})"
+      aria-pressed="${index === selected && session.date === date.value}" aria-label="${label}" title="${label}"></button>`;
+  }).join("")).join("");
+  const dates = shown.map((session,index) => {
+    const marketDay = session.date.slice(8);
+    return `<button type="button" class="axis-button" data-day="${session.date}" style="--x:${xPosition(index)}%"
+      aria-label="Rueda del ${displayDate(session.date)}" aria-pressed="${session.date === date.value}">${marketDay}</button>`;
+  }).join("");
+  const marks = shown.map((session,index) => {
+    const published = regimes.some(regime => regime.index === index && index > 0);
+    if (published) return `<div class="trend-release" style="--x:${xPosition(index)}%" aria-hidden="true"></div>`;
+    return session.date === date.value ? `<div class="trend-day" style="--x:${xPosition(index)}%" aria-hidden="true"></div>` : "";
+  }).join("");
+  const legend = observations.map((row,index) =>
+    `<button type="button" class="trend-choice" data-pair="${index}" aria-pressed="${index === selected}" style="--series:var(--series-${index})"><span aria-hidden="true"></span>${row.fixed} / ${row.cer}${row.status === "Comparable" ? "" : `<small>${row.status}</small>`}</button>`).join("");
+  chart.innerHTML = `${events}<div class="trend-regimes" aria-label="Tramos por fecha de publicación del IPC" role="group" style="grid-template-columns:${columns}">${regimeLabels}</div>
+    <div class="plot trend" role="group" aria-label="${name} por rueda">${ticks}${marks}<canvas aria-hidden="true"></canvas>${remMarkers}${points}</div>
+    <div class="plot-axis trend-axis" role="group" aria-label="Ruedas">${dates}</div><p class="axis-caption">Ruedas · diciembre de 2026</p>
+    <div class="chart-legend"><div class="trend-legend" role="group" aria-label="Pares del gráfico">${legend}</div>
+    <p class="rem-key" data-line="true">REM · ${pairs[selected].fixed} / ${pairs[selected].cer}${remMarkers ? "" : " · Sin comparación en estas ruedas"}</p></div>`;
+  const canvas = chart.querySelector("canvas");
+  drawCurrentTrend = () => {
+    const {width,height} = canvas.getBoundingClientRect();
+    if (width <= 0 || height <= 0) return;
+    const scale = devicePixelRatio || 1;
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    context.scale(scale, scale);
+    const colors = getComputedStyle(canvas);
+    function strokeSeries(points,color,widthPx,opacity,dash) {
+      context.strokeStyle = colors.getPropertyValue(color).trim();
+      context.lineWidth = widthPx;
+      context.globalAlpha = opacity;
+      context.setLineDash(dash);
+      context.beginPath();
+      points.forEach(({session,x,y,published},column) => {
+        if (y === undefined) return;
+        const previous = points[column - 1];
+        const left = x * width / 100;
+        const top = y * height / 100;
+        if (previous?.y !== undefined && previous.session.publishedThrough === session.publishedThrough && previous.published === published) context.lineTo(left,top);
+        else context.moveTo(left,top);
+      });
+      context.stroke();
+    }
+    series.forEach((points,index) => strokeSeries(points,`--series-${index}`,index === selected ? 2.5 : 1.25,index === selected ? 1 : .7,[]));
+    strokeSeries(remSeries,"--rem",1.75,1,[6,4]);
+  };
+  drawCurrentTrend();
+}
+
+function render() {
+  const session = sessions.find(row => row.date === date.value);
+  const observations = pairs.map((pair,index) => evaluatePair(pair,session,index,simulatedMissing));
+  const valid = observations.filter(row => row.monthly !== undefined);
+  const available = observations.filter(row => row.fixedPrice && row.cerPrice).length;
+  document.querySelector("#coverage").textContent = `${available}/4 pares con cierres · ${valid.length} con CER pendiente${simulatedMissing ? " · Simulación" : ""}`;
+  document.querySelector("#rem-heading").textContent = metric === "monthly" ? "REM mensual equivalente" : "REM acumulado";
+  document.querySelector("#pairs").innerHTML = observations.map((row,index) => `
+    <tr data-selected="${selected === index}">
+      <td><button type="button" class="pick" data-pair="${index}" aria-pressed="${selected === index}">${row.fixed} / ${row.cer}</button></td>
+      <td>${displayDate(row.maturity)}</td>
+      <td>${displayPrice(row.fixedPrice)} / ${displayPrice(row.cerPrice)}</td>
+      <td>${displayRate(row.residual)}</td>
+      <td>${row.monthly === undefined ? `<span class="muted">${row.status}</span>` : `<strong>${displayRate(row.monthly)}</strong><span class="muted">${rangeLabel(row.parts)}</span>`}</td>
+      <td>${row.rem ? `<span class="rem-value">${displayRate(row.rem[metric])}</span>${row[metric] === undefined ? "" : `<br><span class="muted">${displayGap(row[metric],row.rem[metric])} implícita − REM</span>`}` : "—"}</td>
+    </tr>`).join("");
+  const showingTrend = view === "trend";
+  chart.dataset.view = view;
+  document.querySelector("#plot-title").textContent = showingTrend ? "Inflación implícita por rueda" : "Inflación de equilibrio por vencimiento";
+  document.querySelector("#window-control").hidden = !showingTrend;
+  for (const option of document.querySelectorAll("[data-view]")) option.setAttribute("aria-pressed",String(option.dataset.view === view));
+  if (showingTrend) renderTrend(observations);
+  else renderChart(observations);
+  const chosen = observations[selected];
+  const contractOpen = detailPanel.querySelector("details")?.open ? " open" : "";
+  detailPanel.innerHTML = `<div class="detail-heading"><h2>${chosen.fixed} / ${chosen.cer}</h2><span class="muted">Rueda ${displayDate(session.date)}</span></div>
+    <div class="detail-rates"><div><small>Implícita</small><strong>${displayRate(chosen[metric])}</strong></div>
+    <div><small>REM</small><strong class="rem-value">${displayRate(chosen.rem?.[metric])}</strong></div>
+    <div><small>Implícita − REM</small><strong class="gap-value">${displayGap(chosen[metric],chosen.rem?.[metric])}</strong></div></div>
+    <p class="detail-period">${chosen.status === "Comparable" ? `${metrics[metric].name} · ${rangeLabel(chosen.parts)}` : chosen.isSimulated ? "Sin cierre comparable · simulación" : chosen.status}</p>
+    <dl><dt>Cierres fijo / CER</dt><dd>${displayPrice(chosen.fixedPrice)} / ${displayPrice(chosen.cerPrice)}</dd></dl>
+    <details class="detail-contract"${contractOpen}><summary>Datos de cálculo</summary>
+    <dl><dt>Liquidación</dt><dd>${displayDate(session.settlement)}</dd>
+    <dt>CER conocido hasta</dt><dd>${displayDate(session.publishedThrough)}</dd>
+    ${chosen.rem ? `<dt>Publicación del REM</dt><dd>${displayDate(chosen.rem.published)}</dd>` : ""}
+    <dt>Rescate fijo por VN 100</dt><dd>$ ${displayPrice(chosen.nominal)}</dd>
+    <dt>Fixing CER de pago (estimado)</dt><dd>${displayDate(chosen.fixing)}</dd>
+    <dt>Fixing CER de liquidación</dt><dd>${displayDate(session.fixing)}</dd>
+    <dt>Ajuste CER bruto de equilibrio</dt><dd>${displayRate(chosen.gross)}</dd>
+    <dt>Ajuste CER pendiente</dt><dd>${displayRate(chosen.residual)}</dd></dl></details>`;
+  demoCase.options.namedItem("simulate").textContent = simulatedMissing ? "Restaurar cotización" : "Simular cotización faltante";
+}
+
+document.querySelector(".grid").addEventListener("click",event => {
+  const dayButton = event.target.closest("button[data-day]");
+  if (dayButton) {
+    const day = dayButton.dataset.day;
+    const pair = dayButton.dataset.pair;
+    if (date.value !== day) simulatedMissing = false;
+    date.value = day;
+    if (pair !== undefined) selected = Number(pair);
+    render();
+    const selector = pair === undefined ? `.axis-button[data-day="${day}"]` : `.trend-point[data-day="${day}"][data-pair="${pair}"]`;
+    chart.querySelector(selector)?.focus({preventScroll:true});
+    return;
+  }
+  const button = event.target.closest("button[data-pair]");
+  if (button) selectPair(button);
+});
+document.querySelector("#chart-metric").addEventListener("click",event => {
+  const button = event.target.closest("button[data-metric]");
+  if (!button) return;
+  metric = button.dataset.metric;
+  for (const option of document.querySelectorAll("[data-metric]")) option.setAttribute("aria-pressed",String(option === button));
+  render();
+});
+function includeSelectedDay() {
+  const position = sessions.findIndex(session => session.date === date.value);
+  historyWindow.value = Math.max(Number(historyWindow.value),sessions.length - position);
+}
+document.querySelector(".chart-controls").addEventListener("click",event => {
+  const button = event.target.closest("button[data-view]");
+  if (!button) return;
+  view = button.dataset.view;
+  if (view === "trend") includeSelectedDay();
+  render();
+});
+historyWindow.addEventListener("change",() => {
+  if (date.value < sessions.at(-Number(historyWindow.value)).date) {
+    date.value = latestDate;
+    simulatedMissing = false;
+  }
+  render();
+});
+date.addEventListener("change",() => {
+  simulatedMissing = false;
+  if (view === "trend") includeSelectedDay();
+  render();
+});
+demoCase.addEventListener("change",() => {
+  const action = demoCase.value;
+  demoCase.value = "";
+  if (!action) return;
+  simulatedMissing = action === "missing" && !simulatedMissing;
+  if (action === "latest") { date.value = latestDate; selected = 1; }
+  if (action === "before") { date.value = "2026-12-14"; selected = 0; }
+  if (action === "missing") selected = 2;
+  if (view === "trend" && action === "before") includeSelectedDay();
+  render();
+});
+function applyTheme(dark) {
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  theme.setAttribute("aria-pressed",String(dark));
+  theme.textContent = dark ? "Tema claro" : "Tema oscuro";
+  drawCurrentTrend?.();
+}
+theme.addEventListener("click",() => applyTheme(document.documentElement.dataset.theme !== "dark"));
+new ResizeObserver(() => drawCurrentTrend?.()).observe(chart);
+applyTheme(matchMedia("(prefers-color-scheme: dark)").matches);
+render();
+</script>
+</body>
+</html>

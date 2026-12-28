@@ -106,6 +106,13 @@ la serie, el rango de fechas y el límite de resultados. Se envía sin credencia
 ni datos de instrumentos, cuentas u operaciones. Los valores descargados
 quedan en `chrome.storage.local` dentro del perfil.
 
+La vista **Inflación implícita** se habilita en el origen de Matriz de Cocos
+con una cuenta activa. Consulta cierres negociados de Matriz y descarga series,
+calendarios y archivos públicos de BCRA e INDEC. Los permisos para esos sitios
+son opcionales. Sus consultas incluyen fechas y series públicas, sin datos de
+la cuenta, posiciones u operaciones. La caché de esas fuentes usa
+`chrome.storage.session` y se descarta al cerrar la sesión del navegador.
+
 La extensión no incorpora analítica, servidores propios, cuentas de usuario ni
 pagos. No lee contraseñas, cookies ni tokens de autenticación. Las comunicaciones
 de Matriz con su broker son independientes de esta extensión.

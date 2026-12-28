@@ -7,7 +7,8 @@ const response = (rows: Array<[string, number]>, count = rows.length, id = 5) =>
   results: [{ idVariable: id, detalle: rows.map(([fecha, valor]) => ({ fecha, valor })) }],
 }));
 type Reply = A3500Status | CerReading | CerHistoryReading;
-type Listener = (request: unknown, sender: { id: string }, reply: (status: Reply) => void) => boolean | undefined;
+type Listener = (request: unknown, sender: { id: string; url?: string; origin?: string; frameId?: number; tab?: { id: number; windowId: number } },
+  reply: (status: Reply) => void) => boolean | undefined;
 let listener: Listener;
 let items: Record<string, unknown>, fetcher: ReturnType<typeof vi.fn>;
 const send = (request: A3500Request) => new Promise<Reply>(resolve => listener(request, { id: "extension" }, resolve));
@@ -91,6 +92,79 @@ describe("A 3500 worker", () => {
     expect(await sync(["2025-01-01", later])).toBe("unavailable");
     expect(fetcher).not.toHaveBeenCalled();
   });
+});
+
+it("restringe las solicitudes de inflación al documento principal del origen exacto de Cocos", async () => {
+  const contains = vi.fn(async () => false);
+  Object.defineProperty(chrome, "permissions", { value: { contains } });
+  const origin = "https://matriz.cocos.xoms.com.ar";
+  const message = { type: "inflation:sources", from: early };
+  const permission = { type: "inflation:permission" };
+  const reply = vi.fn();
+  for (const sender of [
+    { origin: "https://otro.xoms.com.ar", url: "https://otro.xoms.com.ar/", frameId: 0 },
+    { origin: `${origin}.invalid`, url: `${origin}.invalid/`, frameId: 0 },
+    { origin, url: `${origin}/`, frameId: 1 },
+    { origin, url: "https://otro.xoms.com.ar/", frameId: 0 },
+  ]) {
+    expect(listener(message, { id: "extension", ...sender }, reply)).toBeUndefined();
+    expect(listener(permission, { id: "extension", ...sender }, reply)).toBeUndefined();
+  }
+  expect(contains).not.toHaveBeenCalled();
+  expect(fetcher).not.toHaveBeenCalled();
+  await expect(new Promise(resolve => listener(message, { id: "extension", origin, url: `${origin}/`, frameId: 0 }, resolve)))
+    .resolves.toEqual({ permission: false });
+  await expect(new Promise(resolve => listener(permission, { id: "extension", origin, url: `${origin}/`, frameId: 0 }, resolve)))
+    .resolves.toBe(false);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it("abre la autorización junto a la pestaña de Cocos que la solicitó", async () => {
+  const create = vi.fn().mockResolvedValue({});
+  Object.defineProperty(chrome, "tabs", { value: { create } });
+  Object.defineProperty(chrome.runtime, "getURL", { value: (path: string) => `chrome-extension://extension/${path}` });
+  const origin = "https://matriz.cocos.xoms.com.ar";
+  const sender = { id: "extension", origin, url: `${origin}/`, frameId: 0 };
+  const request = { type: "inflation:enable" };
+  await expect(new Promise(resolve => listener(request, sender, resolve))).resolves.toBe(false);
+  await expect(new Promise(resolve => listener(request, { ...sender, tab: { id: 10, windowId: 3 } }, resolve))).resolves.toBe(true);
+  expect(create).toHaveBeenCalledExactlyOnceWith({
+    url: "chrome-extension://extension/index.html?inflation-sources=1",
+    windowId: 3,
+    openerTabId: 10,
+  });
+});
+
+it("limita una fuente sin Content-Length, conserva las otras y reutiliza la clave al cambiar el rango", async () => {
+  Object.defineProperty(chrome, "permissions", { value: { contains: vi.fn(async () => true) } });
+  const cache: Record<string, unknown> = {};
+  Object.defineProperty(chrome.storage, "session", { value: {
+    get: vi.fn(async (key: string) => ({ [key]: cache[key] })),
+    set: vi.fn(async (values: Record<string, unknown>) => { Object.assign(cache, values); }),
+  } });
+  const cancel = vi.fn();
+  fetcher.mockImplementation(async (url: URL) => {
+    if (url.pathname.endsWith("/30")) return new Response("CER inválido");
+    if (url.pathname.endsWith("/27")) return response([[early, 1.5]], 1, 27);
+    if (url.pathname.endsWith("/consulta-feriados-bancarios/")) {
+      return new Response(new ReadableStream({
+        pull(controller) { controller.enqueue(new Uint8Array(700_000)); },
+        cancel,
+      }));
+    }
+    return new Response("fuente disponible");
+  });
+  const origin = "https://matriz.cocos.xoms.com.ar";
+  const request = (from: string) => new Promise(resolve =>
+    listener({ type: "inflation:sources", from }, { id: "extension", origin, url: `${origin}/`, frameId: 0 }, resolve));
+  await expect(request(early)).resolves.toMatchObject({
+    permission: true, cer: undefined, bank: undefined, ipc: expect.stringContaining('"idVariable":27'),
+  });
+  expect(cancel).toHaveBeenCalledOnce();
+  const keys = Object.keys(cache).sort();
+  await expect(request("2026-12-02")).resolves.toMatchObject({ permission: true, bank: undefined });
+  expect(Object.keys(cache).sort()).toEqual(keys);
+  expect(cache["InflationSources:cer"]).toMatchObject({ url: expect.stringContaining("desde=2026-10-01") });
 });
 
 describe("CER worker", () => {

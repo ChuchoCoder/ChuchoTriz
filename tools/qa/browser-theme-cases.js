@@ -55,7 +55,52 @@ async (page, group) => {
       contrast(id, `${name}, trazo ${index + 1}`, stroke, { foreground: 'stroke', minimum: 3, state: 'attached' })));
   };
 
-  if (group === 'theme-controls') {
+  if (group === 'panel-layout') {
+    await page.setViewportSize({ width:1320, height:560 });
+    await page.addStyleTag({ content: `
+      html { overflow: scroll; }
+      html::-webkit-scrollbar { width: 12px; height: 10px; }
+      #MiniOrderForm:not(.ExpandedForm) { height:64px !important; }
+    ` });
+    await page.evaluate(() => window.ctAddPresetExpansion());
+    await page.evaluate(() => {
+      // Headless Chromium can hide viewport scrollbars. Preserve the viewport
+      // size mismatch being tested when the browser does not supply a gutter.
+      const root = document.documentElement;
+      if (innerWidth === root.clientWidth) Object.defineProperty(window, 'innerWidth', { get: () => root.clientWidth + 12 });
+      if (innerHeight === root.clientHeight) Object.defineProperty(window, 'innerHeight', { get: () => root.clientHeight + 10 });
+    });
+    await page.getByRole('link', { name:'Configuración (ChuchoTriz)' }).click();
+    const panel = page.locator(`#ct-free-settings-panel[data-color-scheme="${theme}"]`);
+    const form = page.locator('#MiniOrderForm');
+    const toggle = form.getByRole('button', { name:'Expandir o contraer mini formulario' });
+    await panel.waitFor();
+    for (const tool of ['Ratios', 'Curva y tabla', 'General']) {
+      await panel.getByRole('button', { name:tool, exact:true }).click();
+      for (const expanded of [true, false]) {
+        if (await form.evaluate(el => el.classList.contains('ExpandedForm')) !== expanded) {
+          await toggle.evaluate(el => el.click());
+        }
+        const detail = `${tool}, formulario ${expanded ? 'desplegado' : 'plegado'}`;
+        const measure = () => {
+          const panel = document.querySelector('#ct-free-settings-panel').getBoundingClientRect();
+          const form = document.querySelector('#MiniOrderForm').getBoundingClientRect();
+          const tools = document.querySelector('#ToolPanel').getBoundingClientRect();
+          return { bottomGap:form.top - panel.bottom, rightGap:tools.left - panel.right, formHeight:form.height };
+        };
+        const formHeight = expanded ? 130 : 64;
+        await page.waitForFunction(expected => {
+          const panel = document.querySelector('#ct-free-settings-panel').getBoundingClientRect();
+          const form = document.querySelector('#MiniOrderForm').getBoundingClientRect();
+          const tools = document.querySelector('#ToolPanel').getBoundingClientRect();
+          return form.height === expected && Math.abs(form.top - panel.bottom) <= 1 && Math.abs(tools.left - panel.right) <= 1;
+        }, formHeight, { timeout:1500 }).catch(async () => {
+          throw Error(`${detail}: ${JSON.stringify(await page.evaluate(measure))}`);
+        });
+        cases.push({ id:'TH-panel', status:'PASS', detail });
+      }
+    }
+  } else if (group === 'theme-controls') {
     const preset = page.locator('#MiniOrderForm .ButtonPreset').first();
     const rest = await contrast('TH-01', 'Preset del ticket', preset);
     await preset.hover();

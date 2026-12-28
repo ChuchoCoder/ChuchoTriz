@@ -3,6 +3,7 @@ import {
   validDay, validRate, type A3500Cache, type A3500Status, type CerHistoryReading, type CerReading, type OfficialDollar,
 } from "./bcraA3500";
 import { applyPreferenceWrite } from "./preferencesStorage";
+import { cocosMatrizOrigin, inflationPermissionPage } from "./matrizHost";
 
 const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
 const maxResponse = 512_000;
@@ -12,6 +13,19 @@ const syncQueues: Record<"dollar" | "cer", Promise<unknown>> = { dollar: Promise
 const dollarSeries = { url: officialDollarApi, id: 5, cache: officialDollarCache, label: "A 3500", importPrefix: officialDollarImport };
 const cerSeries = { url: cerApi, id: 30, cache: cerCache, label: "CER" };
 type BcraSeries = typeof cerSeries & { importPrefix?: string };
+const bcraSite = "https://www.bcra.gob.ar";
+const indecSite = "https://www.indec.gob.ar";
+const inflationPermissions = { origins: [`${bcraSite}/*`, `${indecSite}/*`] };
+const months = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+const macroRequests = new Map<string, Promise<string>>();
+
+async function officialResponse(url: URL) {
+  const response = await fetch(url, {
+    mode: "cors", credentials: "omit", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(12_000),
+  });
+  if (!response.ok) throw Error("No se pudo consultar la fuente oficial.");
+  return response;
+}
 
 function requestedDates(input: unknown, today: string) {
   if (!Array.isArray(input) || !input.length || input.length > maxBcraDays || !input.every(date => validDay(date) && date < today)) return;
@@ -23,15 +37,90 @@ function requestedDates(input: unknown, today: string) {
 async function downloadRates(from: string, to: string, series: BcraSeries) {
   const url = new URL(series.url);
   url.search = new URLSearchParams({ desde: from, hasta: to, limit: String(maxBcraDays) }).toString();
-  const response = await fetch(url, {
-    mode: "cors", credentials: "omit", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok) throw Error("No se pudo consultar el BCRA.");
+  const response = await officialResponse(url);
   const text = await response.text();
   if (text.length > maxResponse) throw Error(`Respuesta de ${series.label} demasiado grande.`);
   const rates = decodeBcraRates(JSON.parse(text), maxBcraDays, series.id, series.label);
   if (Object.keys(rates).some(date => date < from || date > to)) throw Error(`Respuesta fuera del rango de ${series.label}.`);
   return rates;
+}
+
+function macroFile(slot: string, url: string, maxAge: number, binary = false): Promise<string> {
+  const running = macroRequests.get(url);
+  if (running) return running;
+  const key = "InflationSources:" + slot;
+  const request = (async () => {
+    const values = await chrome.storage.session.get(key);
+    const cached = values[key] as { url: string; at: number; value: string } | undefined;
+    if (cached?.url === url && Date.now() - cached.at < maxAge) return cached.value;
+    const response = await officialResponse(new URL(url));
+    const maxSize = binary ? 4_000_000 : 1_200_000;
+    if (Number(response.headers.get("content-length")) > maxSize) throw Error("Fuente oficial demasiado grande.");
+    const reader = response.body?.getReader();
+    if (!reader) throw Error("Fuente oficial sin contenido.");
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+    try {
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        length += chunk.value.length;
+        if (length > maxSize) {
+          await reader.cancel();
+          throw Error("Fuente oficial demasiado grande.");
+        }
+        chunks.push(chunk.value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const bytes = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    }
+    if (binary && (bytes[0] !== 80 || bytes[1] !== 75)) throw Error("Formato oficial inválido.");
+    let value: string;
+    if (binary) {
+      const parts: string[] = [];
+      for (let i = 0; i < bytes.length; i += 8192) parts.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+      value = btoa(parts.join(""));
+    } else value = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    // A slow or failed cache write must not discard a valid response.
+    await chrome.storage.session.set({ [key]: { url, at: Date.now(), value } }).catch(() => undefined);
+    return value;
+  })().finally(() => macroRequests.delete(url));
+  macroRequests.set(url, request);
+  return request;
+}
+
+async function inflationSources(from: string, today: string) {
+  const permitted = await chrome.permissions.contains(inflationPermissions);
+  if (!permitted) return { permission: false };
+  const start = new Date(Date.parse(from) - 62 * dayMs).toISOString().slice(0, 10);
+  const through = new Date(Date.parse(today) + 34 * dayMs).toISOString().slice(0, 10);
+  const limit = 200;
+  const series = (id: number, end: string) => `${new URL(`estadisticas/v4.0/monetarias/${id}`, "https://api.bcra.gob.ar/")}?desde=${start}&hasta=${end}&limit=${limit}`;
+  const hour = 60 * 60 * 1000;
+  const calendarDates = new Set<string>();
+  for (let day = Date.parse(start); day <= Date.parse(today); day += dayMs) {
+    const date = new Date(day);
+    calendarDates.add(`${indecSite}/Calendario/FiltrosCalendario/mes/${months[date.getUTCMonth()]}-${date.getUTCFullYear()}/0`);
+  }
+  const safe = (slot: string, url: string, ttl: number, binary = false) => macroFile(slot, url, ttl, binary).catch(() => undefined);
+  const [cer, ipc, rem, remCalendar, remLatest, bank, schedules] = await Promise.all([
+    safe("cer", series(30, through), hour / 2), safe("ipc", series(27, today), hour / 2),
+    safe("rem", `${bcraSite}/archivos/Pdfs/PublicacionesEstadisticas/informes/relevamiento-expectativas-mercado-historico.xlsx`, 6 * hour, true),
+    safe("rem-calendar", `${bcraSite}/calendario-de-informes/`, 6 * hour),
+    safe("rem-latest", `${bcraSite}/relevamiento-expectativas-mercado-rem/`, 6 * hour),
+    safe("banks", `${bcraSite}/consulta-feriados-bancarios/`, 24 * hour),
+    Promise.all([...calendarDates].map(async (url, index) => ({ url, html: await safe(`ipc-calendar-${index}`, url, hour) }))),
+  ]);
+  let officialCer;
+  try { if (cer) officialCer = decodeBcraRates(JSON.parse(cer), limit, 30, "CER"); }
+  catch { /* The remaining official sources can still be displayed. */ }
+  return { permission: true, cer: officialCer, ipc, rem, remCalendar, remLatest, bank, schedules };
 }
 
 async function sync(dates: string[], today: string, retry: boolean, series: BcraSeries):
@@ -87,6 +176,26 @@ async function chartRequest(message: object & { type: unknown }, sender: chrome.
 
 chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !message || typeof message !== "object" || !("type" in message)) return;
+  if (message.type === "inflation:sources" || message.type === "inflation:permission" || message.type === "inflation:enable") {
+    if (sender.origin !== cocosMatrizOrigin || sender.frameId !== 0 || !sender.url?.startsWith(cocosMatrizOrigin + "/")) return;
+    if (message.type === "inflation:permission") {
+      void chrome.permissions.contains(inflationPermissions).then(reply, () => reply(undefined));
+      return true;
+    }
+    if (message.type === "inflation:enable") {
+      if (sender.tab?.id === undefined) { reply(false); return; }
+      void chrome.tabs.create({
+        url: chrome.runtime.getURL(inflationPermissionPage),
+        windowId: sender.tab.windowId,
+        openerTabId: sender.tab.id,
+      }).then(() => reply(true), () => reply(false));
+      return true;
+    }
+    const today = marketDate.format(Date.now());
+    if (!("from" in message) || !validDay(message.from) || message.from >= today || Date.parse(today) - Date.parse(message.from) > 62 * dayMs) return;
+    void inflationSources(message.from, today).then(reply, () => reply(undefined));
+    return true;
+  }
   if (message.type === "pnl:open-chart" || message.type === "pnl:consume-chart") {
     void chartRequest(message, sender).then(reply, () => reply(false));
     return true;
