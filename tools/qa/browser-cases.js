@@ -1507,7 +1507,7 @@ async (page, group) => {
     const marketDay = await page.evaluate(() =>
       new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()));
     await page.clock.setFixedTime(new Date(marketDay + 'T20:00:00Z'));
-    await page.evaluate(() => {
+    const seedBases = () => page.evaluate(() => {
       const market = window.mainStore, store = market.securityStore;
       const underlying = store.underlyingsForMatrix[0];
       underlying.settlementType = '2';
@@ -1556,6 +1556,7 @@ async (page, group) => {
           volume: (id === 'put-70' && i !== 24) || (id === 'put-100' && i === 19) || (id === underlying.id && i === 26) ? 0 : 10 })) };
       } };
     });
+    await seedBases();
     await openBases();
     const panel = page.getByRole('region', { name: 'Histórico entre bases' });
     await panel.getByRole('table', { name: 'Radar de pares' }).waitFor();
@@ -1576,6 +1577,38 @@ async (page, group) => {
     await panel.getByRole('heading', { name: 'Bull Call 100/110' }).waitFor();
     await panel.getByText('15 disponibles en el libro', { exact: false }).waitFor();
     const radar = panel.getByRole('table', { name: 'Radar de pares' });
+    const bull = radar.getByRole('button', { name: 'Par 100/110', exact: true });
+    const bear = radar.getByRole('button', { name: 'Par 110/100', exact: true });
+    equal(await panel.getByRole('button', { name: /Alcista|Bajista/ }).count(), 0, 'Direction comes from the selected triangle');
+    equal(await radar.locator('tbody button').count(), 90, 'Ten strikes show both directions of each pair');
+    equal(await radar.locator('.ct-bases-diagonal').count(), 10, 'Each diagonal cell contains an individual quote');
+    equal(await radar.locator('.ct-bases-diagonal[title^="DEMO CALL 100 "] small').innerText(), '7,9 / 8,1',
+      'The diagonal shows confirmed BID and ASK for the selected strike');
+    const checkFlow = async (amount, debit) => {
+      const { text, color } = await amount.evaluate(el => ({ text: el.innerText, color: getComputedStyle(el).color }));
+      assert(text.startsWith(debit ? '−$ ' : '+$ '), 'Signed cash flow ' + text);
+      const [r, g, b] = color.match(/\d+/g).map(Number);
+      assert(debit ? r > Math.max(g, b) : g > Math.max(r, b), 'Cash color follows net sign in the current theme ' + color);
+    };
+    equal(await bull.locator('b').innerText(), '−$ 2,2', 'Bull Call buys the low ASK and sells the high BID');
+    equal(await bear.locator('b').innerText(), '+$ 1,8', 'Bear Call uses the other sides of the book');
+    await checkFlow(bull.locator('b'), true);
+    await checkFlow(bear.locator('b'), false);
+    await bull.hover();
+    equal(await bear.evaluate(b => getComputedStyle(b).outlineStyle), 'dashed', 'Hover highlights the inverse');
+    await bear.click();
+    await panel.getByRole('heading', { name: 'Bear Call 100/110' }).waitFor();
+    equal(await radar.locator('[aria-pressed=true]').count(), 1, 'Only one direction is selected');
+    equal(await panel.locator('.ct-bases-ticket strong').innerText(), '+$ 1,8', 'Ticket follows the lower triangle');
+    await checkFlow(panel.locator('.ct-bases-ticket strong'), false);
+    await panel.getByLabel('Gastos del vertical').fill('1.8');
+    equal(await bear.locator('b').innerText(), '$ 0', 'Zero net cash is unsigned');
+    equal(await bear.locator('b').getAttribute('data-flow'), null, 'Zero has no debit or credit color');
+    await panel.getByLabel('Gastos del vertical').fill('2');
+    await checkFlow(bear.locator('b'), true);
+    await panel.getByLabel('Gastos del vertical').fill('0');
+    await bull.click();
+    pass('bases-inverse', 'Ambos sentidos, puntas de la diagonal, resaltado del inverso y detalle del Bear Call.');
     const views = panel.getByRole('group', { name: 'Vistas entre bases' });
     const checkViews = async active => {
       equal(await views.locator('button[aria-pressed="true"]').innerText(), active, 'Selected view');
@@ -1627,8 +1660,15 @@ async (page, group) => {
     pass('bases-radar-layout', 'Diez strikes del mismo ancho, filas compactas y desplazamiento dentro del Radar.');
     await panel.getByRole('button', { name: 'Puts', exact: true }).click();
     await panel.getByRole('heading', { name: 'Bull Put 100/110' }).waitFor();
-    await panel.getByRole('button', { name: '↓ Bajista' }).click();
+    await bear.click();
     await panel.getByRole('heading', { name: 'Bear Put 100/110' }).waitFor();
+    await bear.locator('b').filter({ hasText: '−$' }).waitFor();
+    await bull.locator('b').filter({ hasText: '+$' }).waitFor();
+    await checkFlow(bear.locator('b'), true);
+    await checkFlow(bull.locator('b'), false);
+    await checkFlow(panel.locator('.ct-bases-ticket strong'), true);
+    pass('bases-signed-flow', 'Débitos y créditos con signo y color, incluidos flujo cero y cambio de signo por gastos.');
+    equal(await radar.locator('button[aria-label="Par 100/90"]:disabled').count(), 1, 'Inverse respects incompatible lots');
     await panel.locator('.ct-bases-matrix [aria-pressed=true] .ct-bases-delta').filter({ hasText: /Δ [+-]?\d/ }).waitFor();
     pass('bases-radar', 'Calls y puts, dirección y tamaño confirmado en el libro.');
     await page.evaluate(() => {
@@ -1833,7 +1873,7 @@ async (page, group) => {
     await panel.getByRole('button', { name: 'Puts', exact: true }).click();
     await wheel.selectOption('today');
     await panel.getByRole('button', { name: 'Ver pares con 100' }).click();
-    equal(await panel.getByRole('table', { name: 'Radar de pares' }).locator('button:enabled').count(), 5,
+    equal(await panel.getByRole('table', { name: 'Radar de pares' }).locator('button:enabled').count(), 10,
       'Focused strike filters the radar to compatible pairs');
     await panel.getByRole('button', { name: 'Histórico', exact: true }).click();
     await panel.getByLabel('Par de la tabla', { exact: true }).selectOption('70/80');
@@ -1868,6 +1908,86 @@ async (page, group) => {
     await page.getByRole('tab', { name: 'Armado', exact: true }).click();
     await page.waitForFunction(() => window.basesPlotObservers.size === 0);
     pass('bases-curve', 'Base activa, filtro del Radar, actualización de cierres sin conexión en vivo y pausa de los observadores.');
+    const prefKey = 'OptionsBasesV1:' + fixtureOrigin;
+    const readPrefs = () => page.evaluate(async key => (await chrome.storage.local.get(key))[key], prefKey);
+    const reopen = async () => {
+      await page.reload();
+      await page.getByRole('link', { name: /Configuración/ }).waitFor();
+      await seedBases();
+      await openBases();
+      await panel.getByLabel('Vencimiento de bases').locator('option').first().waitFor({ state: 'attached' });
+    };
+    const basesButton = name => panel.getByRole('button', { name, exact: true });
+    await reopen();
+    await basesButton('Restablecer Entre bases').click();
+    await basesButton('Puts').click();
+    await panel.getByLabel('Cantidad de bases').selectOption('6');
+    await center.selectOption('110');
+    await panel.getByLabel('Gastos del vertical').fill('1.25');
+    await panel.locator('.ct-bases-picker summary').click();
+    await basesButton('Limpiar').click();
+    for (const name of ['100', '110']) await panel.locator('.ct-bases-picker').getByRole('button', { name, exact: true }).click();
+    await basesButton('Aplicar (2)').click();
+    await bear.click();
+    await basesButton('Ver histórico del par').click();
+    await panel.getByLabel('Agregar par comparado').selectOption('110/120');
+    await panel.getByLabel('Métrica histórica').selectOption('ratio');
+    await panel.getByLabel('Proporción directa').selectOption('3');
+    await panel.getByLabel('Período de bases').selectOption('all');
+    await reopen();
+    await basesButton('Quitar 100/110').waitFor();
+    await basesButton('Quitar 110/120').waitFor();
+    equal(await panel.getByLabel('Métrica histórica').inputValue(), 'ratio', 'Restored history metric');
+    equal(await panel.getByLabel('Proporción directa').inputValue(), '3', 'Restored ratio');
+    equal(await panel.getByLabel('Período de bases').inputValue(), 'all', 'Restored period');
+    await basesButton('Radar').click();
+    equal(await panel.locator('.ct-bases-matrix tbody tr').count(), 2, 'Restored custom strikes');
+    equal(await basesButton('Puts').getAttribute('aria-pressed'), 'true', 'Restored option type');
+    equal(await bear.getAttribute('aria-pressed'), 'true', 'Restored lower triangle selection');
+    equal(await panel.getByLabel('Gastos del vertical').inputValue(), '1.25', 'Restored fees');
+    await basesButton('Curva de primas').click();
+    await wheel.selectOption('book');
+    await basesButton('Var. %').click();
+    await reopen();
+    equal(await wheel.inputValue(), 'book', 'Restored book source');
+    await panel.locator('.ct-bases-curve button[aria-pressed=true]').filter({ hasText: 'Var. %' }).waitFor();
+    const saved = await readPrefs();
+    assert(!('quotes' in saved || 'history' in saved || 'reference' in saved), 'Prices stay out of preferences');
+    pass('bases-local', 'Recarga con Puts, bases propias, gastos, pares, métrica, período y curva de libro en porcentaje.');
+    await page.evaluate(({ key, saved }) => chrome.storage.local.set({ [key]: { ...saved, view: 'radar', expiration: '20000101' } }),
+      { key: prefKey, saved });
+    await reopen();
+    await center.locator('option:checked').filter({ hasText: 'ATM 100' }).waitFor({ state: 'attached' });
+    equal(await panel.getByLabel('Vencimiento de bases').inputValue(), saved.expiration, 'Use the next active expiry');
+    equal(await panel.getByLabel('Cantidad de bases').inputValue(), '6', 'Preserve window size, discard old strikes');
+    equal(await basesButton('Puts').getAttribute('aria-pressed'), 'true', 'Keep Puts at rollover');
+    await basesButton('Restablecer Entre bases').click();
+    equal(await readPrefs(), undefined, 'Reset removes only Entre bases preferences');
+    await reopen();
+    equal(await panel.getByLabel('Cantidad de bases').inputValue(), '10', 'Reset size survives reload');
+    equal(await basesButton('Calls').getAttribute('aria-pressed'), 'true', 'Reset option type');
+    equal(await readPrefs(), undefined, 'Opening the tool does not persist defaults');
+    pass('bases-rollover', 'Al vencer, conserva las preferencias generales, vuelve a ATM y permite restablecer los valores iniciales.');
+    await page.evaluate(key => {
+      const write = chrome.storage.local.set;
+      chrome.storage.local.set = async values => {
+        if (key in values) {
+          chrome.storage.local.set = write;
+          throw new Error('Storage temporarily unavailable');
+        }
+        return write(values);
+      };
+    }, prefKey);
+    await panel.getByLabel('Cantidad de bases').selectOption('8');
+    const warning = panel.getByRole('status').filter({ hasText: 'No se pudo guardar' });
+    await warning.waitFor();
+    equal(await readPrefs(), undefined, 'A failed save does not change storage');
+    await center.selectOption('110');
+    await warning.waitFor({ state: 'detached' });
+    await reopen();
+    equal(await center.inputValue(), '110', 'Restored manual center');
+    equal(await panel.getByLabel('Cantidad de bases').inputValue(), '8', 'A successful retry includes previous edits');
+    pass('bases-save-error', 'Un error local avisa en pantalla y la siguiente edición recupera la configuración completa.');
   } else if (group === 'layout') {
     await page.evaluate(() => {
       const options = window.mainStore.securityStore.options;

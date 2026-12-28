@@ -835,7 +835,13 @@ La curva verifica **Hoy · últimas operaciones** con una hora por strike.
 El Radar centra diez strikes en ATM. La prueba recorre las flechas y una
 selección manual, y verifica anchos iguales a 1440 × 670 y 2498 × 825.
 A 1024 × 560 conserva las dos líneas de precios y, al desplazar
-la grilla hasta la última columna, la base baja sigue visible en cada fila.
+la grilla hasta la última columna, la base de compra sigue visible en cada fila.
+Diez strikes generan 90 cruces dirigidos y diez celdas de BID / ASK en
+la diagonal. Verificá que al pasar el puntero sobre un Bull quede marcado
+el Bear correspondiente, que cada precio use las puntas de su lado y que
+el detalle coincida al seleccionar la celda de abajo. El filtro por base
+incluye los dos sentidos. Histórico conserva el sentido elegido y un único
+par de bases ordenadas de menor a mayor.
 En la cadena de prueba de trece Calls, Histórico permite elegir
 los dos extremos y la curva muestra las trece bases con sus variaciones.
 Los tres botones de vista muestran ícono y texto en una fila de 26 px.
@@ -843,8 +849,22 @@ Los tres botones de vista muestran ícono y texto en una fila de 26 px.
 al par seleccionado en la tabla, incluso si solo hay un cierre aislado y una
 operación de hoy. Las comparaciones se gestionan en Histórico.
 La curva de libro ejercita Calls y Puts, el strike activo, el punto medio por
-nominal y las solicitudes del tipo elegido. Pasaron 9 casos en claro y 9 en
-oscuro con el paquete compilado. El fixture
+nominal y las solicitudes del tipo elegido. Al recargar se verifican el
+centro manual, las bases elegidas, Puts, los gastos, los pares, la métrica,
+las proporciones y la curva de libro en porcentaje. Una serie vencida
+vuelve a ATM. También se prueban el restablecimiento y la recuperación
+tras un error de guardado. Pasaron 14 casos en claro y 14 en oscuro.
+En ambos temas se comprueban el signo y el color de los importes del Radar
+y del detalle para Calls y Puts. También se verifican los gastos que llevan
+un crédito a cero y los que lo convierten en un débito.
+En Matriz de Cocos se probaron Bull Call, Bear Call, Bull Put y Bear Put
+en ambos temas. Con ocho bases, las 56 celdas de verticales y las ocho
+de la diagonal entraron sin recortes. Se comprobó el resaltado inverso,
+la coincidencia con el detalle, la recarga del Bear Put y su nivel en Histórico.
+En Matriz de Cocos se verificó la recarga del Radar de Calls con centro
+manual en claro y la selección de tres Puts en oscuro. También se recuperaron
+el par y la métrica de Histórico y la curva de libro en porcentaje.
+El vencimiento se simuló en las pruebas locales. El fixture
 emula el origen habilitado solo para los casos positivos. Ejecutá
 `node tools/qa/run.mjs --group=option-bases` después de empaquetar.
 
@@ -1084,6 +1104,32 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 `tool-loading` en claro y oscuro, con 282 comprobaciones en el fixture.
 
 ## Rendimiento
+
+Con los importes firmados se repitió una corrida en claro con CPU a 4×,
+10 bases y 90 celdas. Antes y después hubo cuatro lecturas de puntas
+en 3,25 s, sin escrituras en reposo ni nuevas consultas de cierres.
+La apertura pasó de 1710 a 1687 ms y la mediana de siete cambios de par
+de 49 a 67 ms. Una única corrida no permite atribuir la diferencia al formato.
+
+Para el Radar en ambos sentidos se alternaron dos corridas por versión
+con las preferencias locales, Chrome compartido en claro a 1440 × 670,
+CPU a 4× y 37 bases simuladas por tipo. Con diez bases visibles se pasó
+de 45 a 90 botones. La mediana de 14 cambios de par por versión fue de
+59,5 y 58 ms respectivamente. La apertura hasta ver precios pasó de
+1319–1615 a 2046–2403 ms. En 3,25 s de reposo visible, el tiempo de tareas
+pasó de 125–151 a 166–246 ms. La muestra es acotada. Se conservan las
+once lecturas iniciales de cierres y los mismos instrumentos de mercado
+para ambos sentidos, sin escrituras de preferencias en reposo.
+
+Para el guardado local de Entre bases se comparó `608f81c` con el cambio
+en Chrome compartido, tema claro, CPU a 4× y 37 bases por tipo. En dos
+corridas por versión con preferencias iniciales vacías, el Radar abrió en
+2026–2218 ms antes y 1546–2669 ms después. La variabilidad impide concluir
+una diferencia de velocidad. La nueva versión leyó las preferencias una
+vez al entrar y escribió una vez por cambio de par o base. Durante 3,25 s
+en reposo visible no hubo escrituras ni lecturas de cierres adicionales.
+En ambas versiones se observaron cuatro lotes de puntas en Radar y ocho
+en Curva durante esas ventanas. La prueba usa un mercado simulado.
 
 Histórico y la curva de cierres consultaban solo el catálogo al abrir o
 volver a la pestaña. La fila de hoy y la curva de últimas operaciones usan
