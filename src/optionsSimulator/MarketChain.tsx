@@ -713,6 +713,7 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
         <label>Últimos<input aria-label="Antigüedad máxima de la operación en minutos" type="number" min="1" step="1" disabled={!viEnabled} value={viMinutes} onChange={event => setViMinutes(event.target.value)} />min</label>
       </div>
       {viEnabled && !metrics.windowValid && <div className="ct-opt-metrics-note" role="status">Ingresá minutos enteros mayores que cero.</div>}
+      <p className="ct-opt-config-deviation"><strong>Referencia de desvíos</strong><br />{deviationTitle}</p>
       <div className="ct-opt-config-columns" role="group" aria-label="Columnas de cotizaciones">
         <strong>Columnas de cotizaciones</strong>
         <div className="ct-opt-greek-source">
@@ -758,7 +759,7 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
   const chainConfig = <>
     <button type="button" className="ct-opt-config-trigger" popoverTarget={nativePopover ? chainConfigId : undefined} disabled={!savedColumns}
       aria-controls={chainConfigId} aria-haspopup={nativePopover ? undefined : "dialog"} onClick={nativePopover ? undefined : () => configDialog.current?.showModal()}
-      aria-label="Configurar cadena de opciones" title="Configurar columnas y filtro de VI"><ToolbarIcon name="settings" /> Config.</button>
+      aria-label="Configurar cadena de opciones" title="Configurar columnas y filtro de VI, consultar referencia de desvíos"><ToolbarIcon name="settings" /> Config.</button>
     {nativePopover
       ? <div {...configAttributes} popover="auto" role="group">{chainConfigContents}</div>
       : <dialog {...configAttributes} ref={configDialog}>{chainConfigContents}</dialog>}

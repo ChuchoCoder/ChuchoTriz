@@ -789,9 +789,10 @@ usa su propio grupo de concurrencia. También podés ejecutarla localmente con
 
 ## Temas claro y oscuro
 
-En Armado, `layout` verifica que el aviso de contratos incompletos siga visible
-y que los desvíos se muestren en la grilla. Pasó en claro y oscuro con el
-paquete compilado, incluida una ventana de 1920 × 670 px.
+En Armado, `layout` verifica que el aviso de contratos incompletos siga visible,
+que los cuatro desvíos se puedan leer al desplazar la grilla y que la fuente,
+la VI y los días estén disponibles en **Config.** con teclado y mouse. Se
+ejecuta en claro y oscuro a 1024 × 1000 y 1920 × 670 px.
 
 El 28 de diciembre de 2026, `ratio-history` pasó 80 comprobaciones y
 `ratio-deviation` pasó 24 en cada tema con el paquete compilado y datos

@@ -90,6 +90,7 @@
 .ct-sim .ct-opt-chain-config .ct-opt-metrics-note { padding:5px 0 8px; }
 .ct-sim .ct-opt-chain-config label { flex-direction:row; align-items:center; }
 .ct-sim .ct-opt-chain-config input[type="checkbox"] { width:auto; height:auto; padding:0; }
+.ct-sim .ct-opt-config-deviation { margin:6px 0 0; }
 .ct-sim .ct-opt-config-columns { margin-top:10px; }
 .ct-sim .ct-opt-greek-source { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:6px 0; }
 .ct-sim .ct-opt-greek-source select { width:auto; max-width:100%; }
