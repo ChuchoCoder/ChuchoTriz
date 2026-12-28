@@ -1742,7 +1742,8 @@ async (page, group) => {
       'The market toolbar has no duplicate deviation summary');
     const sigma = page.getByRole('group', { name: 'Desvíos estándar en la cadena', exact: true });
     const labels = sigma.locator('.ct-opt-sigma-center');
-    for (const [width, height] of [[1024, 1000], [1920, 670]]) {
+    const viewports = [[1024, 1000], [1920, 670]];
+    for (const [width, height] of viewports) {
       await page.setViewportSize({ width, height });
       await warning.scrollIntoViewIfNeeded();
       assert(await warning.evaluate(element => {
@@ -1792,12 +1793,34 @@ async (page, group) => {
     await loadPosition();
     await labels.first().waitFor();
     const reference = b('Referencia de desvíos');
-    await reference.press('Enter');
     const panel = page.getByRole('group', { name: 'Referencia de desvíos', exact: true });
-    await panel.getByText(/Desvíos de la simulación · VI 30,00 % · \d+ días restantes/).waitFor();
-    equal(await panel.getByLabel('Columnas de cotizaciones').count(), 0, 'Position panel only shows the reference');
-    equal(await b('Posición actual').getAttribute('aria-pressed'), 'true', 'Reference opens without leaving position mode');
-    await b('Listo').click();
+    for (const [width, height] of viewports) {
+      await page.setViewportSize({ width, height });
+      await reference.scrollIntoViewIfNeeded();
+      assert(await reference.evaluate(button => {
+        const bounds = button.getBoundingClientRect();
+        const cell = button.closest('th').getBoundingClientRect();
+        const frame = button.closest('.ct-opt-chain-scroll').getBoundingClientRect();
+        return bounds.left >= Math.max(0, cell.left, frame.left) - 1 && bounds.right <= Math.min(innerWidth, cell.right, frame.right) + 1
+          && bounds.top >= Math.max(0, cell.top, frame.top) - 1 && bounds.bottom <= Math.min(innerHeight, cell.bottom, frame.bottom) + 1;
+      }), `Position deviation button fits the Strike header at ${width}×${height}`);
+      if (width === 1024) await reference.press('Enter');
+      else await reference.click();
+      const details = panel.getByText(/Desvíos de la simulación · VI 30,00 % · \d+ días restantes/);
+      await details.waitFor();
+      assert(await details.evaluate(element => {
+        const popup = element.closest('.ct-opt-chain-config').getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const lines = [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+        return lines.length > 0 && lines.every(rect =>
+          rect.left >= Math.max(0, popup.left) - 1 && rect.right <= Math.min(innerWidth, popup.right) + 1
+          && rect.top >= Math.max(0, popup.top) - 1 && rect.bottom <= Math.min(innerHeight, popup.bottom) + 1);
+      }), `Position reference text fits at ${width}×${height}`);
+      equal(await panel.getByLabel('Columnas de cotizaciones').count(), 0, 'Position panel only shows the reference');
+      equal(await b('Posición actual').getAttribute('aria-pressed'), 'true', 'Reference opens without leaving position mode');
+      await b('Listo').click();
+    }
     pass('RG-10', 'Aviso y niveles visibles a 1024/1920, con la referencia correcta en Cotizaciones y Posición actual.');
   } else {
     throw Error(`Unimplemented group ${group}`);
