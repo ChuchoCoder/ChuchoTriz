@@ -91,7 +91,7 @@ async page => {
       const store = window.mainStore.seriesStore;
       const pesos = { '2040-01-10': 50000, '2040-01-11': 51000, '2040-01-12': 50000,
         '2040-01-13': 50000, '2040-02-08': 80000, '2040-02-09': 51500, '2040-02-10': 50500 };
-      window.correctSpotClose = () => { pesos['2040-02-09'] = 56500; };
+      window.correctSpotClose = () => { pesos['2040-02-09'] = 56500; pesos['2040-01-10'] = 52000; };
       window.removeSpotClose = () => { delete pesos['2040-02-10']; };
       window.mainStore.seriesStore = { ...store, async getDailySeries(id, from, to) {
         if (id !== 'AL30-2' && id !== 'AL30D-2') return store.getDailySeries(id, from, to);
@@ -161,11 +161,16 @@ async page => {
       await spotChip.click();
     }
     await reopenAfterRefresh('correctSpotClose');
+    await signal.getByText('Cargando cierres diarios…', { exact: true }).waitFor({ state: 'hidden' });
     await signalGraph.press('ArrowLeft');
     await signalGraph.press('ArrowLeft');
     assert(await signalTip.locator('time').getAttribute('datetime') === '2040-02-09' &&
       await signalTip.getByText('56.500,00', { exact: true }).isVisible(),
     'Reopening the same chip displays the corrected leg close captured by the Monitor.');
+    for (let move = 0; move < 3; move++) await signalGraph.press('ArrowLeft');
+    assert(await signalTip.locator('time').getAttribute('datetime') === '2040-01-13' &&
+      await signalTip.locator('.ct-ratio-history-tooltip-bands').getByText('3%', { exact: true }).count() > 0,
+    'Reopening the signal uses corrected closes from before its displayed range.');
     await reopenAfterRefresh('removeSpotClose');
     await signalGraph.press('ArrowLeft');
     assert(await signalTip.locator('time').getAttribute('datetime') === '2040-02-09',

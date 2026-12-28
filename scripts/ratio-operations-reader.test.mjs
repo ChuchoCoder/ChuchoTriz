@@ -481,6 +481,7 @@ test('an exact daily range combines cached closes with only the uncovered dates'
   let price = 100;
   f.ms.seriesStore = { async getDailySeries(_id, from, to) {
     ranges.push([from * 1000, to * 1000 + 1000 - day]);
+    if (price === undefined) return { series: [] };
     return { series: Array.from({ length: Math.ceil((to - from) * 1000 / day) }, (_, index) => ({
       date: new Date(from * 1000 + index * day).toISOString(), close: price + index,
     })) };
@@ -500,6 +501,11 @@ test('an exact daily range combines cached closes with only the uncovered dates'
   assert.deepEqual(reopened.result.AL30.points.slice(0, 2), complete.result.AL30.points.slice(0, 2));
   assert.deepEqual(reopened.result.AL30.points.slice(-2), complete.result.AL30.points.slice(-2));
   assert.equal(ranges.length, 4, 'Reopening the range retains newer closes and reads nothing again');
+  price = undefined;
+  const cleared = { ...params, from: first + 5 * day, to: first + 6 * day };
+  assert.deepEqual((await f.request('ratioDailyHistory', { ...cleared, refresh: true })).result.AL30.points, []);
+  assert.deepEqual((await f.request('ratioDailyHistory', cleared)).result.AL30.points, []);
+  assert.equal(ranges.length, 5, 'New empty coverage suppresses older closes without another request');
 });
 
 test('overlapping exact reads retain the corrected close from the latest native page', async () => {

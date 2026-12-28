@@ -141,7 +141,7 @@
     }).then(issue => {
       const points = [...found].sort((a, b) => a[0] - b[0]).map(([day, value]) => ({ day, value }));
       entry.until = paused ? 0 : Date.now() + (issue || !points.length ? 30000 : 300000);
-      if (!issue && points.length) entry.coverage = { id, tradedOnly, points, pages };
+      if (!issue) entry.coverage = { id, tradedOnly, points, pages };
       return { points, ...(issue ? { issue } : {}) };
     }).finally(() => { clearTimeout(timer); entry.readers.clear(); });
     if (dailyScope === scope) {

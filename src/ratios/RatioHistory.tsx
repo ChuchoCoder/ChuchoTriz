@@ -58,7 +58,7 @@ function useA3500Sync(current: string[], previous: string[], visible: boolean) {
 const rangePresets = [["1", "1 mes"], ["3", "3 meses"], ["6", "6 meses"], ["12", "12 meses"]] as const;
 type PlotPoints = ReturnType<typeof historicalBands>;
 type ChartPoint = PlotPoints[number] & { inProgress?: true };
-type HistoryReply = { key: string; history?: DailyHistory; error?: string };
+type HistoryReply = { key: string; history?: DailyHistory; error?: string; signalSample?: RatioHistoryCloseWindow };
 const limits = [-2, -1, 1, 2] as const;
 const descendingLevels = [2, 1, 0, -1, -2] as const;
 type SigmaLimit = typeof limits[number];
@@ -340,19 +340,20 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   const key = JSON.stringify([contextId, pairId, ids, readFrom, readTo, exact]);
   const attempt = retry?.key === key ? retry.attempt : 0;
   const requestKey = key + ":" + attempt;
-  const history = needsHistory && response?.key === requestKey ? response.history : undefined;
-  const error = needsHistory && response?.key === requestKey ? response.error : undefined;
+  const currentResponse = needsHistory && response?.key === requestKey && response.signalSample === movingSignal ? response : undefined;
+  const history = currentResponse?.history;
+  const error = currentResponse?.error;
   useEffect(() => {
-    if (!needsHistory || !visible || document.hidden || response?.key === requestKey) return;
+    if (!needsHistory || !visible || document.hidden || currentResponse) return;
     const controller = new AbortController(), { signal } = controller;
     const refresh = attempt > usedRetry.current;
     if (refresh) usedRetry.current = attempt;
     void read({ contextId, ids, from: readFrom, to: readTo, refresh, exact }, signal).then(
-      history => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, history }); },
-      error => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, error: error instanceof Error ? error.message : "No se pudo cargar el histórico diario." }); },
+      history => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, history, signalSample: movingSignal }); },
+      error => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, error: error instanceof Error ? error.message : "No se pudo cargar el histórico diario.", signalSample: movingSignal }); },
     );
     return () => controller.abort();
-  }, [needsHistory, visible, contextId, ids, readFrom, readTo, response?.key, requestKey, attempt, read, exact]);
+  }, [needsHistory, visible, contextId, ids, readFrom, readTo, currentResponse, requestKey, attempt, read, exact, movingSignal]);
   const aligned = useMemo(() => closeWindow
     ? (closeWindow.observed ?? closeWindow.closes).map(point => ({ ...point, value: displayValue(point.value, format) }))
     : history ? dailyRatioPoints({ a, b, c, priceFactor, format, reverse }, history, official,
