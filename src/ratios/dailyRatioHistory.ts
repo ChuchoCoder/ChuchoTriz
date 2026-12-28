@@ -111,6 +111,13 @@ export function spotSignalCloses(pair: HistoryPair, history: DailyHistory, sampl
   };
 }
 
+export function mergeDailyHistory(earlier: DailyHistory, later: DailyHistory): DailyHistory {
+  return Object.fromEntries([...new Set([...Object.keys(earlier), ...Object.keys(later)])].map(id => {
+    const issue = later[id]?.issue ?? earlier[id]?.issue;
+    return [id, { points: [...(earlier[id]?.points ?? []), ...(later[id]?.points ?? [])], ...(issue ? { issue } : {}) }];
+  }));
+}
+
 function deviation(values: number[]): Deviation | undefined {
   if (values.length < 2) return;
   if (values.every(value => value === values[0])) return { mean: values[0], sigma: 0 };

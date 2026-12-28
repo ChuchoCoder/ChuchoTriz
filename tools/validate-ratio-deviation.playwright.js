@@ -118,8 +118,9 @@ async page => {
   await ratioColumn.check();
   await page.keyboard.press('Escape');
   await settings.waitFor({ state: 'hidden' });
-  const mepHistoryReads = () => page.evaluate(() => window.ratiosFixture.dailySeriesCalls
-    .filter(({ id }) => id === 'AL30-2' || id === 'AL30D-2').length);
+  const mepHistoryCalls = () => page.evaluate(() => window.ratiosFixture.dailySeriesCalls
+    .filter(({ id }) => id === 'AL30-2' || id === 'AL30D-2'));
+  const mepHistoryReads = async () => (await mepHistoryCalls()).length;
   const readsBefore = await mepHistoryReads();
   const closeCount = /\d+ cierres coincidentes/.exec(await threeMonthChip.getAttribute('title'))[0];
   await threeMonthChip.click();
@@ -197,20 +198,33 @@ async page => {
   await page.evaluate(() => {
     window.ratiosFixture.failDailySeries('AL30-2', false);
     const store = window.mainStore.seriesStore, original = store.getDailySeries;
+    window.ratioQaBadHistory = 'empty';
     store.getDailySeries = async function (id, from, to) {
-      if (id !== 'AL30-2') return original.call(this, id, from, to);
-      store.getDailySeries = original;
-      return { series: [] };
+      if (window.ratioQaBadHistory === 'empty' && id === 'AL30-2') return { series: [] };
+      const response = await original.call(this, id, from, to);
+      if (window.ratioQaBadHistory !== 'disjoint' || (id !== 'AL30-2' && id !== 'AL30D-2')) return response;
+      return { ...response, series: response.series.filter(point => point.date.getUTCDate() % 2 === Number(id === 'AL30-2')) };
     };
+    window.ratioQaRestoreHistory = () => { store.getDailySeries = original; };
   });
   const retryHistory = press(history, 'Reintentar histórico');
+  const incompleteHistory = history.getByText('Matriz no devolvió cierres coincidentes para el rango.', { exact: true });
   await retryHistory.click();
-  await history.getByText('Matriz no devolvió cierres diarios para todas las patas.', { exact: true }).waitFor();
+  await incompleteHistory.waitFor();
   await chart.press('ArrowLeft');
   assert((await summary.innerText()).startsWith('Histórico parcial · ') &&
     await history.locator('.ct-ratio-history-point time').getAttribute('datetime') === '2026-11-30' &&
     await retryHistory.isVisible(),
   'An empty market series preserves the known sample and offers retry');
+  await page.evaluate(() => { window.ratioQaBadHistory = 'disjoint'; });
+  await retryHistory.click();
+  await incompleteHistory.waitFor();
+  await chart.press('ArrowLeft');
+  assert((await summary.innerText()).startsWith('Histórico parcial · ') &&
+    await history.locator('.ct-ratio-history-point time').getAttribute('datetime') === '2026-11-30' &&
+    await retryHistory.isVisible(),
+  'Market series with disjoint dates preserve the known sample and offer retry');
+  await page.evaluate(() => window.ratioQaRestoreHistory());
   await retryHistory.click();
   await history.getByText('Cargando cierres diarios…', { exact: true }).waitFor({ state: 'hidden' });
   await chart.press('ArrowLeft');
@@ -221,6 +235,25 @@ async page => {
 
   await mep.getByText('MEP AL30', { exact: true }).click();
   const rowBeforeSettings = await plottedSeries();
+  const beforeLookback = await mepHistoryReads();
+  await press(history, 'Móviles').click();
+  await history.getByText('Bandas de los 20 cierres coincidentes previos.', { exact: true }).waitFor();
+  const lookbackCalls = (await mepHistoryCalls()).slice(beforeLookback);
+  assert(lookbackCalls.length > 0 && lookbackCalls.every(call => call.to < Date.parse('2026-09-28') / 1000) &&
+    JSON.stringify(await plottedSeries()) === JSON.stringify(rowBeforeSettings),
+  'Changing the chart bands retains the visible series and reads only prior closes');
+  const movingLevels = () => chart.locator('[data-band-label]').allTextContents();
+  const todayLevels = await movingLevels();
+  await dates.click();
+  await history.getByLabel('Desde').fill('2026-12-28');
+  await history.getByLabel('Hasta').fill('2026-12-28');
+  await press(history, 'Aplicar').click();
+  await chart.locator('[data-band-label="0"]').waitFor();
+  assert(JSON.stringify(await movingLevels()) === JSON.stringify(todayLevels),
+    'A today-only moving chart uses the same distinct previous closes as the wider chart');
+  await historyMonths.click();
+  await press(history, 'Estáticas').click();
+  await history.getByText('Cargando cierres diarios…', { exact: true }).waitFor({ state: 'hidden' });
   const readsBeforeSettings = await mepHistoryReads();
   await gear.click();
   await press(settings, 'Móviles').click();
@@ -252,10 +285,20 @@ async page => {
   assert(await press(history, 'Estáticas').getAttribute('aria-pressed') === 'true' &&
     await dates.getAttribute('aria-pressed') === 'true', 'A manual switch to Estáticas keeps the exact dates of the signal');
   await press(history, 'Cerrar histórico de Ratios').click();
+  await bma.getByText('BMA/GGAL', { exact: true }).click();
   await gear.click();
   await press(settings, 'Estáticas').click();
   await press(settings, 'Estáticas').and(page.locator('[aria-pressed=true][aria-disabled=false]')).waitFor();
   await gear.click();
+  await threeMonthChip.waitFor();
+  const readsBeforeSwitch = await mepHistoryReads();
+  await mep.getByText('MEP AL30', { exact: true }).click();
+  await chart.waitFor();
+  await history.getByText('Cargando cierres diarios…', { exact: true }).waitFor({ state: 'hidden' });
+  await chart.press('ArrowLeft');
+  const switchReads = (await mepHistoryCalls()).slice(readsBeforeSwitch);
+  assert(await history.locator('.ct-ratio-history-point time').getAttribute('datetime') === '2026-12-25' && switchReads.length === 0,
+    `A different row uses the current Monitor settings and reuses its covered closes (${JSON.stringify(switchReads)} new reads)`);
   await threeMonthChip.click();
   await chart.locator('.ct-ratio-history-in-progress').waitFor();
   await history.getByText('Cargando cierres diarios…', { exact: true }).waitFor({ state: 'hidden' });

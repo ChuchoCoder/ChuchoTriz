@@ -361,7 +361,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const monitorOrdering = useMonitorSort(ready ? scope : undefined);
   const indicator = useMonitorBandPreferences(ready ? scope : undefined);
   function openRowHistory(pairId: string) {
-    setHistorySelection(current => ({ pairId, reuseMonitorCloses: current?.reuseMonitorCloses ?? (indicator.value.mode === "static") }));
+    setHistorySelection(current => ({ pairId, reuseMonitorCloses: current?.pairId === pairId
+      ? current.reuseMonitorCloses : indicator.value.mode === "static" }));
   }
   const threshold = deviationFilter?.scope === scope ? deviationFilter?.threshold ?? 0 : 0;
   const operationPreferences = useGridColumns(ready ? scope : undefined, "operations", operationColumns);

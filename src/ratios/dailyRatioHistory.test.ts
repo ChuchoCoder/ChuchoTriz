@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { plotGeometry } from "./RatioHistory";
-import { currentDailyPoint, dailyRatioPoints, dayMilliseconds, formatRatioDeviation, historicalBands, marketDay, monitorBandRange, monitorCloseBand, monthRange, movingMonitorBands, ratioDeviation, spotSignalCloses, type DailyPoint } from "./dailyRatioHistory";
+import { currentDailyPoint, dailyRatioPoints, dayMilliseconds, formatRatioDeviation, historicalBands, marketDay, mergeDailyHistory, monitorBandRange, monitorCloseBand, monthRange, movingMonitorBands, ratioDeviation, spotSignalCloses, type DailyPoint } from "./dailyRatioHistory";
 import type { RatioInstrument, RatioPair } from "./model";
 import { parseOfficialDollar, readDollarRate, readOfficialDollarDay, spotId } from "./officialDollar";
 
@@ -52,6 +52,11 @@ describe("histórico diario de Ratios", () => {
     expect(points.map(p => p.value)).toEqual([50, undefined, undefined, 19.999999999999996, 50]);
     const withOfficial = dailyRatioPoints(pair, history, { ...imported, "2027-02-05": 1250 });
     expect(withOfficial.at(-1)).toMatchObject({ source: "bcra", priceC: 1250 });
+    const next = Date.UTC(2027, 1, 6);
+    const following = { a: { points: [{ day: next, value: 1500 }] }, b: { points: [{ day: next, value: 1 }] } };
+    const combined = dailyRatioPoints(pair, mergeDailyHistory(history, following), { ...imported, "2027-02-06": 1250 });
+    expect(combined.find(point => point.day === days[4])?.value).toBeUndefined();
+    expect(combined.at(-1)).toMatchObject({ day: next, source: "bcra", priceC: 1250 });
     const chart = historicalBands(points, { from: days[0], to: days[4] }, "static");
     expect(chart[0].band?.mean).toBeCloseTo(40);
     expect(plotGeometry(chart, 320, 128, true).actual.match(/M/g)).toHaveLength(2);
