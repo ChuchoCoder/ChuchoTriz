@@ -469,6 +469,10 @@ test('reads closed daily bars by exact catalog ID without a dashboard, follows n
   assert.deepEqual(requested.slice(6), ['AL30', 'AL30D'].map(id => ({
     id, start: (from - 365 * day) / 1000, end: (from - 90 * day) / 1000 - 1,
   })));
+  await f.request('ratioDailyHistory', { ...params, exact: true });
+  assert.equal(requested.length, 12);
+  assert.ok(requested.slice(8).every(call => call.start === from / 1000));
+  assert.equal(requested[8].end, (to + day) / 1000 - 1);
 });
 
 test('reads the dated spot reference without treating the live price as a close', async () => {

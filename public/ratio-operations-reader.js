@@ -156,7 +156,7 @@
     if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from % DAY || to % DAY ||
       from < DAILY_LOOKBACK || to >= today || from > to || to - from > DAILY_MAX_RANGE) throw new ReadError("Rango de cierres diarios inválido.");
     const older = params.older === true;
-    const start = older ? Math.max(0, from - DAILY_MAX_LOOKBACK) : from - DAILY_LOOKBACK;
+    const start = older ? Math.max(0, from - DAILY_MAX_LOOKBACK) : params.exact === true ? from : from - DAILY_LOOKBACK;
     const end = older ? from - DAILY_LOOKBACK - DAY : to;
     if (end < start) return Object.fromEntries(ids.map(id => [id, { points: [] }]));
     const entries = await Promise.all(ids.map(async id => {

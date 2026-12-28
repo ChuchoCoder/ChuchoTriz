@@ -762,6 +762,9 @@ histórico con el tipo de banda y período de la señal. Las bandas móviles se
 desplazan en cada rueda y el punto de hoy conserva los niveles del Monitor.
 Volver a elegir el tipo y período activos conserva el trazado. La prueba en la
 base `e2db3af` reprodujo la selección incorrecta de **Estáticas**.
+`ratio-a3500` pasó 14 comprobaciones por tema. Incluye la recuperación de un
+cierre de DLR/SPOT al recibir el A 3500 faltante, la exclusión de la referencia
+provisoria anterior al rango y la conservación de los cinco niveles de hoy.
 
 El grupo `option-bases` del paquete Free verifica, en cada tema, el Radar de
 calls y puts, el tamaño del libro, los cierres con huecos, las proporciones sin
@@ -1015,11 +1018,11 @@ tres corridas de `e2db3af` y tres del candidato en Chrome compartido, con CPU a
 4×, caché HTTP desactivada, tema oscuro y cotizaciones simuladas. Ambos hicieron
 cero lecturas de cierres antes de abrir Ratios y diez al entrar al Monitor.
 Al abrir el chip de MEP AL30, la base mostró bandas estáticas con cero lecturas
-y el candidato leyó una vez los cierres previos de cada pata para trazar las
-bandas móviles. Ambos hicieron cero lecturas adicionales durante 600 ms con
+y el candidato leyó el período previo exacto, del 28/10/2026 al 27/11/2026,
+una vez por pata. Ambos hicieron cero lecturas adicionales durante 600 ms con
 un cambio de precio. La mediana desde el clic hasta mostrar las bandas fue de
-586 ms (533–727) en la base y 371 ms (301–396) en el candidato. El fixture
-responde localmente y la prueba no mide la latencia de Matriz.
+544 ms (292–583) en la base y 673 ms (552–798) en el candidato. Las mediciones
+corresponden a respuestas locales del fixture.
 
 Para **Entre bases** se comparó `444eeaa` con el candidato revisado en Chrome compartido
 con CPU 4×, caché desactivada y la misma cadena simulada. Se alternaron tres

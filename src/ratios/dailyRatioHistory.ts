@@ -10,7 +10,7 @@ export interface DailyRange { from: number; to: number }
 export interface DailyClose { day: number; value: number }
 export type DailyHistory = Record<string, { points: DailyClose[]; issue?: string }>;
 export interface DailyHistoryRequest extends DailyRange {
-  contextId: string; ids: string[]; refresh: boolean; older?: true;
+  contextId: string; ids: string[]; refresh: boolean; older?: true; exact?: true;
 }
 export type ReadDailyHistory = (request: DailyHistoryRequest, signal: AbortSignal) => Promise<DailyHistory>;
 export interface HistoryPair { a: string; b: string; c?: string; priceFactor?: number; format?: RatioFormat; reverse?: boolean }

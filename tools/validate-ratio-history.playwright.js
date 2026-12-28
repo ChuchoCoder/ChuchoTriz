@@ -133,7 +133,7 @@ async page => {
   assert(!await panel.count() && !(await requests()).length, 'Using the row handle does not select or fetch chart history');
   await page.waitForFunction(() => window.monitorCloses['AL30-2'] && window.monitorCloses['AL30D-2'] && window.monitorCloses['GD30-2']);
   assert((await calls()).every(isMonitorRead), 'A sparse pair stays within the configured window without fetching an older series');
-  const { mean, sigma, firstDay, closeCount } = await page.evaluate(today => {
+  const { mean, sigma, firstDay, prefixStart, closeCount } = await page.evaluate(today => {
     const start = new Date(today), day = start.getUTCDate();
     start.setUTCDate(1);
     start.setUTCMonth(start.getUTCMonth() - 1);
@@ -144,8 +144,13 @@ async page => {
     const closes = a.filter(point => +point.date >= +start && byDay.has(+point.date));
     const values = closes.map(point => point.close / byDay.get(+point.date));
     const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+    const firstDay = start.toISOString().slice(0, 10), firstDayOfMonth = start.getUTCDate();
+    start.setUTCDate(1);
+    start.setUTCMonth(start.getUTCMonth() - 1);
+    const lastPrevious = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0));
+    start.setUTCDate(Math.min(firstDayOfMonth, lastPrevious.getUTCDate()));
     return { mean, sigma: Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length),
-      firstDay: start.toISOString().slice(0, 10), closeCount: closes.length };
+      firstDay, prefixStart: +start / 1000, closeCount: closes.length };
   }, today);
   const closeSummary = closeCount + ' cierres coincidentes';
   const indicatorSummary = closeSummary + ' · Móviles · 1 mes';
@@ -201,8 +206,8 @@ async page => {
   await loading.waitFor({ state: 'hidden' });
   prefixReads = (await calls()).slice(beforeTicks);
   assert(JSON.stringify(prefixReads.map(call => call.id).sort()) === JSON.stringify(['AL30-2', 'AL30D-2']) &&
-    prefixReads.every(call => call.to === Date.parse(firstDay) / 1000 - 1),
-    'The moving signal reads only the earlier closes of the selected pair');
+    prefixReads.every(call => call.from === prefixStart && call.to === Date.parse(firstDay) / 1000 - 1),
+    'The moving signal reads only the exact previous period of the selected pair');
   const number = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
   const expectedBands = [2, 1, 0, -1, -2].map(limit =>
     (limit === 0 ? 'Media ' : (limit > 0 ? '+' : '−') + Math.abs(limit) + 'σ ') + number.format(mean + limit * sigma));

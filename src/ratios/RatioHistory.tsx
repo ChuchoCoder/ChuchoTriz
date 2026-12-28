@@ -317,15 +317,18 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   const { from: closeFrom, to: closeTo } = closedHistoryRange(range, end);
   const hasClosedDays = from <= closeTo;
   const movingSignal = closeWindow?.mode === "moving" ? closeWindow : undefined;
+  const pairId = pair.id, a = pair.a.id, b = pair.b.id, c = pair.c?.id;
+  const spot = c === spotId;
+  const exact = movingSignal ? true : undefined;
   const needsHistory = !!movingSignal || !closeWindow && (hasClosedDays || mode === "moving");
   const readFrom = movingSignal ? monthRange(from, movingSignal.months).from : closeFrom;
-  const readTo = movingSignal ? from - dayMilliseconds : closeTo;
+  const previousTo = from - dayMilliseconds;
+  // Spot also needs the visible leg prices to recover closes after A 3500 syncs.
+  const readTo = movingSignal && !spot ? previousTo : closeTo;
   const includesToday = to === end;
   const { value: todayValue, priceA, priceB, priceC, source } =
     (includesToday && quotes ? currentDailyPoint(pair, end, quotes, reverse) : undefined) ?? {};
   const hasToday = todayValue !== undefined;
-  const pairId = pair.id, a = pair.a.id, b = pair.b.id, c = pair.c?.id;
-  const spot = c === spotId;
   useEffect(() => { title.current?.focus(); }, [pairId]);
   useEffect(() => {
     setEditing(false);
@@ -335,7 +338,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   const priceFactor = pair.c?.priceFactor, format = pair.format, percent = format === "percent";
   const { day: spotDay, value: spotValue } = (spot ? datedSpotReference(quotes?.[spotId], priceFactor) : undefined) ?? {};
   const ids = useMemo(() => [...new Set(c ? [a, b, c] : [a, b])], [a, b, c]);
-  const key = JSON.stringify([contextId, pairId, ids, readFrom, readTo]);
+  const key = JSON.stringify([contextId, pairId, ids, readFrom, readTo, exact]);
   const attempt = retry?.key === key ? retry.attempt : 0;
   const requestKey = key + ":" + attempt;
   const history = needsHistory && response?.key === requestKey ? response.history : undefined;
@@ -345,12 +348,12 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     const controller = new AbortController(), { signal } = controller;
     const refresh = attempt > usedRetry.current;
     if (refresh) usedRetry.current = attempt;
-    void read({ contextId, ids, from: readFrom, to: readTo, refresh }, signal).then(
+    void read({ contextId, ids, from: readFrom, to: readTo, refresh, exact }, signal).then(
       history => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, history }); },
       error => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, error: error instanceof Error ? error.message : "No se pudo cargar el histórico diario." }); },
     );
     return () => controller.abort();
-  }, [needsHistory, visible, contextId, ids, readFrom, readTo, response?.key, requestKey, attempt, read]);
+  }, [needsHistory, visible, contextId, ids, readFrom, readTo, response?.key, requestKey, attempt, read, exact]);
   const aligned = useMemo(() => closeWindow
     ? (closeWindow.observed ?? closeWindow.closes).map(point => ({ ...point, value: displayValue(point.value, format) }))
     : history ? dailyRatioPoints({ a, b, c, priceFactor, format, reverse }, history, official,
@@ -376,21 +379,32 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     [spot, hasClosedDays, history, a, b, closeFrom, closeTo]);
   const previousA3500 = useMemo(() => {
     if (!spot || mode !== "moving") return [];
-    if (movingSignal) return missingA3500Dates(history, a, b, readFrom, readTo);
-    const until = from - dayMilliseconds;
-    return [...missingA3500Dates(older?.history, a, b, Number.NEGATIVE_INFINITY, until),
-      ...missingA3500Dates(history, a, b, Number.NEGATIVE_INFINITY, until)];
-  }, [spot, mode, movingSignal, history, older?.history, a, b, from, readFrom, readTo]);
+    if (movingSignal) return missingA3500Dates(history, a, b, readFrom, previousTo);
+    return [...missingA3500Dates(older?.history, a, b, Number.NEGATIVE_INFINITY, previousTo),
+      ...missingA3500Dates(history, a, b, Number.NEGATIVE_INFINITY, previousTo)];
+  }, [spot, mode, movingSignal, history, older?.history, a, b, previousTo, readFrom]);
   const a3500 = useA3500Sync(currentA3500, previousA3500, visible);
   const { closed, count, observed, todayBand } = useMemo(() => {
     if (closeWindow) {
       const mean = displayValue(closeWindow.mean, format);
       const sigma = percent ? closeWindow.sigma * 100 : closeWindow.sigma;
       const band = mean !== undefined && Number.isFinite(sigma) ? { mean, sigma } : undefined;
-      const points = movingSignal && history
-        ? movingMonitorBands(dailyRatioPoints({ a, b, c, priceFactor, format, reverse }, history, official), aligned, movingSignal.months)
-        : aligned.map(point => ({ ...point, band: movingSignal ? undefined : band }));
-      return { closed: points, count: closeWindow.closes.length, observed: points.length, todayBand: includesToday ? band : undefined };
+      const todayBand = includesToday ? band : undefined;
+      if (movingSignal && history) {
+        const historyPoints = dailyRatioPoints({ a, b, c, priceFactor, format, reverse }, history, official);
+        // A provisional spot reference never supplies a close before the visible sample.
+        const previous = historyPoints.filter(point => point.day < from && point.source !== "spot");
+        let visible = aligned;
+        if (spot) {
+          const officialCloses = new Map(historyPoints.filter(point => point.day >= from && point.source === "bcra")
+            .map(point => [point.day, point]));
+          visible = aligned.map(point => point.value === undefined || point.source === "spot" ? officialCloses.get(point.day) ?? point : point);
+        }
+        const closed = movingMonitorBands(previous, visible, movingSignal.months);
+        return { closed, count: closed.filter(point => point.value !== undefined).length, observed: closed.length, todayBand };
+      }
+      const points = aligned.map(point => ({ ...point, band: movingSignal ? undefined : band }));
+      return { closed: points, count: closeWindow.closes.length, observed: points.length, todayBand };
     }
     const prefix = mode === "moving" && older?.history ? dailyRatioPoints({ a, b, c, priceFactor, format, reverse }, older.history, official) : [];
     const series = [...prefix, ...aligned];
@@ -400,7 +414,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     const todayBand = includesToday ? points.pop()?.band : undefined;
     const matched = points.filter(point => point.value !== undefined);
     return { closed: spot ? points : matched, count: matched.length, observed: points.length, todayBand };
-  }, [closeWindow, movingSignal, history, aligned, range, mode, older?.history, a, b, c, priceFactor, format, percent, reverse, official, spot, includesToday, end]);
+  }, [closeWindow, movingSignal, history, aligned, range, mode, older?.history, a, b, c, priceFactor, format, percent, reverse, official, spot, includesToday, from, end]);
   const points = useMemo<ChartPoint[]>(() => todayValue !== undefined
     ? [...closed, { day: end, value: todayValue, priceA, priceB, priceC, source, band: todayBand, inProgress: true }]
     : closed, [closed, end, todayValue, priceA, priceB, priceC, source, todayBand]);
