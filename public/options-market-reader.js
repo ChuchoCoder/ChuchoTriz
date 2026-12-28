@@ -134,6 +134,11 @@
     const canonical = typeof raw === "string" ? raw.replace(/(?:\.(\d{1,3}))?Z$/, (_, ms) => "." + (ms || "").padEnd(3, "0") + "Z") : "";
     return Number.isFinite(timestamp) && new Date(timestamp).toISOString() === canonical ? timestamp : undefined;
   }
+  function referenceDay(raw) {
+    if (typeof raw !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return;
+    const day = Date.parse(raw);
+    if (Number.isFinite(day) && new Date(day).toISOString().slice(0, 10) === raw) return day;
+  }
   function caucionTrades(ms) {
     const store = ms.securityStore;
     if (typeof store.findSecurityFromId !== "function") return [];
@@ -197,6 +202,10 @@
       assertCurrent(operation);
       if (!sec || sec.id !== id) throw Error("Instrumento no disponible en Matriz.");
       const md = sec.md || {}, top = nativeTopOf(md);
+      if (bestOnly && id === underlying.id) {
+        top.referencePrice = finite(md.refp);
+        top.referenceDay = referenceDay(md.refdStr);
+      }
       native.set(id, top);
       if (!bestOnly) instruments[id] = snapshotOf(sec, md, top, id !== underlying.id && params.includeNativeGreeks === true);
     }

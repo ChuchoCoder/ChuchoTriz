@@ -1578,7 +1578,14 @@ async (page, group) => {
     const todayRow = table.locator('[data-day="today"]');
     await todayRow.getByRole('button', { name: 'Hoy · en curso', exact: true }).waitFor();
     await todayRow.getByText('11:42:13', { exact: true }).waitFor();
-    equal(await todayRow.locator('td').nth(1).innerText(), '—', 'Today has no daily change without the latest underlying close');
+    equal(await todayRow.locator('td').nth(1).innerText(), '—', 'Today has no daily change without a dated native reference');
+    await page.evaluate(() => {
+      const underlying = window.mainStore.securityStore.underlyingsForMatrix[0];
+      underlying.md.refp = underlying.md.lst / 1.05;
+      underlying.md.refdStr = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+      underlying.md.seq++;
+    });
+    await todayRow.getByText('5%', { exact: true }).waitFor();
     equal(await todayRow.locator('td').nth(2).locator('time').innerText(), '10:41:12', 'Lower leg uses its local trade time');
     assert(await todayRow.locator('td').nth(5).innerText() !== '—', 'Current vertical requires both legs to have traded today');
     const historyChart = panel.getByRole('img', { name: 'Evolución de los pares por rueda' });
@@ -1593,6 +1600,9 @@ async (page, group) => {
     await panel.locator('.ct-bases-plot-tip').getByText('Hoy', { exact: true }).waitFor();
     await period.selectOption('24');
     await panel.locator('.ct-bases-plot-tip').waitFor({ state: 'hidden' });
+    await period.selectOption('all');
+    equal(await panel.locator('.ct-bases-plot-tip').count(), 0, 'Expanding the history does not restore stale hover');
+    await period.selectOption('24');
     await historyChart.waitFor();
     const liveRequests = await page.evaluate(() => window.basesTodaySnapshots);
     assert(liveRequests.some(ids => ids.length === 7 && !ids.some(id => id.startsWith('call-'))),

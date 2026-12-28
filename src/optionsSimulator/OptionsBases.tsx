@@ -99,7 +99,8 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const todayTrades = useMemo(() => new Map(liveWheel ? bases.map(base =>
     [base.strike, tradeOnMarketDay(quotes[base.id], todayDay, capturedAt, base)]) : []),
   [bases, liveWheel, quotes, todayDay, capturedAt]);
-  const todaySpot = liveWheel ? tradeOnMarketDay(quotes[underlyingId], todayDay, capturedAt) : undefined;
+  const spotQuote = quotes[underlyingId];
+  const todaySpot = liveWheel ? tradeOnMarketDay(spotQuote, todayDay, capturedAt) : undefined;
   const closes = useMemo(() => closeMaps(history.data, bases), [history.data, bases]);
   const sessions = useMemo(() => [...new Set([...closes.values()].flatMap(series => [...series.keys()]))].sort((a,b) => a-b), [closes]);
   const displayedSessions = useMemo(() => sessions.slice(period === "24" ? -24 : 0), [period, sessions]);
@@ -132,8 +133,9 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const todayOf = (item: BasePair) =>
     dailyPair(kind, item, todayTrades.get(item[0])?.price, todayTrades.get(item[1])?.price, ratio, inverse);
   const todayPair = pair && todayOf(pair);
-  const priorSpot = lastDay !== undefined ? spotCloses?.get(lastDay) : undefined;
-  const todayChange = todaySpot && positive(priorSpot) ? (todaySpot.price / priorSpot - 1) * 100 : undefined;
+  const referenceDay = spotQuote?.referenceDay, referencePrice = spotQuote?.referencePrice;
+  const todayChange = todaySpot && positive(referencePrice) && referenceDay !== undefined && referenceDay < todayDay &&
+    (lastSpotDay === undefined || referenceDay >= lastSpotDay) ? (todaySpot.price / referencePrice - 1) * 100 : undefined;
   const book = (item: BasePair) => pairAtBook(kind, bias, item, contractMap, quotes, safeFees,
     sessions.flatMap(day => { const close = closeOf(item, day); return close ? [close.fill] : []; }));
   const radar = view === "radar" ? allowedPairs.map(item => [item, book(item)] as const) : [];
@@ -320,7 +322,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
             </tbody>
           </table>
         </div>
-        <footer>Hoy usa la última operación de cada pata, con su hora (Argentina).</footer>
+        <footer>Hoy muestra la hora argentina de cada pata. Var. usa la referencia fechada de Matriz.</footer>
       </section>
     </div>}
     {!!bases.length && view === "curve" && focus !== undefined && <CurveView {...{
@@ -388,6 +390,7 @@ function HistoryPlot({ active, metric, sessions, date, watched, closeOf, todayOf
   trades: ReadonlyMap<number, BasisTrade | undefined>; onDay(day: SelectedWheel): void;
 }) {
   const todayIndex = sessions.length;
+  const plottedDaysKey = useMemo(() => sessions.join(","), [sessions]);
   const closedSeries = useMemo(() => watched.map(item =>
     sessions.map((day, i) => ({ x: i, y: closeOf(item, day)?.[metric], label: pairKey(item) }))),
   [closeOf, metric, sessions, watched]);
@@ -401,7 +404,7 @@ function HistoryPlot({ active, metric, sessions, date, watched, closeOf, todayOf
       { x: todayIndex, y: todayOf(item)?.[metric], live: true, label: label + " · " + hours.join(" / ") }];
   });
   const focus = date === "today" ? todayIndex : date !== undefined ? sessions.indexOf(date) : -1;
-  return <BasesPlot active={active} label="Evolución de los pares por rueda" series={series} config={{
+  return <BasesPlot key={plottedDaysKey} active={active} label="Evolución de los pares por rueda" series={series} config={{
     focus: focus >= 0 ? focus : undefined,
     formatX: index => index === todayIndex ? "Hoy" : sessions[index] === undefined ? "" : shortDate(sessions[index]),
     formatY: metric === "fill" ? percent : value => show(value), onSelect: index => onDay(index === todayIndex ? "today" : sessions[index]),
