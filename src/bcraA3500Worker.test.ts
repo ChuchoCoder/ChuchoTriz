@@ -7,7 +7,8 @@ const response = (rows: Array<[string, number]>, count = rows.length, id = 5) =>
   results: [{ idVariable: id, detalle: rows.map(([fecha, valor]) => ({ fecha, valor })) }],
 }));
 type Reply = A3500Status | CerReading | CerHistoryReading;
-type Listener = (request: unknown, sender: { id: string }, reply: (status: Reply) => void) => boolean | undefined;
+type Listener = (request: unknown, sender: { id: string; url?: string; origin?: string; frameId?: number; tab?: { id: number; windowId: number } },
+  reply: (status: Reply) => void) => boolean | undefined;
 let listener: Listener;
 let items: Record<string, unknown>, fetcher: ReturnType<typeof vi.fn>;
 const send = (request: A3500Request) => new Promise<Reply>(resolve => listener(request, { id: "extension" }, resolve));
@@ -90,6 +91,47 @@ describe("A 3500 worker", () => {
     expect(await sync(["2026-02-30"])).toBe("unavailable");
     expect(await sync(["2025-01-01", later])).toBe("unavailable");
     expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+it("restringe las solicitudes de inflación al documento principal del origen exacto de Cocos", async () => {
+  const contains = vi.fn(async () => false);
+  Object.defineProperty(chrome, "permissions", { value: { contains } });
+  const origin = "https://matriz.cocos.xoms.com.ar";
+  const message = { type: "inflation:sources", from: early };
+  const permission = { type: "inflation:permission" };
+  const reply = vi.fn();
+  for (const sender of [
+    { origin: "https://otro.xoms.com.ar", url: "https://otro.xoms.com.ar/", frameId: 0 },
+    { origin: `${origin}.invalid`, url: `${origin}.invalid/`, frameId: 0 },
+    { origin, url: `${origin}/`, frameId: 1 },
+    { origin, url: "https://otro.xoms.com.ar/", frameId: 0 },
+  ]) {
+    expect(listener(message, { id: "extension", ...sender }, reply)).toBeUndefined();
+    expect(listener(permission, { id: "extension", ...sender }, reply)).toBeUndefined();
+  }
+  expect(contains).not.toHaveBeenCalled();
+  expect(fetcher).not.toHaveBeenCalled();
+  await expect(new Promise(resolve => listener(message, { id: "extension", origin, url: `${origin}/`, frameId: 0 }, resolve)))
+    .resolves.toEqual({ permission: false });
+  await expect(new Promise(resolve => listener(permission, { id: "extension", origin, url: `${origin}/`, frameId: 0 }, resolve)))
+    .resolves.toBe(false);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it("abre la autorización junto a la pestaña de Cocos que la solicitó", async () => {
+  const create = vi.fn().mockResolvedValue({});
+  Object.defineProperty(chrome, "tabs", { value: { create } });
+  Object.defineProperty(chrome.runtime, "getURL", { value: (path: string) => `chrome-extension://extension/${path}` });
+  const origin = "https://matriz.cocos.xoms.com.ar";
+  const sender = { id: "extension", origin, url: `${origin}/`, frameId: 0 };
+  const request = { type: "inflation:enable" };
+  await expect(new Promise(resolve => listener(request, sender, resolve))).resolves.toBe(false);
+  await expect(new Promise(resolve => listener(request, { ...sender, tab: { id: 10, windowId: 3 } }, resolve))).resolves.toBe(true);
+  expect(create).toHaveBeenCalledExactlyOnceWith({
+    url: "chrome-extension://extension/index.html?inflation-sources=1",
+    windowId: 3,
+    openerTabId: 10,
   });
 });
 

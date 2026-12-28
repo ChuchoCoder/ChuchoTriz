@@ -48,6 +48,9 @@ test('permits the reviewed BCRA worker without granting host permissions or expo
     { background: { service_worker: 'src/main.tsx', type: 'module' } },
     { background: { service_worker: 'src/bcraA3500Worker.ts', type: 'module', scripts: [] } },
   ]) assert.throws(() => assertManifest({ ...scoped, ...change }));
+  const publicationHosts = ['https://www.bcra.gob.ar/*', 'https://www.indec.gob.ar/*'];
+  assert.doesNotThrow(() => assertManifest({ ...scoped, optional_host_permissions: publicationHosts }));
+  assert.throws(() => assertManifest({ ...scoped, optional_host_permissions: [...publicationHosts, '<all_urls>'] }));
   const built = { ...scoped, background: { service_worker: 'service-worker-loader.js', type: 'module' },
     content_scripts: [{ ...scoped.content_scripts[0], js: ['assets/main.tsx-loader-test.js'] }] };
   assert.doesNotThrow(() => assertManifest(built, true));

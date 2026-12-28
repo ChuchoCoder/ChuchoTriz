@@ -37,10 +37,15 @@ issues públicos. Usar el canal privado habitual con el propietario.
   de HTML inseguro. Los fixtures *.test.* están excluidos y no se distribuyen.
 - scripts/check-free.mjs valida el manifest y el paquete: solo admite
   storage, los dominios de Matriz y recursos explícitos. El único worker MV3,
-  no expuesto como recurso web, consulta mediante CORS las URLs fijas de las series
-  5 (A 3500) y 30 (CER) de `https://api.bcra.gob.ar`. Recibe solo fechas cerradas
-  y consulta sin credenciales ni redirecciones. El manifiesto no declara
-  permisos de host obligatorios ni opcionales.
+  no expuesto como recurso web, consulta mediante CORS URLs fijas de las series
+  5 (A 3500), 27 (IPC) y 30 (CER) de `https://api.bcra.gob.ar`. La vista de inflación
+  consulta también la vigencia futura del CER ya publicado. Las solicitudes se
+  hacen sin credenciales ni redirecciones. Los únicos permisos de host permitidos
+  son opcionales y corresponden a `www.bcra.gob.ar` y `www.indec.gob.ar`, para fuentes
+  públicas de inflación. El worker limita los mensajes de esa vista al documento
+  principal del origen exacto de Matriz de Cocos. La vista requiere además una
+  cuenta activa y mercado conectado según el lector de Matriz. Esta restricción
+  es local y no verifica un plan comercial por separado.
   El mismo worker coordina las escrituras locales del editor y la recuperación
   de preferencias. Acepta mensajes de la propia extensión, valida los campos
   que se pueden escribir y no usa la red para esas escrituras.

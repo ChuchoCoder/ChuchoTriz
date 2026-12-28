@@ -36,9 +36,12 @@ URL accesible y completar las declaraciones de datos y permisos del panel de
 desarrollador.
 Confirmar también las condiciones de distribución y los avisos de dependencias.
 
-ChuchoTriz usa Manifest V3 y requiere `storage`. El worker consulta las series
-públicas A 3500 y CER mediante CORS en `https://api.bcra.gob.ar`, sin permisos
-de host para el BCRA.
+ChuchoTriz usa Manifest V3 y requiere `storage`. El worker consulta A 3500,
+CER e IPC mensual mediante CORS en `https://api.bcra.gob.ar`. La vista de
+inflación implícita en Matriz de Cocos solicita, por acción del usuario,
+permisos opcionales para `https://www.bcra.gob.ar/*` y
+`https://www.indec.gob.ar/*`. Se usan para descargar el REM y consultar
+calendarios públicos desde el worker. Las consultas omiten credenciales.
 Su código de ejecución se incluye en el paquete; no descarga funciones adicionales.
 Google exige declarar el manejo de datos incluso si ocurre solamente de forma
 local: [FAQ de datos de usuario](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq).

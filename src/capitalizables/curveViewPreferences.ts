@@ -26,7 +26,7 @@ function bondSort(value: unknown) {
 }
 
 const readers = {
-  section: choice(["capitalizables", "bonds", "cer", "futures"], "capitalizables"),
+  section: choice(["capitalizables", "bonds", "cer", "inflation", "futures"], "capitalizables"),
   lettersComparing: enabled,
   lettersMode: comparisonMode,
   lettersAverageStart: date,

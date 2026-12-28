@@ -1,3 +1,92 @@
 :root { color-scheme: dark; background: #202122; }
 body { margin: 0; min-width: 320px; }
 .container { width: 1400px; max-width: 100%; margin: 0 auto; container-type: inline-size; }
+:root:has(.ct-inflation-access) { background: #171d26; }
+.ct-inflation-access {
+  --access-ink: #f3f6fb;
+  --access-muted: #bccad9;
+  --access-card: #202b39;
+  --access-border: #596b80;
+  --access-accent: #9fcaff;
+  --access-action: #a8ceff;
+  --access-action-ink: #142740;
+  --access-success: #9ee2ba;
+  box-sizing: border-box;
+  max-width: 760px;
+  margin: clamp(16px, 5vh, 44px) auto;
+  padding: 0 16px;
+  color: var(--access-ink);
+  font: 15px/1.45 system-ui, sans-serif;
+}
+.ct-inflation-access h1 { margin: 0 0 4px; font-size: clamp(20px, 4vw, 28px); line-height: 1.2; }
+.ct-inflation-access p { margin: 0; color: var(--access-muted); }
+.ct-inflation-access-steps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: permission-step;
+}
+.ct-inflation-access-steps li {
+  counter-increment: permission-step;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  align-items: center;
+  gap: 5px 9px;
+  padding: 11px;
+}
+.ct-inflation-access-steps li::before {
+  content: counter(permission-step) / "";
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  border: 1px solid var(--access-border);
+  border-radius: 50%;
+  font-weight: 700;
+}
+.ct-inflation-access :is(li, .ct-inflation-access-result) {
+  background: var(--access-card);
+  border: 1px solid var(--access-border);
+  border-radius: 8px;
+}
+.ct-inflation-access li[aria-current="step"] { border-color: var(--access-accent); }
+.ct-inflation-access li[aria-current="step"]::before { color: var(--access-action-ink); background: var(--access-action); border-color: var(--access-action); }
+.ct-inflation-access li > :is(p, button) { grid-column: 2; justify-self: start; }
+.ct-inflation-access-key { color: var(--access-accent); }
+.ct-inflation-access button {
+  min-height: 36px;
+  padding: 5px 11px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: var(--access-action);
+  color: var(--access-action-ink);
+  font: inherit;
+  font-weight: 700;
+}
+.ct-inflation-access button:enabled { cursor: pointer; }
+.ct-inflation-access button:enabled:hover { background: color-mix(in srgb, var(--access-action) 85%, var(--access-action-ink)); }
+.ct-inflation-access button:focus-visible { outline: 2px solid var(--access-accent); outline-offset: 3px; }
+.ct-inflation-access button:disabled { background: transparent; color: var(--access-muted); border-color: var(--access-border); }
+.ct-inflation-access .ct-inflation-access-feedback:not(:empty) { margin-top: 8px; }
+.ct-inflation-access-result { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; padding: 11px; }
+.ct-inflation-access-result strong { color: var(--access-success); }
+@media (max-width: 540px) {
+  .ct-inflation-access-steps { grid-template-columns: 1fr; }
+}
+@media (prefers-color-scheme: light) {
+  :root:has(.ct-inflation-access) { color-scheme: light; background: #f2f6fa; }
+  .ct-inflation-access {
+    --access-ink: #1b2b40;
+    --access-muted: #435771;
+    --access-card: #fff;
+    --access-border: #8598ae;
+    --access-accent: #164e82;
+    --access-action: #194f80;
+    --access-action-ink: #fff;
+    --access-success: #146239;
+  }
+}

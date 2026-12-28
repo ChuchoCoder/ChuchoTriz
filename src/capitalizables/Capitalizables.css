@@ -72,6 +72,96 @@
 .ct-curve-card { min-width: 0; border: 1px solid var(--curve-gridline); border-radius: 4px; background: var(--curve-bg); }
 .ct-curve-card > h3 { padding: 4px 8px; background: var(--curve-panel); border-bottom: 1px solid var(--curve-gridline); border-radius: 3px 3px 0 0; }
 .ct-curve .ct-curve-empty { padding: 10px 8px; color: var(--curve-muted); }
+
+.ct-inflation { display: grid; gap: 6px; --curve-inflation-1:#7de1cf; --curve-inflation-2:#91b9ff; --curve-inflation-3:#e897d9; --curve-inflation-4:#f7ac80; --curve-inflation-5:#becd85; }
+[data-color-scheme="light"] .ct-inflation { --curve-inflation-1:#08736b; --curve-inflation-2:#3a62b3; --curve-inflation-3:#8b4282; --curve-inflation-4:#a24e36; --curve-inflation-5:#546b27; }
+.ct-inflation-notice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border-inline-start: 3px solid var(--curve-prior);
+  background: var(--curve-panel);
+}
+.ct-inflation-notice > .ct-tool-icon { width: 19px; height: 19px; align-self: start; }
+.ct-inflation-notice h2 { margin-bottom: 2px; }
+.ct-curve .ct-inflation-notice > button {
+  grid-column: 3;
+  min-height: 32px;
+  padding-inline: 10px;
+  background: var(--curve-selected);
+  border-color: var(--curve-current);
+  font-weight: 700;
+}
+.ct-curve .ct-inflation-notice > button:enabled:hover { background: color-mix(in srgb, var(--curve-current) 25%, var(--curve-bg)); }
+@container (max-width: 530px) {
+  .ct-curve .ct-inflation-notice > button { grid-column: 2; justify-self: start; }
+}
+.ct-inflation-controls, .ct-inflation-controls > div, .ct-inflation-controls label, .ct-inflation-legend {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px;
+}
+.ct-inflation-legend > button { display: inline-flex; align-items: center; gap: 6px; }
+.ct-inflation-key {
+  flex: none;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+.ct-inflation-legend > button[aria-pressed="true"] .ct-inflation-key:not(.ct-inflation-key-rem) { background: currentColor; }
+.ct-inflation-key-rem { width: 8px; height: 8px; margin-inline: 1px; border-radius: 0; transform: rotate(45deg); }
+.ct-curve .ct-inflation-rem-toggle[aria-pressed="true"] {
+  border-color: var(--curve-prior);
+  background: color-mix(in srgb, var(--curve-prior) 12%, var(--curve-field));
+  color: var(--curve-prior);
+}
+.ct-curve .ct-inflation-rem-toggle[aria-pressed="true"]:hover {
+  background: color-mix(in srgb, var(--curve-prior) 20%, var(--curve-field));
+}
+.ct-curve .ct-inflation-rem-toggle[aria-pressed="false"] { color: var(--curve-muted); }
+.ct-inflation-metric { margin-inline-start: auto; }
+.ct-inflation-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(220px, 1fr); gap: 6px; align-items: start; }
+.ct-inflation-chart { padding: 7px; }
+.ct-inflation-chart > p { padding-inline-start: 39px; }
+.ct-inflation-plot { position: relative; height: clamp(162px, 35vh, 290px); margin: 13px 14px 0 39px; border-left: 1px solid var(--curve-gridline); }
+.ct-inflation-regimes { display: grid; margin: 3px 14px 0 39px; background: var(--curve-panel); text-align: center; font-size: 10px; }
+.ct-inflation-regimes span { padding: 2px 3px; }
+.ct-inflation-regimes span + span { border-left: 1px dashed var(--curve-muted); background: var(--curve-selected); }
+.ct-inflation-regimes + .ct-inflation-plot { margin-top: 0; }
+.ct-inflation-plot canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ct-inflation-rule { position: absolute; width: 100%; border-top: 1px solid var(--curve-gridline); }
+.ct-inflation-rule > span { position: absolute; right: calc(100% + 5px); transform: translateY(-50%); font-size: 10px; white-space: nowrap; }
+.ct-inflation-mark { position: absolute; inset-block: 0; border-left: 1px dashed var(--curve-muted); }
+.ct-curve .ct-inflation-dot { position: absolute; z-index: 1; width: 13px; height: 13px; min-height: 0; padding: 0; border: 2px solid currentColor; border-radius: 50%; transform: translate(-50%, -50%); background: var(--curve-bg); }
+.ct-curve .ct-inflation-dot[aria-pressed="true"] { z-index: 2; background: currentColor; }
+.ct-curve .ct-inflation-rem { width: 10px; height: 10px; border-radius: 0; transform: translate(-50%, -50%) rotate(45deg); }
+.ct-inflation-plot-label {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 14px;
+}
+.ct-inflation-axis { position: relative; height: 20px; margin: 3px 14px 0 39px; }
+.ct-inflation-axis span { position: absolute; transform: translateX(-50%); font-size: 10px; white-space: nowrap; }
+.ct-inflation-detail { padding: 7px; }
+.ct-inflation-detail h3 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 8px; }
+.ct-inflation-detail details { margin-top: 5px; }
+.ct-inflation-detail dl > div { display: flex; justify-content: space-between; gap: 6px; }
+.ct-inflation-detail dd { margin: 0; }
+.ct-inflation-values { display: flex; flex-wrap: wrap; gap: 4px 9px; justify-content: space-between; margin: 5px 0; }
+.ct-inflation-values strong { display: block; font-size: 17px; }
+.ct-inflation-table { padding: 5px 7px; }
+.ct-inflation-table > div { overflow-x: auto; }
+.ct-inflation-table table { width: 100%; min-width: 580px; text-align: left; }
+.ct-inflation :is(summary, label) { cursor: pointer; }
+@media (max-width: 700px) { .ct-inflation-grid { grid-template-columns: minmax(0, 1fr); } }
 .ct-curve-figure { padding: 10px 14px 6px 6px; }
 .ct-curve-chart { display: grid; grid-template-columns: 48px minmax(0, 1fr); font-size: 11px; color: var(--curve-muted); }
 .ct-curve-plot { position: relative; grid-column: 2; height: clamp(155px, 28vh, 260px); }

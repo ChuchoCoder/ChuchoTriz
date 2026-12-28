@@ -580,6 +580,58 @@ liquidación confirmada. Cuando falte cobertura para la rueda actual, ingresá l
 fechas confirmadas para esa rueda. Cerca del corte de un pago, el punto queda
 pendiente cuando el derecho al cobro sea incierto.
 
+### Inflación implícita en Curva y tabla
+
+`node tools/qa/run.mjs --group=inflacion-implicita` ejercita la vista en tema
+claro y oscuro. El caso comprueba el aviso en otro bróker sin consultas de
+inflación. Para la prueba positiva sustituye el origen en los recursos del
+fixture local y usa cierres, CER, IPC y XLSX REM simulados. Comprueba las dos
+métricas, la evolución, el corte de publicación, el detalle y el desmontaje.
+También comprueba el aviso de permiso pendiente en Matriz, la pantalla de
+autorización en 1100 × 450 y 390 × 560 px, el estado de espera de Chrome,
+la autorización rechazada, el reintento y la vuelta a la pestaña de origen.
+El 24/12/2026 pasaron 19 comprobaciones en tema claro y 19 en oscuro en
+Chrome compartido. La respuesta del diálogo nativo se simula en este caso.
+
+El 28/12/2026 pasaron 21 comprobaciones en claro y 21 en oscuro. El aviso de
+Cocos Pro comparte el fondo, el borde lateral y el ícono del aviso de
+permisos. Se comprobó el ajuste del texto a 390 px y la ausencia de consultas
+de inflación en otro bróker. El cambio visual se revisó en el código porque
+solo afecta el marcado y el estilo de los avisos al abrir la pestaña.
+
+La revisión de etiquetas del 28/12/2026 pasó 24 comprobaciones en claro y
+24 en oscuro. En vencimientos, se cotejó cada porcentaje visible con su
+punto de implícita o REM, incluidos dos puntos casi coincidentes. Se verificó
+que las etiquetas no choquen con otras etiquetas ni con los puntos y que
+entren completas a 390 px. En evolución se etiquetan los dos valores del par
+y la rueda seleccionados.
+
+En el fixture de Chrome compartido, con CPU 4× y tres corridas por versión, la
+mediana hasta el primer punto fue de 189 ms (176–272) en la base y 200 ms
+(161–242) con el cambio. El paso a vencimientos tardó 93 ms (73–124) y
+102 ms (80–161), respectivamente. En el candidato se esperó a que apareciera
+el porcentaje del REM. Los rangos se superponen y ambas versiones consultaron
+las fuentes una vez.
+
+La leyenda interactiva pasó 30 comprobaciones en claro y 30 en oscuro.
+El botón del REM comparte rombo y color con el gráfico. Con clic o teclado
+se ocultan y vuelven a mostrar puntos, línea y porcentajes. Se mantiene la
+elección entre las dos vistas y se conservan el eje y el detalle del par.
+Las pruebas verificaron que el control usa los datos ya cargados en ambas
+vistas.
+
+En Matriz de Cocos, en el perfil compartido del 28/12/2026, el botón ocultó y
+restauró 11 puntos y la línea del REM en evolución por rueda. Por vencimiento
+ocultó y restauró los tres rombos con sus porcentajes. Se comprobó que la
+implícita, el eje y el detalle del par se mantuvieron al alternar la leyenda.
+
+En la extensión instalada, abrir la pestaña junto a **Bonos CER** desde
+una sesión activa de Matriz de Cocos. Si falta el permiso, elegir **Abrir
+autorización**, pulsar **Mostrar aviso de Chrome** y seleccionar **Permitir**
+en el aviso del navegador. Usar **Volver a Matriz** y cotejar un cierre y
+su REM con las fuentes publicadas. Confirmar el aviso desde otro bróker y que
+no se consulta la vista con el panel cerrado. [Fuentes y medición del cambio](qa/fuentes-inflacion-implicita.md#integración-en-matriz)
+
 ### Ajustes locales de Curva y tabla
 
 En **Letras y capitalizables** y **Bonos CER**, elegí fechas distintas para
@@ -702,6 +754,15 @@ usa su propio grupo de concurrencia. También podés ejecutarla localmente con
 `npm run test:regression` en el perfil compartido.
 
 ## Temas claro y oscuro
+
+El grupo `panel-layout` comprueba el borde del panel común en **Ratios**,
+**Curva y tabla** y **General** a 1320 × 560 px, con barras de desplazamiento
+visibles y el mini formulario plegado y desplegado. El 28/12/2026 pasaron seis
+comprobaciones en claro y seis en oscuro. En Cocos se midió la franja de
+8,4 px antes del ajuste. El paquete anterior dejaba 9,6 px debajo y 12 px
+al costado en el fixture. El candidato alineó ambos bordes con una tolerancia
+de 1 px. El ajuste usa el área visible de la página para calcular los bordes
+con los observadores de tamaño existentes.
 
 El grupo `login-deep-links` pasó 17 comprobaciones en claro y 17 en oscuro
 con el paquete compilado y el login simulado. Ejecutá
