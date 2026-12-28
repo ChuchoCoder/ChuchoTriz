@@ -3,6 +3,18 @@ async page => {
   if (!/^http:\/\/127\.0\.0\.1:\d+\/fixture\?scenario=regression$/.test(page.url())) throw Error('Select the local regression fixture.');
   const checks = [];
   const check = (condition, label) => { if (!condition) throw Error(label); checks.push(label); };
+  async function checkCompact(view, chart, title, method, action) {
+    await chart.getByRole('heading', { name: title, exact: true }).waitFor();
+    const disclosure = chart.getByLabel('Metodología y fuente', { exact: true });
+    const notes = chart.getByText(method, { exact: false });
+    check(!await view.locator('.ct-curve-heading:visible').count() && !await notes.isVisible() &&
+      await view.locator('.ct-curve-toolbar').getByRole('button', { name: action }).isVisible(),
+      `${title} muestra la métrica y ubica la acción en los controles`);
+    await disclosure.press('Enter');
+    check(await notes.isVisible(), `${title} abre la metodología con teclado`);
+    await disclosure.press('Enter');
+    check(!await notes.isVisible(), `${title} cierra la metodología con teclado`);
+  }
   const modules = [];
   const observe = request => { if (/\/Capitalizables-[\w-]+\.js$/.test(request.url())) modules.push(request.url()); };
   page.on('request', observe);
@@ -153,15 +165,16 @@ async page => {
       return {
         fontMatches: getComputedStyle(element).fontFamily === getComputedStyle(panel.querySelector('.ct-free-settings-header')).fontFamily,
         backgroundMatches: getComputedStyle(element).backgroundColor === getComputedStyle(panel).backgroundColor,
-        titleMatches: style('h2').fontSize === getComputedStyle(panel.querySelector('.ct-free-settings-header')).fontSize,
+        titleMatches: style('.ct-curve-card-heading h3').fontSize === style('.ct-curve-grid > section > h3').fontSize,
         ticks: style('.ct-curve-x-axis span').fontSize, text: style('td').fontSize,
-        actionHeight: element.querySelector('.ct-curve-heading button').getBoundingClientRect().height,
+        actionHeight: element.querySelector('.ct-curve-toolbar .ct-curve-actions button').getBoundingClientRect().height,
         rowHeight: element.querySelector('tbody tr').getBoundingClientRect().height,
       };
     });
     check(density.fontMatches && density.backgroundMatches && density.titleMatches && density.ticks === '11px' &&
       density.text === '12px' && density.actionHeight <= 28 && density.rowHeight <= 26,
       'Tipografía, fondo y densidad de la vista alineados con Matriz');
+    await checkCompact(curve.locator('.ct-curve-letters'), letterChart, 'TEM bruta (%)', 'Liquidación T+1 · Último operado', 'Configurar instrumentos');
     await curve.getByRole('button', { name: 'Configurar instrumentos' }).click();
     const maturity = curve.getByLabel('Vencimiento', { exact: true });
     const ticker = curve.getByLabel('Ticker', { exact: true });
@@ -209,6 +222,8 @@ async page => {
     check(await maturity.inputValue() === '', 'Permite conservar una especie con campos faltantes');
     await curve.getByRole('button', { name: 'Volver a Curva y tabla' }).click();
     await curve.getByText('Cobertura TEM · Actual 2/8 · Histórica 3/8 · Comparables 2/8').waitFor();
+    check(await curve.getByRole('button', { name: 'Configurar instrumentos' }).evaluate(button => button === document.activeElement),
+      'Volver de la configuración de Letras devuelve el foco al botón que la abrió');
     check(await row('S16L7').count() === 0 && await row('S16M7').count() === 1, 'Respeta una exclusión y un alta sin precio');
     const point = curve.getByRole('button', { name: /S29E7 · Actual/ });
     await point.focus();
@@ -347,6 +362,8 @@ async page => {
       delete window.curveFixture.initialBondBooks;
     });
     await bondDetail.getByText('60,00 USD MEP', { exact: true }).waitFor();
+    await checkCompact(curve.locator('.ct-bond-curve'), curve.getByRole('region', { name: 'Curva de rendimientos' }),
+      'TIR anual en USD (%)', 'TIR efectiva anual bruta al vencimiento', 'Configurar instrumentos');
     check(!await loadingBonds.count(), 'El indicador se retira cuando llegan precios de la rueda');
     check(await bondTable.getByRole('row').count() === 61, 'El catálogo de Bonos USD carga los 60 títulos con sus especies');
     const changeFor = ticker => bondTable.getByRole('row', {name: new RegExp(ticker)}).getByRole('cell').nth(2);
@@ -371,7 +388,7 @@ async page => {
       return known.length >= 2 && known.every(Number.isFinite) && values.slice(known.length).every(value => value === undefined) &&
         known.slice(1).every((value, i) => descending ? value <= known[i] : value >= known[i]);
     }, {index,descending});
-    for (const [label, index] of [['Var. diaria %', 3], ['TIR USD', 4], ['Duración', 5]]) {
+    for (const [label, index] of [['Var. diaria %', 3], ['TIR USD (%)', 4], ['Duración', 5]]) {
       const header = bondTable.getByRole('columnheader', {name:label,exact:true});
       const button = header.getByRole('button');
       await button.press('Enter');
@@ -731,6 +748,8 @@ async page => {
     const dec = contracts.getByRole('row').filter({hasText:'DLR/DIC26'});
     const dollarSource = futures.getByRole('combobox', {name:'Referencia de dólar',exact:true});
     await futures.getByText('1.608,47 ARS/USD · A 3500 · BCRA', {exact:true}).waitFor();
+    await checkCompact(futures, futures.getByRole('region', { name: 'Curva de futuros de dólar' }),
+      'TNA implícita (%)', 'Cierres diarios de Matriz', 'Actualizar cierres');
     check(await dollarSource.inputValue() === 'auto' && await dec.locator('sup[aria-label="Referencias distintas"]').count() === 1,
       'La referencia automática prefiere A 3500 y marca el Δ si el promedio incluye una referencia manual');
     await dollarSource.selectOption('matriz');
@@ -748,8 +767,11 @@ async page => {
       'La fuente Matriz usa el DLR/SPOT fechado de esa rueda');
     await dollarSource.selectOption('bcra');
     await futures.getByText('1.608,47 ARS/USD · A 3500 · BCRA', {exact:true}).waitFor();
+    const futuresMethod = futures.getByLabel('Metodología y fuente', { exact: true });
+    await futuresMethod.click();
     check(await futures.getByRole('link', {name:'Serie A 3500 del BCRA'}).isVisible(),
       'A 3500 se puede elegir explícitamente para usar su serie histórica');
+    await futuresMethod.click();
     await dollarSource.selectOption('matriz');
     await futures.getByRole('combobox', {name:'Comparar con',exact:true}).selectOption('session');
     await futures.getByLabel('Rueda histórica', {exact:true}).selectOption('2026-11-26');

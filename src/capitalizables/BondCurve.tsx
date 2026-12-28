@@ -8,6 +8,7 @@ import BondMepConfiguration from "./BondMepConfiguration";
 import { useBondPreferences } from "./bondPreferences";
 import { currentSession, dayMilliseconds, marketDay, settlementDate, validDate } from "./calendar";
 import { formatDate } from "./Configuration";
+import CurveCardHeading from "./CurveCardHeading";
 import { YieldChart } from "./CurveChart";
 import { bondColumns, type CurveViewProps } from "./curveViewPreferences";
 import { positive } from "./model";
@@ -27,8 +28,9 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
   const pair = data?.mep ?? defaultMepPair;
   const [configuring, setConfiguring] = useState(false);
   const [configuringMep, setConfiguringMep] = useState(false);
-  const [returning, setReturning] = useState(false);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const [returning, setReturning] = useState<"config" | "mep" | null>(null);
+  const configureButton = useRef<HTMLButtonElement>(null);
+  const mepButton = useRef<HTMLButtonElement>(null);
   const { usdCurrency: currency, usdHiddenGroups, usdHiddenBonds, usdSort: sort, usdSelected: selected } = settings;
   const hiddenBonds = useMemo(() => new Set(usdHiddenBonds), [usdHiddenBonds]);
   const [expanded, setExpanded] = useState(false);
@@ -54,7 +56,10 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
   }, [currency, visibleItems, mepPair]);
   const { snapshot, usdMarket, supported } = useBondMarket(species, mepPair, !configuring && !configuringMep && !!data && !!species.length);
   useEffect(() => {
-    if (returning) { heading.current?.focus(); setReturning(false); }
+    if (returning) {
+      (returning === "mep" ? mepButton : configureButton).current?.focus();
+      setReturning(null);
+    }
   }, [returning]);
   const today = marketDay(Date.now());
   const session = currentSession(today) ?? today;
@@ -121,19 +126,50 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
   if ((configuring || configuringMep) && data) return <>
     {configuring && <BondConfiguration items={items} excluded={data.excluded} pairLabel={pairName}
       hidden={configuringMep} unavailable={!!storageIssue} onMep={() => setConfiguringMep(true)}
-      onBack={() => { setConfiguring(false); setReturning(true); }} />}
+      onBack={() => { setConfiguring(false); setReturning("config"); }} />}
     {configuringMep && <BondMepConfiguration mep={pair} items={items} unavailable={!!storageIssue}
-      onBack={() => { setConfiguringMep(false); if (!configuring) setReturning(true); }} />}
+      onBack={() => { setConfiguringMep(false); if (!configuring) setReturning("mep"); }} />}
   </>;
 
   return <div className="ct-bond-curve">
-    <div className="ct-curve-heading">
-      <div><h2 ref={heading} tabIndex={-1}>Curva y detalle</h2><p className="ct-curve-muted">Bonos en USD · BYMA 24 h · Último operado</p></div>
+    <div className="ct-curve-controls ct-bond-controls ct-curve-toolbar">
+      {data && !!items.length && <>
+        <div role="group" aria-label="Tipo de bono" className="ct-bond-types">
+          {bondGroups.map(group => {
+            const { label, compact } = bondSeriesLabels[group];
+            return <button key={group} type="button" className="ct-tool-icon-button" aria-label={label} title={label}
+              aria-pressed={!usdHiddenGroups.includes(group)} onClick={() => toggleGroup(group)}>
+              <ToolbarIcon name={groupIcons[group]} />
+              <span className="ct-bond-type-label">{label}</span><span className="ct-bond-type-compact">{compact}</span>
+            </button>;
+          })}
+        </div>
+        <label><span className="ct-bond-currency-label">Cotización</span>
+          <select aria-label="Cotización" value={currency} onChange={event => update("usdCurrency", event.currentTarget.value as BondCurrency)}>
+            {bondMarkets.map(market => <option value={market} key={market}>{bondCurrencies[market]}</option>)}
+          </select>
+        </label>
+        {active && currency === "ARS" && <>
+          <label>MEP manual de la rueda (ARS/USD)
+            <input type="text" inputMode="decimal" size={9} value={mepInput} placeholder={automatic ? numbers.format(automatic.rate) : undefined}
+              onChange={event => setReference({ session, pair: pairName, value: event.currentTarget.value })} />
+          </label>
+          <p className="ct-curve-muted" aria-label="MEP de referencia">
+            {mepInput.trim() ? (positive(manualMep) ? `MEP manual · ${amount(manualMep, " ARS/USD")}` : "MEP manual pendiente")
+              : automatic ? `MEP ${pairName} · ${amount(automatic.rate, " ARS/USD")} · ${clock.format(automatic.arsAt)} / ${clock.format(automatic.usdAt)}`
+              : `MEP ${pairName} · ${snapshot?.referenceIssue ?? "Esperando precios de ambas patas de la rueda"}`}
+          </p>
+        </>}
+        {active && !calendarSettlement && <label>Liquidación 24 h según Matriz
+          <input type="date" min={nextDay} value={enteredDate} onChange={event => setManual({ session, value: event.currentTarget.value })} />
+        </label>}
+        {active && <p>Rueda <strong>{formatDate(session)}</strong> · Liquida <strong>{formatDate(settlement)}</strong>{settlement && !calendarSettlement ? " (ingresada)" : ""}</p>}
+      </>}
       <div className="ct-curve-actions">
-        <button type="button" className="ct-tool-icon-button" disabled={!data || !!storageIssue} onClick={() => setConfiguringMep(true)}>
+        <button ref={mepButton} type="button" className="ct-tool-icon-button" disabled={!data || !!storageIssue} onClick={() => setConfiguringMep(true)}>
           <ToolbarIcon name="exchange" />Referencia MEP <span className="ct-curve-muted">{pairName}</span>
         </button>
-        <button type="button" className="ct-tool-icon-button" disabled={!data || !!storageIssue} onClick={() => setConfiguring(true)}>
+        <button ref={configureButton} type="button" className="ct-tool-icon-button" disabled={!data || !!storageIssue} onClick={() => setConfiguring(true)}>
           <ToolbarIcon name="settings" />Configurar instrumentos
         </button>
       </div>
@@ -142,38 +178,6 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
     {(!data || loadingQuotes) && <p className="ct-curve-loading" role="status">
       <span aria-hidden="true" />{data ? "Buscando cotizaciones a 24 h en Matriz…" : "Cargando configuración de bonos…"}
     </p>}
-    {data && !!items.length && <div className="ct-curve-controls ct-bond-controls">
-      <div role="group" aria-label="Tipo de bono" className="ct-bond-types">
-        {bondGroups.map(group => {
-          const { label, compact } = bondSeriesLabels[group];
-          return <button key={group} type="button" className="ct-tool-icon-button" aria-label={label} title={label}
-            aria-pressed={!usdHiddenGroups.includes(group)} onClick={() => toggleGroup(group)}>
-            <ToolbarIcon name={groupIcons[group]} />
-            <span className="ct-bond-type-label">{label}</span><span className="ct-bond-type-compact">{compact}</span>
-          </button>;
-        })}
-      </div>
-      <label><span className="ct-bond-currency-label">Cotización</span>
-        <select aria-label="Cotización" value={currency} onChange={event => update("usdCurrency", event.currentTarget.value as BondCurrency)}>
-          {bondMarkets.map(market => <option value={market} key={market}>{bondCurrencies[market]}</option>)}
-        </select>
-      </label>
-      {active && currency === "ARS" && <>
-        <label>MEP manual de la rueda (ARS/USD)
-          <input type="text" inputMode="decimal" size={9} value={mepInput} placeholder={automatic ? numbers.format(automatic.rate) : undefined}
-            onChange={event => setReference({ session, pair: pairName, value: event.currentTarget.value })} />
-        </label>
-        <p className="ct-curve-muted" aria-label="MEP de referencia">
-          {mepInput.trim() ? (positive(manualMep) ? `MEP manual · ${amount(manualMep, " ARS/USD")}` : "MEP manual pendiente")
-            : automatic ? `MEP ${pairName} · ${amount(automatic.rate, " ARS/USD")} · ${clock.format(automatic.arsAt)} / ${clock.format(automatic.usdAt)}`
-            : `MEP ${pairName} · ${snapshot?.referenceIssue ?? "Esperando precios de ambas patas de la rueda"}`}
-        </p>
-      </>}
-      {active && !calendarSettlement && <label>Liquidación 24 h según Matriz
-        <input type="date" min={nextDay} value={enteredDate} onChange={event => setManual({ session, value: event.currentTarget.value })} />
-      </label>}
-      {active && <p className="ct-curve-muted">Rueda {formatDate(session)} · Liquida {formatDate(settlement)}{settlement && !calendarSettlement ? " (ingresada)" : ""}</p>}
-    </div>}
     {data && !active && <p className="ct-curve-empty">{!items.length ? "Incluí instrumentos desde Configurar instrumentos."
       : bondGroups.every(group => usdHiddenGroups.includes(group)) ? "Seleccioná al menos un tipo de bono." : "No hay bonos de los tipos seleccionados."}</p>}
     {active && <>
@@ -183,7 +187,9 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
     <div className="ct-bond-grid">
       <div className="ct-bond-main">
         <section className="ct-curve-card ct-bond-chart" aria-label="Curva de rendimientos">
-          <h3>{tirLabel}</h3>
+          <CurveCardHeading title={currency === "ARS" ? "TIR anual en USD estimada (%)" : "TIR anual en USD (%)"}>
+            BYMA 24 h · Último operado. TIR efectiva anual bruta al vencimiento, ACT/365, con fechas contractuales y sin costos ni canje entre plazas.
+          </CurveCardHeading>
           {hasVisibleBonds ? <YieldChart current={points} selected={active.bond.id} onSelect={select} bonds />
             : <p className="ct-curve-empty">Marcá un bono en la lista para mostrarlo en el gráfico.</p>}
         </section>
@@ -230,7 +236,7 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
                 <button type="button" className="ct-bond-sort" onClick={() => update("usdSort", previous => ({
                   column, direction: previous?.column === column && previous.direction === "asc" ? "desc" : "asc",
                 }))}>
-                  {column === "tir" ? tirLabel : label}<span className="ct-tool-icon ct-curve-sort-indicator" aria-hidden="true">{direction === "asc" ? "↑" : direction === "desc" ? "↓" : "↕"}</span>
+                  {column === "tir" ? `${tirLabel} (%)` : label}<span className="ct-tool-icon ct-curve-sort-indicator" aria-hidden="true">{direction === "asc" ? "↑" : direction === "desc" ? "↓" : "↕"}</span>
                 </button>
               </th>;
             })}</tr></thead>
@@ -256,7 +262,6 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
         </div>
       </section>
     </div>
-    <p className="ct-bond-method ct-curve-muted">TIR efectiva anual bruta al vencimiento, ACT/365, con fechas contractuales y sin costos ni canje entre plazas.</p>
     </>}
   </div>;
 }

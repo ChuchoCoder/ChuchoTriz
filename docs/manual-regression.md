@@ -450,6 +450,18 @@ el gráfico y la tabla crecen al disponer de más altura y la cobertura de rueda
 queda a la derecha de la TEM media, en la misma línea. En Matriz, registrá qué especies y barras T+1 ofrece el catálogo
 del broker.
 
+La distribución compacta de Letras, Bonos USD, Bonos CER y Futuros de dólar
+muestra la tasa en el gráfico y la tabla. **Metodología y fuente** se abre y
+cierra con teclado. Las acciones están en la barra de controles y pasan a otra
+línea si falta ancho. **Reintentar CER** sigue disponible si falla la consulta.
+
+En el paquete candidato Free 0.0.51, el fixture local pasó 135 comprobaciones
+de `capitalizables` y 30 de `bonos-cer` en claro. En oscuro pasaron 135 y 30,
+respectivamente. Se inspeccionaron las cuatro pestañas en ambos temas y se
+verificó el ajuste de controles a 390 px. La revisión de código cubrió el
+rendimiento porque el cambio es de presentación. La consulta y el cálculo de
+datos conservan sus rutas de arranque, reposo e interacción.
+
 ### Curva de futuros de dólar
 
 En **Curva y tabla → Futuros de dólar**, la primera curva toma la última rueda

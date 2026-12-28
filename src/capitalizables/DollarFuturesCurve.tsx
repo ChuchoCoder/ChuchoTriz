@@ -3,6 +3,7 @@ import { isMatrizHost } from "../matrizHost";
 import ToolbarIcon from "../ToolbarIcon";
 import { averageDays, dayMilliseconds, marketDay, type ComparisonMode } from "./calendar";
 import { formatDate } from "./Configuration";
+import CurveCardHeading from "./CurveCardHeading";
 import { YieldChart } from "./CurveChart";
 import { closeDates, dollarReferencePrefix, dollarReferenceSeries, futureRow, futuresLookback, isoDay, officialDollarPrefix,
   officialDollarSource, parseDollarReferences, parseOfficialDollar, readDollarReferences, referenceLabels, sessionDates,
@@ -166,8 +167,39 @@ export default function DollarFuturesCurve() {
   }
 
   return <div className="ct-futures-curve">
-    <div className="ct-curve-heading">
-      <div><h2>Futuros de dólar</h2><p className="ct-curve-muted">DLR · A3 Mercados · Cierres diarios de Matriz</p></div>
+    <div className="ct-curve-controls ct-curve-toolbar">
+      {contracts && latest !== undefined && <>
+        <div><strong>Rueda {date(latest)}</strong><span>{display(current?.value, " ARS/USD")}
+          {currentLabel ? ` · ${currentLabel}` : ""}</span></div>
+        <label>Referencia
+          <select aria-label="Referencia de dólar" value={source} onChange={event => setSource(event.currentTarget.value as DollarReferenceMode)}>
+            <option value="auto">Automática</option>
+            <option value="matriz">DLR/SPOT · Matriz</option>
+            <option value="bcra">A 3500 · BCRA</option>
+          </select>
+        </label>
+        <div className="ct-futures-comparison">
+          <label className="ct-curve-compare">
+            <input type="checkbox" checked={comparing} onChange={event => setComparing(event.currentTarget.checked)} />Comparar
+          </label>
+          <select aria-label="Comparar con" disabled={!comparing} value={mode}
+            onChange={event => setMode(event.currentTarget.value as ComparisonMode)}>
+            <option value="average">Promedio</option><option value="session">Rueda histórica</option>
+          </select>
+        </div>
+        {comparing && mode === "average" && <label>Desde
+          <input type="date" disabled={!older.length} min={oldestAvailable}
+            max={newestAvailable || undefined}
+            value={startDay} onChange={event => setStart(event.currentTarget.value)} />
+        </label>}
+        {comparing && mode === "session" && <label>Rueda histórica
+          <select aria-label="Rueda histórica" disabled={!older.length} value={previous === undefined ? "" : isoDay(previous)}
+            onChange={event => setComparison(event.currentTarget.value)}>
+            {!older.length && <option value="">Sin ruedas comparables</option>}
+            {[...older].reverse().map(day => <option key={day} value={isoDay(day)}>{date(day)}</option>)}
+          </select>
+        </label>}
+      </>}
       <div className="ct-curve-actions">
         <button type="button" className="ct-tool-icon-button" disabled={!hasStorage || savingReferences}
           aria-expanded={editingReferences} onClick={toggleReferences}>
@@ -215,45 +247,17 @@ export default function DollarFuturesCurve() {
       {historyIssue ?? "Matriz no devolvió cierres negociados en el período."}
     </p>}
     {contracts && latest !== undefined && <>
-      <div className="ct-curve-controls">
-        <div><strong>Rueda {date(latest)}</strong><span>{display(current?.value, " ARS/USD")}
-          {currentLabel ? ` · ${currentLabel}` : ""}</span></div>
-        <label>Referencia
-          <select aria-label="Referencia de dólar" value={source} onChange={event => setSource(event.currentTarget.value as DollarReferenceMode)}>
-            <option value="auto">Automática</option>
-            <option value="matriz">DLR/SPOT · Matriz</option>
-            <option value="bcra">A 3500 · BCRA</option>
-          </select>
-        </label>
-        <div className="ct-futures-comparison">
-          <label className="ct-curve-compare">
-            <input type="checkbox" checked={comparing} onChange={event => setComparing(event.currentTarget.checked)} />Comparar
-          </label>
-          <select aria-label="Comparar con" disabled={!comparing} value={mode}
-            onChange={event => setMode(event.currentTarget.value as ComparisonMode)}>
-            <option value="average">Promedio</option><option value="session">Rueda histórica</option>
-          </select>
-        </div>
-        {comparing && mode === "average" && <label>Desde
-          <input type="date" disabled={!older.length} min={oldestAvailable}
-            max={newestAvailable || undefined}
-            value={startDay} onChange={event => setStart(event.currentTarget.value)} />
-        </label>}
-        {comparing && mode === "session" && <label>Rueda histórica
-          <select aria-label="Rueda histórica" disabled={!older.length} value={previous === undefined ? "" : isoDay(previous)}
-            onChange={event => setComparison(event.currentTarget.value)}>
-            {!older.length && <option value="">Sin ruedas comparables</option>}
-            {[...older].reverse().map(day => <option key={day} value={isoDay(day)}>{date(day)}</option>)}
-          </select>
-        </label>}
-      </div>
       {dates?.latestClose !== latest && <p role="status">Matriz tiene cierres del {date(dates?.latestClose)}. Cargá una referencia de esa rueda para actualizar la curva.</p>}
       {!spot.has(latest) && <p role="status">Cargá una referencia para calcular la TNA de esta rueda.</p>}
       {comparing && !history.length && <p role="status">
         {older.length ? "Sin ruedas comparables en la selección." : "Cargá referencias de ruedas anteriores para compararlas con esta."}
       </p>}
       <section className="ct-curve-card" aria-label="Curva de futuros de dólar">
-        <h3>TNA implícita</h3>
+        <CurveCardHeading title="TNA implícita (%)">
+          DLR · A3 Mercados · Cierres diarios de Matriz. TNA implícita ACT/365. Cada cierre usa la referencia de su rueda.
+          La carga manual tiene prioridad.
+          {source !== "matriz" && <> <a href={officialDollarSource} target="_blank" rel="noreferrer">Serie A 3500 del BCRA</a>.</>}
+        </CurveCardHeading>
         <YieldChart futures current={points("rate")} historical={points("prior")} currentName={currentLabel ? `Actual · ${currentLabel}` : undefined} comparisonName={comparisonName}
           selected={active?.ticker ?? ""} onSelect={setSelected} />
       </section>
@@ -262,7 +266,7 @@ export default function DollarFuturesCurve() {
         <div className="ct-curve-table">
           <table>
             <thead><tr><th scope="col">Contrato</th><th scope="col">Vencimiento</th><th scope="col">Días</th>
-              <th scope="col">Cierre ARS/USD</th><th scope="col">TNA</th>
+              <th scope="col">Cierre ARS/USD</th><th scope="col">TNA implícita (%)</th>
               {comparing && <><th scope="col">TNA comparada</th><th scope="col">Δ pb</th>
                 {mode === "average" && <th scope="col">Ruedas</th>}</>}
               {historyIssue && <th scope="col">Estado</th>}</tr></thead>
@@ -279,8 +283,6 @@ export default function DollarFuturesCurve() {
         </div>
       </section>
       {mixedSources && <p className="ct-curve-muted ct-futures-method">* El Δ también refleja la diferencia entre referencias.</p>}
-      <p className="ct-curve-muted ct-futures-method">TNA implícita ACT/365. Cada cierre usa la referencia de su rueda. La carga manual tiene prioridad.
-        {source !== "matriz" && <> <a href={officialDollarSource} target="_blank" rel="noreferrer">Serie A 3500 del BCRA</a>.</>}</p>
     </>}
   </div>;
 }

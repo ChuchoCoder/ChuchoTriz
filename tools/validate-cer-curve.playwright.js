@@ -63,7 +63,8 @@ async (page, _group, peer) => {
   await page.evaluate(() => window.cerFixture.reply('missing'));
   await section.getByText('El BCRA no devolvió el CER de la fecha requerida.').waitFor();
   check(await section.getByRole('button', { name: /· Actual ·/ }).count() === 0, 'Un índice actual faltante omite solo los puntos actuales');
-  await section.getByRole('button', { name: 'Reintentar CER' }).click();
+  const retry = section.locator('.ct-curve-toolbar').getByRole('button', { name: 'Reintentar CER' });
+  await retry.click();
   await page.waitForFunction(() => window.cerFixture.dates.length === 2);
   await page.evaluate(() => window.cerFixture.reply(882.77654256423));
   await section.getByText('19/20 con TIR', { exact: true }).waitFor();
@@ -78,6 +79,26 @@ async (page, _group, peer) => {
     'El BCRA recibe la fecha con rezago bancario una vez por intento');
   check(await section.getByRole('group', { name: 'TIR real anual por duración modificada en años' }).isVisible() &&
     await section.getByRole('button', { name: /· Actual ·/ }).count() === 20, 'La curva rotula los ejes y muestra las veinte especies');
+  const chart = section.getByRole('region', { name: 'Curva CER', exact: true });
+  const method = chart.getByLabel('Metodología y fuente', { exact: true });
+  const convention = chart.getByText('30/360 · BYMA 24 h · Último operado');
+  check(!await section.locator('.ct-curve-heading:visible').count() &&
+    await chart.getByRole('heading', { name: 'TIR real anual (%)', exact: true }).isVisible() &&
+    !await convention.isVisible(), 'La curva CER muestra la métrica sin repetir el nombre de la pestaña');
+  const chartHeight = await chart.evaluate(element => element.getBoundingClientRect().height);
+  await method.press('Enter');
+  check(await convention.isVisible() && await chart.evaluate(element => element.getBoundingClientRect().height) === chartHeight,
+    'El teclado abre la metodología CER sin sumar altura al gráfico');
+  await method.press('Enter');
+  const viewport = page.viewportSize();
+  try {
+    await page.setViewportSize({ width: 390, height: 650 });
+    await page.waitForFunction(() => window.innerWidth === 390);
+    check(await section.evaluate(element => element.scrollWidth <= element.clientWidth + 1),
+      'A 390 px los filtros CER se ajustan al ancho y la tabla mantiene su desplazamiento interno');
+  } finally {
+    await page.setViewportSize(viewport);
+  }
   const expectedFits = ['coupon', 'exchange', 'zero'];
   const fitGroups = async when => section.locator(`.ct-curve-fit.ct-curve-${when}`).evaluateAll(lines => lines.map(line => line.dataset.bondSeries).sort());
   check(JSON.stringify(await fitGroups('actual')) === JSON.stringify(expectedFits),

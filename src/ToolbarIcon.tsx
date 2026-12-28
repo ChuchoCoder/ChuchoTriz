@@ -43,6 +43,7 @@ const icons = {
   build: [["violet", "M2 2h4v4H2zM10 2h4v4h-4zM2 10h4v4H2zM12 10v4m-2-2h4"]],
   analysis: [["cyan", "M2 2v12h12M5 10l3-4 3 2 3-5"]],
   alert: [["gold", "M8 2 1.7 13h12.6L8 2ZM8 6v2.7m0 2.1h.01"]],
+  info: [["blue", "M14 8A6 6 0 1 1 2 8a6 6 0 0 1 12 0ZM8 7.5v3.7M8 5h.01"]],
   filter: [["cyan", "M2 3h12L9.5 8v4l-3 1V8z"]],
   curve: [
     ["axis", "M2 2v12h12", 1.25],
