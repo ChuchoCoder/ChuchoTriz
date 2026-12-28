@@ -398,7 +398,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
         if (spot) {
           const officialCloses = new Map(historyPoints.filter(point => point.day >= from && point.source === "bcra")
             .map(point => [point.day, point]));
-          visible = aligned.map(point => point.value === undefined || point.source === "spot" ? officialCloses.get(point.day) ?? point : point);
+          visible = aligned.map(point => officialCloses.get(point.day) ?? point);
         }
         const closed = movingMonitorBands(previous, visible, movingSignal.months);
         return { closed, count: closed.filter(point => point.value !== undefined).length, observed: closed.length, todayBand };
@@ -517,7 +517,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       <button className="ct-ratio-history-retry" type="button" onClick={a3500.retrySync}>Reintentar A 3500</button>
     </>}
     {spot && hasClosedDays && <ImportOfficialDollar from={from} to={closeTo} onImported={() => {
-      if (closeWindow) {
+      if (closeWindow && !movingSignal) {
         setCustom(range); setPreset("custom"); leaveSignal(mode);
       }
     }} />}

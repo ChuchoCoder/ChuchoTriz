@@ -760,8 +760,9 @@ El 28 de diciembre de 2026, `ratio-history` pasó 80 comprobaciones y
 simulados. Los cuatro indicadores **↑1σ**, **↓1σ**, **↑2σ** y **↓2σ** abren el
 histórico con el tipo de banda y período de la señal. Las bandas móviles se
 desplazan en cada rueda y el punto de hoy conserva los niveles del Monitor.
-Volver a elegir el tipo y período activos conserva el trazado. La prueba en la
-base `e2db3af` reprodujo la selección incorrecta de **Estáticas**.
+Volver a elegir el tipo y período activos conserva el trazado. La importación
+manual de A 3500 actualiza el cierre histórico sin salir de la señal móvil.
+La prueba en la base `e2db3af` reprodujo la selección incorrecta de **Estáticas**.
 `ratio-a3500` pasó 14 comprobaciones por tema. Incluye la recuperación de un
 cierre de DLR/SPOT al recibir el A 3500 faltante, la exclusión de la referencia
 provisoria anterior al rango y la conservación de los cinco niveles de hoy.
@@ -1017,12 +1018,11 @@ Para la apertura del histórico desde un indicador con **Móviles**, se alternar
 tres corridas de `e2db3af` y tres del candidato en Chrome compartido, con CPU a
 4×, caché HTTP desactivada, tema oscuro y cotizaciones simuladas. Ambos hicieron
 cero lecturas de cierres antes de abrir Ratios y diez al entrar al Monitor.
-Al abrir el chip de MEP AL30, la base mostró bandas estáticas con cero lecturas
-y el candidato leyó el período previo exacto, del 28/10/2026 al 27/11/2026,
-una vez por pata. Ambos hicieron cero lecturas adicionales durante 600 ms con
-un cambio de precio. La mediana desde el clic hasta mostrar las bandas fue de
-544 ms (292–583) en la base y 673 ms (552–798) en el candidato. Las mediciones
-corresponden a respuestas locales del fixture.
+Abrir el chip de un mes de MEP AL30 reutilizó los cierres del Monitor. En ambos
+paquetes hubo cero lecturas nativas adicionales al abrir el gráfico y durante
+600 ms con un cambio de precio. Si el rango previo excede la cobertura en caché,
+el lector consulta únicamente los intervalos faltantes. La prueba del lector
+verifica que combina los cierres en orden y reutiliza los intervalos al reabrir.
 
 Para **Entre bases** se comparó `444eeaa` con el candidato revisado en Chrome compartido
 con CPU 4×, caché desactivada y la misma cadena simulada. Se alternaron tres

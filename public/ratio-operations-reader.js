@@ -138,6 +138,7 @@
     }).then(issue => {
       const points = [...found].sort((a, b) => a[0] - b[0]).map(([day, value]) => ({ day, value }));
       entry.until = paused ? 0 : Date.now() + (issue || !points.length ? 30000 : 300000);
+      if (!issue && points.length) entry.coverage = { id, from, to, tradedOnly, points };
       return { points, ...(issue ? { issue } : {}) };
     }).finally(() => { clearTimeout(timer); entry.readers.clear(); });
     if (dailyScope === scope) {
@@ -145,6 +146,26 @@
       dailyHistory.set(key, entry);
     }
     return entry.result;
+  }
+  async function readExactDailySeries(market, id, from, to, refresh, op) {
+    if (refresh) return readDailySeries(market, id, from, to, true, op);
+    const now = Date.now();
+    const cached = [...dailyHistory.values()].flatMap(({ coverage, until }) =>
+      until > now && coverage?.id === id && !coverage.tradedOnly && coverage.from <= to && coverage.to >= from ? [coverage] : []);
+    cached.sort((left, right) => left.from - right.from || right.to - left.to);
+    const pieces = [];
+    let start = from;
+    for (const entry of cached) {
+      if (start > to) break;
+      if (entry.to < start) continue;
+      if (entry.from > start) pieces.push(readDailySeries(market, id, start, entry.from - DAY, false, op));
+      pieces.push({ points: entry.points.filter(point => point.day >= Math.max(start, entry.from) && point.day <= Math.min(to, entry.to)) });
+      start = entry.to + DAY;
+    }
+    if (start <= to) pieces.push(readDailySeries(market, id, start, to, false, op));
+    const results = await Promise.all(pieces);
+    const issue = results.find(series => series.issue)?.issue;
+    return { points: results.flatMap(series => series.points), ...(issue ? { issue } : {}) };
   }
   async function ratioDailyHistory(c, params, op) {
     const { ids, from, to } = params;
@@ -156,13 +177,15 @@
     if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from % DAY || to % DAY ||
       from < DAILY_LOOKBACK || to >= today || from > to || to - from > DAILY_MAX_RANGE) throw new ReadError("Rango de cierres diarios inválido.");
     const older = params.older === true;
-    const start = older ? Math.max(0, from - DAILY_MAX_LOOKBACK) : params.exact === true ? from : from - DAILY_LOOKBACK;
+    const exact = !older && params.exact === true;
+    const start = older ? Math.max(0, from - DAILY_MAX_LOOKBACK) : exact ? from : from - DAILY_LOOKBACK;
     const end = older ? from - DAILY_LOOKBACK - DAY : to;
     if (end < start) return Object.fromEntries(ids.map(id => [id, { points: [] }]));
+    const read = exact ? readExactDailySeries : readDailySeries;
     const entries = await Promise.all(ids.map(async id => {
       if (id === SPOT) return; // The spot reference is a dated quote, without daily bars.
       return c.ss.securities.some(s => s?.id === id && descriptor(s))
-        ? readDailySeries(market, id, start, end, params.refresh === true, op)
+        ? read(market, id, start, end, params.refresh === true, op)
         : { points: [], issue: "Instrumento no disponible en el catálogo" };
     }));
     current(op);

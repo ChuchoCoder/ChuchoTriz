@@ -10,8 +10,7 @@ async page => {
   const recentFrom = lastClose - 90 * day, recentTo = lastClose + day - 1;
   const calls = async () => page.evaluate(() => window.ratiosFixture.dailySeriesCalls);
   const isMonitorRead = call => call.from === recentFrom && call.to === recentTo;
-  let prefixReads = [];
-  const requests = async () => (await calls()).filter(call => !isMonitorRead(call)).slice(prefixReads.length);
+  const requests = async () => (await calls()).filter(call => !isMonitorRead(call));
   const widget = page.getByRole('region', { name: 'Ratios de instrumentos' });
   const monitor = page.getByRole('region', { name: 'Operaciones de ratios' });
   const panel = monitor.locator('.ct-ratio-history');
@@ -133,7 +132,7 @@ async page => {
   assert(!await panel.count() && !(await requests()).length, 'Using the row handle does not select or fetch chart history');
   await page.waitForFunction(() => window.monitorCloses['AL30-2'] && window.monitorCloses['AL30D-2'] && window.monitorCloses['GD30-2']);
   assert((await calls()).every(isMonitorRead), 'A sparse pair stays within the configured window without fetching an older series');
-  const { mean, sigma, firstDay, prefixStart, closeCount } = await page.evaluate(today => {
+  const { mean, sigma, firstDay, closeCount } = await page.evaluate(today => {
     const start = new Date(today), day = start.getUTCDate();
     start.setUTCDate(1);
     start.setUTCMonth(start.getUTCMonth() - 1);
@@ -144,13 +143,8 @@ async page => {
     const closes = a.filter(point => +point.date >= +start && byDay.has(+point.date));
     const values = closes.map(point => point.close / byDay.get(+point.date));
     const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
-    const firstDay = start.toISOString().slice(0, 10), firstDayOfMonth = start.getUTCDate();
-    start.setUTCDate(1);
-    start.setUTCMonth(start.getUTCMonth() - 1);
-    const lastPrevious = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0));
-    start.setUTCDate(Math.min(firstDayOfMonth, lastPrevious.getUTCDate()));
     return { mean, sigma: Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length),
-      firstDay, prefixStart: +start / 1000, closeCount: closes.length };
+      firstDay: start.toISOString().slice(0, 10), closeCount: closes.length };
   }, today);
   const closeSummary = closeCount + ' cierres coincidentes';
   const indicatorSummary = closeSummary + ' · Móviles · 1 mes';
@@ -204,10 +198,7 @@ async page => {
     await chipChart.locator('.ct-ratio-history-in-progress').count() === 1,
    'Clicking the chip selects Móviles and 1 month and plots the already loaded closes with the live point');
   await loading.waitFor({ state: 'hidden' });
-  prefixReads = (await calls()).slice(beforeTicks);
-  assert(JSON.stringify(prefixReads.map(call => call.id).sort()) === JSON.stringify(['AL30-2', 'AL30D-2']) &&
-    prefixReads.every(call => call.from === prefixStart && call.to === Date.parse(firstDay) / 1000 - 1),
-    'The moving signal reads only the exact previous period of the selected pair');
+  assert((await calls()).length === beforeTicks, 'The one-month moving signal reuses the Monitor cache without native reads');
   const number = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
   const expectedBands = [2, 1, 0, -1, -2].map(limit =>
     (limit === 0 ? 'Media ' : (limit > 0 ? '+' : '−') + Math.abs(limit) + 'σ ') + number.format(mean + limit * sigma));
@@ -606,6 +597,8 @@ async page => {
   const spotLabel = 'MEP AL30 vs DLR/SPOT';
   await row(spotLabel).locator('.ro-deviation-chip').click();
   const spotGraph = graph(spotLabel);
+  await loading.waitFor({ state: 'hidden' });
+  const spotSignalLevels = await bandLabels(spotGraph).allTextContents();
   await selectLatestClose(spotGraph, panel.locator('.ct-ratio-history-point'));
   const chipDay = await panel.locator('.ct-ratio-history-point time').getAttribute('datetime');
   await panel.getByText('Actualizar A 3500', { exact: true }).click();
@@ -616,9 +609,10 @@ async page => {
   await panel.getByText('1 referencia guardada.', { exact: true }).waitFor();
   await loading.waitFor({ state: 'hidden' });
   await selectLatestClose(spotGraph, panel.locator('.ct-ratio-history-point'));
-  assert(await dates.getAttribute('aria-pressed') === 'true' && await pressed(bandButton('Móviles')) &&
+  assert(await pressed(chipMonth) && !await pressed(dates) && await pressed(bandButton('Móviles')) &&
+    spotSignalLevels.length === 5 && JSON.stringify(await bandLabels(spotGraph).allTextContents()) === JSON.stringify(spotSignalLevels) &&
     await tooltip.getByText('1.651,00', { exact: true }).isVisible(),
-    'Importing A 3500 from the moving signal recalculates the same range and preserves the selected mode');
+    'Importing A 3500 updates the historical close and preserves the moving signal and today’s levels');
   await page.evaluate(today => {
     const store = window.mainStore.seriesStore;
     window.mainStore.seriesStore = { ...store, async getDailySeries(id, from, to) {
