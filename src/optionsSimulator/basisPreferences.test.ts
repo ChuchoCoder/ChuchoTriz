@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { defaults, forChain, parsePreferences } from "./basisPreferences";
+import { defaults, forChain, nextExpiration, parsePreferences } from "./basisPreferences";
 import type { Contract } from "./market";
 
 const underlyingId = "GGAL", expiration = "20270219";
@@ -28,13 +28,30 @@ it.each([{ expiration: "20261218" }, { underlyingId: "OTHER" }])("clears strikes
     expect(fresh[key]).toBeUndefined();
 });
 
+it("skips incomplete expirations when rolling a vertical to the next available pair", () => {
+  const first = "20270115", second = "20270205";
+  const chain = [
+    { ...bases[0], expiration: first },
+    { ...bases[1], expiration: first, kind: "call" as const },
+    { ...bases[0], expiration: second },
+    { ...bases[3], expiration: second },
+    ...bases,
+  ];
+  expect(nextExpiration(chain, "put")).toBe(expiration);
+  expect(nextExpiration(chain, "call")).toBe(first);
+  expect(nextExpiration([], "put")).toBe("");
+});
+
 it("keeps remaining compatible strikes, rejects mismatched lots and falls back to ATM for a single strike", () => {
   const current = forChain({ ...saved, anchor: 90, custom: [90, 100, 110], comparison: ["100/130", "90/110", "100/120"] },
     underlyingId, expiration, bases);
   expect(current.anchor).toBeUndefined();
   expect(current.comparison).toEqual(["100/120"]);
   expect(current.custom).toEqual([100, 110]);
-  expect(forChain(saved, underlyingId, expiration, bases.slice(2)).custom).toBeUndefined();
+  const reduced = forChain(saved, underlyingId, expiration, bases.slice(1));
+  expect(reduced.custom).toBeUndefined();
+  expect(reduced.anchor).toBeUndefined();
+  expect(reduced.comparison).toEqual(["110/120"]);
 });
 
 it("rejects invalid persisted values without losing independent choices", () => {

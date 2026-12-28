@@ -4,7 +4,7 @@ import { installToolStyles } from "../toolStyles";
 import { marketDay } from "../ratios/dailyRatioHistory";
 import { useOptionMarket, type Catalog, type Contract, type Quote } from "./market";
 import { useBasisHistory } from "./useBasisHistory";
-import { clearStrikes, forChain, proportions, radarSizes, useBasisPreferences, type BasisPreferences } from "./basisPreferences";
+import { clearStrikes, forChain, nextExpiration, proportions, radarSizes, useBasisPreferences, type BasisPreferences } from "./basisPreferences";
 import { nearestIndex, changeFromClose, closedPercentile, closeMaps, comparableContract, comparablePair, confirmedLevel, dailyPair, indicativeMid, localPremium, optionKindLabel, pairAtBook, pairKey,
   pairsOf, positive, tradeOnMarketDay, uniqueBases, visibleBases, type BasePair, type BasisTrade, type Bias, type DailyMetric, type OptionKind } from "./optionBases";
 import BasesPlot, { isoDate, maturityLabel, percent, shortDate, show, signed, useBasesHeight } from "./BasesPlot";
@@ -77,16 +77,13 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const underlying = underlyings.find(item => item.id === wantedUnderlying) ??
     underlyings.find(item => item.symbol === "GGAL") ?? underlyings[0];
   const underlyingId = underlying?.id ?? "";
-  const expirations = useMemo(() => [...new Set(optionContracts.filter(item => item.underlyingId === underlyingId)
-    .map(item => item.expiration))].sort(), [optionContracts, underlyingId]);
+  const chain = useMemo(() => optionContracts.filter(item => item.underlyingId === underlyingId), [optionContracts, underlyingId]);
+  const expirations = useMemo(() => [...new Set(chain.map(item => item.expiration))].sort(), [chain]);
   const expiration = useMemo(() => {
-    if (wantedExpiry && expirations.includes(wantedExpiry)) return wantedExpiry;
-    const eligible = new Set(optionContracts.filter(item => item.underlyingId === underlyingId && item.kind === kind)
-      .map(item => item.expiration));
-    return expirations.find(date => eligible.has(date)) ?? expirations[0] ?? "";
-  }, [wantedExpiry, expirations, optionContracts, underlyingId, kind]);
-  const listed = useMemo(() => optionContracts.filter(item => item.underlyingId === underlyingId && item.expiration === expiration),
-    [optionContracts, underlyingId, expiration]);
+    if (wantedUnderlying === underlyingId && wantedExpiry && expirations.includes(wantedExpiry)) return wantedExpiry;
+    return nextExpiration(chain, kind) || expirations[0] || "";
+  }, [wantedUnderlying, underlyingId, wantedExpiry, expirations, chain, kind]);
+  const listed = useMemo(() => chain.filter(item => item.expiration === expiration), [chain, expiration]);
   const allBases = useMemo(() => uniqueBases(listed, kind), [listed, kind]);
   const prefs = useMemo(() => forChain(saved, underlyingId, expiration, allBases), [saved, underlyingId, expiration, allBases]);
   const { anchor, custom, filter, selection, comparison, featured, curveDay } = prefs;

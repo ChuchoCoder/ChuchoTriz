@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Contract } from "./market";
-import { comparablePair, DEFAULT_RADAR_SIZE, positive, type Bias, type DailyMetric, type OptionKind } from "./optionBases";
+import { comparablePair, DEFAULT_RADAR_SIZE, positive, uniqueBases, type Bias, type DailyMetric, type OptionKind } from "./optionBases";
 
 export const proportions = [1, 1.5, 2, 2.5, 3, 4];
 export const radarSizes = [6, 8, 10, 12];
@@ -51,6 +51,22 @@ export function parsePreferences(raw: unknown): BasisPreferences {
   };
 }
 
+// Automatic rollover prefers a tradable pair. Keep single strikes available to the curve.
+export function nextExpiration(chain: readonly Contract[], kind: OptionKind) {
+  const groups = new Map<string, Contract[]>();
+  for (const contract of chain) {
+    if (contract.kind !== kind) continue;
+    const group = groups.get(contract.expiration);
+    if (group) group.push(contract);
+    else groups.set(contract.expiration, [contract]);
+  }
+  const dates = [...groups.keys()].sort();
+  return dates.find(date => {
+    const bases = uniqueBases(groups.get(date)!, kind);
+    return bases.some(low => bases.some(high => comparablePair(low, high)));
+  }) ?? dates[0] ?? "";
+}
+
 // Resolve strikes against the current catalog. Option symbols can be reused across expirations.
 export function forChain(saved: BasisPreferences, underlyingId: string, expiration: string, bases: readonly Contract[]): BasisPreferences {
   if (!underlyingId || !expiration) return saved;
@@ -66,7 +82,8 @@ export function forChain(saved: BasisPreferences, underlyingId: string, expirati
   };
   const comparison = saved.comparison?.every(valid) ? saved.comparison : saved.comparison?.filter(valid);
   const custom = saved.custom?.every(n => contracts.has(n)) ? saved.custom : saved.custom?.filter(n => contracts.has(n));
-  return { ...current, anchor: strike(saved.anchor), featured: strike(saved.featured), filter: strike(saved.filter),
+  return { ...current, anchor: custom && custom.length < 2 ? undefined : strike(saved.anchor),
+    featured: strike(saved.featured), filter: strike(saved.filter),
     custom: custom && custom.length >= 2 ? custom : undefined,
     selection: saved.selection && valid(saved.selection) ? saved.selection : undefined,
     comparison: saved.comparison?.length && !comparison?.length ? undefined : comparison };
