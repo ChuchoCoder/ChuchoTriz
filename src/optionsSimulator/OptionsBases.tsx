@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import ToolbarIcon from "../ToolbarIcon";
 import { installToolStyles } from "../toolStyles";
 import { marketDay } from "../ratios/dailyRatioHistory";
@@ -204,7 +204,9 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   return <section className="ct-bases" aria-label="Histórico entre bases">
     <div className="ct-bases-toolbar">
       <div className="ct-bases-segment" role="group" aria-label="Vistas entre bases">{views.map(([key, label]) =>
-        <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>)}</div>
+        <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>
+          <ToolbarIcon name={key} size={15} />{label}
+        </button>)}</div>
       <label>Subyacente <select aria-label="Subyacente de bases" value={underlyingId} onChange={event => {
         setUnderlying(event.target.value); setExpiry(""); resetWindow();
       }}>{underlyings.map(item => <option key={item.id} value={item.id}>{item.symbol}</option>)}</select></label>
@@ -248,7 +250,9 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
           <button type="button" key={pairKey(item)} data-signal={(result.edge ?? 0) > 0 ? "edge" : "relative"}
             onClick={() => selectPair(pairKey(item))}>{pairKey(item)} · {cashText(result.cash)} · {(result.edge ?? 0) > 0 ? "Fuera de límite" : "P" + result.rank}</button>)}</div>}
         {bases.length < 2 ? <p className="ct-bases-note">Se necesitan dos bases comparables para el radar.</p> :
-          <div className="ct-bases-scroll"><table className="ct-bases-matrix" aria-label="Radar de pares">
+          <div className="ct-bases-scroll" tabIndex={0} aria-label="Desplazar radar de pares">
+          <table className="ct-bases-matrix" aria-label="Radar de pares" style={{ "--bases-columns": bases.length } as CSSProperties}>
+            <colgroup><col className="ct-bases-matrix-axis" /><col span={bases.length} /></colgroup>
             <thead><tr><th scope="col">Baja ↓ / Alta →</th>{bases.map(item => <th key={item.id} scope="col">{show(item.strike)}</th>)}</tr></thead>
             <tbody>{bases.map((low, i) => <tr key={low.id}><th scope="row">{show(low.strike)}</th>{bases.map((high, j) => {
               if (j <= i) return <td key={high.id} aria-hidden="true">{j === i ? "·" : ""}</td>;
@@ -276,7 +280,6 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
         onHistory={() => showHistory(pair)} onOther={() => {
           setKind(otherKind); setSelection(pairKey(pair)); setComparison(undefined);
         }}
-        onCompare={() => togglePair(pair)} compared={watched.some(item => pairKey(item) === pairKey(pair))} canCompare={watched.length < 3}
         common={sessions.filter(day => !!closeOf(pair, day)).length} />}
     </div>}
     {!!bases.length && view === "history" && <div className="ct-bases-layout ct-bases-history-layout">
@@ -291,10 +294,10 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
             .map(item => <option key={pairKey(item)} value={pairKey(item)}>{pairKey(item)}</option>)}</select>
         </header>
         <div className="ct-bases-comparison">{watched.map((item, index) =>
-          <button type="button" data-series={index} key={pairKey(item)} onClick={() => togglePair(item)}
+          <button type="button" data-series={index} aria-current={item === pair} key={pairKey(item)} onClick={() => togglePair(item)}
             aria-label={"Quitar " + pairKey(item)}>{pairKey(item)} · {closedCounts[index]} ×</button>)}</div>
         <HistoryPlot active={active} metric={metric} sessions={displayedSessions} date={historyDate} watched={watched}
-          closeOf={closeOf} todayOf={todayOf} trades={todayTrades} onDay={setHistoryDay} />
+          selectedSeries={watched.indexOf(pair)} closeOf={closeOf} todayOf={todayOf} trades={todayTrades} onDay={setHistoryDay} />
       </section>
       <section className="ct-bases-card">
         <header><h3>Precios por rueda</h3>
@@ -340,12 +343,11 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   </section>;
 }
 
-function BookDetails({ item, result, other, contracts, quotes, close, day, fees, onCurve, onHistory, onOther, onCompare, compared, canCompare, common }: {
+function BookDetails({ item, result, other, contracts, quotes, close, day, fees, onCurve, onHistory, onOther, common }: {
   item: BasePair; result: ReturnType<typeof pairAtBook>; other?: ReturnType<typeof pairAtBook>;
   contracts: ReadonlyMap<number, Contract>; quotes: Parameters<typeof pairAtBook>[4];
   close(strike: number, day?: number): number | undefined; day?: number; fees: number;
-  onCurve(strike: number): void; onHistory(): void; onOther(): void; onCompare(): void;
-  compared: boolean; canCompare: boolean; common: number;
+  onCurve(strike: number): void; onHistory(): void; onOther(): void; common: number;
 }) {
   return <aside className="ct-bases-card ct-bases-detail">
     <header><div><h3>{result.name} {pairKey(item)}</h3>
@@ -379,13 +381,12 @@ function BookDetails({ item, result, other, contracts, quotes, close, day, fees,
       {other.worst !== undefined && " · peor " + signed(other.worst) + ", mejor " + signed(other.best)}</span>
       <button type="button" onClick={onOther}>Ver {other.name}</button></div>}
     <footer><button type="button" onClick={() => onCurve(result.sell?.strike ?? item[1])}><ToolbarIcon name="curve" size={14} />Curva</button>
-      <button type="button" onClick={onHistory}>Ver histórico</button>
-      <button type="button" disabled={!compared && !canCompare} onClick={onCompare}>{compared ? "Quitar par" : "Comparar par"}</button></footer>
+      <button type="button" onClick={onHistory}><ToolbarIcon name="history" size={14} />Ver histórico del par</button></footer>
   </aside>;
 }
 
-function HistoryPlot({ active, metric, sessions, date, watched, closeOf, todayOf, trades, onDay }: {
-  active: boolean; metric: DailyMetric; sessions: number[]; date?: SelectedWheel; watched: BasePair[];
+function HistoryPlot({ active, metric, sessions, date, watched, selectedSeries, closeOf, todayOf, trades, onDay }: {
+  active: boolean; metric: DailyMetric; sessions: number[]; date?: SelectedWheel; watched: BasePair[]; selectedSeries: number;
   closeOf(pair: BasePair, day: number): ReturnType<typeof dailyPair>; todayOf(pair: BasePair): ReturnType<typeof dailyPair>;
   trades: ReadonlyMap<number, BasisTrade | undefined>; onDay(day: SelectedWheel): void;
 }) {
@@ -405,7 +406,7 @@ function HistoryPlot({ active, metric, sessions, date, watched, closeOf, todayOf
   });
   const focus = date === "today" ? todayIndex : date !== undefined ? sessions.indexOf(date) : -1;
   return <BasesPlot key={plottedDaysKey} active={active} label="Evolución de los pares por rueda" series={series} config={{
-    focus: focus >= 0 ? focus : undefined,
+    focus: focus >= 0 ? focus : undefined, selectedSeries,
     formatX: index => index === todayIndex ? "Hoy" : sessions[index] === undefined ? "" : shortDate(sessions[index]),
     formatY: metric === "fill" ? percent : value => show(value), onSelect: index => onDay(index === todayIndex ? "today" : sessions[index]),
   }} />;

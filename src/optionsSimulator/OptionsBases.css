@@ -1,7 +1,7 @@
 .ct-bases { --bases-l1: var(--sim-profit); --bases-l2: var(--sim-theory); --bases-l3: var(--sim-accent); --bases-focus: var(--sim-theory); --bases-warm: #ffd18d; font-size: 12px; flex: 1 0 auto; min-width: 0; }
 .ct-free-settings-panel[data-color-scheme="light"] .ct-bases { --bases-warm: #8a4908; }
 .ct-bases button, .ct-bases select, .ct-bases input { font: inherit; color: var(--sim-text); background: var(--sim-field); border: 1px solid var(--sim-border); border-radius: 5px; min-height: 26px; padding: 3px 6px; }
-.ct-bases button { cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.ct-bases button { cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; }
 .ct-bases button:hover:not(:disabled) { border-color: var(--sim-accent); }
 .ct-bases button:disabled, .ct-bases select:disabled { opacity: .68; cursor: default; }
 .ct-bases button:focus-visible, .ct-bases select:focus-visible, .ct-bases input:focus-visible, .ct-bases-scroll:focus-visible { outline: 2px solid var(--sim-theory); outline-offset: 1px; }
@@ -33,10 +33,19 @@
 .ct-bases tbody tr:last-child > * { border-bottom: 0; }
 .ct-bases tr[data-focus="true"] { background: color-mix(in srgb, var(--bases-focus) 14%, var(--sim-card)); }
 .ct-bases table th button { padding: 1px 4px; min-height: 22px; }
-.ct-bases table.ct-bases-matrix { border-collapse: separate; border-spacing: 4px; table-layout: fixed; min-width: 550px; text-align: center; }
+.ct-bases table.ct-bases-matrix {
+  --bases-axis-width: 88px;
+  border-collapse: separate;
+  border-spacing: 4px 3px;
+  table-layout: fixed;
+  min-width: calc(var(--bases-axis-width) + 116px * var(--bases-columns));
+  text-align: center;
+}
+.ct-bases-matrix-axis { width: var(--bases-axis-width); }
 .ct-bases table.ct-bases-matrix th, .ct-bases table.ct-bases-matrix td { padding: 0; border: 0; }
-.ct-bases-matrix th:first-child { width: 75px; padding-left: 4px; }
-.ct-bases-matrix td > button { width: 100%; min-height: 42px; padding: 2px; display: grid; align-content: center; gap: 0; white-space: normal; line-height: 1.2; }
+.ct-bases table.ct-bases-matrix th:first-child { padding-inline-start: 4px; }
+.ct-bases-matrix th { font-weight: 600; }
+.ct-bases-matrix td > button { width: 100%; min-height: 34px; padding: 2px 4px; display: grid; align-content: center; gap: 0; line-height: 1.2; }
 .ct-bases-matrix b { font-size: 12px; }
 .ct-bases-matrix small { font-size: 10px; }
 .ct-bases [data-signal="relative"] { color: var(--bases-warm); background: color-mix(in srgb, var(--bases-warm) 13%, var(--sim-field)); }
@@ -64,6 +73,7 @@
 .ct-bases [data-series="1"] { --bases-line: var(--bases-l2); }
 .ct-bases [data-series="2"] { --bases-line: var(--bases-l3); }
 .ct-bases-comparison button { color: var(--bases-line); }
+.ct-bases-comparison button[aria-current="true"] { border-color: currentColor; font-weight: 700; }
 .ct-bases-active-base { margin-inline-start: auto; display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 3px 6px; border: 1px solid var(--bases-focus); border-radius: 5px; padding: 3px 5px; }
 .ct-bases-active-base strong { color: var(--bases-focus); }
 .ct-bases-active-base span { color: var(--sim-muted); }
@@ -77,6 +87,7 @@
 .ct-bases-focus line { stroke: var(--bases-focus); stroke-width: 1.5; }
 .ct-bases-reference { stroke: var(--bases-warm); stroke-width: 1.8; stroke-dasharray: 5 4; fill: none; }
 .ct-bases-series-line { stroke: var(--bases-line); stroke-width: 1.8; fill: none; }
+.ct-bases-plot [data-selected] .ct-bases-series-line { stroke-width: 3; }
 .ct-bases-dot { fill: var(--bases-line); }
 .ct-bases-live-dot { fill: var(--sim-card); stroke: var(--bases-line); stroke-width: 2; }
 .ct-bases-selected-dot { fill: var(--bases-line); stroke: var(--sim-card); stroke-width: 2; }
