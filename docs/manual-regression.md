@@ -755,6 +755,28 @@ usa su propio grupo de concurrencia. También podés ejecutarla localmente con
 
 ## Temas claro y oscuro
 
+El grupo `option-bases` del paquete Free verifica, en cada tema, el Radar de
+calls y puts, el tamaño del libro, los cierres con huecos, las proporciones sin
+relecturas y la navegación de la curva al par. Mantiene el cierre del vertical
+cuando falta el del subyacente y excluye pares con lotes distintos de los
+selectores históricos. También verifica el aviso
+Cocos Pro y que la vista queda sin cargar fuera del origen habilitado.
+Pasaron 4 casos en claro y 4 en oscuro con el paquete compilado. El fixture
+emula el origen habilitado solo para los casos positivos. Ejecutá
+`node tools/qa/run.mjs --group=option-bases` después de empaquetar.
+
+El aviso de Entre bases usa el formato de Inflación implícita, con ícono y
+borde de advertencia, título y una indicación debajo. En el paquete compilado,
+`theme-controls` verificó el contraste del título, texto, borde e ícono en
+claro y oscuro. El texto obtuvo 6,52:1 en claro y 6,53:1 en oscuro.
+
+El 24/12/2026, Cocos Matriz 4.24.9 mostró las tres vistas para calls y puts de
+GGAL con el selector nativo de tema y la pestaña Operaciones disponible. En ambos temas, el 23/12 el vertical
+5400/5600 cerró en 111,53 para calls y 73,16 para puts. La vista leyó 24 ruedas del
+subyacente y distinguió los huecos de las patas. El gráfico y la tabla quedaron
+por encima del mini formulario. En ese corte, el Radar real mostró cierres
+fechados por falta de puntas confirmadas. El fixture ejercitó la ruta con libro.
+
 El grupo `panel-layout` comprueba el borde del panel común en **Ratios**,
 **Curva y tabla** y **General** a 1320 × 560 px, con barras de desplazamiento
 visibles y el mini formulario plegado y desplegado. El 28/12/2026 pasaron seis
@@ -979,6 +1001,42 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 `tool-loading` en claro y oscuro, con 282 comprobaciones en el fixture.
 
 ## Rendimiento
+
+Para **Entre bases** se comparó `444eeaa` con el candidato revisado en Chrome compartido
+con CPU 4×, caché desactivada y la misma cadena simulada. Se alternaron tres
+corridas. Ninguno leyó opciones con el Simulador cerrado. El candidato cargó
+el módulo de Entre bases al abrir su pestaña y realizó una consulta de
+histórico por selección, sin repetición en la muestra de reposo de 1,9 s.
+
+| Medición | Base, mediana (rango) | Candidato, mediana (rango) |
+| --- | ---: | ---: |
+| Clic en Simulador hasta primera cotización de Armado | 1.397 ms (1.215–1.546) | 1.474 ms (1.432–1.724) |
+| JavaScript durante 2 s de reposo en Armado | 89 ms (64–240) | 261 ms (41–276) |
+| Hilo principal durante 2 s de reposo en Armado | 145 ms (87–313) | 340 ms (108–373) |
+| Lecturas de cotizaciones durante el reposo en Armado | 0 (0–1) | 1 (0–1) |
+| Clic en Entre bases hasta el primer cierre | — | 740 ms (547–763) |
+
+Los rangos de Armado se superponen. La comparación de tiempos es inconclusa.
+
+Para el cambio visual del aviso de Entre bases alcanza la revisión de código.
+El marcado estático se muestra únicamente al abrir la pestaña fuera de Cocos.
+La regresión `option-bases` comprueba que el módulo sigue sin cargarse en ese caso.
+
+Al volver a la pestaña de Chrome, Entre bases pide cierres si cambió la fecha
+de mercado. La prueba de `useBasisHistory` comprueba una lectura en el día
+nuevo y ninguna al volver el mismo día. La lista de ruedas se recalcula
+cuando llegan los cierres, sin agregar lecturas al abrir o dejar la vista en reposo.
+
+El Radar y la curva de libro usan `md`. La prueba del lector recorre 256
+instrumentos por esa ruta y luego abre la misma cantidad en Armado. Tras
+explorar Entre bases hay cero suscripciones `book` nuevas. Armado conserva
+las 256 suscripciones de profundidad y reutiliza el `md` del subyacente.
+Histórico y la curva de cierres actualizan el catálogo al abrir, volver a la
+pestaña o actualizar cierres, sin sondeo periódico ni lecturas de puntas.
+Una modificación de contratos ajenos a la selección conserva sus cierres.
+`option-bases` verifica la actualización de cierres y el recambio de una base
+retirada aun con el socket desconectado, y comprueba que los observadores del
+gráfico se desconectan al volver a Armado.
 
 1. Identificá qué trabajo cambia al cargar Matriz, con la herramienta cerrada, al usarla y al dejarla abierta. Revisá observadores del DOM, timers, suscripciones, lecturas, renders y memoria según las rutas tocadas. Comprobá quién inicia cada recurso, cuándo se pausa o libera y cómo recupera datos vigentes al reabrir, navegar o volver a la pestaña.
 2. Si el cambio toca una ruta de arranque o interacción frecuente, agrega trabajo recurrente o altera una lectura, compará builds del commit base y del candidato con el mismo fixture, secuencia y tamaño de datos. Usá el perfil compartido con CPU limitada (4× como punto de partida). Incluí reposo y uso activo cuando apliquen. Reproducí varias pestañas si el costo puede multiplicarse por pestaña.

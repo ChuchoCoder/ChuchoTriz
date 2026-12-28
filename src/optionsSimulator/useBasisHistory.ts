@@ -1,0 +1,68 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { marketDay, type DailyHistory } from "../ratios/dailyRatioHistory";
+import { MarketReader } from "./market";
+
+export function useBasisHistory(underlyingId: string, expiration: string, ids: readonly string[], revision?: number, contractTerms?: string) {
+  const selection = JSON.stringify(ids);
+  const day = marketDay(Date.now());
+  const [, setResumedDay] = useState(day);
+  const key = JSON.stringify([underlyingId, expiration, selection, revision, contractTerms, day]);
+  const [requestedRetry, setRequestedRetry] = useState<{ key: string; id: number }>();
+  const attempt = requestedRetry?.key === key ? requestedRetry.id : 0;
+  const completedRetry = useRef(0);
+  const [reply, setReply] = useState<{ key: string; attempt: number; data?: DailyHistory; issue?: string }>();
+  const enabled = !!underlyingId && !!expiration && ids.length > 0 && revision !== undefined;
+
+  useEffect(() => {
+    if (!enabled) return;
+    const client = new MarketReader("ratio-operations-reader.js");
+    let pending: AbortController | undefined;
+    let completed = false;
+    async function read() {
+      if (document.hidden || pending || completed) return;
+      const controller = pending = new AbortController();
+      const canDispatch = () => !controller.signal.aborted && !document.hidden;
+      const options = { signal: controller.signal, canDispatch };
+      const refresh = attempt > completedRetry.current;
+      try {
+        const context = await client.call<{ contextId: string }>("ratioHistoryContext", {}, options);
+        const data = await client.call<DailyHistory>("optionDailyHistory",
+          { contextId: context.contextId, underlyingId, expiration, ids: JSON.parse(selection), refresh }, options);
+        if (canDispatch()) {
+          if (refresh) completedRetry.current = attempt;
+          completed = true;
+          setReply({ key, attempt, data });
+        }
+      } catch (error) {
+        if (canDispatch()) {
+          if (refresh) completedRetry.current = attempt;
+          completed = true;
+          setReply({ key, attempt, issue: error instanceof Error ? error.message : "No se pudieron leer los cierres." });
+        }
+      } finally {
+        if (pending === controller) pending = undefined;
+      }
+    }
+    function visibilityChanged() {
+      if (document.hidden) {
+        pending?.abort();
+        pending = undefined;
+        return;
+      }
+      const nextDay = marketDay(Date.now());
+      if (nextDay !== day) setResumedDay(nextDay);
+      else void read();
+    }
+    document.addEventListener("visibilitychange", visibilityChanged);
+    void read();
+    return () => {
+      document.removeEventListener("visibilitychange", visibilityChanged);
+      pending?.abort();
+      client.dispose();
+    };
+  }, [attempt, day, enabled, expiration, key, selection, underlyingId]);
+
+  const current = enabled && reply?.key === key && reply.attempt === attempt ? reply : undefined;
+  const retry = useCallback(() => setRequestedRetry(previous => ({ key, id: (previous?.id ?? 0) + 1 })), [key]);
+  return { data: current?.data, issue: current?.issue, loading: enabled && !current, retry };
+}

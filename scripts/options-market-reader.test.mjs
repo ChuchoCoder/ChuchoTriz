@@ -30,14 +30,74 @@ function fixture() {
 }
 test('projects catalog, native metrics, monetary factor and mirrored book with no private account data', async () => {
   const f = fixture(), catalog = (await f.call('catalog')).result;
+  Object.assign(f.contracts[0].md, { bid: 5.5, bsz: 3, ask: 5.75, asz: 7 });
   assert.equal(catalog.contracts.length, 2); assert.equal(catalog.contracts[0].factor, 100);
   assert.equal(catalog.contracts[0].strikeCurrency, 'ARS');
   const snapshot = (await f.call('snapshot', { underlyingId: 'GGAL', ids: ['GGAL', 'option-0', 'option-1'] })).result;
   assert.equal(snapshot.instruments['option-0'].bid.price, 5); assert.equal(snapshot.instruments['option-0'].ask.size, 20);
+  assert.deepEqual({ ...snapshot.instruments['option-0'].bestBid }, { price: 5.5, size: 3 });
+  assert.deepEqual({ ...snapshot.instruments['option-0'].bestAsk }, { price: 5.75, size: 7 });
   assert.equal(snapshot.instruments['option-0'].impliedVolatility, 40); assert.equal(snapshot.instruments['option-1'].delta, -.5);
   assert.equal(snapshot.instruments['option-0'].lastTradeAt, Date.parse('2026-11-03T17:00:00Z'));
   assert.equal(JSON.stringify({ catalog, snapshot }).includes('PRIVATE_ACCOUNT'), false);
   assert.deepEqual(f.subscriptions.map(s => s.topic), ['md', 'book']);
+});
+test('marks the same 24-hour BYMA underlyings accepted by the option history reader', async () => {
+  const f = fixture();
+  Object.assign(f.underlying, { marketId: 'bm', settlementType: '2' });
+  assert.equal((await f.call('catalog')).result.underlyings[0].basisHistoryEligible, true);
+  delete f.underlying.settlementType;
+  assert.equal((await f.call('catalog')).result.underlyings[0].basisHistoryEligible, undefined);
+});
+test('lets historical views read the local catalog while the live socket is unavailable', async () => {
+  const f = fixture();
+  f.store.webSocketConnectionStatus = false;
+  assert.match((await f.call('catalog')).error, /desconectado/);
+  delete f.store.dmaWebSocket;
+  assert.equal((await f.call('catalog', { allowOffline: true })).result.contracts.length, 2);
+  assert.ok((await f.call('snapshot', { underlyingId: 'GGAL', ids: ['option-0'], bestOnly: true })).error);
+  assert.equal(f.subscriptions.length, 0);
+});
+test('native top uses only market topics and preserves the full Armado depth budget', async () => {
+  const f = fixture();
+  const makeOptions = (prefix, count) => Array.from({ length: count }, (_, index) => {
+    const id = prefix + index;
+    const security = { ...f.contracts[0], id, md: { ...f.contracts[0].md, ask: 5.75, asz: 7 } };
+    f.contracts.push(security);
+    f.securities.set(id, security);
+    return id;
+  });
+  const top = makeOptions('top-', 255), depth = makeOptions('depth-', 255);
+  for (const prop of ['book', 'greeks', 'impliedVolatility']) {
+    Object.defineProperty(f.securities.get(top[0]), prop, { get() { throw Error('Unexpected native read: ' + prop); } });
+  }
+  async function read(ids, bestOnly) {
+    return f.call('snapshot', { underlyingId: 'GGAL', ids: ['GGAL', ...ids], bestOnly });
+  }
+  for (let i = 0; i < top.length; i += 12) assert.ok((await read(top.slice(i, i + 12), true)).result);
+  const best = (await read([top[0]], true)).result.instruments[top[0]];
+  assert.deepEqual({ ...best.bestAsk }, { price: 5.75, size: 7 });
+  assert.equal(best.ask, undefined);
+  assert.ok(f.subscriptions.every(subscription => subscription.topic === 'md'));
+  for (let i = 0; i < depth.length; i += 150) assert.ok((await read(depth.slice(i, i + 150), false)).result);
+  const topics = name => f.subscriptions.filter(entry => entry.topic === name).flatMap(entry => entry.ids);
+  assert.equal(topics('book').length, 256);
+  assert.equal(topics('md').filter(id => id === 'md.GGAL').length, 1);
+  assert.equal(topics('book').some(id => id.startsWith('book.top-')), false);
+  assert.match((await read([top[0]], false)).error, /Límite de suscripciones/);
+});
+test('native top remains hidden after reconnect until a fresh md sequence arrives', async () => {
+  const f = fixture(), security = f.contracts[0];
+  Object.assign(security.md, { ask: 5.75, asz: 7, seq: 100 });
+  const read = async () => (await f.call('snapshot', {
+    underlyingId: 'GGAL', ids: [security.id], bestOnly: true,
+  })).result.instruments[security.id];
+  assert.equal((await read()).bestAsk.price, 5.75);
+  f.store.dmaWebSocket.socket = {};
+  security.md.ask = 6.75;
+  assert.equal((await read()).bestAsk, undefined);
+  security.md.seq = 1;
+  assert.equal((await read()).bestAsk.price, 6.75);
 });
 test('preserves displayed fallback quotes without confirming depth from an incomplete book', async () => {
   const f = fixture();
@@ -46,6 +106,7 @@ test('preserves displayed fallback quotes without confirming depth from an incom
   const snapshot = (await f.call('snapshot', { underlyingId: 'GGAL', ids: ['option-0'] })).result;
   assert.equal(snapshot.instruments['option-0'].ask.size, 20);
   assert.equal(snapshot.instruments['option-0'].ask.depthUnverified, true);
+  assert.deepEqual({ ...snapshot.instruments['option-0'].bestAsk }, { price: 6, size: 20 });
   assert.equal(snapshot.instruments['option-0'].bid.depthUnverified, undefined);
 });
 test('projects only opted-in finite raw Gamma, Theta and Vega for options', async () => {
@@ -195,7 +256,7 @@ test('detects a replaced socket on the same connection wrapper before the next s
 test('does not seed a new connection with retained quotes before live data arrives', async () => {
   const f = fixture();
   const params = { underlyingId: 'GGAL', ids: ['option-0', 'option-1'] };
-  f.contracts[0].md.seq = 1000;
+  Object.assign(f.contracts[0].md, { seq: 1000, ask: 5.75, asz: 7 });
   const read = async () => (await f.call('snapshot', params)).result;
   const prior = await read();
   f.store.webSocketConnectionStatus = false;
@@ -206,18 +267,27 @@ test('does not seed a new connection with retained quotes before live data arriv
   const retained = await read();
   assert.notEqual(retained.contextRevision, prior.contextRevision);
   assert.equal(retained.instruments['option-0'].ask, undefined);
+  assert.equal(retained.instruments['option-0'].bestAsk, undefined);
   assert.equal(retained.instruments['option-0'].seq, undefined);
+
+  // A native top update without a new sequence must not expose retained depth.
+  f.contracts[0].md.ask = 6.75;
+  const topFirst = await read();
+  assert.equal(topFirst.instruments['option-0'].ask, undefined);
+  assert.equal(topFirst.instruments['option-0'].bestAsk, undefined);
 
   // Book updates can arrive before the market-data sequence changes.
   f.contracts[0].book.askBook1 = 7;
   const bookFirst = await read();
   assert.equal(bookFirst.instruments['option-0'].ask.price, 7);
+  assert.equal(bookFirst.instruments['option-0'].bestAsk, undefined);
   assert.equal(bookFirst.instruments['option-0'].seq, undefined);
 
   f.contracts[0].book.askBook1 = 8;
-  f.contracts[0].md.seq = 1;
+  Object.assign(f.contracts[0].md, { seq: 1, ask: 7.75, asz: 11 });
   const live = await read();
   assert.equal(live.instruments['option-0'].ask.price, 8);
+  assert.deepEqual({ ...live.instruments['option-0'].bestAsk }, { price: 7.75, size: 11 });
   assert.equal(live.instruments['option-0'].seq, 1);
   assert.ok(live.instruments['option-1'], 'the chain includes instruments still awaiting fresh quotes');
   assert.equal(live.instruments['option-1'].ask, undefined);

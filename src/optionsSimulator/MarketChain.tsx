@@ -205,7 +205,8 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
   onPremiumChange(id: number, value: string): void; onPremiumReview(id: number): void;
   onIncludePosition(): void;
   automaticCaucion: boolean; caucion?: CaucionReference; usdRate: string;
-  onMarketContext(context: { currency?: Simulation["currency"]; version: string; ticketCatalog?: Contract[] }): void;
+  onMarketContext(context: { currency?: Simulation["currency"]; version: string; ticketCatalog?: Contract[];
+    underlyingId?: string; expiration?: string }): void;
   loadingTicket: boolean;
   onLoadTicket(contract: Contract, side: Leg["side"], price: number, quantity: number): void;
 }) {
@@ -358,8 +359,8 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
   const ticketCatalog = reading.issue ? undefined : catalog?.contracts;
   useEffect(() => {
     if (active && hasMarketCatalog) onMarketContext({ version: marketVersion ?? "", ticketCatalog,
-      currency: underlyingCurrency === "ARS" || underlyingCurrency === "USD" ? underlyingCurrency : undefined });
-  }, [active, hasMarketCatalog, underlyingCurrency, marketVersion, onMarketContext, ticketCatalog]);
+      currency: underlyingCurrency === "ARS" || underlyingCurrency === "USD" ? underlyingCurrency : undefined, underlyingId, expiration });
+  }, [active, hasMarketCatalog, underlyingCurrency, marketVersion, onMarketContext, ticketCatalog, underlyingId, expiration]);
   const spot = positive(spotQuote?.last) ? spotQuote.last : undefined;
   const changePercent = spotQuote?.changePercent;
   const spotChange = changePercent !== undefined && Number.isFinite(changePercent)

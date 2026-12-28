@@ -144,6 +144,13 @@ async (page, group) => {
     await iconContrast('TH-36', 'P/L de hoy seleccionado', panel.getByRole('button', { name: 'P/L de hoy', exact: true, pressed: true }).locator('svg.ct-tool-icon'));
     await panel.getByRole('button', { name: 'Simulador de opciones' }).click();
     await iconContrast('TH-36', 'Butterfly seleccionado', panel.getByRole('button', { name: 'Simulador de opciones' }).locator('svg.ct-tool-icon'));
+    await panel.getByRole('tab', { name: 'Entre bases', exact: true }).click();
+    const notice = panel.getByRole('tabpanel', { name: 'Entre bases' }).getByRole('status');
+    await contrast('TH-bases-access', 'Título del aviso de Cocos Pro', notice.locator('strong'));
+    await contrast('TH-bases-access', 'Texto del aviso de Cocos Pro', notice.locator('p'));
+    await contrast('TH-bases-access', 'Borde del aviso de Cocos Pro', notice, { foreground: 'border-inline-start-color', minimum: 3 });
+    await iconContrast('TH-bases-access', 'Ícono del aviso de Cocos Pro', notice.locator('svg'));
+    await panel.getByRole('tab', { name: 'Armado', exact: true }).click();
     await contrast('TH-05', 'Un encabezado de la cadena de opciones', panel.locator('.ct-sim th').first());
     await panel.getByRole('button', { name: 'Configurar cadena de opciones' }).click();
     const greekSource = panel.getByLabel('Fuente de Gamma, Theta y Vega', { exact: true });
