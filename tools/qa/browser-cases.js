@@ -1012,7 +1012,7 @@ async (page, group) => {
     });
     await openSimulator();
     const askPrice = (strike, price) => page.waitForFunction(({ strike, price }) =>
-      document.querySelector(`[aria-label="Comprar DEMO CALL ${strike} en simulación"] .ct-opt-quote-value`)?.textContent === price,
+      document.querySelector(`[aria-label="Comprar DEMO CALL ${strike} en simulación"] .ct-opt-quote-value`)?.textContent === '$ ' + price,
     { strike, price });
     await askPrice(100, '8,25');
     await page.evaluate(() => {
