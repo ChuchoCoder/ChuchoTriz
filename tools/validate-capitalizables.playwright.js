@@ -8,6 +8,7 @@ async page => {
     const disclosure = chart.getByLabel('Metodología y fuente', { exact: true });
     const notes = chart.getByText(method, { exact: false });
     check(!await view.locator('.ct-curve-heading:visible').count() && !await notes.isVisible() &&
+      await disclosure.locator('svg path').evaluate(path => getComputedStyle(path).stroke !== 'none') &&
       await view.locator('.ct-curve-toolbar').getByRole('button', { name: action }).isVisible(),
       `${title} muestra la métrica y ubica la acción en los controles`);
     await disclosure.press('Enter');
@@ -935,6 +936,7 @@ async page => {
       };
     });
     const bondOverview = curve.locator('.ct-bond-curve');
+    const bondToolbar = bondOverview.getByRole('group', { name: 'Controles de Bonos USD', exact: true });
     const readError = bondOverview.getByRole('alert').filter({ hasText: 'No se pudo leer la configuración de bonos.' });
     for (const [action, back] of [['Configurar instrumentos', 'Volver a Curva y detalle'], [/^Referencia MEP/, 'Volver']]) {
       const trigger = bondOverview.getByRole('button', { name: action });
@@ -944,11 +946,13 @@ async page => {
       await page.evaluate(() => window.setBondPreferencesFailure(true));
       await curve.getByRole('alert').filter({ hasText: 'Guardado local de bonos no disponible.' }).waitFor();
       await backButton.press('Enter');
-      await readError.and(page.locator(':focus')).waitFor();
-      check(await trigger.isDisabled(),
-        `Volver desde ${back} enfoca el aviso si la configuración de bonos quedó inaccesible`);
+      await bondToolbar.and(page.locator(':focus')).waitFor();
+      await readError.waitFor();
+      const disabled = await trigger.isDisabled();
       await page.evaluate(() => window.setBondPreferencesFailure(false));
       await readError.waitFor({ state: 'hidden' });
+      check(disabled && await trigger.isEnabled() && await bondToolbar.evaluate(toolbar => toolbar === document.activeElement),
+        `Volver desde ${back} conserva el foco en los controles al fallar y recuperarse la configuración de bonos`);
     }
   } finally { page.off('request', observe); }
   return { checks };

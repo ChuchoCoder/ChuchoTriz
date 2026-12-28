@@ -31,7 +31,7 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
   const [returning, setReturning] = useState<"config" | "mep" | null>(null);
   const configureButton = useRef<HTMLButtonElement>(null);
   const mepButton = useRef<HTMLButtonElement>(null);
-  const storageAlert = useRef<HTMLParagraphElement>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
   const { usdCurrency: currency, usdHiddenGroups, usdHiddenBonds, usdSort: sort, usdSelected: selected } = settings;
   const hiddenBonds = useMemo(() => new Set(usdHiddenBonds), [usdHiddenBonds]);
   const [expanded, setExpanded] = useState(false);
@@ -60,7 +60,7 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
     if (returning) {
       const trigger = (returning === "mep" ? mepButton : configureButton).current;
       if (trigger && !trigger.disabled) trigger.focus();
-      else storageAlert.current?.focus();
+      else toolbar.current?.focus();
       setReturning(null);
     }
   }, [returning]);
@@ -135,7 +135,8 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
   </>;
 
   return <div className="ct-bond-curve">
-    <div className="ct-curve-controls ct-bond-controls ct-curve-toolbar">
+    <div ref={toolbar} tabIndex={-1} role="group" aria-label="Controles de Bonos USD"
+      className="ct-curve-controls ct-bond-controls ct-curve-toolbar">
       {data && !!items.length && <>
         <div role="group" aria-label="Tipo de bono" className="ct-bond-types">
           {bondGroups.map(group => {
@@ -177,7 +178,7 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
         </button>
       </div>
     </div>
-    {storageIssue && <p ref={storageAlert} tabIndex={-1} role="alert">{storageIssue}</p>}
+    {storageIssue && <p role="alert">{storageIssue}</p>}
     {(!data || loadingQuotes) && <p className="ct-curve-loading" role="status">
       <span aria-hidden="true" />{data ? "Buscando cotizaciones a 24 h en Matriz…" : "Cargando configuración de bonos…"}
     </p>}

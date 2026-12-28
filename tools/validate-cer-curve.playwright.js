@@ -105,21 +105,22 @@ async (page, _group, peer) => {
     'Escape cierra la metodología CER y conserva el foco dentro de la curva');
   const viewport = page.viewportSize();
   try {
-    await page.setViewportSize({ width: 320, height: 480 });
-    await page.waitForFunction(() => {
-      const heading = document.querySelector('.ct-curve[data-family="cer"] .ct-curve-card-heading');
-      return innerWidth === 320 && heading && heading.clientWidth > 0 && heading.clientWidth <= innerWidth;
-    });
-    await method.press('Enter');
-    const methodologyBounds = await convention.evaluate(popup => {
-      const box = popup.getBoundingClientRect();
-      return { left: box.left, right: box.right, top: box.top, bottom: box.bottom,
-        width: document.documentElement.clientWidth, height: document.documentElement.clientHeight };
-    });
-    const { left, right, top, bottom, width, height } = methodologyBounds;
-    check(await convention.isVisible() && left >= 0 && right <= width && top >= 0 && bottom <= height,
-      'La metodología CER completa queda visible en una ventana de 320 px. ' + JSON.stringify(methodologyBounds));
-    await method.press('Escape');
+    for (const width of [320, 510]) {
+      await page.setViewportSize({ width, height: 480 });
+      await page.waitForFunction(expected => {
+        const heading = document.querySelector('.ct-curve[data-family="cer"] .ct-curve-card-heading');
+        return innerWidth === expected && heading && heading.clientWidth > 0 && heading.clientWidth <= innerWidth;
+      }, width);
+      await method.press('Enter');
+      const bounds = await convention.evaluate(popup => {
+        const box = popup.getBoundingClientRect();
+        return { left: box.left, right: box.right, top: box.top, bottom: box.bottom,
+          width: document.documentElement.clientWidth, height: document.documentElement.clientHeight };
+      });
+      check(await convention.isVisible() && bounds.left >= 0 && bounds.right <= bounds.width &&
+        bounds.top >= 0 && bounds.bottom <= bounds.height, `La metodología CER queda visible a ${width} px`);
+      await method.press('Escape');
+    }
     await page.setViewportSize({ width: 390, height: 650 });
     await page.waitForFunction(() => {
       const curve = document.querySelector('.ct-curve[data-family="cer"]');

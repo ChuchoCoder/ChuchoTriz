@@ -97,7 +97,11 @@
   cursor: pointer;
 }
 .ct-curve-method-trigger::-webkit-details-marker { display: none; }
-.ct-curve .ct-curve-method-trigger .ct-tool-icon { width: 14px; height: 14px; }
+.ct-curve .ct-curve-method-trigger .ct-tool-icon {
+  --ct-icon-blue: var(--curve-current);
+  width: 14px;
+  height: 14px;
+}
 .ct-curve :is(.ct-curve-method-trigger:hover, .ct-curve-method-fallback[open] summary) { background: var(--curve-selected); }
 .ct-curve .ct-curve-method-trigger:focus-visible { outline: 2px solid var(--curve-current); outline-offset: 1px; }
 .ct-curve p.ct-curve-method {
@@ -115,6 +119,10 @@
   overflow: auto;
 }
 @supports (top: anchor(bottom)) {
+  @position-try --ct-curve-method-centered {
+    inset: 10px;
+    margin: auto;
+  }
   .ct-curve-card-heading { anchor-scope: --ct-curve-method; }
   .ct-curve-method-trigger { anchor-name: --ct-curve-method; }
   .ct-curve p.ct-curve-method-popover {
@@ -123,9 +131,9 @@
     top: anchor(bottom);
     right: anchor(right);
     margin: 4px 0;
-    position-try-fallbacks: flip-block, flip-inline;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline, --ct-curve-method-centered;
   }
-  @media (max-width: 500px) {
+  @media (max-width: 680px), (max-height: 400px) {
     .ct-curve p.ct-curve-method-popover {
       position-anchor: auto;
       inset: 10px;
