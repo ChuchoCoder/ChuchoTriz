@@ -755,13 +755,19 @@ usa su propio grupo de concurrencia. También podés ejecutarla localmente con
 
 ## Temas claro y oscuro
 
+`quotes` comprueba que Armado oculta una punta de profundidad que cambió en
+una primera reconexión y quedó retenida en la segunda. Una secuencia nueva
+recupera la punta. Pasó en claro y oscuro con el paquete compilado.
+
 El grupo `option-bases` del paquete Free verifica, en cada tema, el Radar de
 calls y puts, el tamaño del libro, los cierres con huecos, las proporciones sin
 relecturas y la navegación de la curva al par. Mantiene el cierre del vertical
 cuando falta el del subyacente y excluye pares con lotes distintos de los
 selectores históricos. También verifica el aviso
 Cocos Pro y que la vista queda sin cargar fuera del origen habilitado.
-Pasaron 4 casos en claro y 4 en oscuro con el paquete compilado. El fixture
+La curva de libro ejercita Calls y Puts, el strike activo, el punto medio por
+nominal y las solicitudes del tipo elegido. Pasaron 5 casos en claro y 5 en
+oscuro con el paquete compilado. El fixture
 emula el origen habilitado solo para los casos positivos. Ejecutá
 `node tools/qa/run.mjs --group=option-bases` después de empaquetar.
 
@@ -1037,6 +1043,13 @@ Una modificación de contratos ajenos a la selección conserva sus cierres.
 `option-bases` verifica la actualización de cierres y el recambio de una base
 retirada aun con el socket desconectado, y comprueba que los observadores del
 gráfico se desconectan al volver a Armado.
+
+Partiendo de una conexión nueva en el fixture, la curva de Puts del paquete
+base `e2db3af` suscribió seis Puts y seis Calls en ambos temas. La corrección
+suscribe seis Puts y cero Calls en esa vista. Cada snapshot de la curva pide
+seis opciones del tipo activo y el subyacente, y queda en cero la cantidad de
+suscripciones de profundidad. El Radar conserva su lectura de ambos tipos.
+La normalización de cierres se realiza al recibir cada respuesta.
 
 1. Identificá qué trabajo cambia al cargar Matriz, con la herramienta cerrada, al usarla y al dejarla abierta. Revisá observadores del DOM, timers, suscripciones, lecturas, renders y memoria según las rutas tocadas. Comprobá quién inicia cada recurso, cuándo se pausa o libera y cómo recupera datos vigentes al reabrir, navegar o volver a la pestaña.
 2. Si el cambio toca una ruta de arranque o interacción frecuente, agrega trabajo recurrente o altera una lectura, compará builds del commit base y del candidato con el mismo fixture, secuencia y tamaño de datos. Usá el perfil compartido con CPU limitada (4× como punto de partida). Incluí reposo y uso activo cuando apliquen. Reproducí varias pestañas si el costo puede multiplicarse por pestaña.
@@ -1400,6 +1413,7 @@ En el cálculo aislado de 50 operaciones con 20 cierres parciales cada una, el p
 | TP-16 | `ticket-position` | Retiro de los controles de tenencia al perder la identidad del Mini Order Form y montaje al recuperarla, con la cantidad conservada. |
 | SM-04 | `quotes` | Calls/puts, selección y deselección, último operado como respaldo, prima ausente y bloqueo de precarga sin punta. |
 | SM-04-drag | `quotes` | Arrastre nativo en ambos sentidos, nueva prima y VI, origen cruzado, Escape y rechazo de destinos ocupados, sin punta o de otro tipo o lado. |
+| SM-04-reconnect | `quotes` | Profundidad oculta tras dos reconexiones y recuperación con una secuencia nueva. |
 | SM-05 | `columns` | Ocultar/mostrar/reordenar, persistencia, encabezados simétricos y columnas fijas. Extrínseco Bid/Ask: selección e intercambio, calls/puts ATM/ITM/OTM, puntas independientes, ceros/negativos, VI ausente, precio/tamaño inválidos y desconexión/recuperación. |
 | SM-05-greeks | `columns`, `theme-controls` | Fuente teórica predeterminada, activación por teclado, persistencia, actualización nativa, cero con signo y faltantes por campo. Con tasa manual elegida al inicio, comprueba las tres griegas al volver a Teórico BSM, además del resultado de Análisis, el foco durante el guardado y el contraste. |
 | SM-06 | `tooltip` | VI y griegas, ausencia de VI, Escape y clic exterior. |

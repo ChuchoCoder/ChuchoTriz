@@ -11,9 +11,22 @@ export const pairKey = ([low, high]: BasePair) => `${low}/${high}`;
 export const optionKindLabel = (kind: OptionKind) => kind === "call" ? "Call" : "Put";
 export const positive = (value?: number): value is number => value !== undefined && Number.isFinite(value) && value > 0;
 
+function premiumScale(contract?: Contract) {
+  const factor = contract?.factor, nominals = contract?.nominalsPerContract;
+  if (!positive(factor) || !positive(nominals)) return;
+  const scale = factor / nominals;
+  if (positive(scale)) return scale;
+}
+
+function premiumPerNominal(contract: Contract | undefined, price: number) {
+  const scale = premiumScale(contract);
+  const premium = scale === undefined ? undefined : price * scale;
+  return positive(premium) ? premium : undefined;
+}
+
 export function comparableContract(contract: Contract) {
   return contract.currency === "ARS" && contract.strikeCurrency === "ARS" && contract.settlement === "2" &&
-    positive(contract.factor) && positive(contract.nominalsPerContract);
+    premiumScale(contract) !== undefined;
 }
 
 export function uniqueBases(contracts: readonly Contract[], kind: OptionKind) {
@@ -51,17 +64,18 @@ export function verticalDirection(kind: OptionKind, bias: Bias, [low, high]: Bas
 }
 
 type Level = NonNullable<Quote["bid"]>;
-export function indicativeMid(quote?: Quote) {
-  const bid = confirmedLevel(quote, "bid"), ask = confirmedLevel(quote, "ask");
+export function indicativeMid(contract: Contract, quote?: Quote) {
+  const bid = confirmedLevel(contract, quote, "bid"), ask = confirmedLevel(contract, quote, "ask");
   return bid && ask ? (bid.price + ask.price) / 2 : undefined;
 }
 
-export function confirmedLevel(quote: Quote | undefined, side: "bid" | "ask"): Level | undefined {
+export function confirmedLevel(contract: Contract | undefined, quote: Quote | undefined, side: "bid" | "ask"): Level | undefined {
   const level = side === "bid" ? quote?.bestBid : quote?.bestAsk;
   const contra = side === "bid" ? quote?.bestAsk : quote?.bestBid;
   if (!level || level.depthUnverified || !positive(level.price) || !positive(level.size) ||
       positive(contra?.price) && (side === "ask" ? level.price < contra.price : level.price > contra.price)) return;
-  return level;
+  const price = premiumPerNominal(contract, level.price);
+  if (price !== undefined) return { price, size: level.size };
 }
 
 export function pairAtBook(kind: OptionKind, bias: Bias, pair: BasePair, contracts: ReadonlyMap<number, Contract>,
@@ -70,7 +84,7 @@ export function pairAtBook(kind: OptionKind, bias: Bias, pair: BasePair, contrac
   const width = pair[1] - pair[0];
   const buy = contracts.get(side.buy), sell = contracts.get(side.sell);
   const compatible = buy?.kind === kind && comparablePair(contracts.get(pair[0]), contracts.get(pair[1]));
-  const ask = confirmedLevel(buy && quotes[buy.id], "ask"), bid = confirmedLevel(sell && quotes[sell.id], "bid");
+  const ask = confirmedLevel(buy, buy && quotes[buy.id], "ask"), bid = confirmedLevel(sell, sell && quotes[sell.id], "bid");
   const gross = compatible && ask && bid ? bid.price - ask.price : undefined;
   let cash = gross === undefined ? undefined : gross - fees;
   if (cash !== undefined && ask && bid) {
@@ -94,10 +108,17 @@ export function pairAtBook(kind: OptionKind, bias: Bias, pair: BasePair, contrac
   return { ...side, width, buy, sell, compatible, ask, bid, gross, cash, size, fill, rank, preferred, edge, worst, best, equilibrium };
 }
 
-export function closeMaps(history?: DailyHistory) {
-  return new Map(Object.entries(history ?? {}).map(([id, item]) => [
-    id, new Map(item.points.map(({ day, value }) => [day, value])),
-  ]));
+export function closeMaps(history: DailyHistory | undefined, contracts: readonly Contract[]) {
+  const byId = new Map(contracts.map(contract => [contract.id, contract]));
+  return new Map(Object.entries(history ?? {}).map(([id, item]) => {
+    const contract = byId.get(id);
+    const closes = new Map<number, number>();
+    for (const { day, value } of item.points) {
+      const price = contract ? premiumPerNominal(contract, value) : value;
+      if (price !== undefined) closes.set(day, price);
+    }
+    return [id, closes];
+  }));
 }
 
 export function dailyPair(kind: OptionKind, pair: BasePair, low?: number, high?: number, n = 1.5, inverseN = 1.5) {
