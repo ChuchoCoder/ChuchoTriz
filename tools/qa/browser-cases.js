@@ -1005,6 +1005,39 @@ async (page, group) => {
     await page.getByText('VI por pata', { exact: true }).click();
     equal(await b('Editar VI pata 1').innerText(), '45,00', 'Move uses destination IV');
     pass('SM-04-drag', 'Native BID/ASK drag reprices the leg, handles crossed source and Escape, and rejects mismatched, missing or occupied targets');
+    await reset();
+    await page.evaluate(() => {
+      const call = window.mainStore.securityStore.options.find(option => option.id === 'call-100');
+      call.book = { askBook1: 8.25, aszBook1: 20 };
+    });
+    await openSimulator();
+    const askPrice = (strike, price) => page.waitForFunction(({ strike, price }) =>
+      document.querySelector(`[aria-label="Comprar DEMO CALL ${strike} en simulación"] .ct-opt-quote-value`)?.textContent === price,
+    { strike, price });
+    await askPrice(100, '8,25');
+    await page.evaluate(() => {
+      const market = window.mainStore;
+      market.dmaWebSocket.socket = {};
+      const call = market.securityStore.options.find(option => option.id === 'call-100');
+      call.book.askBook1 = 9.5;
+    });
+    await askPrice(100, '9,5');
+    await page.evaluate(() => {
+      const market = window.mainStore;
+      market.dmaWebSocket.socket = {};
+      // This fresh quote confirms Armado published the snapshot for the new socket.
+      const other = market.securityStore.options.find(option => option.id === 'call-110');
+      Object.assign(other.md, { seq: 1, ask: 5.25 });
+    });
+    await askPrice(110, '5,25');
+    equal(await ask100.locator('.ct-opt-quote-value').innerText(), '—', 'The second reconnect hides unchanged depth in Armado');
+    await page.evaluate(() => {
+      const call = window.mainStore.securityStore.options.find(option => option.id === 'call-100');
+      call.book.askBook1 = 9.75;
+      call.md.seq = 1;
+    });
+    await askPrice(100, '9,75');
+    pass('SM-04-reconnect', 'Armado oculta la profundidad retenida tras dos reconexiones y recupera la punta al llegar una secuencia nueva.');
   } else if (group === 'columns') {
     await openSimulator(); await b('Configurar cadena de opciones').click();
     await page.getByRole('checkbox', { name: 'Volumen nominal', exact: true }).uncheck();

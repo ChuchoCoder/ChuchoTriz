@@ -28,10 +28,8 @@
           quotes.observed.clear();
           quotes.retained.clear();
         } else {
-          // A strike may not have been read or confirmed since the last reconnect.
-          for (const [id, quote] of quotes.observed) {
-            if (!quotes.retained.has(id)) quotes.retained.set(id, quote);
-          }
+          // Refresh the baseline for observed instruments and keep the ones that were skipped.
+          for (const [id, quote] of quotes.observed) quotes.retained.set(id, quote);
           quotes.observed.clear();
         }
       }

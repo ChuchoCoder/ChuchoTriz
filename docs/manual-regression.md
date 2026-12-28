@@ -755,6 +755,10 @@ usa su propio grupo de concurrencia. También podés ejecutarla localmente con
 
 ## Temas claro y oscuro
 
+`quotes` comprueba que Armado oculta una punta de profundidad que cambió en
+una primera reconexión y quedó retenida en la segunda. Una secuencia nueva
+recupera la punta. Pasó en claro y oscuro con el paquete compilado.
+
 El grupo `option-bases` del paquete Free verifica, en cada tema, el Radar de
 calls y puts, el tamaño del libro, los cierres con huecos, las proporciones sin
 relecturas y la navegación de la curva al par. Mantiene el cierre del vertical
@@ -1409,6 +1413,7 @@ En el cálculo aislado de 50 operaciones con 20 cierres parciales cada una, el p
 | TP-16 | `ticket-position` | Retiro de los controles de tenencia al perder la identidad del Mini Order Form y montaje al recuperarla, con la cantidad conservada. |
 | SM-04 | `quotes` | Calls/puts, selección y deselección, último operado como respaldo, prima ausente y bloqueo de precarga sin punta. |
 | SM-04-drag | `quotes` | Arrastre nativo en ambos sentidos, nueva prima y VI, origen cruzado, Escape y rechazo de destinos ocupados, sin punta o de otro tipo o lado. |
+| SM-04-reconnect | `quotes` | Profundidad oculta tras dos reconexiones y recuperación con una secuencia nueva. |
 | SM-05 | `columns` | Ocultar/mostrar/reordenar, persistencia, encabezados simétricos y columnas fijas. Extrínseco Bid/Ask: selección e intercambio, calls/puts ATM/ITM/OTM, puntas independientes, ceros/negativos, VI ausente, precio/tamaño inválidos y desconexión/recuperación. |
 | SM-05-greeks | `columns`, `theme-controls` | Fuente teórica predeterminada, activación por teclado, persistencia, actualización nativa, cero con signo y faltantes por campo. Con tasa manual elegida al inicio, comprueba las tres griegas al volver a Teórico BSM, además del resultado de Análisis, el foco durante el guardado y el contraste. |
 | SM-06 | `tooltip` | VI y griegas, ausencia de VI, Escape y clic exterior. |

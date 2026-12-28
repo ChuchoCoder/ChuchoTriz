@@ -321,6 +321,24 @@ test('keeps a retained quote out of consecutive replacement connections', async 
   f.contracts[0].md.seq = 1;
   assert.equal((await f.call('snapshot', params)).result.instruments['option-0'].seq, 1);
 });
+test('hides depth from the last socket after a second reconnect without a market-data update', async () => {
+  const f = fixture(), option = f.contracts[0];
+  Object.assign(option.md, { ask: 5.75, asz: 7, seq: 100 });
+  const read = async () => (await f.call('snapshot', {
+    underlyingId: 'GGAL', ids: [option.id],
+  })).result.instruments[option.id];
+  assert.equal((await read()).ask.price, 6);
+
+  f.store.dmaWebSocket.socket = {};
+  option.book.askBook1 = 7;
+  assert.equal((await read()).ask.price, 7, 'depth changed on the intermediate socket');
+  f.store.dmaWebSocket.socket = {};
+  assert.equal((await read()).ask, undefined, 'unchanged intermediate depth stays hidden after replacement');
+
+  option.book.askBook1 = 8;
+  option.md.seq = 1;
+  assert.equal((await read()).ask.price, 8);
+});
 test('keeps a newer cached sequence provisional if the native store advanced while hidden', async () => {
   const f = fixture();
   const params = { underlyingId: 'GGAL', ids: ['option-0'] };
