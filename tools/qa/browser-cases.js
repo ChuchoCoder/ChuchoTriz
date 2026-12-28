@@ -1525,6 +1525,7 @@ async (page, group) => {
       const at = (hour, minute, second = 0) => new Date(today + (hour * 3600 + minute * 60 + second) * 1000).toISOString();
       underlying.md.lstdStr = at(15, 44, 14);
       for (const base of store.options) base.md.lstdStr = at(-10, 0);
+      store.options.find(base => base.id === 'put-70').md.lstdStr = at(13, 30);
       store.options.find(base => base.id === 'put-100').md.lstdStr = at(13, 41, 12);
       store.options.find(base => base.id === 'put-110').md.lstdStr = at(14, 42, 13);
       window.basesHistoryReads = 0;
@@ -1545,7 +1546,7 @@ async (page, group) => {
         const base = store.securities.find(row => row.id === id);
         return { series: Array.from({ length: 28 }, (_, i) => ({ date: today - (27 - i) * 86_400_000,
           close: i === 27 ? 999999 : base.md.lst + (i - 15) / 10,
-          volume: (id === 'put-100' && i === 19) || (id === underlying.id && i === 26) ? 0 : 10 })) };
+          volume: (id === 'put-70' && i !== 24) || (id === 'put-100' && i === 19) || (id === underlying.id && i === 26) ? 0 : 10 })) };
       } };
     });
     await openBases();
@@ -1588,6 +1589,19 @@ async (page, group) => {
         `Radar strike columns have equal width at ${width}×${height}: ${layout.columns.join(', ')}`);
       assert(layout.tallest <= 38 && !layout.clips, `Radar cells stay compact and legible at ${width}×${height}`);
       equal(layout.tableScrolls, width === 1024, 'Radar scroll stays inside its card only when needed');
+      if (layout.tableScrolls) {
+        assert(await radar.evaluate(table => {
+          const scroll = table.parentElement;
+          scroll.scrollLeft = scroll.scrollWidth;
+          const frame = scroll.getBoundingClientRect();
+          const lastColumn = table.querySelector('thead th:last-child').getBoundingClientRect();
+          const labels = [...table.querySelectorAll('tr > th:first-child')];
+          return scroll.scrollLeft > 0 && lastColumn.right <= frame.right + 1 && labels.every(label => {
+            const bounds = label.getBoundingClientRect();
+            return bounds.left >= frame.left - 1 && bounds.right < lastColumn.left && label.scrollWidth <= label.clientWidth + 1;
+          });
+        }), 'The lower strikes and last column remain visible together at the right edge');
+      }
       assert(!layout.pageScrolls, 'Radar does not widen the Matriz page');
     }
     await page.setViewportSize({ width: 1440, height: 670 });
@@ -1758,6 +1772,19 @@ async (page, group) => {
     await panel.getByRole('button', { name: 'Histórico', exact: true }).click();
     await panel.getByLabel('Par de la tabla', { exact: true }).selectOption('70/80');
     equal(await panel.getByLabel('Par de la tabla', { exact: true }).inputValue(), '70/80', 'Radar filter does not constrain the historical pair');
+    await panel.getByRole('button', { name: 'Radar', exact: true }).click();
+    await panel.getByRole('button', { name: 'Par 70/100', exact: true }).click();
+    await panel.getByRole('button', { name: 'Ver histórico del par', exact: true }).click();
+    await highlighted.locator('.ct-bases-live-dot').waitFor();
+    const sparseSeries = await highlighted.getAttribute('data-series');
+    const sparse = historyChart.locator(`g[data-series="${sparseSeries}"]`);
+    const dotSizes = () => sparse.locator('circle').evaluateAll(dots => dots.map(dot => dot.getBoundingClientRect().width));
+    const selectedSizes = await dotSizes();
+    equal(selectedSizes.length, 2, 'One isolated close and one intraday trade');
+    assert(!(await sparse.locator('path').getAttribute('d')).includes('L'), 'Sparse series has no connecting segments');
+    await panel.getByLabel('Par de la tabla', { exact: true }).selectOption('70/80');
+    const regularSizes = await dotSizes();
+    assert(selectedSizes.every((size, i) => size > regularSizes[i]), 'Both dots are larger when their pair is selected');
     const previousReads = await page.evaluate(() => window.basesHistoryReads);
     await page.evaluate(() => {
       const store = window.mainStore.securityStore;

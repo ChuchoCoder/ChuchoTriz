@@ -250,7 +250,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
           <button type="button" key={pairKey(item)} data-signal={(result.edge ?? 0) > 0 ? "edge" : "relative"}
             onClick={() => selectPair(pairKey(item))}>{pairKey(item)} · {cashText(result.cash)} · {(result.edge ?? 0) > 0 ? "Fuera de límite" : "P" + result.rank}</button>)}</div>}
         {bases.length < 2 ? <p className="ct-bases-note">Se necesitan dos bases comparables para el radar.</p> :
-          <div className="ct-bases-scroll" tabIndex={0} aria-label="Desplazar radar de pares">
+          <div className="ct-bases-scroll ct-bases-radar-scroll" tabIndex={0} aria-label="Desplazar radar de pares">
           <table className="ct-bases-matrix" aria-label="Radar de pares" style={{ "--bases-columns": bases.length } as CSSProperties}>
             <colgroup><col className="ct-bases-matrix-axis" /><col span={bases.length} /></colgroup>
             <thead><tr><th scope="col">Baja ↓ / Alta →</th>{bases.map(item => <th key={item.id} scope="col">{show(item.strike)}</th>)}</tr></thead>
