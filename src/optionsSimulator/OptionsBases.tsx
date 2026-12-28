@@ -1,23 +1,30 @@
-import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import ToolbarIcon from "../ToolbarIcon";
 import { installToolStyles } from "../toolStyles";
 import { marketDay } from "../ratios/dailyRatioHistory";
 import { useOptionMarket, type Catalog, type Contract, type Quote } from "./market";
 import { useBasisHistory } from "./useBasisHistory";
-import { DEFAULT_RADAR_SIZE, nearestIndex, changeFromClose, closedPercentile, closeMaps, comparableContract, comparablePair, confirmedLevel, dailyPair, indicativeMid, localPremium, optionKindLabel, pairAtBook, pairKey,
+import { clearStrikes, forChain, proportions, radarSizes, useBasisPreferences, type BasisPreferences } from "./basisPreferences";
+import { nearestIndex, changeFromClose, closedPercentile, closeMaps, comparableContract, comparablePair, confirmedLevel, dailyPair, indicativeMid, localPremium, optionKindLabel, pairAtBook, pairKey,
   pairsOf, positive, tradeOnMarketDay, uniqueBases, visibleBases, type BasePair, type BasisTrade, type Bias, type DailyMetric, type OptionKind } from "./optionBases";
 import BasesPlot, { isoDate, maturityLabel, percent, shortDate, show, signed, useBasesHeight } from "./BasesPlot";
 import styles from "./OptionsBases.css?inline";
 installToolStyles(styles);
 
 const views = [["radar", "Radar"], ["history", "Histórico"], ["curve", "Curva de primas"]] as const;
-type View = typeof views[number][0];
 const metrics = { fill: "% del ancho", price: "Vertical · ARS", relative: "Relación de primas", ratio: "+1:−n · ARS", inverse: "−1:+n · ARS" };
-const proportions = [1, 1.5, 2, 2.5, 3, 4];
 const emptyQuotes: Readonly<Record<string, Quote>> = {};
+const cashFlow = (value?: number) => !value ? undefined : value < 0 ? "debit" : "credit";
 const cashText = (value?: number) => value === undefined ? "Sin puntas confirmadas"
-  : value === 0 ? "Flujo cero" : (value > 0 ? "Cobrás " : "Pagás ") + "$ " + show(Math.abs(value));
+  : (value < 0 ? "−" : value > 0 ? "+" : "") + "$ " + show(Math.abs(value));
 const inPair = (pair: BasePair, strike: number) => pair[0] === strike || pair[1] === strike;
+const radarKey = ([low, high]: BasePair, bias: Bias) => bias === "up" ? low + "/" + high : high + "/" + low;
+
+// Both axes include one header. Mark the transposed cell without rendering the matrix on mouse movement.
+function markInverse(cell: HTMLTableCellElement, attribute: string, on: boolean) {
+  const row = cell.closest("tr");
+  if (row) cell.closest("table")?.rows[cell.cellIndex]?.cells[row.rowIndex]?.toggleAttribute(attribute, on);
+}
 const tradeClock = new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires",
   hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 type SelectedWheel = number | "today";
@@ -49,26 +56,13 @@ function TradeCell({ trade }: { trade?: BasisTrade }) {
 }
 
 export default function OptionsBases({ active, initial }: { active: boolean; initial?: { underlyingId?: string; expiration?: string } }) {
-  const [view, setView] = useState<View>("radar");
-  const [kind, setKind] = useState<OptionKind>("call");
-  const [bias, setBias] = useState<Bias>("up");
-  const [wantedUnderlying, setUnderlying] = useState(initial?.underlyingId ?? "");
-  const [wantedExpiry, setExpiry] = useState(initial?.expiration ?? "");
-  const [anchor, setAnchor] = useState<number>();
-  const [size, setSize] = useState(DEFAULT_RADAR_SIZE);
-  const [custom, setCustom] = useState<number[]>();
+  const { saved, ready, save, issue: storageIssue } = useBasisPreferences();
+  const { view, kind, bias, fees, source, metric, period, ratio, inverse } = saved;
+  const size = saved.size === "all" ? Infinity : saved.size;
+  const wantedUnderlying = saved.underlyingId ?? initial?.underlyingId;
+  const wantedExpiry = saved.underlyingId ? saved.expiration : initial?.expiration;
   const [reference, setReference] = useState<{ id: string; price?: number }>();
-  const [filter, setFilter] = useState<number>();
-  const [selection, setSelection] = useState<string>();
-  const [comparison, setComparison] = useState<string[]>();
-  const [fees, setFees] = useState("0");
-  const [source, setSource] = useState<"book" | "close">("close");
   const [pickedDay, setPickedDay] = useState<SelectedWheel>();
-  const [curveDay, setCurveDay] = useState<SelectedWheel>("today");
-  const [featured, setFeatured] = useState<number>();
-  const [metric, setMetric] = useState<DailyMetric>("fill");
-  const [period, setPeriod] = useState("24");
-  const [ratio, setRatio] = useState(1.5), [inverse, setInverse] = useState(1.5);
   const [catalog, setCatalog] = useState<Catalog>();
   const [catalogRefresh, setCatalogRefresh] = useState(0);
   const retriedCatalog = useRef(0);
@@ -85,10 +79,18 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const underlyingId = underlying?.id ?? "";
   const expirations = useMemo(() => [...new Set(optionContracts.filter(item => item.underlyingId === underlyingId)
     .map(item => item.expiration))].sort(), [optionContracts, underlyingId]);
-  const expiration = expirations.includes(wantedExpiry) ? wantedExpiry : expirations[0] ?? "";
+  const expiration = useMemo(() => {
+    if (wantedExpiry && expirations.includes(wantedExpiry)) return wantedExpiry;
+    const eligible = new Set(optionContracts.filter(item => item.underlyingId === underlyingId && item.kind === kind)
+      .map(item => item.expiration));
+    return expirations.find(date => eligible.has(date)) ?? expirations[0] ?? "";
+  }, [wantedExpiry, expirations, optionContracts, underlyingId, kind]);
   const listed = useMemo(() => optionContracts.filter(item => item.underlyingId === underlyingId && item.expiration === expiration),
     [optionContracts, underlyingId, expiration]);
   const allBases = useMemo(() => uniqueBases(listed, kind), [listed, kind]);
+  const prefs = useMemo(() => forChain(saved, underlyingId, expiration, allBases), [saved, underlyingId, expiration, allBases]);
+  const { anchor, custom, filter, selection, comparison, featured, curveDay } = prefs;
+  const update = (patch: Partial<BasisPreferences>) => save({ ...prefs, ...patch });
   const otherKind = kind === "call" ? "put" : "call";
   const otherBases = useMemo(() => uniqueBases(listed, otherKind), [listed, otherKind]);
   const spotPrice = reference?.id === underlyingId ? reference.price : undefined;
@@ -143,7 +145,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const todayCurve = view === "curve" && source === "close" && curveDay === "today";
   const liveWheel = view === "history" || todayCurve;
   const liveMode = bookMode || liveWheel;
-  const reading = useOptionMarket(active, liveMode ? underlyingId : "", liveMode ? quoteIds : [], false,
+  const reading = useOptionMarket(active && ready, liveMode ? underlyingId : "", liveMode ? quoteIds : [], false,
     liveMode ? "top" : "catalog", catalogRefresh);
   useEffect(() => {
     if (reading.catalog) setCatalog(reading.catalog);
@@ -197,55 +199,60 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const todayChange = todaySpot && positive(referencePrice) && referenceDay !== undefined && referenceDay < todayDay &&
     (lastSpotDay === undefined || referenceDay >= lastSpotDay) ? (todaySpot.price / referencePrice - 1) * 100 : undefined;
   const pairHistory = useMemo(() => {
-    const records = new Map<string, { fills: number[]; day?: number }>();
+    const records = new Map<string, { fills: number[]; day?: number; close?: ReturnType<typeof dailyPair> }>();
     if (view !== "radar") return records;
     for (const item of pairs) {
       const fills: number[] = [];
-      let day: number | undefined;
+      let day: number | undefined, latest: ReturnType<typeof dailyPair>;
       for (const session of sessions) {
         const close = closeOf(item, session);
-        if (close) { fills.push(close.fill); day = session; }
+        if (close) { fills.push(close.fill); day = session; latest = close; }
       }
-      records.set(pairKey(item), { fills, day });
+      records.set(pairKey(item), { fills, day, close: latest });
     }
     return records;
   }, [view, sessions, pairs, closeOf]);
-  const radar = useMemo(() => view === "radar" ? allowedPairs.map(item => [item,
-    pairAtBook(kind, bias, item, contractMap, quotes, safeFees, pairHistory.get(pairKey(item))?.fills ?? []),
-  ] as const) : [], [view, allowedPairs, kind, bias, contractMap, quotes, safeFees, pairHistory]);
-  const radarRows = useMemo(() => new Map(radar.map(([item, result]) => [pairKey(item), result])), [radar]);
-  const selectedBook = pair && (radarRows.get(pairKey(pair)) ?? (view === "history" ?
+  const { radarRows, flagged } = useMemo(() => {
+    const radarRows = new Map<string, { item: BasePair; direction: Bias; result: ReturnType<typeof pairAtBook> }>();
+    if (view === "radar") for (const item of allowedPairs) {
+      const fills = pairHistory.get(pairKey(item))?.fills ?? [];
+      for (const direction of ["up", "down"] as const) {
+        const result = pairAtBook(kind, direction, item, contractMap, quotes, safeFees, fills);
+        radarRows.set(radarKey(item, direction), { item, direction, result });
+      }
+    }
+    // Compare the cheap tail for purchases with the expensive tail for sales.
+    const tail = (result: ReturnType<typeof pairAtBook>) => result.longVertical ? result.rank ?? 100 : 100 - (result.rank ?? 0);
+    const flagged = [...radarRows.values()].filter(({ result }) => (result.edge ?? 0) > 0 || result.preferred)
+      .sort(({ result: a }, { result: b }) => Math.max(0, b.edge ?? 0) / b.width - Math.max(0, a.edge ?? 0) / a.width ||
+        tail(a) - tail(b)).slice(0, 3);
+    return { radarRows, flagged };
+  }, [view, allowedPairs, kind, contractMap, quotes, safeFees, pairHistory]);
+  const activeKey = pair && radarKey(pair, bias);
+  const selectedBook = pair && (radarRows.get(radarKey(pair, bias))?.result ?? (view === "history" ?
     pairAtBook(kind, bias, pair, contractMap, quotes, safeFees, []) : undefined));
   const currentMetric = view === "history" && selectedBook ? bookMetric(metric, selectedBook, quotes, ratio, inverse) : undefined;
   const latestCommon = (item: BasePair) => pairHistory.get(pairKey(item))?.day;
-  const flagged = radar.filter(([, result]) => (result.edge ?? 0) > 0 || result.preferred)
-    .sort(([, a], [, b]) => Math.max(0, b.edge ?? 0) / b.width - Math.max(0, a.edge ?? 0) / a.width ||
-      (a.longVertical ? (a.rank ?? 100) - (b.rank ?? 100) : (b.rank ?? 0) - (a.rank ?? 0))).slice(0, 3);
   const togglePair = (item: BasePair) => {
     const key = pairKey(item), keys = watched.map(pairKey);
     const next = keys.includes(key) ? keys.filter(value => value !== key) : [...keys, key].slice(0, 3);
-    setComparison(next);
-    if (next.length && (!pair || !next.includes(pairKey(pair)))) setSelection(next[0]);
+    update({ comparison: next, selection: next.length && (!pair || !next.includes(pairKey(pair))) ? next[0] : selection });
   };
   const showHistory = (item: BasePair) => {
     const key = pairKey(item);
-    if (!comparison) setComparison([key]);
-    else {
-      // The radar window may not contain the other pairs still plotted in History.
-      const keys = view === "radar" ? comparison : watched.map(pairKey);
-      if (!keys.includes(key)) setComparison([...keys.slice(0, 2), key]);
-    }
-    setSelection(key); setFilter(undefined); setView("history");
+    // The radar window may not contain the other pairs still plotted in History.
+    const keys = !comparison ? [] : view === "radar" ? comparison : watched.map(pairKey);
+    update({ view: "history", selection: key, filter: undefined,
+      comparison: keys.includes(key) ? keys : [...keys.slice(0, 2), key] });
   };
-  function resetWindow() {
-    setAnchor(undefined); setCustom(undefined); setFilter(undefined); setSelection(undefined); setComparison(undefined);
-    setFeatured(undefined); setPickedDay(undefined); setCurveDay("today");
+  function changeChain(id: string, date?: string) {
+    setPickedDay(undefined);
+    update({ ...clearStrikes, underlyingId: id, expiration: date, curveDay: "today",
+      comparisonDay: prefs.comparisonDay === "off" ? "off" : undefined });
   }
-  const shiftWindow = (value?: number) => {
-    setAnchor(value); setCustom(undefined); setFilter(undefined); setSelection(undefined);
-  };
-  const pickBase = (value: number) => setFeatured(value);
-  const selectPair = (value: string) => setSelection(value);
+  const shiftWindow = (value?: number) => update({ anchor: value, custom: undefined, filter: undefined, selection: undefined });
+  const pickBase = (value: number) => update({ featured: value });
+  const selectPair = (item: BasePair, direction: Bias) => update({ selection: pairKey(item), bias: direction });
   const missingSeries = Object.entries(history.data ?? {}).filter(([, item]) => item.issue);
   const catalogIssue = reading.issue && (!catalog || !liveMode || reading.catalogRefresh !== catalogRefresh);
   const canRetry = catalogIssue || history.issue || !!missingSeries.length || (!!history.data && !sessions.length);
@@ -288,96 +295,102 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const closedCounts = useMemo(() => view === "history" ? watched.map(item =>
     displayedSessions.filter(day => closeOf(item, day)).length) : [], [closeOf, displayedSessions, view, watched]);
 
+  if (!ready) return <div className="ct-bases-status" role="status">Leyendo preferencias…</div>;
   return <section className="ct-bases" aria-label="Histórico entre bases">
     <div className="ct-bases-toolbar">
       <div className="ct-bases-segment" role="group" aria-label="Vistas entre bases">{views.map(([key, label]) =>
         <button key={key} type="button" aria-pressed={view === key} onClick={() => {
           if (key === "history" && pair && !watched.includes(pair)) showHistory(pair);
-          else setView(key);
+          else update({ view: key });
         }}><ToolbarIcon name={key} size={15} />{label}</button>)}</div>
       <label>Subyacente <select aria-label="Subyacente de bases" value={underlyingId} onChange={event => {
-        setUnderlying(event.target.value); setExpiry(""); resetWindow();
+        changeChain(event.target.value);
       }}>{underlyings.map(item => <option key={item.id} value={item.id}>{item.symbol}</option>)}</select></label>
-      <label>Vence <select aria-label="Vencimiento de bases" value={expiration} onChange={event => { setExpiry(event.target.value); resetWindow(); }}>
+      <label>Vence <select aria-label="Vencimiento de bases" value={expiration} onChange={event => changeChain(underlyingId, event.target.value)}>
         {expirations.map(item => <option key={item} value={item}>{maturityLabel(item)}</option>)}</select></label>
       <div className="ct-bases-segment" role="group" aria-label="Tipo de opción">{(["call", "put"] as const).map(value =>
         <button key={value} type="button" aria-pressed={kind === value} onClick={() => {
-          if (kind !== value) { setKind(value); setFilter(undefined); setComparison(undefined); setCustom(undefined); setAnchor(undefined); }
+          if (kind !== value) update({ kind: value, filter: undefined, comparison: undefined, custom: undefined, anchor: undefined });
         }}>{optionKindLabel(value)}s</button>)}</div>
       {view === "radar" && allBases.length > 1 && <RadarRange all={allBases} bases={bases} anchor={anchor}
         atm={atm} size={size} custom={custom} shift={shiftWindow}
-        onSize={value => { setSize(value); shiftWindow(anchor); }}
-        onCustom={values => { setCustom(values); setFilter(undefined); setSelection(undefined); }} />}
-      {view === "radar" && <>
-        <div className="ct-bases-segment" role="group" aria-label="Sesgo">{(["up", "down"] as const).map(value =>
-          <button key={value} type="button" aria-pressed={bias === value} onClick={() => setBias(value)}>{value === "up" ? "↑ Alcista" : "↓ Bajista"}</button>)}</div>
-        <label className="ct-bases-right">Gastos ARS/u <input aria-label="Gastos del vertical" type="number" min="0" step="0.01"
-          value={fees} onChange={event => setFees(event.target.value)} /></label>
-      </>}
+        onSize={value => update({ size: value === Infinity ? "all" : value, custom: undefined, filter: undefined, selection: undefined })}
+        onCustom={values => update({ custom: values, filter: undefined, selection: undefined })} />}
+      {view === "radar" && <label className="ct-bases-right">Gastos ARS/u <input aria-label="Gastos del vertical" type="number" min="0" step="0.01"
+        value={fees} onChange={event => update({ fees: event.target.value })} /></label>}
       {view === "history" && <label className="ct-bases-right">Métrica <select aria-label="Métrica histórica" value={metric}
-        onChange={event => setMetric(event.target.value as DailyMetric)}>{Object.entries(metrics).map(([value, label]) =>
+        onChange={event => update({ metric: event.target.value as DailyMetric })}>{Object.entries(metrics).map(([value, label]) =>
           <option key={value} value={value}>{label}</option>)}</select></label>}
       {(catalog || canRetry) && <button type="button" disabled={history.loading} className="ct-bases-refresh"
         title={canRetry ? "Reintentar cierres" : "Actualizar cierres"} aria-label={canRetry ? "Reintentar cierres" : "Actualizar cierres"}
         onClick={() => setCatalogRefresh(previous => previous + 1)}>
         <ToolbarIcon name="refresh" size={13} />{canRetry && "Reintentar cierres"}</button>}
+      <button type="button" className="ct-bases-refresh" aria-label="Restablecer Entre bases"
+        title="Restablecer la configuración de Entre bases" onClick={() => {
+          setPickedDay(undefined); save();
+        }}><ToolbarIcon name="undo" size={13} /></button>
     </div>
+    {storageIssue && <div className="ct-bases-status" role="status">{storageIssue}</div>}
     {!!status && <div className="ct-bases-status" role="status">{status}</div>}
     {catalog && !underlyings.length && <p className="ct-bases-note">Matriz no ofrece subyacentes en pesos a 24 h con bases comparables.</p>}
     {!!underlyings.length && !bases.length && <p className="ct-bases-note">El vencimiento no tiene bases comparables en pesos a 24 h para este tipo.</p>}
     {!!bases.length && view === "radar" && <div className="ct-bases-layout">
       <section className="ct-bases-card">
-        <header><div><h3>Radar {optionKindLabel(kind)} · {bias === "up" ? "Alcista" : "Bajista"}</h3>
-          <small>ARS/u · Δ neto del libro vs. último cierre común. Sin puntas se muestra el cierre con fecha.</small></div>
+        <header><div><h3 className="ct-bases-directions">Radar {optionKindLabel(kind)}s
+          <span>↗ Bull {optionKindLabel(kind)}</span><span>↙ Bear {optionKindLabel(kind)}</span></h3>
+          <small>Comprás la fila · Vendés la columna · Diagonal BID / ASK · Δ neto vs. cierre común en ARS/u</small></div>
           {positive(spotQuote?.last) && <span className="ct-bases-pill">{underlying?.symbol} {show(spotQuote.last)} · ATM {show(atm)}</span>}
           {lastSpotDay !== undefined && <span className="ct-bases-pill">Cierre {shortDate(lastSpotDay)} · {show(spotClose)}</span>}
-          {filteredStrike !== undefined && <button type="button" onClick={() => setFilter(undefined)}>Quitar filtro {show(filteredStrike)}</button>}
+          {filteredStrike !== undefined && <button type="button" onClick={() => update({ filter: undefined })}>Quitar filtro {show(filteredStrike)}</button>}
         </header>
-        {!!flagged.length && <div className="ct-bases-comparison" aria-label="Pares para revisar">{flagged.map(([item, result]) =>
-          <button type="button" key={pairKey(item)} data-signal={(result.edge ?? 0) > 0 ? "edge" : "relative"}
-            onClick={() => selectPair(pairKey(item))}>{pairKey(item)} · {cashText(result.cash)} · {(result.edge ?? 0) > 0 ? "Fuera de límite" : "P" + result.rank}</button>)}</div>}
+        {!!flagged.length && <div className="ct-bases-comparison" aria-label="Pares para revisar">{flagged.map(({ item, direction, result }) =>
+          <button type="button" key={radarKey(item, direction)} data-signal={(result.edge ?? 0) > 0 ? "edge" : "relative"}
+            onClick={() => selectPair(item, direction)}>{result.name} {pairKey(item)} · <b data-flow={cashFlow(result.cash)}>{cashText(result.cash)}</b> · {(result.edge ?? 0) > 0 ? "Fuera de límite" : "P" + result.rank}</button>)}</div>}
         {bases.length < 2 ? <p className="ct-bases-note">Se necesitan dos bases comparables para el radar.</p> :
           <div className="ct-bases-scroll ct-bases-radar-scroll" tabIndex={0} aria-label="Desplazar radar de pares">
           <table className="ct-bases-matrix" aria-label="Radar de pares" style={{ "--bases-columns": bases.length } as CSSProperties}>
             <colgroup><col className="ct-bases-matrix-axis" /><col span={bases.length} /></colgroup>
-            <thead><tr><th scope="col">Baja ↓ / Alta →</th>{bases.map(item => <th key={item.id} scope="col">{show(item.strike)}</th>)}</tr></thead>
-            <tbody>{bases.map((low, i) => <tr key={low.id}><th scope="row">{show(low.strike)}</th>{bases.map((high, j) => {
-              if (j <= i) return <td key={high.id} aria-hidden="true">{j === i ? "·" : ""}</td>;
-              const item = [low.strike, high.strike] as const, key = pairKey(item), result = radarRows.get(key);
-              const day = result?.compatible ? latestCommon(item) : undefined;
-              const close = day !== undefined ? closeOf(item, day) : undefined;
-              const delta = result?.price !== undefined && close ? result.price - close.price : undefined;
-              const active = pair !== undefined && pairKey(pair) === key;
-              return <td key={high.id}><button type="button" aria-label={"Par " + key} aria-pressed={active}
-                title={close && day !== undefined ? "Cierre " + shortDate(day) + " · $ " + show(close.price) : undefined}
-                disabled={!result?.compatible}
-                data-signal={(result?.edge ?? 0) > 0 ? "edge" : result?.preferred ? "relative" : undefined}
-                onClick={() => selectPair(key)}>
-                <b>{result?.cash !== undefined ? cashText(result.cash) : close ? "Cierre " + show(close.price) : "—"}</b>
-                <small>{result?.cash !== undefined ? <>{percent(result.fill)}{result.rank !== undefined && " · P" + result.rank}
-                  <span className="ct-bases-delta"> Δ {signed(delta)}{delta !== undefined && day !== lastDay && "*"}</span></>
-                  : close && day !== undefined ? percent(close.fill) + " · " + shortDate(day) :
-                    result?.compatible ? "Sin cierre común" : comparablePair(low, high) ? "Fuera del filtro" : "Factor o lote distinto"}</small>
-              </button></td>;
+            <thead><tr><th scope="col">Compra / Venta</th>{bases.map(item => <th key={item.id} scope="col">{show(item.strike)}</th>)}</tr></thead>
+            <tbody onClick={event => {
+              if (!(event.target instanceof Element)) return;
+              const button = event.target.closest("button");
+              const cell = button && radarRows.get(button.value);
+              if (cell?.result.compatible) selectPair(cell.item, cell.direction);
+            }}>{bases.map((buy, i) => <tr key={buy.id}><th scope="row">{show(buy.strike)}</th>{bases.map((sell, j) => {
+              if (j === i) {
+                const bid = confirmedLevel(buy, quotes[buy.id], "bid"), ask = confirmedLevel(buy, quotes[buy.id], "ask");
+                return <td key={sell.id} className="ct-bases-diagonal" title={buy.symbol + " · BID / ASK"}>
+                  <b>{show(buy.strike)}</b><small>{show(bid?.price)} / {show(ask?.price)}</small>
+                </td>;
+              }
+              const key = buy.strike + "/" + sell.strike;
+              const cell = radarRows.get(key), result = cell?.result;
+              const record = cell && result?.compatible ? pairHistory.get(pairKey(cell.item)) : undefined;
+              return <RadarCell key={sell.id} buy={buy.strike} sell={sell.strike} selected={activeKey === key}
+                name={result?.name} cash={result?.cash} price={result?.price} fill={result?.fill} rank={result?.rank}
+                disabled={result?.compatible ? undefined : comparablePair(i < j ? buy : sell, i < j ? sell : buy)
+                  ? "Fuera del filtro" : "Factor o lote distinto"}
+                signal={(result?.edge ?? 0) > 0 ? "edge" : result?.preferred ? "relative" : undefined}
+                day={record?.day} close={record?.close} lastDay={lastDay} />;
             })}</tr>)}</tbody>
           </table></div>}
-        <footer><span>Ámbar: compra hasta P20 o venta desde P80. Rojo: puntas fuera del rango teórico después de gastos.</span></footer>
+        <footer><span><b data-flow="debit">− Débito</b> · <b data-flow="credit">+ Crédito</b> · Fondo ámbar para compras hasta P20 o ventas desde P80 · Fondo rojo fuera del rango teórico tras gastos</span></footer>
       </section>
       {pair && selectedBook && <BookDetails item={pair} result={selectedBook} other={otherMap.has(pair[0]) && otherMap.has(pair[1])
         ? pairAtBook(otherKind, bias, pair, otherMap, quotes, safeFees, []) : undefined} contracts={contractMap} quotes={quotes}
         close={getClose} day={latestCommon(pair)} fees={safeFees}
-        onCurve={strike => { setFeatured(strike); setView("curve"); }}
+        onCurve={strike => update({ featured: strike, view: "curve" })}
         onHistory={() => showHistory(pair)} onOther={() => {
-          setKind(otherKind); setSelection(pairKey(pair)); setComparison(undefined);
           const target = visibleBases(otherBases, center, size);
-          if (!pair.every(strike => target.some(item => item.strike === strike))) setCustom([...pair]);
+          update({ kind: otherKind, selection: pairKey(pair), comparison: undefined,
+            custom: pair.every(strike => target.some(item => item.strike === strike)) ? custom : [...pair] });
         }}
         common={pairHistory.get(pairKey(pair))?.fills.length ?? 0} />}
     </div>}
     {!!bases.length && view === "history" && <div className="ct-bases-layout ct-bases-history-layout">
       <section className="ct-bases-card">
         <header><div><h3>Comparación por rueda</h3><small>Cierres · punto de hoy por últimas operaciones</small></div>
-          <label>Período <select aria-label="Período de bases" value={period} onChange={event => setPeriod(event.target.value)}>
+          <label>Período <select aria-label="Período de bases" value={period} onChange={event => update({ period: event.target.value === "all" ? "all" : "24" })}>
             <option value="24">24 ruedas</option><option value="all">Todas</option>
           </select></label>
           <select aria-label="Agregar par comparado" value="" disabled={!pairs.length || watched.length >= 3} onChange={event => {
@@ -399,9 +412,9 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
             if (next) showHistory(next);
           }}>
             {pairOptions}</select></label>
-          <label>n +1:−n <select aria-label="Proporción directa" value={ratio} onChange={event => setRatio(Number(event.target.value))}>
+          <label>n +1:−n <select aria-label="Proporción directa" value={ratio} onChange={event => update({ ratio: Number(event.target.value) })}>
             {proportions.map(value => <option key={value} value={value}>{show(value)}</option>)}</select></label>
-          <label>n −1:+n <select aria-label="Proporción inversa" value={inverse} onChange={event => setInverse(Number(event.target.value))}>
+          <label>n −1:+n <select aria-label="Proporción inversa" value={inverse} onChange={event => update({ inverse: Number(event.target.value) })}>
             {proportions.map(value => <option key={value} value={value}>{show(value)}</option>)}</select></label>
         </header>
         <div className="ct-bases-scroll ct-bases-history-table" tabIndex={0} ref={tableScroll} aria-label="Desplazar cierres diarios">
@@ -427,11 +440,11 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
     {!!bases.length && view === "curve" && focus !== undefined && <CurveView key={underlyingId + expiration + kind} {...{
       active, kind, bases, focus, source, sessions, date: todayCurve ? "today" : date,
       spot: todayCurve ? todaySpot?.price : source === "close" && date !== undefined ? spotCloses?.get(date) : spot,
-      getClose, quotes, pickBase, setPickedDay: (wheel: SelectedWheel | "book") => {
-        setSource(wheel === "book" ? "book" : "close");
-        if (wheel !== "book") setCurveDay(wheel);
-      }, trades: todayTrades,
-      onPairs: () => { shiftWindow(focus); setFilter(focus); setView("radar"); },
+      getClose, quotes, pickBase, trades: todayTrades, changes: prefs.changes, comparisonDay: prefs.comparisonDay,
+      setPickedDay: (wheel: SelectedWheel | "book") => update(wheel === "book" ? { source: "book" } : { source: "close", curveDay: wheel }),
+      setComparisonDay: (value: number | "off") => update({ comparisonDay: value }),
+      setChanges: (value: boolean) => update({ changes: value }),
+      onPairs: () => update({ view: "radar", anchor: focus, custom: undefined, filter: focus, selection: undefined }),
     }} />}
     <details className="ct-bases-guide"><summary>Fuentes y criterios</summary>
       <p>Matriz en pesos a 24 h, bases vigentes. Hasta 60 días calendario de cierres con volumen operado.
@@ -442,6 +455,33 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
     </details>
   </section>;
 }
+
+// The close is shared by both directions and stable between ticks. Keep the
+// changing book values scalar so selecting another pair only redraws two buttons.
+const RadarCell = memo(function RadarCell({ buy, sell, selected, name, cash, price, fill, rank, disabled, signal, day, close, lastDay }: {
+  buy: number; sell: number; selected: boolean; name?: string; cash?: number; price?: number; fill?: number; rank?: number;
+  disabled?: string; signal?: "edge" | "relative"; day?: number; close?: ReturnType<typeof dailyPair>; lastDay?: number;
+}) {
+  const key = buy + "/" + sell;
+  const delta = price !== undefined && close ? price - close.price : undefined;
+  const legs = "Comprás " + show(buy) + " · Vendés " + show(sell);
+  const title = (name ? name + " · " : "") + legs +
+    (close && day !== undefined ? " · Cierre " + shortDate(day) + " · $ " + show(close.price) : "");
+  return <td data-side={buy < sell ? "up" : "down"}
+    onPointerEnter={e => markInverse(e.currentTarget, "data-mirror", true)}
+    onPointerLeave={e => markInverse(e.currentTarget, "data-mirror", false)}
+    onFocus={e => markInverse(e.currentTarget, "data-keyboard", e.target.matches(":focus-visible"))}
+    onBlur={e => markInverse(e.currentTarget, "data-keyboard", false)}>
+    <button type="button" value={key} aria-label={"Par " + key} aria-pressed={selected} title={title}
+      aria-description={cash === undefined ? undefined : (cash < 0 ? "Débito " : cash > 0 ? "Crédito " : "Flujo ") + show(Math.abs(cash)) + " ARS por unidad"}
+      disabled={!!disabled} data-signal={signal}>
+      <b data-flow={cashFlow(cash)}>{cash !== undefined ? cashText(cash) : close ? "Cierre " + show(close.price) : "—"}</b>
+      <small>{cash !== undefined ? <>{percent(fill)}{rank !== undefined && " · P" + rank}
+        <span className="ct-bases-delta"> Δ {signed(delta)}{delta !== undefined && day !== lastDay && "*"}</span></>
+        : close && day !== undefined ? percent(close.fill) + " · " + shortDate(day) : disabled ?? "Sin cierre común"}</small>
+    </button>
+  </td>;
+});
 
 function RadarRange({ all, bases, anchor, atm, size, custom, shift, onSize, onCustom }: {
   all: readonly Contract[]; bases: readonly Contract[]; anchor?: number; atm?: number; size: number; custom?: number[];
@@ -455,7 +495,7 @@ function RadarRange({ all, bases, anchor, atm, size, custom, shift, onSize, onCu
   return <>
     <label>Bases <select aria-label="Cantidad de bases" value={custom ? "custom" : size}
       onChange={event => onSize(Number(event.target.value))}>
-      {[6, 8, 10, 12].map(value => <option key={value} value={value}>{value}</option>)}
+      {radarSizes.map(value => <option key={value} value={value}>{value}</option>)}
       <option value={Infinity}>Todas ({all.length})</option>
       {custom && <option value="custom">Selección ({bases.length})</option>}
     </select></label>
@@ -498,7 +538,7 @@ function BookDetails({ item, result, other, contracts, quotes, close, day, fees,
     <header><div><h3>{result.name} {pairKey(item)}</h3>
       <small>{result.longVertical ? "Comprar" : "Vender"} el vertical · {show(result.width)} de ancho</small></div></header>
     <div className="ct-bases-ticket">
-      <strong data-signal={(result.edge ?? 0) > 0 ? "edge" : undefined}>{cashText(result.cash)}</strong>
+      <strong data-flow={cashFlow(result.cash)} data-signal={(result.edge ?? 0) > 0 ? "edge" : undefined}>{cashText(result.cash)}</strong>
       {result.size !== undefined && <small> · {show(result.size,0)} disponibles en el libro</small>}
       <div><span>Compra {result.buy?.symbol} · ASK <b>{show(result.ask?.price)}</b></span>
         <span>Venta {result.sell?.symbol} · BID <b>{show(result.bid?.price)}</b></span></div>
@@ -522,7 +562,7 @@ function BookDetails({ item, result, other, contracts, quotes, close, day, fees,
     </table></div>
     <p className="ct-bases-note">Gastos: {show(fees)} ARS/u · {common} cierres comunes{result.rank !== undefined && " · P" + result.rank}</p>
     {(result.edge ?? 0) > 0 && <p className="ct-bases-note" data-signal="edge">Fuera del rango teórico por {show(result.edge)} ARS/u a puntas observadas.</p>}
-    {other?.compatible && <div className="ct-bases-alternative"><span>Mismo sesgo · <b>{other.name}</b> · {cashText(other.cash)}
+    {other?.compatible && <div className="ct-bases-alternative"><span>Mismo sesgo · <b>{other.name}</b> · <b data-flow={cashFlow(other.cash)}>{cashText(other.cash)}</b>
       {other.worst !== undefined && " · peor " + signed(other.worst) + ", mejor " + signed(other.best)}</span>
       <button type="button" onClick={onOther}>Ver {other.name}</button></div>}
     <footer><button type="button" onClick={() => onCurve(result.sell?.strike ?? item[1])}><ToolbarIcon name="curve" size={14} />Curva</button>
@@ -580,7 +620,9 @@ function HistoryPlot({ active, metric, sessions, date, watched, selectedSeries, 
   }} /></>;
 }
 
-function CurveView({ active, kind, bases, focus, source, sessions, date, spot, getClose, quotes, trades, pickBase, setPickedDay, onPairs }: {
+function CurveView({ active, kind, bases, focus, source, sessions, date, spot, getClose, quotes, trades, pickBase, setPickedDay, onPairs,
+  changes, setChanges, comparisonDay, setComparisonDay }: {
+  changes: boolean; setChanges(value: boolean): void; comparisonDay?: number | "off"; setComparisonDay(value: number | "off"): void;
   active: boolean; kind: OptionKind; bases: readonly Contract[]; focus: number; source: "book" | "close"; sessions: number[]; date?: SelectedWheel;
   spot?: number; getClose(strike: number, day?: number): number | undefined; quotes: Parameters<typeof pairAtBook>[4];
   trades: ReadonlyMap<number, BasisTrade | undefined>; pickBase(strike: number): void; setPickedDay(day: SelectedWheel | "book"): void; onPairs(): void;
@@ -597,8 +639,6 @@ function CurveView({ active, kind, bases, focus, source, sessions, date, spot, g
       table.scrollTop += selected.top - rect.top - (rect.height - selected.height) / 2;
   }, [active, focus, index]);
   const today = source === "close" && date === "today";
-  const [comparisonDay, setComparisonDay] = useState<number | "off">();
-  const [changes, setChanges] = useState(false);
   const earlier = sessions.filter(day => (source === "book" || typeof date !== "number" || day < date)
     && bases.some(item => getClose(item.strike, day) !== undefined));
   const baseline = comparisonDay === "off" ? undefined

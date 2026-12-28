@@ -69,6 +69,22 @@
 .ct-bases-matrix td > button { width: 100%; min-height: 34px; padding: 2px 4px; display: grid; align-content: center; gap: 0; line-height: 1.2; }
 .ct-bases-matrix b { font-size: 12px; }
 .ct-bases-matrix small { font-size: 10px; }
+.ct-bases-directions { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 10px; }
+.ct-bases-directions span { font-size: 12px; font-weight: 600; color: var(--sim-theory); }
+.ct-bases-directions span:last-child { color: var(--sim-accent); }
+.ct-bases-matrix td[data-side="down"] > button:not([aria-pressed="true"]):not([data-signal]) {
+  background: color-mix(in srgb, var(--sim-accent) 5%, var(--sim-field));
+}
+.ct-bases-matrix .ct-bases-diagonal {
+  background: color-mix(in srgb, var(--sim-text) 9%, var(--sim-card));
+  border-radius: 5px;
+}
+.ct-bases-diagonal small { display: block; color: var(--sim-text); }
+.ct-bases-matrix td:is([data-mirror], [data-keyboard]) > button {
+  outline: 2px dashed var(--sim-theory);
+  outline-offset: -2px;
+}
+.ct-bases-matrix td > button:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--sim-accent); }
 .ct-bases-delta { font-weight: 700; color: var(--sim-text); padding-inline-start: 2px; }
 .ct-bases-summary, .ct-bases-key { display: flex; gap: 3px 10px; align-items: center; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
 .ct-bases-summary { padding: 3px 6px; margin: 0 7px 2px; border-radius: 4px; background: var(--sim-field); font-size: 11px; }
@@ -85,6 +101,8 @@
 }
 .ct-bases [data-signal="relative"] { color: var(--bases-warm); background: color-mix(in srgb, var(--bases-warm) 13%, var(--sim-field)); }
 .ct-bases [data-signal="edge"] { color: var(--sim-loss); background: color-mix(in srgb, var(--sim-loss) 12%, var(--sim-field)); }
+.ct-bases [data-flow="debit"] { color: var(--sim-loss); }
+.ct-bases [data-flow="credit"] { color: var(--sim-profit); }
 .ct-bases-detail .ct-bases-ticket, .ct-bases-detail .ct-bases-alternative { padding: 5px 7px; margin: 0 7px 5px; background: var(--sim-field); border-radius: 5px; }
 .ct-bases-detail table { min-width: 0; table-layout: auto; }
 .ct-bases-ticket > strong { font-size: 18px; font-variant-numeric: tabular-nums; }

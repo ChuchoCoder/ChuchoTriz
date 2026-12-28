@@ -32,6 +32,23 @@ it("compares with the selected close and leaves missing data and short samples u
   expect(pairAtBook("call", "up", pair, calls, quotes, 1, []).price).toBe(6);
 });
 
+it("prices the mirror from the opposite quotes with its own size, costs and missing sides", () => {
+  const book = {
+    low: { bestBid: { price: 520, size: 8 }, bestAsk: { price: 527, size: 5 } },
+    high: { bestBid: { price: 410.05, size: 1 }, bestAsk: { price: 412.30, size: 3 } },
+  };
+  const strikes = [5400, 5600] as const;
+  const chain = new Map<number, Contract>(strikes.map((strike, i) => [strike, { ...calls.get(pair[i])!, strike }]));
+  const bull = pairAtBook("call", "up", strikes, chain, book, 0, []);
+  const bear = pairAtBook("call", "down", strikes, chain, book, 0, []);
+  expect(bull.cash).toBeCloseTo(-116.95);
+  expect(bear.cash).toBeCloseTo(107.70);
+  expect([bull.size, bear.size]).toEqual([1, 3]);
+  const incomplete = { ...book, high: { bestAsk: book.high.bestAsk } };
+  expect(pairAtBook("call", "up", strikes, chain, incomplete, 1, []).cash).toBeUndefined();
+  expect(pairAtBook("call", "down", strikes, chain, incomplete, 1, []).cash).toBeCloseTo(106.70);
+});
+
 it("uses only dated trades from the current Buenos Aires wheel, in the strike's unit", () => {
   const day = Date.UTC(2027, 1, 16);
   const readAt = Date.UTC(2027, 1, 16, 17);

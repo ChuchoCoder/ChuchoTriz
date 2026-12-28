@@ -224,6 +224,8 @@
   "src/optionsSimulator/BasesPlot.tsx",
   "src/optionsSimulator/OptionsBases.css",
   "src/optionsSimulator/OptionsBases.tsx",
+  "src/optionsSimulator/basisPreferences.ts",
+  "src/optionsSimulator/basisPreferences.test.ts",
   "src/optionsSimulator/optionBases.ts",
   "src/optionsSimulator/optionBases.test.ts",
   "src/optionsSimulator/useBasisHistory.ts",
