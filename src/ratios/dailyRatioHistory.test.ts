@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { plotGeometry } from "./RatioHistory";
-import { currentDailyPoint, dailyRatioPoints, dayMilliseconds, formatRatioDeviation, historicalBands, marketDay, monitorBandRange, monitorCloseBand, monthRange, ratioDeviation, type DailyPoint } from "./dailyRatioHistory";
+import { currentDailyPoint, dailyRatioPoints, dayMilliseconds, formatRatioDeviation, historicalBands, marketDay, monitorBandRange, monitorCloseBand, monthRange, movingMonitorBands, ratioDeviation, spotSignalCloses, type DailyPoint } from "./dailyRatioHistory";
 import type { RatioInstrument, RatioPair } from "./model";
 import { parseOfficialDollar, readDollarRate, readOfficialDollarDay, spotId } from "./officialDollar";
 
@@ -102,6 +102,21 @@ describe("histórico diario de Ratios", () => {
     expect(plotGeometry(historicalBands(points, { from: first, to: last }, "static"), 320, 128, true).actual.match(/M/g)).toHaveLength(2);
   });
 
+  it("conserva los precios corregidos y los huecos de la muestra spot al incorporar el A 3500", () => {
+    const [first, gap, last, missing] = [1, 2, 3, 4].map(day => Date.UTC(2040, 1, day));
+    const pair = { a: "a", b: "b", c: spotId, format: "percent" as const };
+    const stale = { a: { points: [first, last, missing].map(day => ({ day, value: 1000 })) },
+      b: { points: [first, last, missing].map(day => ({ day, value: 1 })) } };
+    const sample = [{ day: first, priceA: 1500, priceB: 1 }, { day: last, priceA: 1300, priceB: 1 },
+      { day: missing, priceA: 1200 }];
+    const official = Object.fromEntries([first, gap, last, missing].map(day => [new Date(day).toISOString().slice(0, 10), 1000]));
+    const result = spotSignalCloses(pair, stale, sample, first, official).visible;
+    expect(result.map(point => point.day)).toEqual([first, gap, last, missing]);
+    expect(result[0]).toMatchObject({ priceA: 1500, value: 50, source: "bcra" });
+    expect(result[1].value).toBeUndefined();
+    expect(result[3].value).toBeUndefined();
+  });
+
   it("calcula la media y el desvío poblacional sólo con cierres del rango visible", () => {
     const points = [row(1, 100), row(2, 1), row(3, 3), { day: date(4) }, row(6, 5), row(7, 200)];
     const result = historicalBands(points, range, "static");
@@ -172,6 +187,23 @@ describe("histórico diario de Ratios", () => {
     });
     expect(monitorCloseBand(points.slice(0, 3), range, date(6))).toBeUndefined();
     expect(monitorCloseBand(points.map(point => ({ ...point, value: 0.1 })), range, date(6))).toBeUndefined();
+  });
+
+  it("desplaza el mes de la señal por rueda y excluye el cierre de la rueda evaluada", () => {
+    const previous = [
+      { day: Date.UTC(2024, 0, 28), value: 99 },
+      { day: Date.UTC(2024, 0, 29), value: 10 },
+      { day: Date.UTC(2024, 1, 28), value: 14 },
+    ];
+    const points = [
+      { day: Date.UTC(2024, 1, 29), value: 18 },
+      { day: Date.UTC(2024, 2, 1), value: 22 },
+      { day: Date.UTC(2024, 2, 30) },
+      { day: Date.UTC(2024, 2, 31), value: 26 },
+    ];
+    expect(movingMonitorBands(previous, points, 1).map(point => point.band)).toEqual([
+      { mean: 12, sigma: 2 }, { mean: 16, sigma: 2 }, { mean: 20, sigma: 2 }, { mean: 20, sigma: 2 },
+    ]);
   });
 
   it("clasifica los dos umbrales estrictos en ambas direcciones y omite el desvío indefinido", () => {

@@ -80,6 +80,101 @@ async page => {
     checks.push('Moving bands download the closes immediately preceding the visible period.');
     assert(await graph.locator('path[data-sigma]').count() === 4, 'Moving bands use the downloaded dated values.');
     await close();
+
+    await page.evaluate(async () => {
+      const known = ['2040-01-10', '2040-01-11', '2040-01-13', '2040-02-09', '2040-02-10'];
+      await chrome.storage.local.set({ 'Ratios:A3500:Cache': {
+        rates: Object.fromEntries(known.map(day => [day, 1000])), checked: { '2040-01-12': Date.now() },
+      } });
+      const spot = window.mainStore.securityStore.securities.find(security => security.id === 'rx_DDF_DLR_SPOT');
+      Object.assign(spot.md, { refp: 100, refdStr: '2040-01-12' });
+      const store = window.mainStore.seriesStore;
+      const pesos = { '2040-01-10': 50000, '2040-01-11': 51000, '2040-01-12': 50000,
+        '2040-01-13': 50000, '2040-02-08': 80000, '2040-02-09': 51500, '2040-02-10': 50500 };
+      window.correctSpotClose = () => { pesos['2040-02-09'] = 56500; pesos['2040-01-10'] = 52000; };
+      window.removeSpotClose = () => { delete pesos['2040-02-10']; };
+      window.mainStore.seriesStore = { ...store, async getDailySeries(id, from, to) {
+        if (id !== 'AL30-2' && id !== 'AL30D-2') return store.getDailySeries(id, from, to);
+        const series = Object.entries(pesos).map(([day, price]) => ({ date: new Date(day), close: id === 'AL30-2' ? price : 50 }));
+        return { series: series.filter(({ date }) => +date / 1000 >= from && +date / 1000 <= to) };
+      } };
+      window.ratiosFixture.price('AL30-2', 95000);
+      window.ratiosFixture.price('AL30D-2', 50);
+      const fixture = window.a3500Fixture;
+      fixture.hold = new Promise(resolve => { fixture.release = resolve; });
+      fixture.calls.length = 0;
+    });
+    await page.getByRole('link', { name: 'Configuración (ChuchoTriz)', exact: true }).click();
+    await page.getByRole('button', { name: 'Ratios', exact: true }).click();
+    const monitor = page.getByRole('region', { name: 'Operaciones de ratios' });
+    const spotChip = monitor.getByRole('button', { name: /^Ver histórico de MEP AL30 vs DLR\/SPOT ·/ });
+    await spotChip.click();
+    const signal = monitor.locator('.ct-ratio-history');
+    const signalGraph = signal.getByRole('img', { name: 'Gráfico diario de MEP AL30 vs DLR/SPOT', exact: true });
+    const signalSummary = signal.locator('.ct-ratio-history-summary').first();
+    const labels = () => signalGraph.locator('text[data-band-label]').allTextContents();
+    await signal.getByText('Buscando A 3500 en el BCRA…', { exact: true }).waitFor();
+    await page.waitForFunction(() => window.a3500Fixture.calls.some(({ from, to }) => from === '2040-02-08' && to === from));
+    await signal.getByText('Cargando cierres diarios…', { exact: true }).waitFor({ state: 'hidden' });
+    assert((await signalSummary.innerText()).startsWith('3 cierres coincidentes de 4'),
+      'Opening the moving spot signal requests the missing A 3500 inside the visible window.');
+    const signalLevels = await labels();
+    await signalGraph.press('ArrowLeft');
+    for (let move = 0; move < 3; move++) await signalGraph.press('ArrowLeft');
+    const signalTip = signal.getByRole('tooltip');
+    assert(await signalTip.locator('time').getAttribute('datetime') === '2040-01-13' &&
+      await signalTip.locator('.ct-ratio-history-tooltip-bands').getByText('1%', { exact: true }).count() > 0,
+    'The first moving mean excludes the old provisional spot quote.');
+    await page.evaluate(() => { window.a3500Fixture.release(); window.a3500Fixture.hold = null; });
+    await signalSummary.filter({ hasText: /^4 cierres coincidentes ·/ }).waitFor();
+    assert(signalLevels.length === 5 && JSON.stringify(await labels()) === JSON.stringify(signalLevels),
+      'Recovering a historical spot close updates the graph and preserves the five levels captured for today.');
+    await signalGraph.press('ArrowRight');
+    assert(await signalTip.locator('time').getAttribute('datetime') === '2040-02-08' &&
+      await signalTip.getByText('1.512,34', { exact: true }).isVisible(),
+    'The recovered wheel uses the official BCRA rate.');
+
+    const reportedLine = signalGraph.locator('.ct-ratio-history-line');
+    const segments = (await reportedLine.getAttribute('d')).split('M').length;
+    await signal.getByText('Actualizar A 3500', { exact: true }).click();
+    await signal.getByLabel('JSON de A 3500', { exact: true }).fill(JSON.stringify({
+      status: 200, results: [{ idVariable: 5, detalle: [{ fecha: '2040-02-07', valor: 1510 }] }],
+    }));
+    await signal.getByRole('button', { name: 'Importar', exact: true }).click();
+    await signalSummary.filter({ hasText: /^4 cierres coincidentes de 5/ }).waitFor();
+    assert((await reportedLine.getAttribute('d')).split('M').length === segments + 1,
+      'A newly established A 3500 date without leg closes remains a visible break in the chart.');
+
+    async function reopenAfterRefresh(update) {
+      const priorTitle = await spotChip.getAttribute('title');
+      await page.evaluate(update => {
+        Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+        window[update]();
+        const resumed = Date.now() + 6 * 60000;
+        Date.now = () => resumed;
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, update);
+      await page.waitForFunction(title => [...document.querySelectorAll('.ro-deviation-chip')].some(chip =>
+        chip.getAttribute('aria-label')?.startsWith('Ver histórico de MEP AL30 vs DLR/SPOT ·') && chip.title !== title), priorTitle);
+      await spotChip.click();
+    }
+    await reopenAfterRefresh('correctSpotClose');
+    await signal.getByText('Cargando cierres diarios…', { exact: true }).waitFor({ state: 'hidden' });
+    await signalGraph.press('ArrowLeft');
+    await signalGraph.press('ArrowLeft');
+    assert(await signalTip.locator('time').getAttribute('datetime') === '2040-02-09' &&
+      await signalTip.getByText('56.500,00', { exact: true }).isVisible(),
+    'Reopening the same chip displays the corrected leg close captured by the Monitor.');
+    for (let move = 0; move < 3; move++) await signalGraph.press('ArrowLeft');
+    assert(await signalTip.locator('time').getAttribute('datetime') === '2040-01-13' &&
+      await signalTip.locator('.ct-ratio-history-tooltip-bands').getByText('3%', { exact: true }).count() > 0,
+    'Reopening the signal uses corrected closes from before its displayed range.');
+    await reopenAfterRefresh('removeSpotClose');
+    await signalGraph.press('ArrowLeft');
+    assert(await signalTip.locator('time').getAttribute('datetime') === '2040-02-09',
+      'A close removed from both legs stays out of the reopened signal.');
     assert(errors.length === 0, 'No unhandled browser errors.');
     return { checks };
   } finally {

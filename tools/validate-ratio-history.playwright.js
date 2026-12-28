@@ -191,23 +191,23 @@ async page => {
   await chipChart.waitFor();
   const chipDates = panel.getByRole('button', { name: 'Fechas', exact: true });
   const chipMonth = panel.getByRole('button', { name: '1 mes', exact: true });
-  const summary = panel.locator('.ct-ratio-history-summary');
+  const chipMode = panel.getByRole('button', { name: 'Móviles', exact: true });
+  const summary = panel.locator('.ct-ratio-history-summary').first();
   assert(await chipMonth.getAttribute('aria-pressed') === 'true' && await chipDates.getAttribute('aria-pressed') === 'false' &&
-    (await summary.innerText()).startsWith(closeSummary + ' · Media ') &&
-    await chipChart.locator('.ct-ratio-history-in-progress').count() === 1 && (await calls()).length === beforeTicks,
-   'Clicking the chip selects 1 month and plots the already loaded closes with the live point and the same thresholds');
+    await chipMode.getAttribute('aria-pressed') === 'true' && (await summary.innerText()).startsWith(closeSummary + ' · Media ') &&
+    await chipChart.locator('.ct-ratio-history-in-progress').count() === 1,
+   'Clicking the chip selects Móviles and 1 month and plots the already loaded closes with the live point');
+  await loading.waitFor({ state: 'hidden' });
+  assert((await calls()).length === beforeTicks, 'The one-month moving signal reuses the Monitor cache without native reads');
   const number = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
   const expectedBands = [2, 1, 0, -1, -2].map(limit =>
     (limit === 0 ? 'Media ' : (limit > 0 ? '+' : '−') + Math.abs(limit) + 'σ ') + number.format(mean + limit * sigma));
   assert(JSON.stringify(await bandLabels(chipChart).allTextContents()) === JSON.stringify(expectedBands),
-    'The fixed MEP mean and four thresholds are displayed as rounded whole numbers');
+    'The moving bands end at the mean and four thresholds used for the signal today');
   await chipChart.press('ArrowLeft');
-  assert(await chipChart.evaluate(chart => {
-    const descriptions = chart.getAttribute('aria-describedby').split(/\s+/).map(id => document.getElementById(id));
-    const labels = [...chart.querySelectorAll('text[data-band-label]')];
-    return descriptions.some(node => node?.localName === 'desc' && labels.every(label => node.textContent.includes(label.textContent))) &&
-      descriptions.some(node => node?.getAttribute('role') === 'tooltip');
-  }), 'Keyboard inspection preserves the static thresholds and adds the current day to the chart description');
+  assert(await tooltip.locator('dl[aria-label="Bandas móviles"]').count() === 1,
+    'Keyboard inspection shows the moving thresholds of the selected close');
+  const afterChip = (await calls()).length;
   await chipDates.click();
   assert(await panel.getByLabel('Desde').inputValue() === firstDay && await panel.getByLabel('Hasta').inputValue() === today,
     'The chip opens the configured calendar window and includes today');
@@ -222,7 +222,7 @@ async page => {
   assert(focusAfterTick.restored,
     'When a focused chip disappears, focus moves to Histórico for the same pair (actual: ' + focusAfterTick.label + ')');
   const recentIds = (await calls()).filter(call => call.from === recentFrom).map(call => call.id);
-  assert((await calls()).length === beforeTicks && recentIds.length === new Set(recentIds).size,
+  assert((await calls()).length === afterChip && recentIds.length === new Set(recentIds).size,
     'Live ticks clear the chip within one deviation without additional history reads, and rows share their instruments');
   await page.evaluate(() => window.ratiosFixture.price('AL30-2', 70000));
   await holdDailySeries();
@@ -532,7 +532,7 @@ async page => {
   await bandButton('Móviles').click();
   await graph(future).locator('path[data-sigma="2"]').waitFor({ state: 'attached' });
   assert(await point.getAttribute('datetime') === today &&
-    /^Media -?[\d.]+(?:,\d{1,2})?% · σ [\d.]+(?:,\d{1,2})? p\.p\.$/.test(await summary.first().innerText()),
+    /^Media -?[\d.]+(?:,\d{1,2})?% · σ [\d.]+(?:,\d{1,2})? p\.p\.$/.test(await summary.innerText()),
   'A today-only moving range derives its bands from previous closes and summarizes them with up to two decimals');
   assert(await bandLabels(graph(future)).evaluateAll(labels => {
     if (labels.length !== 5) return false;
@@ -597,6 +597,8 @@ async page => {
   const spotLabel = 'MEP AL30 vs DLR/SPOT';
   await row(spotLabel).locator('.ro-deviation-chip').click();
   const spotGraph = graph(spotLabel);
+  await loading.waitFor({ state: 'hidden' });
+  const spotSignalLevels = await bandLabels(spotGraph).allTextContents();
   await selectLatestClose(spotGraph, panel.locator('.ct-ratio-history-point'));
   const chipDay = await panel.locator('.ct-ratio-history-point time').getAttribute('datetime');
   await panel.getByText('Actualizar A 3500', { exact: true }).click();
@@ -607,8 +609,10 @@ async page => {
   await panel.getByText('1 referencia guardada.', { exact: true }).waitFor();
   await loading.waitFor({ state: 'hidden' });
   await selectLatestClose(spotGraph, panel.locator('.ct-ratio-history-point'));
-  assert(await dates.getAttribute('aria-pressed') === 'true' && await tooltip.getByText('1.651,00', { exact: true }).isVisible(),
-    'Importing A 3500 in the deviation window recalculates the same range with the updated reference');
+  assert(await pressed(chipMonth) && !await pressed(dates) && await pressed(bandButton('Móviles')) &&
+    spotSignalLevels.length === 5 && JSON.stringify(await bandLabels(spotGraph).allTextContents()) === JSON.stringify(spotSignalLevels) &&
+    await tooltip.getByText('1.651,00', { exact: true }).isVisible(),
+    'Importing A 3500 updates the historical close and preserves the moving signal and today’s levels');
   await page.evaluate(today => {
     const store = window.mainStore.seriesStore;
     window.mainStore.seriesStore = { ...store, async getDailySeries(id, from, to) {
@@ -621,6 +625,7 @@ async page => {
     } };
   }, today);
   await rowButton('BMA/GGAL').click();
+  await bandButton('Estáticas').click();
   const smallDeviation = summary.filter({ hasText: /σ <0,01 p\.p\.$/ });
   await smallDeviation.waitFor();
   assert(await graph('BMA/GGAL').locator('path[data-sigma]').count() === 4,

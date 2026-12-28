@@ -789,6 +789,20 @@ usa su propio grupo de concurrencia. También podés ejecutarla localmente con
 
 ## Temas claro y oscuro
 
+El 28 de diciembre de 2026, `ratio-history` pasó 80 comprobaciones y
+`ratio-deviation` pasó 24 en cada tema con el paquete compilado y datos
+simulados. Los cuatro indicadores **↑1σ**, **↓1σ**, **↑2σ** y **↓2σ** abren el
+histórico con el tipo de banda y período de la señal. Las bandas móviles se
+desplazan en cada rueda y el punto de hoy conserva los niveles del Monitor.
+Volver a elegir el tipo y período activos conserva el trazado. La importación
+manual de A 3500 actualiza el cierre histórico sin salir de la señal móvil.
+La prueba en la base `e2db3af` reprodujo la selección incorrecta de **Estáticas**.
+`ratio-a3500` pasó 18 comprobaciones por tema. Incluye la recuperación de un
+cierre de DLR/SPOT al recibir el A 3500 faltante, la exclusión de la referencia
+provisoria anterior al rango, la conservación de los cinco niveles de hoy,
+un hueco descubierto al importar y cierres corregidos dentro y antes del rango
+o retirados al volver a abrir la señal.
+
 `quotes` comprueba que Armado oculta una punta de profundidad que cambió en
 una primera reconexión y quedó retenida en la segunda. Una secuencia nueva
 recupera la punta. Pasó en claro y oscuro con el paquete compilado.
@@ -1041,6 +1055,18 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 `tool-loading` en claro y oscuro, con 282 comprobaciones en el fixture.
 
 ## Rendimiento
+
+Para la apertura del histórico desde un indicador con **Móviles**, se alternaron
+tres corridas de `e2db3af` y tres del candidato en Chrome compartido, con CPU a
+4×, caché HTTP desactivada, tema oscuro y cotizaciones simuladas. Ambos hicieron
+cero lecturas de cierres antes de abrir Ratios y diez al entrar al Monitor.
+Abrir el chip de un mes de MEP AL30 reutilizó los cierres del Monitor. En ambos
+paquetes hubo cero lecturas nativas adicionales al abrir el gráfico y durante
+600 ms con un cambio de precio. Si el rango previo excede la cobertura en caché,
+el lector consulta únicamente los intervalos faltantes. La prueba del lector
+verifica que combina los cierres en orden, conserva la página nativa más reciente
+en fechas superpuestas incluso cuando está vacía y vuelve a consultar los
+intervalos vencidos sin recuperar cierres anteriores.
 
 Para **Entre bases** se comparó `444eeaa` con el candidato revisado en Chrome compartido
 con CPU 4×, caché desactivada y la misma cadena simulada. Se alternaron tres
