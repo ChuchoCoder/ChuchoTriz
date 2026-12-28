@@ -455,9 +455,11 @@ muestra la tasa en el gráfico y la tabla. **Metodología y fuente** se abre
 con Enter y se cierra con Escape, que deja la curva abierta y el foco en el botón.
 Las acciones están en la barra de controles y pasan a otra
 línea si falta ancho. **Reintentar CER** sigue disponible si falla la consulta.
+Al volver de la configuración de Bonos USD, el foco vuelve al botón o pasa al
+aviso si la lectura falló y el botón quedó deshabilitado.
 
-En el paquete candidato Free 0.0.51, el fixture local pasó 138 comprobaciones
-de `capitalizables` y 33 de `bonos-cer` en claro. En oscuro pasaron 138 y 33,
+En el paquete candidato Free 0.0.51, el fixture local pasó 140 comprobaciones
+de `capitalizables` y 33 de `bonos-cer` en claro. En oscuro pasaron 140 y 33,
 respectivamente. Se inspeccionaron las cuatro pestañas en ambos temas y se
 verificó el ajuste de controles a 390 px y la metodología a 320 px. La revisión de código cubrió el
 rendimiento porque el cambio es de presentación. La consulta y el cálculo de

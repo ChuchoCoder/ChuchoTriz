@@ -31,6 +31,7 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
   const [returning, setReturning] = useState<"config" | "mep" | null>(null);
   const configureButton = useRef<HTMLButtonElement>(null);
   const mepButton = useRef<HTMLButtonElement>(null);
+  const storageAlert = useRef<HTMLParagraphElement>(null);
   const { usdCurrency: currency, usdHiddenGroups, usdHiddenBonds, usdSort: sort, usdSelected: selected } = settings;
   const hiddenBonds = useMemo(() => new Set(usdHiddenBonds), [usdHiddenBonds]);
   const [expanded, setExpanded] = useState(false);
@@ -57,7 +58,9 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
   const { snapshot, usdMarket, supported } = useBondMarket(species, mepPair, !configuring && !configuringMep && !!data && !!species.length);
   useEffect(() => {
     if (returning) {
-      (returning === "mep" ? mepButton : configureButton).current?.focus();
+      const trigger = (returning === "mep" ? mepButton : configureButton).current;
+      if (trigger && !trigger.disabled) trigger.focus();
+      else storageAlert.current?.focus();
       setReturning(null);
     }
   }, [returning]);
@@ -174,7 +177,7 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
         </button>
       </div>
     </div>
-    {storageIssue && <p role="alert">{storageIssue}</p>}
+    {storageIssue && <p ref={storageAlert} tabIndex={-1} role="alert">{storageIssue}</p>}
     {(!data || loadingQuotes) && <p className="ct-curve-loading" role="status">
       <span aria-hidden="true" />{data ? "Buscando cotizaciones a 24 h en Matriz…" : "Cargando configuración de bonos…"}
     </p>}

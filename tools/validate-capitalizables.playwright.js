@@ -919,6 +919,37 @@ async page => {
     check(await historicalDay.inputValue() === '2026-11-18', 'Letras recupera la rueda histórica elegida');
     await mode.selectOption('average');
     check(await start.inputValue() === '2026-11-12', 'Letras recupera por separado el inicio del promedio');
+
+    await bondsTab.click();
+    await page.evaluate(() => {
+      const local = chrome.storage.local;
+      const read = local.get;
+      const key = 'BondCurve:mep';
+      window.setBondPreferencesFailure = async fail => {
+        const saved = (await read(key))[key] ?? { ars: 'AL30', usd: 'AL30D' };
+        local.get = fail ? async keys => {
+          if (keys === null) throw Error('Lectura local simulada');
+          return read(keys);
+        } : read;
+        await local.set({ [key]: saved });
+      };
+    });
+    const bondOverview = curve.locator('.ct-bond-curve');
+    const readError = bondOverview.getByRole('alert').filter({ hasText: 'No se pudo leer la configuración de bonos.' });
+    for (const [action, back] of [['Configurar instrumentos', 'Volver a Curva y detalle'], [/^Referencia MEP/, 'Volver']]) {
+      const trigger = bondOverview.getByRole('button', { name: action });
+      await trigger.click();
+      const backButton = curve.getByRole('button', { name: back, exact: true });
+      await backButton.waitFor();
+      await page.evaluate(() => window.setBondPreferencesFailure(true));
+      await curve.getByRole('alert').filter({ hasText: 'Guardado local de bonos no disponible.' }).waitFor();
+      await backButton.press('Enter');
+      await readError.and(page.locator(':focus')).waitFor();
+      check(await trigger.isDisabled(),
+        `Volver desde ${back} enfoca el aviso si la configuración de bonos quedó inaccesible`);
+      await page.evaluate(() => window.setBondPreferencesFailure(false));
+      await readError.waitFor({ state: 'hidden' });
+    }
   } finally { page.off('request', observe); }
   return { checks };
 }
