@@ -13,6 +13,8 @@ En Matriz, abrí **Simulador de opciones → Entre bases**. Seleccioná el subya
 
 El histórico consulta hasta 60 días calendario para contratos vigentes y excluye la rueda en curso. El percentil usa los cierres disponibles del par y el límite del vertical se evalúa a puntas observadas después de los gastos ingresados. La vigencia de las puntas, el riesgo de pata y la asignación se evalúan por separado.
 
+Las puntas de opciones y los cierres se expresan en ARS por nominal en las tres vistas. Entre bases convierte cada prima de Matriz con el factor monetario dividido por los nominales por contrato. La cantidad del libro se muestra en la unidad que informa Matriz.
+
 El simulador se abre desde el icono de ChuchoTriz en Matriz, pestaña **Simulador de
 opciones**. La cadena conserva el diseño de Premium: calls a la izquierda, strike
 central y puts a la derecha, con BID/ASK, cantidades, VI, delta, Theta teórico,

@@ -27,9 +27,10 @@
         if (newAccount) {
           quotes.observed.clear();
           quotes.retained.clear();
-        } else if (quotes.observed.size) {
-          quotes.retained = quotes.observed;
-          quotes.observed = new Map();
+        } else {
+          // Refresh the baseline for observed instruments and keep the ones that were skipped.
+          for (const [id, baseline] of quotes.observed) quotes.retained.set(id, baseline);
+          quotes.observed.clear();
         }
       }
       previousContext = next; revision++; subscribed.clear(); topSubscribed.clear(); caucionSubscribed.clear(); latestCaucionTrade.clear();
@@ -102,18 +103,18 @@
       nominalVolume: finite(md.von), changePercent: finite(sec.change), lastTradeAt: tradeTimestamp(md.lstdStr) };
   }
   function quoteAfterReconnect(id, quote, quotes) {
-    const retained = quotes.retained.get(id);
-    if (!retained) return quote;
+    const baseline = quotes.retained.get(id);
+    if (!baseline) return quote;
     const observed = quotes.observed.get(id);
-    const sequenceChanged = quote.seq !== retained.seq;
+    const sequenceChanged = quote.seq !== undefined && quote.seq !== baseline.lastSeq;
     // The native cache may have advanced since our last poll. Only a reset
     // or a subsequent sequence change can establish the new watermark.
-    if (sequenceChanged && quote.seq !== undefined &&
-        (quote.seq < retained.seq || observed && quote.seq !== observed.seq)) {
+    if (sequenceChanged && (quote.seq < baseline.lastSeq || observed && quote.seq !== observed.lastSeq)) {
       quotes.retained.delete(id);
       return quote;
     }
     if (quotes === topQuotes) return {};
+    const retained = baseline.quote;
     const sameLevel = side => quote[side]?.price === retained[side]?.price &&
       quote[side]?.size === retained[side]?.size && quote[side]?.depthUnverified === retained[side]?.depthUnverified;
     if (!sequenceChanged && sameLevel("bid") && sameLevel("ask") && quote.last === retained.last &&
@@ -121,6 +122,11 @@
     // Legacy depth can update ahead of md after reconnect. Entre bases needs
     // the native top from the new sequence domain before estimating the spread.
     return { ...quote, bestBid: undefined, bestAsk: undefined, seq: undefined };
+  }
+  function observeQuote(id, quote, quotes) {
+    // Depth can update without an md sequence. Keep the last numeric value for reset detection.
+    const lastSeq = quote.seq ?? quotes.observed.get(id)?.lastSeq ?? quotes.retained.get(id)?.lastSeq;
+    quotes.observed.set(id, { quote, lastSeq });
   }
   function tradeTimestamp(raw) {
     const timestamp = typeof raw === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(raw) ? Date.parse(raw) : NaN;
@@ -204,12 +210,12 @@
     for (const id of params.ids) {
       const top = native.get(id);
       const confirmed = quoteAfterReconnect(id, top, topQuotes);
-      topQuotes.observed.set(id, top);
+      observeQuote(id, top, topQuotes);
       if (bestOnly) instruments[id] = confirmed;
       else {
         const depth = instruments[id];
         instruments[id] = quoteAfterReconnect(id, depth, depthQuotes);
-        depthQuotes.observed.set(id, depth);
+        observeQuote(id, depth, depthQuotes);
       }
     }
     return { instruments, underlyingId: underlying.id, capturedAt: Date.now(), contextRevision: operation.revision, catalogRevision: catalog.catalogRevision };

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Contract, Quote } from "./market";
-import { dailyPair, pairAtBook, pairsOf } from "./optionBases";
+import { closeMaps, dailyPair, indicativeMid, pairAtBook, pairsOf } from "./optionBases";
 
 const pair = [100, 110] as const;
 const level = (price: number) => ({ price, size: 10 });
@@ -46,4 +46,25 @@ it("preserves a zero downside and finite break-even at the exact credit limit", 
     cash: 10, worst: 0, edge: 0, equilibrium: 110,
   });
   expect(pairAtBook("call", "down", pair, calls, atLimit, 0.03, []).edge).toBeCloseTo(0.01);
+});
+
+it("compares book and historical premiums to the strike width in ARS per nominal", () => {
+  const contracts = new Map([...calls].map(([strike, contract]) => [strike, { ...contract, factor: 50 }]));
+  const book = { low: { bestBid: level(14), bestAsk: level(16) }, high: { bestBid: level(1), bestAsk: level(2) } };
+  expect(pairAtBook("call", "down", pair, contracts, book, 0, [])).toMatchObject({
+    bid: { price: 7, size: 10 }, ask: { price: 1, size: 10 }, cash: 6, edge: -4, worst: -4, equilibrium: 106,
+  });
+  expect(pairAtBook("call", "down", pair, contracts, book, 1, []).cash).toBe(5);
+  expect(indicativeMid(contracts.get(100)!, book.low)).toBe(7.5);
+
+  const day = Date.UTC(2027, 1, 15);
+  const closes = closeMaps({
+    low: { points: [{ day, value: 14 }] },
+    high: { points: [{ day, value: 2 }] },
+    GGAL: { points: [{ day, value: 104 }] },
+  }, [...contracts.values()]);
+  expect(closes.get("GGAL")?.get(day)).toBe(104);
+  expect(dailyPair("call", pair, closes.get("low")?.get(day), closes.get("high")?.get(day))).toMatchObject({
+    price: 6, fill: 60, relative: 7, ratio: -5.5,
+  });
 });
