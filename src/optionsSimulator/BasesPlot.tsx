@@ -13,7 +13,7 @@ export interface PlotPoint {
 }
 
 type PlotConfig = {
-  focus?: number; reference?: PlotPoint[]; spot?: number; minZero?: boolean;
+  focus?: number; selectedSeries?: number; reference?: PlotPoint[]; spot?: number; minZero?: boolean;
   formatX(value: number): string; formatY(value: number): string; onSelect(value: number): void;
 };
 
@@ -114,7 +114,7 @@ export default function BasesPlot({ active, label, series, children, config }: {
       {ticks.map(value => <text key={value} className={value === config.focus ? "ct-bases-focus-label" : undefined}
         x={x(value)} y={bottom + 17} textAnchor="middle">{config.formatX(value)}</text>)}
       {!!config.reference?.length && <path className="ct-bases-reference" d={pathFor(config.reference, x, y)} />}
-      {series.map((line, index) => <g key={index} data-series={index}>
+      {series.map((line, index) => <g key={index} data-series={index} data-selected={index === config.selectedSeries || undefined}>
         <path className="ct-bases-series-line" d={pathFor(line, x, y)} />
         {line.map(point => <g key={point.x}>
           {point.ask !== undefined && point.bid !== undefined && <line className="ct-bases-whisker"

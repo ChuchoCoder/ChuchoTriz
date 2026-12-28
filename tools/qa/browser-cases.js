@@ -1525,6 +1525,7 @@ async (page, group) => {
       const at = (hour, minute, second = 0) => new Date(today + (hour * 3600 + minute * 60 + second) * 1000).toISOString();
       underlying.md.lstdStr = at(15, 44, 14);
       for (const base of store.options) base.md.lstdStr = at(-10, 0);
+      store.options.find(base => base.id === 'put-70').md.lstdStr = at(13, 30);
       store.options.find(base => base.id === 'put-100').md.lstdStr = at(13, 41, 12);
       store.options.find(base => base.id === 'put-110').md.lstdStr = at(14, 42, 13);
       window.basesHistoryReads = 0;
@@ -1545,7 +1546,7 @@ async (page, group) => {
         const base = store.securities.find(row => row.id === id);
         return { series: Array.from({ length: 28 }, (_, i) => ({ date: today - (27 - i) * 86_400_000,
           close: i === 27 ? 999999 : base.md.lst + (i - 15) / 10,
-          volume: (id === 'put-100' && i === 19) || (id === underlying.id && i === 26) ? 0 : 10 })) };
+          volume: (id === 'put-70' && i !== 24) || (id === 'put-100' && i === 19) || (id === underlying.id && i === 26) ? 0 : 10 })) };
       } };
     });
     await openBases();
@@ -1555,6 +1556,56 @@ async (page, group) => {
     await panel.getByRole('button', { name: 'Par 100/110', exact: true }).click();
     await panel.getByRole('heading', { name: 'Bull Call 100/110' }).waitFor();
     await panel.getByText('15 disponibles en el libro', { exact: false }).waitFor();
+    const radar = panel.getByRole('table', { name: 'Radar de pares' });
+    const views = panel.getByRole('group', { name: 'Vistas entre bases' });
+    const checkViews = async active => {
+      equal(await views.locator('button[aria-pressed="true"]').innerText(), active, 'Selected view');
+      const buttons = await views.getByRole('button').evaluateAll(items => items.map(button => {
+        const icon = button.querySelector('svg[aria-hidden="true"]');
+        const bounds = button.getBoundingClientRect();
+        const glyph = icon?.getBoundingClientRect();
+        return { name: button.innerText, top: bounds.top, height: bounds.height,
+          fits: glyph && glyph.width > 0 && glyph.height > 0 && glyph.left >= bounds.left && glyph.right <= bounds.right
+            && glyph.top >= bounds.top && glyph.bottom <= bounds.bottom && button.scrollWidth <= button.clientWidth + 1 };
+      }));
+      equal(buttons.map(item => item.name), ['Radar', 'Histórico', 'Curva de primas'], 'View labels');
+      assert(buttons.every(item => item.fits && item.top === buttons[0].top && item.height <= 26),
+        `View icons and text fit one compact row in ${active}: ${JSON.stringify(buttons)}`);
+    };
+    for (const [width, height] of [[1440, 670], [2498, 825], [1024, 560]]) {
+      await page.setViewportSize({ width, height });
+      await checkViews('Radar');
+      const layout = await radar.evaluate(table => {
+        const columns = [...table.querySelectorAll('thead th[scope="col"]')].slice(1)
+          .map(cell => cell.getBoundingClientRect().width);
+        const buttons = [...table.querySelectorAll('tbody button')];
+        return { columns, tallest: Math.max(...buttons.map(button => button.getBoundingClientRect().height)),
+          clips: buttons.some(button => button.scrollWidth > button.clientWidth + 1),
+          tableScrolls: table.parentElement.scrollWidth > table.parentElement.clientWidth + 1,
+          pageScrolls: document.documentElement.scrollWidth > innerWidth };
+      });
+      equal(layout.columns.length, 6, 'Radar has six strike columns');
+      assert(Math.max(...layout.columns) - Math.min(...layout.columns) <= 2,
+        `Radar strike columns have equal width at ${width}×${height}: ${layout.columns.join(', ')}`);
+      assert(layout.tallest <= 38 && !layout.clips, `Radar cells stay compact and legible at ${width}×${height}`);
+      equal(layout.tableScrolls, width === 1024, 'Radar scroll stays inside its card only when needed');
+      if (layout.tableScrolls) {
+        assert(await radar.evaluate(table => {
+          const scroll = table.parentElement;
+          scroll.scrollLeft = scroll.scrollWidth;
+          const frame = scroll.getBoundingClientRect();
+          const lastColumn = table.querySelector('thead th:last-child').getBoundingClientRect();
+          const labels = [...table.querySelectorAll('tr > th:first-child')];
+          return scroll.scrollLeft > 0 && lastColumn.right <= frame.right + 1 && labels.every(label => {
+            const bounds = label.getBoundingClientRect();
+            return bounds.left >= frame.left - 1 && bounds.right < lastColumn.left && label.scrollWidth <= label.clientWidth + 1;
+          });
+        }), 'The lower strikes and last column remain visible together at the right edge');
+      }
+      assert(!layout.pageScrolls, 'Radar does not widen the Matriz page');
+    }
+    await page.setViewportSize({ width: 1440, height: 670 });
+    pass('bases-radar-layout', 'Seis strikes con el mismo ancho, filas compactas y desplazamiento dentro del Radar.');
     await panel.getByRole('button', { name: 'Puts', exact: true }).click();
     await panel.getByRole('heading', { name: 'Bull Put 100/110' }).waitFor();
     await panel.getByRole('button', { name: '↓ Bajista' }).click();
@@ -1569,8 +1620,15 @@ async (page, group) => {
         }
       });
     });
-    await panel.getByRole('button', { name: 'Ver histórico' }).click();
+    equal(await panel.getByRole('button', { name: /^(Comparar|Quitar) par$/ }).count(), 0, 'Comparisons are managed in Histórico');
+    await panel.getByRole('button', { name: 'Ver histórico del par', exact: true }).click();
     await panel.getByRole('img', { name: 'Evolución de los pares por rueda' }).waitFor();
+    await checkViews('Histórico');
+    equal(await panel.getByLabel('Par de la tabla', { exact: true }).inputValue(), '100/110', 'Radar opens the selected pair');
+    const selectedPair = panel.getByRole('button', { name: 'Quitar 100/110', exact: true });
+    equal(await selectedPair.getAttribute('aria-current'), 'true', 'Selected pair has an active legend entry');
+    const highlighted = panel.locator('.ct-bases-plot g[data-selected="true"]');
+    equal(await highlighted.getAttribute('data-series'), await selectedPair.getAttribute('data-series'), 'The chart highlights the selected pair');
     const table = panel.getByRole('table', { name: 'Cierres de opciones' });
     const closedRows = table.locator('tbody tr:not([data-day="today"])');
     await closedRows.nth(23).waitFor();
@@ -1648,6 +1706,7 @@ async (page, group) => {
     pass('bases-historical', 'Dos paneles lado a lado, cierres coincidentes, huecos y proporciones sin red.');
     await panel.getByRole('button', { name: 'Curva de primas', exact: true }).click();
     await panel.getByRole('img', { name: 'Primas por strike con base activa' }).waitFor();
+    await checkViews('Curva de primas');
     await panel.getByRole('group', { name: 'Base activa' }).getByRole('button', { name: '100', exact: true }).click();
     await panel.getByRole('heading', { name: 'Base 100', exact: true }).waitFor();
     assert(await panel.getByRole('table', { name: 'Desvíos por base' }).evaluate(el => el.scrollWidth <= el.parentElement.clientWidth + 1),
@@ -1713,6 +1772,19 @@ async (page, group) => {
     await panel.getByRole('button', { name: 'Histórico', exact: true }).click();
     await panel.getByLabel('Par de la tabla', { exact: true }).selectOption('70/80');
     equal(await panel.getByLabel('Par de la tabla', { exact: true }).inputValue(), '70/80', 'Radar filter does not constrain the historical pair');
+    await panel.getByRole('button', { name: 'Radar', exact: true }).click();
+    await panel.getByRole('button', { name: 'Par 70/100', exact: true }).click();
+    await panel.getByRole('button', { name: 'Ver histórico del par', exact: true }).click();
+    await highlighted.locator('.ct-bases-live-dot').waitFor();
+    const sparseSeries = await highlighted.getAttribute('data-series');
+    const sparse = historyChart.locator(`g[data-series="${sparseSeries}"]`);
+    const dotSizes = () => sparse.locator('circle').evaluateAll(dots => dots.map(dot => dot.getBoundingClientRect().width));
+    const selectedSizes = await dotSizes();
+    equal(selectedSizes.length, 2, 'One isolated close and one intraday trade');
+    assert(!(await sparse.locator('path').getAttribute('d')).includes('L'), 'Sparse series has no connecting segments');
+    await panel.getByLabel('Par de la tabla', { exact: true }).selectOption('70/80');
+    const regularSizes = await dotSizes();
+    assert(selectedSizes.every((size, i) => size > regularSizes[i]), 'Both dots are larger when their pair is selected');
     const previousReads = await page.evaluate(() => window.basesHistoryReads);
     await page.evaluate(() => {
       const store = window.mainStore.securityStore;

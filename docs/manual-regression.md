@@ -822,8 +822,19 @@ Cocos Pro y que la vista queda sin cargar fuera del origen habilitado.
 La fila **Hoy · en curso** comprueba los horarios argentinos separados, el
 punto intradiario y el hueco cuando una pata solo tiene una operación anterior.
 La curva verifica **Hoy · últimas operaciones** con una hora por strike.
+El Radar conserva el mismo ancho para sus seis strikes a 1440 × 670 y
+2498 × 825. A 1024 × 560 conserva las dos líneas de precios y, al desplazar
+la grilla hasta la última columna, la base baja sigue visible en cada fila.
+La prueba reprodujo una última
+columna de 48 px frente a las otras de 137 px antes del ajuste.
+En Matriz de Cocos, a 2048 × 1010, las seis columnas midieron 246 px
+y las celdas 34 px de alto en claro y oscuro, con el detalle al costado.
+Los tres botones de vista muestran ícono y texto en una fila de 26 px.
+**Ver histórico del par** abre el gráfico y destaca la serie correspondiente
+al par seleccionado en la tabla, incluso si solo hay un cierre aislado y una
+operación de hoy. Las comparaciones se gestionan en Histórico.
 La curva de libro ejercita Calls y Puts, el strike activo, el punto medio por
-nominal y las solicitudes del tipo elegido. Pasaron 6 casos en claro y 6 en
+nominal y las solicitudes del tipo elegido. Pasaron 7 casos en claro y 7 en
 oscuro con el paquete compilado. El fixture
 emula el origen habilitado solo para los casos positivos. Ejecutá
 `node tools/qa/run.mjs --group=option-bases` después de empaquetar.
