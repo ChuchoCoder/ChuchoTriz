@@ -799,12 +799,6 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
       {!!catalog?.excluded && <span title="Contratos del catálogo con metadatos incompletos, excluidos de la cadena"><ToolbarIcon name="alert" size={13} /> {catalog.excluded} incompletos</span>}
     </span>
     {spotOutsideGrid && <span className="ct-sim-spot-outside">{money(spot)} {spotChange}</span>}
-    <span className="ct-opt-sigma-key" role="group" aria-label="Desvíos estándar" title={deviationTitle}>
-      <span>Desvíos{deviations ? ` (${deviationCurrency})` : ""}</span>
-      {deviations ? deviations.levels.map(level => <strong key={level.sigma} className={`ct-opt-sigma-${Math.abs(level.sigma)}`}>
-        {sigmaLabel(level.sigma)} · {formatOptionAmount(level.price, deviationCurrency)}
-      </strong>) : <span>sin datos</span>}
-    </span>
   </div>, toolbar)}
     {reading.issue && <p role="status" className="ct-sim-error ct-sim-chain-notice">{reading.issue}</p>}
     {editingPosition && <fieldset className="ct-sim-position-toolbar" aria-label="Controles de posición" disabled={loadingPosition}>
@@ -871,7 +865,8 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
               : chainCells(putColumns, put, "put", highlighted)}
           </tr>{itmSpot !== undefined && strike === spotBoundary && <tr className="ct-opt-itm-boundary"><td colSpan={editingPosition ? 7 : 2 * callColumns.length + 1}><div className="ct-opt-itm-line" aria-label={`Límite ITM, subyacente ${fmt(itmSpot)}`}><span className="ct-opt-itm-call">↑ ITM</span>{!spotSharesSigma && <span className="ct-opt-itm-spot">$ {fmt(itmSpot)} {spotChange}</span>}<span className="ct-opt-itm-put">↓ ITM</span></div></td></tr>}</Fragment>;
         })}</tbody>
-      </table><div className="ct-opt-sigma-overlay" role="group" aria-label="Desvíos estándar en la cadena">{gridLevels.map(level =>
+      </table><div className="ct-opt-sigma-overlay" role="group" aria-label="Desvíos estándar en la cadena"
+        aria-description={deviationTitle}>{gridLevels.map(level =>
         <div key={level.sigma} className={`ct-opt-sigma-line ct-opt-sigma-${Math.abs(level.sigma)}`} style={{ top: level.y }}
           aria-label={`${sigmaLabel(level.sigma)} en cadena: ${formatOptionAmount(level.price, deviationCurrency)} ${deviationCurrency}`}>
           {gridLevels.find(item => item.y === level.y) === level && <strong className="ct-opt-sigma-center">

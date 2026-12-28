@@ -1730,9 +1730,19 @@ async (page, group) => {
     await page.waitForFunction(() => window.basesPlotObservers.size === 0);
     pass('bases-curve', 'Base activa, filtro del Radar, actualización de cierres sin conexión en vivo y pausa de los observadores.');
   } else if (group === 'layout') {
+    await page.evaluate(() => {
+      const options = window.mainStore.securityStore.options;
+      for (const option of options) option.impliedVolatility = 20;
+      options.push({ ...options[0], id: 'incomplete-option', refData: { ...options[0].refData, strikePrice: 0 } });
+    });
     await openSimulator(); await selectCall();
-    for (const width of [1024, 1920]) {
-      await page.setViewportSize({ width, height: 1000 });
+    await page.locator('.ct-sim-chain-counts').getByText('1 incompletos', { exact: false }).waitFor();
+    equal(await page.locator('.ct-sim-market-toolbar').getByRole('group', { name: 'Desvíos estándar', exact: true }).count(), 0,
+      'The market toolbar has no duplicate deviation summary');
+    const sigma = page.getByRole('group', { name: 'Desvíos estándar en la cadena', exact: true });
+    await sigma.locator('.ct-opt-sigma-center').first().waitFor();
+    for (const [width, height] of [[1024, 1000], [1920, 670]]) {
+      await page.setViewportSize({ width, height });
       await page.waitForFunction(() => document.querySelector('.ct-opt-chain-grid')?.clientWidth > 0);
       const layout = await page.locator('.ct-opt-chain-grid').evaluate(grid => {
         const width = grid.getBoundingClientRect().width;
@@ -1751,7 +1761,7 @@ async (page, group) => {
     await page.keyboard.press('ArrowLeft');
     await b('Elegir estrategia').click(); await page.keyboard.press('Escape');
     equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Elegir estrategia', 'Selector restores focus');
-    pass('RG-10', '1024/1920 grid/overlay alignment, scroll, controls, keyboard tabs and Escape focus');
+    pass('RG-10', 'Desvíos en la grilla, alineación a 1024/1920, scroll y navegación por teclado.');
   } else {
     throw Error(`Unimplemented group ${group}`);
   }

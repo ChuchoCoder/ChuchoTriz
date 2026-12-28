@@ -182,13 +182,12 @@ cero o al vencimiento coinciden con el precio de referencia y se evitan líneas
 superpuestas. Si falta VI en las patas de referencia no se infiere un dato para los
 desvíos; la curva al vencimiento sigue disponible.
 
-La barra de mercado muestra los cuatro niveles de desvío, incluso fuera del rango
-de strikes. Usa la referencia de Análisis cuando está disponible y coincide el
+La grilla de Armado marca los niveles de desvío dentro del rango de strikes.
+Usa la referencia de Análisis cuando está disponible y coincide el
 subyacente, el vencimiento y la moneda. Si hace falta una referencia de mercado,
 usa el spot de Matriz, los días desde hoy hasta el vencimiento y la VI nativa
-válida de los strikes más cercanos al spot en la moneda del subyacente. El tooltip informa
-qué referencia se usó.
-Si no hay datos suficientes para el cálculo, la barra muestra **Desvíos sin datos**.
+válida de los strikes más cercanos al spot en la moneda del subyacente. La
+descripción accesible de los desvíos identifica la referencia.
 Dentro del rango de strikes, las líneas atraviesan ambos lados por la separación
 entre filas, con etiquetas de precio y sin interferir con los clics de las puntas.
 
