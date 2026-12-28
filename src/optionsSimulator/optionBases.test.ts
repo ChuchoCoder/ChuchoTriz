@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Contract, Quote } from "./market";
-import { closeMaps, dailyPair, indicativeMid, pairAtBook, pairsOf } from "./optionBases";
+import { closeMaps, dailyPair, indicativeMid, pairAtBook, pairsOf, tradeOnMarketDay } from "./optionBases";
 
 const pair = [100, 110] as const;
 const level = (price: number) => ({ price, size: 10 });
@@ -11,6 +11,19 @@ const calls = new Map<number, Contract>([[100, { ...lower, kind: "call" }],
   [110, { ...lower, kind: "call", id: "high", strike: 110 }]]);
 const puts = new Map<number, Contract>([[100, { ...lower, kind: "put" }],
   [110, { ...lower, kind: "put", id: "high", strike: 110 }]]);
+
+it("uses only dated trades from the current Buenos Aires wheel, in the strike's unit", () => {
+  const day = Date.UTC(2027, 1, 16);
+  const readAt = Date.UTC(2027, 1, 16, 17);
+  const at = Date.UTC(2027, 1, 16, 3);
+  const trade = { last: 14, lastTradeAt: at };
+  expect(tradeOnMarketDay(trade, day, readAt, { ...calls.get(100)!, factor: 50 })).toEqual({ price: 7, at });
+  expect(tradeOnMarketDay(trade, day, readAt)).toEqual({ price: 14, at });
+  expect(tradeOnMarketDay({ ...trade, lastTradeAt: at - 1 }, day, readAt)).toBeUndefined();
+  expect(tradeOnMarketDay({ ...trade, lastTradeAt: readAt + 1 }, day, readAt)).toBeUndefined();
+  expect(tradeOnMarketDay({ last: 14 }, day, readAt)).toBeUndefined();
+  expect(tradeOnMarketDay({ ...trade, last: 0 }, day, readAt)).toBeUndefined();
+});
 
 it("uses the correct sides, signed entry flow and expiry bounds for the four vertical directions", () => {
   const callBuy = pairAtBook("call", "up", pair, calls, quotes, 1, []);

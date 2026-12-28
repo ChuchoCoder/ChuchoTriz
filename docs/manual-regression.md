@@ -813,8 +813,11 @@ relecturas y la navegación de la curva al par. Mantiene el cierre del vertical
 cuando falta el del subyacente y excluye pares con lotes distintos de los
 selectores históricos. También verifica el aviso
 Cocos Pro y que la vista queda sin cargar fuera del origen habilitado.
+La fila **Hoy · en curso** comprueba los horarios argentinos separados, el
+punto intradiario y el hueco cuando una pata solo tiene una operación anterior.
+La curva verifica **Hoy · últimas operaciones** con una hora por strike.
 La curva de libro ejercita Calls y Puts, el strike activo, el punto medio por
-nominal y las solicitudes del tipo elegido. Pasaron 5 casos en claro y 5 en
+nominal y las solicitudes del tipo elegido. Pasaron 6 casos en claro y 6 en
 oscuro con el paquete compilado. El fixture
 emula el origen habilitado solo para los casos positivos. Ejecutá
 `node tools/qa/run.mjs --group=option-bases` después de empaquetar.
@@ -1055,6 +1058,31 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 `tool-loading` en claro y oscuro, con 282 comprobaciones en el fixture.
 
 ## Rendimiento
+
+Histórico y la curva de cierres consultaban solo el catálogo al abrir o
+volver a la pestaña. La fila de hoy y la curva de últimas operaciones usan
+el sondeo visible de puntas de Matriz cada 1,5 s, con hasta seis bases del
+tipo elegido y el subyacente. La curva de una rueda cerrada conserva la
+lectura de catálogo sin sondeo. El fixture cuenta los instrumentos por
+snapshot y verifica que los cambios de hoy no relean la serie diaria.
+
+Se alternaron tres repeticiones por versión en Chrome compartido, en claro,
+con CPU a 4×, caché HTTP desactivada y la misma cadena simulada de 42 ruedas.
+Se usaron ventanas de 3,2 s. En interacción se cambió el par en Histórico
+o el strike activo en Curva. Para Curva se comparó la vista de cierres de
+`9d63797` con la de últimas operaciones del candidato.
+
+| Escenario | JavaScript base | JavaScript candidato | Hilo principal base | Hilo principal candidato |
+| --- | ---: | ---: | ---: | ---: |
+| Histórico en reposo | 2,2 (1,9–3,4) | 73,9 (46,4–125,9) | 12,6 (11,4–18,5) | 97,7 (70,0–161,7) |
+| Histórico en interacción | 146,1 (138,4–154,9) | 200,6 (125,5–230,1) | 307,6 (236,3–347,1) | 408,5 (254,0–434,0) |
+| Curva en reposo | 1,4 (1,0–2,2) | 45,3 (21,9–64,9) | 10,2 (9,8–26,5) | 60,2 (33,0–79,7) |
+| Curva en interacción | 45,2 (27,4–45,8) | 105,1 (82,4–144,7) | 111,6 (91,8–125,3) | 188,7 (128,5–234,2) |
+
+Valores en ms, mediana (rango). La base hizo cero snapshots por ventana y
+el candidato hizo uno o dos, con siete instrumentos por snapshot. En las
+ventanas medidas hubo cero consultas diarias adicionales en las dos
+versiones. Histórico reutiliza las filas y series de cierres entre ticks.
 
 Para la apertura del histórico desde un indicador con **Móviles**, se alternaron
 tres corridas de `e2db3af` y tres del candidato en Chrome compartido, con CPU a

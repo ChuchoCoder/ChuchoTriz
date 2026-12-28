@@ -74,7 +74,8 @@
     // Matriz exposes the best punta and its quantity in md. Book1 is depth.
     const best = (side, size) => positive(md[side]) && positive(md[size])
       ? { price: md[side], size: md[size] } : undefined;
-    return { bestBid: best("bid", "bsz"), bestAsk: best("ask", "asz"), last: finite(md.lst), seq: finite(md.seq) };
+    return { bestBid: best("bid", "bsz"), bestAsk: best("ask", "asz"), last: finite(md.lst),
+      seq: finite(md.seq), lastTradeAt: tradeTimestamp(md.lstdStr) };
   }
   function snapshotOf(sec, md, top, includeNativeGreeks) {
     const book = sec.book || {};
@@ -100,7 +101,7 @@
     return { ...top, bid: level("bid", "bsz", top.bestBid), ask: level("ask", "asz", top.bestAsk),
       referencePrice: finite(md.refp), impliedVolatility, delta: computedNumber(greeks, "ggd"),
       ...(nativeGreeks && { nativeGreeks }),
-      nominalVolume: finite(md.von), changePercent: finite(sec.change), lastTradeAt: tradeTimestamp(md.lstdStr) };
+      nominalVolume: finite(md.von), changePercent: finite(sec.change) };
   }
   function quoteAfterReconnect(id, quote, quotes) {
     const baseline = quotes.retained.get(id);
@@ -132,6 +133,11 @@
     const timestamp = typeof raw === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(raw) ? Date.parse(raw) : NaN;
     const canonical = typeof raw === "string" ? raw.replace(/(?:\.(\d{1,3}))?Z$/, (_, ms) => "." + (ms || "").padEnd(3, "0") + "Z") : "";
     return Number.isFinite(timestamp) && new Date(timestamp).toISOString() === canonical ? timestamp : undefined;
+  }
+  function referenceDay(raw) {
+    if (typeof raw !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return;
+    const day = Date.parse(raw);
+    if (Number.isFinite(day) && new Date(day).toISOString().slice(0, 10) === raw) return day;
   }
   function caucionTrades(ms) {
     const store = ms.securityStore;
@@ -196,6 +202,10 @@
       assertCurrent(operation);
       if (!sec || sec.id !== id) throw Error("Instrumento no disponible en Matriz.");
       const md = sec.md || {}, top = nativeTopOf(md);
+      if (bestOnly && id === underlying.id) {
+        top.referencePrice = finite(md.refp);
+        top.referenceDay = referenceDay(md.refdStr);
+      }
       native.set(id, top);
       if (!bestOnly) instruments[id] = snapshotOf(sec, md, top, id !== underlying.id && params.includeNativeGreeks === true);
     }

@@ -77,7 +77,14 @@ test('native top uses only market topics and preserves the full Armado depth bud
   for (let i = 0; i < top.length; i += 12) assert.ok((await read(top.slice(i, i + 12), true)).result);
   const best = (await read([top[0]], true)).result.instruments[top[0]];
   assert.deepEqual({ ...best.bestAsk }, { price: 5.75, size: 7 });
+  assert.equal(best.lastTradeAt, Date.parse('2026-11-03T17:00:00Z'));
   assert.equal(best.ask, undefined);
+  Object.assign(f.underlying.md, { refp: 95, refdStr: '2026-11-02' });
+  const ref = (await read([top[0]], true)).result.instruments.GGAL;
+  assert.equal(ref.referencePrice, 95);
+  assert.equal(ref.referenceDay, Date.UTC(2026, 10, 2));
+  f.underlying.md.refdStr = '2026-11-31';
+  assert.equal((await read([top[0]], true)).result.instruments.GGAL.referenceDay, undefined);
   assert.ok(f.subscriptions.every(subscription => subscription.topic === 'md'));
   for (let i = 0; i < depth.length; i += 150) assert.ok((await read(depth.slice(i, i + 150), false)).result);
   const topics = name => f.subscriptions.filter(entry => entry.topic === name).flatMap(entry => entry.ids);
