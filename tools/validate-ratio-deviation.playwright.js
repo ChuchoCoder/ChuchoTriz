@@ -1,6 +1,8 @@
 // Production Monitor over the offline native-series fixture.
 async page => {
   if (!/^http:\/\/127\.0\.0\.1:\d+\/fixture$/.test(page.url())) throw Error('Use the offline Ratios fixture.');
+  await page.clock.setFixedTime(new Date('2026-12-28T20:43:00Z'));
+  await page.reload();
   const checks = [];
   const assert = (condition, detail) => { if (!condition) throw Error(detail); checks.push(detail); };
   const monitor = page.getByRole('region', { name: 'Operaciones de ratios' });
@@ -117,7 +119,32 @@ async page => {
   const dates = press(history, 'Fechas');
   const chart = history.getByRole('img', { name: 'Gráfico diario de MEP AL30', exact: true });
   const line = chart.locator('.ct-ratio-history-line');
-  const summary = history.locator('.ct-ratio-history-summary');
+  const summary = history.locator('.ct-ratio-history-summary').first();
+  const sample = history.getByText(/^Muestra de la señal ·/);
+  const plottedSeries = async () => {
+    await summary.waitFor();
+    await history.getByText('Cargando cierres diarios…', { exact: true }).waitFor({ state: 'hidden' });
+    const cursor = history.locator('.ct-ratio-history-point');
+    const readPoint = () => cursor.evaluate(node => ({ day: node.querySelector('time').dateTime, text: node.textContent }));
+    const points = [await readPoint()];
+    const count = (await line.getAttribute('d')).match(/[ML]/g).length;
+    for (let i = 1; i < count; i++) {
+      await chart.press('ArrowLeft');
+      points.push(await readPoint());
+    }
+    return points;
+  };
+  const signalSeries = await plottedSeries();
+  const readsAfterSignal = await mepHistoryReads();
+  await mep.getByText('MEP AL30', { exact: true }).click();
+  const rowSeries = await plottedSeries();
+  assert(JSON.stringify(signalSeries) === JSON.stringify(rowSeries),
+    `The indicator and the row plot the same dates and ratios (${signalSeries[1].text} / ${rowSeries[1].text} as latest close)`);
+  assert(signalSeries[0].text.includes('En curso') && signalSeries[1].day === '2026-12-25' && signalSeries.at(-1).day === '2026-09-28',
+    'The three-month chart includes December closes and retains the separate in-progress point');
+  assert(readsAfterSignal - readsBefore === 2 && await mepHistoryReads() === readsAfterSignal,
+    'The cold signal reads each leg once and the row shares the resulting series');
+  await threeMonthChip.click();
   const thresholds = () => chart.locator('path.ct-ratio-history-mean, path[data-sigma]').evaluateAll(
     paths => paths.map(path => path.getAttribute('d')),
   );
@@ -133,22 +160,17 @@ async page => {
   const signalThresholds = await thresholds();
   assert(await historyMonths.getAttribute('aria-pressed') === 'true' && await dates.getAttribute('aria-pressed') === 'false' &&
     await press(history, 'Estáticas').getAttribute('aria-pressed') === 'true' &&
-    (await summary.innerText()).startsWith(closeCount + ' · Media ') && signalThresholds.length === 5,
-  'The deviation chip selects 3 months and displays the original sample and all five levels');
+    (await sample.innerText()).includes(closeCount + ' · Media ') && signalThresholds.length === 5 &&
+    JSON.stringify(await sample.locator('time').evaluateAll(times => times.map(time => time.dateTime))) ===
+      JSON.stringify(['2026-09-01', '2026-11-30']),
+  'The chip selects 3 months and displays all five levels and the dates and size of the original sample');
   await historyMonths.click();
   assert(await line.getAttribute('d') === closes && JSON.stringify(await thresholds()) === JSON.stringify(signalThresholds),
     'Pressing the selected period keeps the same closes and thresholds');
-  assert(await mepHistoryReads() === readsBefore, 'Opening the signal and pressing its period reuse the MEP close series');
-  const [firstDay, today] = await page.evaluate(() => {
-    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(Date.now());
-    const first = new Date(today);
-    first.setUTCDate(1);
-    first.setUTCMonth(first.getUTCMonth() - 3);
-    return [first.toISOString().slice(0, 10), today];
-  });
+  assert(await mepHistoryReads() === readsAfterSignal, 'Reselecting the static signal and pressing its period do not read more closes');
   await dates.click();
-  assert(await history.getByLabel('Desde').inputValue() === firstDay && await history.getByLabel('Hasta').inputValue() === today,
-    'The 3-month signal retains its calendar-month dates with today plotted separately');
+  assert(await history.getByLabel('Desde').inputValue() === '2026-09-28' && await history.getByLabel('Hasta').inputValue() === '2026-12-28',
+    'The date controls show the plotted rolling interval');
   await press(history, 'Cerrar histórico de Ratios').click();
 
   await gear.click();
