@@ -10,7 +10,7 @@ import DeferredTool from "../DeferredTool";
 import MarketChain, { SignedQuantityInput } from "./MarketChain";
 import ToolbarIcon from "../ToolbarIcon";
 import { preloadOptionTicket } from "../Matriz";
-import { COCOS_MATRIZ_ORIGIN } from "../matrizHost";
+import { cocosMatrizOrigin } from "../matrizHost";
 import { formatExpiryDays, formatOptionAmount, formatOptionExpiry, formatOptionInput, formatOptionNumber, formatOptionVolatility } from "./format";
 import { adjustStrategyQuantity, adjustStrategyWidth, setStrategyPrice, shiftStrategyStrikes, strategyPriceReferences, type StrikeMarket } from "./strategyAdjustments";
 import { PositionAccountingConflict, savePositionAccounting, saveUnderlyingCost, signedPositionQuantity, validHistoricalPremium } from "./positionStorage";
@@ -373,7 +373,7 @@ function ResultsChart({ strategy, currency, scenarioDate, selectedPrice, onPrice
 export default function OptionsSimulator({ active = true, marketReference = false, operationsOpen, onOperationsChange }: {
   active?: boolean; marketReference?: boolean; operationsOpen?: boolean; onOperationsChange?: (open: boolean) => void;
 }) {
-  const canOpenBases = location.origin === COCOS_MATRIZ_ORIGIN;
+  const canOpenBases = location.origin === cocosMatrizOrigin;
   const [simulationView, setSimulationView] = useState<Exclude<SimulatorView, "operations">>("build");
   const [localOperationsOpen, setLocalOperationsOpen] = useState(false);
   const showOperations = operationsOpen ?? localOperationsOpen;

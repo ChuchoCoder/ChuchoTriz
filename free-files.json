@@ -1,4 +1,11 @@
 [
+  "src/capitalizables/inflation.test.ts",
+  "tools/validate-inflation.playwright.js",
+  "src/capitalizables/InflationCurve.tsx",
+  "src/capitalizables/inflation.ts",
+  "src/capitalizables/inflationSources.ts",
+  "docs/qa/fuentes-inflacion-implicita.md",
+  "docs/qa/prototipo-inflacion-implicita.html",
   ".gitattributes",
   ".githooks/pre-push",
   ".github/CODEOWNERS",

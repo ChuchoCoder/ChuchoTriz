@@ -91,14 +91,15 @@ function toolCopiedToAnotherScreen(previous: URL | undefined, native: URL, tool:
 }
 
 function bounds() {
+  const { clientWidth, clientHeight } = document.documentElement;
   const [header, bar, tools, drawer, ticket, mobileHeader, mobileFooter] = boundarySelectors.map(selector => {
     const rect = document.querySelector(selector)?.getBoundingClientRect();
     return rect && rect.width > 0 && rect.height > 0 ? rect : undefined;
   });
   return {
     top: Math.max(0, header?.bottom ?? 0, mobileHeader?.bottom ?? 0), left: Math.max(0, bar?.right ?? 0),
-    right: Math.max(0, innerWidth - Math.min(tools?.left ?? innerWidth, drawer?.left ?? innerWidth)),
-    bottom: Math.max(0, ticket ? innerHeight - ticket.top : 0, mobileFooter ? innerHeight - mobileFooter.top : 0),
+    right: Math.max(0, clientWidth - Math.min(tools?.left ?? clientWidth, drawer?.left ?? clientWidth)),
+    bottom: Math.max(0, clientHeight - Math.min(ticket?.top ?? clientHeight, mobileFooter?.top ?? clientHeight)),
   };
 }
 

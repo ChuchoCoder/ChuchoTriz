@@ -612,8 +612,15 @@
         check(location.origin === "https://matriz.cocos.xoms.com.ar", "Entre bases está disponible solo para usuarios de Cocos Pro.");
       }
       const daily = ["ratioDailyHistory", "curveHistory", "cerCurveHistory", "dollarFuturesHistory", "optionDailyHistory"].includes(m.method);
-      check(daily || ["ratioContext", "ratioHistoryContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "ratioWatchAlerts", "curveMarket", "bondCurveMarket"].includes(m.method), "Método no permitido por el lector de ratios.");
+      check(daily || ["ratioContext", "ratioHistoryContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "ratioWatchAlerts", "curveMarket", "bondCurveMarket", "inflationCatalog"].includes(m.method), "Método no permitido por el lector de ratios.");
       const c = context(), p = m.params || {}, op = { channel: m.channel, id: m.id, contextId: c.contextId, deadline: Date.now() + (daily ? 20000 : 14000) };
+      if (m.method === "inflationCatalog") {
+        check(location.origin === "https://matriz.cocos.xoms.com.ar" && c.connected && !document.hidden,
+          "Conectá una cuenta activa en Matriz de Cocos Pro.");
+        reply({ result: { contextId: c.contextId, fixed: curveCatalog(c).map(({ instrument }) => instrument),
+          cer: curveCatalog(c, cerTickers).map(({ instrument }) => instrument) } });
+        return;
+      }
       if (m.method === "ratioHistoryContext") {
         reply({ result: { contextId: c.contextId } }); return;
       }

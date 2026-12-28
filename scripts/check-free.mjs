@@ -11,7 +11,7 @@ const matrizResources = ['options-market-reader.js', 'options-position-reader.js
 const sourceWorker = 'src/bcraA3500Worker.ts';
 const builtWorkerLoader = 'service-worker-loader.js';
 const workerLoaderImport = /^import ['"]\.\/(assets\/bcraA3500Worker\.ts-[\w-]+\.js)['"];?\s*$/;
-const builtToolScripts = /^assets\/(?:src-main\.tsx|InstrumentPresetsRepository|InstrumentPresetsOptions|ChuchoTrizTools|rolldown-runtime|OptionsOperations|IntradayPnl|PpcChart|intradayTradePnl|OptionsSimulator|OptionsBases|dailyRatioHistory|OptionQuoteValue|RatioOperations|RatioHistory|Capitalizables|CerCurve|Heatmap|calendar|officialDollar|bcraA3500|toolStyles|positionStorage|SyncSnapshotControls|chromeSyncSnapshot|preferencesSync|preferencesStorage|presetPriority|monitorSync|storageSelection|format|tradingMarket|tradingStorage)-[\w-]+\.js$/;
+const builtToolScripts = /^assets\/(?:src-main\.tsx|InstrumentPresetsRepository|InstrumentPresetsOptions|ChuchoTrizTools|rolldown-runtime|OptionsOperations|IntradayPnl|PpcChart|intradayTradePnl|OptionsSimulator|OptionsBases|dailyRatioHistory|OptionQuoteValue|RatioOperations|RatioHistory|Capitalizables|CerCurve|InflationCurve|cerBonds|preferences|matrizHost|Heatmap|calendar|officialDollar|bcraA3500|toolStyles|positionStorage|SyncSnapshotControls|chromeSyncSnapshot|preferencesSync|preferencesStorage|presetPriority|monitorSync|storageSelection|format|tradingMarket|tradingStorage)-[\w-]+\.js$/;
 const builtSharedToolsStyles = /^assets\/ChuchoTrizTools-[\w-]+\.css$/;
 const builtEntryAssets = /^assets\/(?:main\.tsx-loader|src-main(?:\.tsx)?|InstrumentPresetsRepository|InstrumentPresetsOptions|ChuchoTrizTools|index(?:\.html)?|manifest)-[\w-]+\.(?:js|css|json)$/;
 const same = (actual, expected) => JSON.stringify(actual) === JSON.stringify(expected);
@@ -39,7 +39,11 @@ export function assertManifest(manifest, built = false) {
     assert(background && Object.keys(background).length === 2 && background.type === 'module' &&
       background.service_worker === (built ? builtWorkerLoader : sourceWorker), 'Unexpected BCRA worker entry');
   }
-  for (const key of ['action', 'host_permissions', 'optional_host_permissions', 'optional_permissions',
+  if ('optional_host_permissions' in manifest) {
+    assert(same(manifest.optional_host_permissions, ['https://www.bcra.gob.ar/*', 'https://www.indec.gob.ar/*']),
+      'Only the official REM and IPC publication hosts may be granted optionally');
+  }
+  for (const key of ['action', 'host_permissions', 'optional_permissions',
     'externally_connectable', 'declarative_net_request', 'sandbox', 'devtools_page', 'side_panel', 'update_url', 'key']) {
     assert(!(key in manifest), `Unexpected manifest capability: ${key}`);
   }

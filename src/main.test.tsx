@@ -83,6 +83,8 @@ let stopQuoteFocus: (() => void) | undefined;
 new Function(readFileSync("public/mini-order-draft.js", "utf8"))();
 
 beforeEach(() => {
+  vi.spyOn(document.documentElement, "clientWidth", "get").mockImplementation(() => innerWidth);
+  vi.spyOn(document.documentElement, "clientHeight", "get").mockImplementation(() => innerHeight);
   history.replaceState(null, "", "/");
   vi.resetModules();
   vi.stubGlobal("mainStore", { uiStore: { newOrderMiniPanel: {

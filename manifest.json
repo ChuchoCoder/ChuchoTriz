@@ -35,5 +35,6 @@
   "permissions": [
     "storage"
   ],
+  "optional_host_permissions": ["https://www.bcra.gob.ar/*", "https://www.indec.gob.ar/*"],
   "background": { "service_worker": "src/bcraA3500Worker.ts", "type": "module" }
 }

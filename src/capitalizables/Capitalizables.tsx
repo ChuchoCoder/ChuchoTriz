@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import ToolbarIcon from "../ToolbarIcon";
 import { installToolStyles } from "../toolStyles";
+import { cocosMatrizOrigin } from "../matrizHost";
 import BondCurve from "./BondCurve";
 import { settlementDate, type HistoricalSession } from "./calendar";
 import Configuration, { formatDate } from "./Configuration";
@@ -15,6 +16,7 @@ import styles from "./Capitalizables.css?inline";
 
 installToolStyles(styles);
 const CerCurve = lazy(() => import("./CerCurve"));
+const InflationCurve = lazy(() => import("./InflationCurve"));
 const noPreferences: Preference[] = [];
 const noSessions: HistoricalSession[] = [];
 const numbers = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -41,11 +43,14 @@ export default function Capitalizables() {
       <button type="button" className="ct-tool-icon-button" aria-pressed={section === "capitalizables"} onClick={() => update("section", "capitalizables")}>
         <ToolbarIcon name="curve" />Letras y capitalizables
       </button>
-      <button type="button" className="ct-tool-icon-button" aria-pressed={section === "bonds"} onClick={() => update("section", "bonds")}>
-        <ToolbarIcon name="banknote" />Bonos USD
-      </button>
       <button type="button" className="ct-tool-icon-button" aria-pressed={section === "cer"} onClick={() => update("section", "cer")}>
         <ToolbarIcon name="curve" />Bonos CER
+      </button>
+      <button type="button" className="ct-tool-icon-button" aria-pressed={section === "inflation"} onClick={() => update("section", "inflation")}>
+        <ToolbarIcon name="curve" />Inflación implícita
+      </button>
+      <button type="button" className="ct-tool-icon-button" aria-pressed={section === "bonds"} onClick={() => update("section", "bonds")}>
+        <ToolbarIcon name="banknote" />Bonos USD
       </button>
       <button type="button" className="ct-tool-icon-button" aria-pressed={section === "futures"} onClick={() => update("section", "futures")}>
         <ToolbarIcon name="exchange" />Futuros de dólar
@@ -57,6 +62,15 @@ export default function Capitalizables() {
     </div>
     {section === "bonds" && <BondCurve settings={settings} update={update} setHidden={setHidden} />}
     {section === "cer" && <Suspense fallback={<p role="status">Cargando Bonos CER…</p>}><CerCurve settings={settings} update={update} setHidden={setHidden} /></Suspense>}
+    {section === "inflation" && (location.origin === cocosMatrizOrigin
+      ? <Suspense fallback={<p role="status">Cargando inflación implícita…</p>}><InflationCurve /></Suspense>
+      : <section className="ct-curve-card ct-inflation-notice" aria-label="Inflación implícita">
+        <ToolbarIcon name="alert" />
+        <div>
+          <h2>Disponible para usuarios de Cocos Pro</h2>
+          <p>Abrí Matriz desde Cocos Pro para consultar la inflación implícita.</p>
+        </div>
+      </section>)}
     {section === "futures" && <DollarFuturesCurve />}
   </div>;
 }

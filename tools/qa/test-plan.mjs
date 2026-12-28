@@ -5,6 +5,7 @@ const smoke = ['opening', 'presets', 'autocomplete', 'mini-layout', 'quotes', 'c
 const regression = ['oracle', 'editing', 'accounting', 'scope', 'roll', 'limits', 'reader-errors', 'layout', 'option-bases'];
 const extra = [
   { group: 'theme-controls', file: 'qa/browser-theme-cases.js', fixture: 'preview' },
+  { group: 'panel-layout', file: 'qa/browser-theme-cases.js', fixture: 'preview' },
   { group: 'a3500-options', file: 'qa/browser-theme-cases.js', fixture: 'preview' },
   { group: 'ticket-position', file: 'qa/browser-theme-cases.js', fixture: 'preview' },
   { group: 'theme-widgets', file: 'qa/browser-theme-cases.js', fixture: 'ratios' },
@@ -41,6 +42,7 @@ export function testPlan(mode, selected, selectedTheme) {
     { group: 'login-deep-links', file: 'qa/login-deep-links.playwright.js', fixture: 'preview' },
     { group: 'tool-loading', file: 'qa/tool-loading.playwright.js', fixture: 'preview' },
     { group: 'bonos-cer', file: 'validate-cer-curve.playwright.js', fixture: 'preview', peer: true },
+    { group: 'inflacion-implicita', file: 'validate-inflation.playwright.js', fixture: 'preview' },
     { group: 'widget-startup', file: 'qa/widget-startup.playwright.js', fixture: 'ratios' },
     { group: 'intraday-quotes', file: 'qa/intraday-quotes.playwright.js', fixture: 'ratios' },
     { group: 'ratio-deviation', file: 'validate-ratio-deviation.playwright.js', fixture: 'ratios' },
