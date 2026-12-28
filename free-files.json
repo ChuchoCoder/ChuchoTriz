@@ -143,6 +143,7 @@
   "src/capitalizables/dollarFuturesMarket.test.ts",
   "src/capitalizables/officialDollar.json",
   "src/capitalizables/Configuration.tsx",
+  "src/capitalizables/CurveCardHeading.tsx",
   "src/capitalizables/CurveChart.tsx",
   "src/capitalizables/CurveComparison.tsx",
   "src/capitalizables/curveViewPreferences.ts",

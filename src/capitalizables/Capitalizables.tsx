@@ -5,6 +5,7 @@ import { cocosMatrizOrigin } from "../matrizHost";
 import BondCurve from "./BondCurve";
 import { settlementDate, type HistoricalSession } from "./calendar";
 import Configuration, { formatDate } from "./Configuration";
+import CurveCardHeading from "./CurveCardHeading";
 import CurveChart from "./CurveChart";
 import CurveComparison from "./CurveComparison";
 import { useCurveViewPreferences, type CurveViewProps } from "./curveViewPreferences";
@@ -82,7 +83,7 @@ function CapitalizableCurve({ active: marketActive, settings, update }: Pick<Cur
   const average = mode === "average";
   const [configuring, setConfiguring] = useState(false);
   const [focusAfterNavigation, setFocusAfterNavigation] = useState(false);
-  const viewFocus = useRef<HTMLHeadingElement>(null);
+  const configureButton = useRef<HTMLButtonElement>(null);
   const day = (average ? lettersAverageStart : lettersHistoricalDay) || undefined;
   const view = useCapitalizableMarket(preferences, day, mode, comparing, marketActive);
   const currentSettlement = view.session && settlementDate(view.session);
@@ -101,7 +102,7 @@ function CapitalizableCurve({ active: marketActive, settings, update }: Pick<Cur
 
   useEffect(() => {
     if (focusAfterNavigation) {
-      viewFocus.current?.focus();
+      configureButton.current?.focus();
       setFocusAfterNavigation(false);
     }
   }, [focusAfterNavigation]);
@@ -131,22 +132,18 @@ function CapitalizableCurve({ active: marketActive, settings, update }: Pick<Cur
     {storageIssue && <p role="alert">{storageIssue}</p>}
     {configuring ? <Configuration catalog={view.catalog} items={preferences}
       onBack={() => { setConfiguring(false); setFocusAfterNavigation(true); }} /> : <>
-      <div className="ct-curve-heading">
-        <div>
-          <h2 ref={viewFocus} tabIndex={-1}>Curva y tabla</h2>
-          <p className="ct-curve-muted">Letras y bonos capitalizables en pesos · TEM bruta · T+1</p>
-        </div>
-        <button type="button" className="ct-tool-icon-button" disabled={!items} onClick={() => setConfiguring(true)}>
-          <ToolbarIcon name="settings" />Configurar instrumentos
-        </button>
-      </div>
-      <div className="ct-curve-controls">
-        <div><strong>Rueda actual</strong><span>{formatDate(view.session)} · Liquida {formatDate(currentSettlement)} · Último operado</span></div>
+      <div className="ct-curve-controls ct-curve-toolbar">
+        <p>Rueda <strong>{formatDate(view.session)}</strong> · Liquida <strong>{formatDate(currentSettlement)}</strong></p>
         <CurveComparison comparing={comparing} mode={mode} day={view.comparison} limit={view.comparisonLimit}
           until={view.period?.end} sessions={historicalSessions.length} settlement={comparisonSettlement}
           onCompare={value => update("lettersComparing", value)} onMode={value => update("lettersMode", value)}
           onDay={value => update(average ? "lettersAverageStart" : "lettersHistoricalDay", value ?? "")}
           onRefresh={view.canRefreshHistory ? view.refreshHistory : undefined} loading={view.loadingHistory} />
+        <div className="ct-curve-actions">
+          <button ref={configureButton} type="button" className="ct-tool-icon-button" disabled={!items} onClick={() => setConfiguring(true)}>
+            <ToolbarIcon name="settings" />Configurar instrumentos
+          </button>
+        </div>
       </div>
       {view.loading && !rows.length && <p role="status">Esperando el catálogo de Matriz…</p>}
       {view.issue && <p role="status">{view.issue}</p>}
@@ -159,7 +156,9 @@ function CapitalizableCurve({ active: marketActive, settings, update }: Pick<Cur
         <p className="ct-curve-coverage">Cobertura TEM · Actual {actual.length}/{rows.length}{comparing && <> · {average ? "Promedio" : "Histórica"} {historical.length}/{rows.length} · Comparables {paired}/{rows.length}</>}</p>
         <div className="ct-curve-grid">
           <section className="ct-curve-card ct-letters-chart" aria-label="Curva de rendimientos">
-            <h3>Curva de rendimientos</h3>
+            {marketActive && <CurveCardHeading title="TEM bruta (%)">
+              Letras y bonos capitalizables en pesos · Liquidación T+1 · Último operado
+            </CurveCardHeading>}
             {loadingPrices && <p className="ct-curve-loading" role="status">
               <span aria-hidden="true" />Buscando precios actuales en Matriz…
             </p>}
@@ -170,7 +169,7 @@ function CapitalizableCurve({ active: marketActive, settings, update }: Pick<Cur
             <h3>Comparación por especie</h3>
             <div className="ct-curve-table">
               <table>
-                <thead><tr><th scope="col">Ticker</th><th scope="col">TEM actual</th>{comparing && <><th scope="col">{average ? "TEM media" : "TEM histórica"}</th><th scope="col">Δ pb</th></>}</tr></thead>
+                <thead><tr><th scope="col">Ticker</th><th scope="col">TEM bruta (%)</th>{comparing && <><th scope="col">{average ? "TEM media" : "TEM histórica"}</th><th scope="col">Δ pb</th></>}</tr></thead>
                 <tbody>{rows.map(row => {
                   const delta = row.actual.tem !== undefined && row.historical?.tem !== undefined
                     ? (row.actual.tem - row.historical.tem) * 100 : undefined;

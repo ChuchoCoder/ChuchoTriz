@@ -53,7 +53,13 @@ async (page, _group, peer) => {
   const section = page.locator('.ct-curve');
   check(await page.evaluate(() => !window.cerFixture.dates.length && !window.cerFixture.batches.length && !window.cerFixture.closes.length),
     'Letras no consulta el CER ni los cierres CER');
-  await section.getByRole('button', { name: 'Bonos CER', exact: true }).click();
+  const letters = section.locator('.ct-curve-letters');
+  const lettersMethod = letters.getByLabel('Metodología y fuente', { exact: true });
+  await lettersMethod.press('Enter');
+  await letters.locator('.ct-curve-method:popover-open').waitFor();
+  await section.getByRole('button', { name: 'Bonos CER', exact: true }).press('Enter');
+  await page.locator('.ct-curve[data-family="cer"]').waitFor();
+  check(!await letters.locator('.ct-curve-method:popover-open').count(), 'Cambiar de Letras a CER con teclado cierra la metodología anterior');
   const coverage = section.getByLabel('Cobertura TIR real');
   await section.getByText('Consultando CER del BCRA…').waitFor();
   check(await coverage.innerText() === '0/20 con TIR', 'El estado de carga conserva los instrumentos');
@@ -63,7 +69,8 @@ async (page, _group, peer) => {
   await page.evaluate(() => window.cerFixture.reply('missing'));
   await section.getByText('El BCRA no devolvió el CER de la fecha requerida.').waitFor();
   check(await section.getByRole('button', { name: /· Actual ·/ }).count() === 0, 'Un índice actual faltante omite solo los puntos actuales');
-  await section.getByRole('button', { name: 'Reintentar CER' }).click();
+  const retry = section.locator('.ct-curve-toolbar').getByRole('button', { name: 'Reintentar CER' });
+  await retry.click();
   await page.waitForFunction(() => window.cerFixture.dates.length === 2);
   await page.evaluate(() => window.cerFixture.reply(882.77654256423));
   await section.getByText('19/20 con TIR', { exact: true }).waitFor();
@@ -78,6 +85,74 @@ async (page, _group, peer) => {
     'El BCRA recibe la fecha con rezago bancario una vez por intento');
   check(await section.getByRole('group', { name: 'TIR real anual por duración modificada en años' }).isVisible() &&
     await section.getByRole('button', { name: /· Actual ·/ }).count() === 20, 'La curva rotula los ejes y muestra las veinte especies');
+  const chart = section.getByRole('region', { name: 'Curva CER', exact: true });
+  const method = chart.getByLabel('Metodología y fuente', { exact: true });
+  const convention = chart.getByText('30/360 · BYMA 24 h · Último operado');
+  check(!await section.locator('.ct-curve-heading:visible').count() &&
+    await chart.getByRole('heading', { name: 'TIR real anual (%)', exact: true }).isVisible() &&
+    !await convention.isVisible(), 'La curva CER muestra la métrica sin repetir el nombre de la pestaña');
+  const chartHeight = await chart.evaluate(element => element.getBoundingClientRect().height);
+  await method.press('Enter');
+  check(await convention.isVisible() && await chart.evaluate(element => element.getBoundingClientRect().height) === chartHeight &&
+    await method.evaluate(button => {
+      const anchor = button.getBoundingClientRect();
+      const popup = button.nextElementSibling.getBoundingClientRect();
+      const gap = Math.min(Math.abs(popup.top - anchor.bottom), Math.abs(anchor.top - popup.bottom));
+      return Math.abs(popup.right - anchor.right) <= 1 && gap <= 8;
+    }), 'El teclado abre la metodología CER junto al botón sin sumar altura al gráfico');
+  const nativeHeader = page.locator('.HeaderDMA');
+  const nativeHeight = await nativeHeader.evaluate(element => element.style.height);
+  const originalTriggerTop = await method.evaluate(button => button.getBoundingClientRect().top);
+  try {
+    await nativeHeader.evaluate(element => { element.style.height = `${element.offsetHeight + 32}px`; });
+    await page.waitForFunction(start => {
+      const button = document.querySelector('.ct-curve[data-family="cer"] .ct-curve-method-trigger');
+      const popup = document.querySelector('.ct-curve[data-family="cer"] .ct-curve-method-popover:popover-open');
+      if (!button || !popup) return false;
+      const trigger = button.getBoundingClientRect();
+      const notes = popup.getBoundingClientRect();
+      const gap = Math.min(Math.abs(notes.top - trigger.bottom), Math.abs(trigger.top - notes.bottom));
+      return Math.abs(trigger.top - start) >= 28 && gap <= 8;
+    }, originalTriggerTop);
+    check(true, 'La metodología sigue junto al botón al desplazarse el panel por la altura del encabezado de Matriz');
+  } finally {
+    await nativeHeader.evaluate((element, height) => { element.style.height = height; }, nativeHeight);
+    await page.waitForFunction(start => {
+      const button = document.querySelector('.ct-curve[data-family="cer"] .ct-curve-method-trigger');
+      return button && Math.abs(button.getBoundingClientRect().top - start) <= 1;
+    }, originalTriggerTop);
+  }
+  await method.press('Escape');
+  check(!await convention.isVisible() && await chart.isVisible() && await method.evaluate(button => button === document.activeElement),
+    'Escape cierra la metodología CER y conserva el foco dentro de la curva');
+  const viewport = page.viewportSize();
+  try {
+    for (const width of [320, 510]) {
+      await page.setViewportSize({ width, height: 480 });
+      await page.waitForFunction(expected => {
+        const heading = document.querySelector('.ct-curve[data-family="cer"] .ct-curve-card-heading');
+        return innerWidth === expected && heading && heading.clientWidth > 0 && heading.clientWidth <= innerWidth;
+      }, width);
+      await method.scrollIntoViewIfNeeded();
+      await method.press('Enter');
+      const bounds = await convention.evaluate(popup => {
+        const box = popup.getBoundingClientRect();
+        return { left: box.left, right: box.right, top: box.top, bottom: box.bottom,
+          width: document.documentElement.clientWidth, height: document.documentElement.clientHeight };
+      });
+      check(await convention.isVisible() && bounds.left >= 0 && bounds.right <= bounds.width &&
+        bounds.top >= 0 && bounds.bottom <= bounds.height, `La metodología CER queda visible a ${width} px`);
+      await method.press('Escape');
+    }
+    await page.setViewportSize({ width: 390, height: 650 });
+    await page.waitForFunction(() => {
+      const curve = document.querySelector('.ct-curve[data-family="cer"]');
+      return innerWidth === 390 && curve && curve.clientWidth <= innerWidth && curve.scrollWidth <= curve.clientWidth + 1;
+    });
+    check(true, 'A 390 px los filtros CER se ajustan al ancho y la tabla mantiene su desplazamiento interno');
+  } finally {
+    await page.setViewportSize(viewport);
+  }
   const expectedFits = ['coupon', 'exchange', 'zero'];
   const fitGroups = async when => section.locator(`.ct-curve-fit.ct-curve-${when}`).evaluateAll(lines => lines.map(line => line.dataset.bondSeries).sort());
   check(JSON.stringify(await fitGroups('actual')) === JSON.stringify(expectedFits),

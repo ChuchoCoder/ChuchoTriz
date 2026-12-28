@@ -8,6 +8,7 @@ import { cerBonds, cerFixing, cerGroups, evaluateCerBond } from "./cerBonds";
 import { summarizeCerHistory, useCerHistory } from "./cerHistory";
 import { formatDate } from "./Configuration";
 import { YieldChart } from "./CurveChart";
+import CurveCardHeading from "./CurveCardHeading";
 import CurveComparison from "./CurveComparison";
 import type { CurveViewProps } from "./curveViewPreferences";
 import { positive } from "./model";
@@ -87,13 +88,7 @@ export default function CerCurve({ settings, update, setHidden }: CurveViewProps
   const comparable = points.filter(point => historical.get(point.ticker)?.tir !== undefined).length;
 
   return <div className="ct-bond-curve">
-    <div className="ct-curve-heading">
-      <div><h2>Bonos CER</h2><p className="ct-curve-muted">TIR real anual · 30/360 · BYMA 24 h · Último operado</p></div>
-      {(reading === "missing" || reading === "unavailable") && <button type="button" className="ct-tool-icon-button" onClick={refresh}>
-        <ToolbarIcon name="refresh" />Reintentar CER
-      </button>}
-    </div>
-    <div className="ct-bond-controls ct-cer-groups">
+    <div className="ct-curve-controls ct-bond-controls ct-curve-toolbar">
       <div role="group" aria-label="Familias CER" className="ct-bond-types">
         {cerGroups.map(group => <button key={group.id} type="button" className="ct-tool-icon-button"
           title={group.label} aria-label={group.label} aria-pressed={!hidden.includes(group.id)}
@@ -102,8 +97,13 @@ export default function CerCurve({ settings, update, setHidden }: CurveViewProps
           <span className="ct-bond-type-label">{group.label}</span><span className="ct-bond-type-compact">{group.compact}</span>
         </button>)}
       </div>
+      {(reading === "missing" || reading === "unavailable") && <div className="ct-curve-actions">
+        <button type="button" className="ct-tool-icon-button" onClick={refresh}>
+          <ToolbarIcon name="refresh" />Reintentar CER
+        </button>
+      </div>}
     </div>
-    <div className="ct-curve-controls ct-bond-controls">
+    <div className="ct-curve-controls ct-bond-controls ct-curve-toolbar">
       <p>Rueda <strong>{formatDate(session)}</strong> · Liquida <strong>{formatDate(settlement)}</strong></p>
       {!estimated && supported && <label>Liquidación 24 h según Matriz
         <input type="date" value={entered} onChange={event => setManual({ session, settlement: event.currentTarget.value, fixing: "" })} />
@@ -136,7 +136,7 @@ export default function CerCurve({ settings, update, setHidden }: CurveViewProps
     {!detail ? <p className="ct-curve-empty">Seleccioná al menos una familia para ver sus instrumentos.</p> : <div className="ct-bond-grid">
       <div className="ct-bond-main">
         <section className="ct-curve-card ct-bond-chart" aria-label="Curva CER">
-          <h3>Curva de rendimientos</h3>
+          <CurveCardHeading title="TIR real anual (%)">30/360 · BYMA 24 h · Último operado</CurveCardHeading>
           <YieldChart current={points} historical={historicalPoints} comparisonName={comparing ? comparisonName : undefined}
             selected={detail.bond.ticker} onSelect={ticker => update("cerSelected", ticker)} groups={cerGroups} cer />
         </section>
@@ -176,7 +176,7 @@ export default function CerCurve({ settings, update, setHidden }: CurveViewProps
       <section className="ct-curve-card ct-bond-comparison" aria-label="Tabla de bonos CER">
         <h3>Instrumentos</h3>
         <div className="ct-curve-table"><table>
-          <thead><tr>{["Especie", "Precio ARS / VNO 100", "TIR real", ...(comparing ? [average ? "TIR media" : "TIR histórica", "Δ pb"] : []),
+          <thead><tr>{["Especie", "Precio ARS / VNO 100", "TIR real anual (%)", ...(comparing ? [average ? "TIR media" : "TIR histórica", "Δ pb"] : []),
             "Duración mod.", "Paridad", "Próximo pago", "Vencimiento", "Estado"].map(label =>
             <th scope="col" key={label}>{label}</th>)}</tr></thead>
           {cerGroups.filter(group => !hidden.includes(group.id)).map(group => <tbody key={group.id}>

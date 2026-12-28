@@ -450,6 +450,40 @@ el gráfico y la tabla crecen al disponer de más altura y la cobertura de rueda
 queda a la derecha de la TEM media, en la misma línea. En Matriz, registrá qué especies y barras T+1 ofrece el catálogo
 del broker.
 
+La distribución compacta de Letras, Bonos USD, Bonos CER y Futuros de dólar
+muestra la tasa en el gráfico y la tabla. **Metodología y fuente** se abre
+con Enter y se cierra con Escape, que deja la curva abierta y el foco en el botón.
+Las acciones están en la barra de controles y pasan a otra
+línea si falta ancho. **Reintentar CER** sigue disponible si falla la consulta.
+Al volver de la configuración de Bonos USD, el foco vuelve al botón o pasa a la
+barra de controles si la lectura falló. El aviso queda a la vista y la barra
+conserva el foco al recuperarse.
+
+En el paquete candidato Free 0.0.51, el fixture local pasó 144 comprobaciones
+de `capitalizables` y 35 de `bonos-cer` en claro. En oscuro pasaron 144 y 35,
+respectivamente. Se inspeccionaron las cuatro pestañas en ambos temas y se
+verificó el ajuste de controles a 390 px y la metodología a 320, 510 y 650 px.
+La metodología recalcula su posición mientras está abierta si cambia el contenido
+anterior al gráfico, el tamaño de la ventana o la posición o desplazamiento del panel.
+La consulta y el cálculo de datos conservan sus rutas de arranque, reposo e interacción.
+
+En Bonos USD se comparó el posicionamiento anterior (`58d73e8`) con el
+candidato. El fixture oscuro usó seis cotizaciones simuladas, una ventana de
+1200 × 580 px y CPU limitada a 4×. Se alternaron tres recorridos de 48 cuadros
+con desplazamientos hasta 64 px y la metodología abierta. La mediana de
+`TaskDuration` pasó de 499,1 a 402,2 ms por recorrido, `LayoutDuration` de 113,4
+a 32,3 ms y `ScriptDuration` de 25,7 a 52,3 ms. Los resultados corresponden a
+ese recorrido simulado.
+
+Frente a `69e2cae`, que reposicionaba también al actualizar cotizaciones,
+el candidato pasó de cuatro lecturas de la posición del botón a cero durante
+cuatro actualizaciones de precio. Ambos hicieron cuatro layouts. El tiempo de
+layout del tramo fue 22,9 frente a 30,1 ms; se midió una sola secuencia por versión.
+Al repetir el ensayo de desplazamiento con esta base, la mediana de tareas
+pasó de 428,7 a 468,3 ms (rangos 373,9–499,4 y 456,7–480,0 ms) y ambos
+hacían 47 layouts por recorrido. El solapamiento de los rangos deja
+inconclusa la comparación del tiempo total de desplazamiento.
+
 ### Curva de futuros de dólar
 
 En **Curva y tabla → Futuros de dólar**, la primera curva toma la última rueda
