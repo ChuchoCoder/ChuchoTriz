@@ -26,8 +26,16 @@ export function useBasisHistory(underlyingId: string, expiration: string, ids: r
       const refresh = attempt > completedRetry.current;
       try {
         const context = await client.call<{ contextId: string }>("ratioHistoryContext", {}, options);
-        const data = await client.call<DailyHistory>("optionDailyHistory",
-          { contextId: context.contextId, underlyingId, expiration, ids: JSON.parse(selection), refresh }, options);
+        const requested: string[] = JSON.parse(selection);
+        const data: DailyHistory = {};
+        // Read the shared underlying once, even on a forced refresh of the whole chain.
+        for (let offset = 0; offset < requested.length; offset += 6) {
+          if (!canDispatch()) return;
+          const batch = requested.slice(offset, offset + 6);
+          const result = await client.call<DailyHistory>("optionDailyHistory",
+            { contextId: context.contextId, underlyingId, expiration, ids: batch, refresh, omitUnderlying: offset > 0 }, options);
+          Object.assign(data, result);
+        }
         if (canDispatch()) {
           if (refresh) completedRetry.current = attempt;
           completed = true;

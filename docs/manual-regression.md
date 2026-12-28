@@ -822,19 +822,18 @@ Cocos Pro y que la vista queda sin cargar fuera del origen habilitado.
 La fila **Hoy · en curso** comprueba los horarios argentinos separados, el
 punto intradiario y el hueco cuando una pata solo tiene una operación anterior.
 La curva verifica **Hoy · últimas operaciones** con una hora por strike.
-El Radar conserva el mismo ancho para sus seis strikes a 1440 × 670 y
-2498 × 825. A 1024 × 560 conserva las dos líneas de precios y, al desplazar
+El Radar centra diez strikes en ATM. La prueba recorre las flechas y una
+selección manual, y verifica anchos iguales a 1440 × 670 y 2498 × 825.
+A 1024 × 560 conserva las dos líneas de precios y, al desplazar
 la grilla hasta la última columna, la base baja sigue visible en cada fila.
-La prueba reprodujo una última
-columna de 48 px frente a las otras de 137 px antes del ajuste.
-En Matriz de Cocos, a 2048 × 1010, las seis columnas midieron 246 px
-y las celdas 34 px de alto en claro y oscuro, con el detalle al costado.
+En la cadena de prueba de trece Calls, Histórico permite elegir
+los dos extremos y la curva muestra las trece bases con sus variaciones.
 Los tres botones de vista muestran ícono y texto en una fila de 26 px.
 **Ver histórico del par** abre el gráfico y destaca la serie correspondiente
 al par seleccionado en la tabla, incluso si solo hay un cierre aislado y una
 operación de hoy. Las comparaciones se gestionan en Histórico.
 La curva de libro ejercita Calls y Puts, el strike activo, el punto medio por
-nominal y las solicitudes del tipo elegido. Pasaron 7 casos en claro y 7 en
+nominal y las solicitudes del tipo elegido. Pasaron 9 casos en claro y 9 en
 oscuro con el paquete compilado. El fixture
 emula el origen habilitado solo para los casos positivos. Ejecutá
 `node tools/qa/run.mjs --group=option-bases` después de empaquetar.
@@ -1078,8 +1077,9 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 
 Histórico y la curva de cierres consultaban solo el catálogo al abrir o
 volver a la pestaña. La fila de hoy y la curva de últimas operaciones usan
-el sondeo visible de puntas de Matriz cada 1,5 s, con hasta seis bases del
-tipo elegido y el subyacente. La curva de una rueda cerrada conserva la
+el sondeo visible de puntas de Matriz cada 1,5 s. La curva lee las bases
+del tipo elegido en lotes de hasta doce más el subyacente. Histórico
+consulta las patas de los pares elegidos. La curva de una rueda cerrada conserva la
 lectura de catálogo sin sondeo. El fixture cuenta los instrumentos por
 snapshot y verifica que los cambios de hoy no relean la serie diaria.
 
@@ -1151,8 +1151,8 @@ gráfico se desconectan al volver a Armado.
 
 Partiendo de una conexión nueva en el fixture, la curva de Puts del paquete
 base `e2db3af` suscribió seis Puts y seis Calls en ambos temas. La corrección
-suscribe seis Puts y cero Calls en esa vista. Cada snapshot de la curva pide
-seis opciones del tipo activo y el subyacente, y queda en cero la cantidad de
+suscribió seis Puts y cero Calls en esa vista. Con la cadena completa, cada
+snapshot respeta el máximo de trece instrumentos, con cero
 suscripciones de profundidad. El Radar conserva su lectura de ambos tipos.
 La normalización de cierres se realiza al recibir cada respuesta.
 

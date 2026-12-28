@@ -1513,6 +1513,13 @@ async (page, group) => {
       underlying.settlementType = '2';
       store.underlyingsForMatrix.push({ ...underlying, id: 'no-settlement', symbolStr: 'SIN PLAZO', settlementType: undefined });
       store.options.push({ ...store.options[0], id: 'other-option', underlying: 'no-settlement' });
+      const sample = store.options.find(item => item.id === 'call-100');
+      const originalGetSecurity = store.getSecurity.bind(store);
+      store.getSecurity = async id => store.options.find(item => item.id === id) ?? originalGetSecurity(id);
+      for (const strike of [40, 50, 60, 140, 150, 160]) {
+        store.options.push({ ...sample, id: 'call-' + strike, symbolStr: 'DEMO CALL ' + strike,
+          refData: { ...sample.refData, strikePrice: strike }, md: { ...sample.md } });
+      }
       store.securities = [underlying, ...store.options];
       for (const base of store.options) {
         base.book = { bidBook1: base.md.bid - .1, askBook1: base.md.ask + .1, bszBook1: 90, aszBook1: 80 };
@@ -1552,6 +1559,18 @@ async (page, group) => {
     await openBases();
     const panel = page.getByRole('region', { name: 'Histórico entre bases' });
     await panel.getByRole('table', { name: 'Radar de pares' }).waitFor();
+    equal(await panel.getByLabel('Cantidad de bases', { exact: true }).inputValue(), '10', 'Radar defaults to ten bases');
+    const center = panel.getByLabel('Centrar bases', { exact: true });
+    await center.locator('option:checked').filter({ hasText: 'ATM 100' }).waitFor({ state: 'attached' });
+    await panel.getByRole('button', { name: 'Desplazar a bases mayores' }).click();
+    equal(await center.inputValue(), '110', 'Arrow advances one strike');
+    await center.selectOption('');
+    await panel.locator('.ct-bases-picker summary').click();
+    await panel.getByRole('button', { name: 'Limpiar', exact: true }).click();
+    for (const name of ['100', '110']) await panel.locator('.ct-bases-picker').getByRole('button', { name, exact: true }).click();
+    await panel.getByRole('button', { name: 'Aplicar (2)' }).click();
+    equal(await panel.locator('.ct-bases-matrix tbody tr').count(), 2, 'Custom radar can show just two strikes');
+    await panel.getByLabel('Cantidad de bases', { exact: true }).selectOption('10');
     equal(await panel.getByLabel('Subyacente de bases').locator('option').count(), 1, 'Only history-eligible underlyings are selectable');
     await panel.getByRole('button', { name: 'Par 100/110', exact: true }).click();
     await panel.getByRole('heading', { name: 'Bull Call 100/110' }).waitFor();
@@ -1584,11 +1603,11 @@ async (page, group) => {
           tableScrolls: table.parentElement.scrollWidth > table.parentElement.clientWidth + 1,
           pageScrolls: document.documentElement.scrollWidth > innerWidth };
       });
-      equal(layout.columns.length, 6, 'Radar has six strike columns');
+      equal(layout.columns.length, 10, 'Radar shows ten strikes from a larger chain');
       assert(Math.max(...layout.columns) - Math.min(...layout.columns) <= 2,
         `Radar strike columns have equal width at ${width}×${height}: ${layout.columns.join(', ')}`);
       assert(layout.tallest <= 38 && !layout.clips, `Radar cells stay compact and legible at ${width}×${height}`);
-      equal(layout.tableScrolls, width === 1024, 'Radar scroll stays inside its card only when needed');
+      equal(layout.tableScrolls, width < 2000, 'Radar scroll stays inside its card only when needed');
       if (layout.tableScrolls) {
         assert(await radar.evaluate(table => {
           const scroll = table.parentElement;
@@ -1605,11 +1624,12 @@ async (page, group) => {
       assert(!layout.pageScrolls, 'Radar does not widen the Matriz page');
     }
     await page.setViewportSize({ width: 1440, height: 670 });
-    pass('bases-radar-layout', 'Seis strikes con el mismo ancho, filas compactas y desplazamiento dentro del Radar.');
+    pass('bases-radar-layout', 'Diez strikes del mismo ancho, filas compactas y desplazamiento dentro del Radar.');
     await panel.getByRole('button', { name: 'Puts', exact: true }).click();
     await panel.getByRole('heading', { name: 'Bull Put 100/110' }).waitFor();
     await panel.getByRole('button', { name: '↓ Bajista' }).click();
     await panel.getByRole('heading', { name: 'Bear Put 100/110' }).waitFor();
+    await panel.locator('.ct-bases-matrix [aria-pressed=true] .ct-bases-delta').filter({ hasText: /Δ [+-]?\d/ }).waitFor();
     pass('bases-radar', 'Calls y puts, dirección y tamaño confirmado en el libro.');
     await page.evaluate(() => {
       window.basesTodaySnapshots = [];
@@ -1620,15 +1640,28 @@ async (page, group) => {
         }
       });
     });
-    equal(await panel.getByRole('button', { name: /^(Comparar|Quitar) par$/ }).count(), 0, 'Comparisons are managed in Histórico');
+    equal(await panel.getByRole('button', { name: /^(Comparar par|Quitar par)$/ }).count(), 0, 'Radar has no comparison toggles');
     await panel.getByRole('button', { name: 'Ver histórico del par', exact: true }).click();
     await panel.getByRole('img', { name: 'Evolución de los pares por rueda' }).waitFor();
     await checkViews('Histórico');
+    const selectedPair = panel.locator('.ct-bases-comparison button[aria-current="true"]');
+    const summary = panel.getByRole('group', { name: 'Resumen del par' });
+    await summary.locator('.ct-bases-now').filter({ hasText: 'Bear Put · Libro neto' }).waitFor();
+    await panel.locator('.ct-bases-level').waitFor({ state: 'attached' });
+    await panel.getByLabel('Métrica histórica', { exact: true }).selectOption('relative');
+    await summary.locator('.ct-bases-now').filter({ hasText: 'Medias BID/ASK' }).waitFor();
+    await panel.getByLabel('Métrica histórica', { exact: true }).selectOption('fill');
+    equal(await selectedPair.getAttribute('aria-label'), 'Quitar 100/110', 'Radar highlights the chosen pair');
     equal(await panel.getByLabel('Par de la tabla', { exact: true }).inputValue(), '100/110', 'Radar opens the selected pair');
-    const selectedPair = panel.getByRole('button', { name: 'Quitar 100/110', exact: true });
-    equal(await selectedPair.getAttribute('aria-current'), 'true', 'Selected pair has an active legend entry');
-    const highlighted = panel.locator('.ct-bases-plot g[data-selected="true"]');
-    equal(await highlighted.getAttribute('data-series'), await selectedPair.getAttribute('data-series'), 'The chart highlights the selected pair');
+    equal(await panel.locator('.ct-bases-plot g[data-selected=true]').getAttribute('data-series'), await selectedPair.getAttribute('data-series'), 'The chart highlights the selected pair');
+    const comparisonLines = panel.locator('.ct-bases-series-line');
+    equal(await comparisonLines.count(), 1, 'Radar first opens only the chosen pair');
+    await panel.getByLabel('Agregar par comparado', { exact: true }).selectOption({ index: 1 });
+    await comparisonLines.nth(1).waitFor({ state: 'attached' });
+    equal(await comparisonLines.count(), 2, 'Historical view adds a comparison');
+    const strokes = await comparisonLines.evaluateAll(lines => lines.map(line => parseFloat(getComputedStyle(line).strokeWidth)));
+    assert(strokes[0] > strokes[1], 'Chosen pair stands out after adding a comparison');
+    pass('bases-selected-history', 'El par del Radar queda resaltado en el gráfico y en la leyenda al sumar otra serie.');
     const table = panel.getByRole('table', { name: 'Cierres de opciones' });
     const closedRows = table.locator('tbody tr:not([data-day="today"])');
     await closedRows.nth(23).waitFor();
@@ -1663,8 +1696,8 @@ async (page, group) => {
     await period.selectOption('24');
     await historyChart.waitFor();
     const liveRequests = await page.evaluate(() => window.basesTodaySnapshots);
-    assert(liveRequests.some(ids => ids.length === 7 && !ids.some(id => id.startsWith('call-'))),
-      'Historical today reads only the active puts and the underlying');
+    assert(liveRequests.some(ids => ids.length === 3 && ids.includes('put-100') && ids.includes('put-110')),
+      'History reads only the selected puts and underlying before adding another pair');
     const closedReads = await page.evaluate(() => window.basesHistoryReads);
     await page.evaluate(() => {
       const quote = window.mainStore.securityStore.options.find(base => base.id === 'put-110').md;
@@ -1707,18 +1740,30 @@ async (page, group) => {
     await panel.getByRole('button', { name: 'Curva de primas', exact: true }).click();
     await panel.getByRole('img', { name: 'Primas por strike con base activa' }).waitFor();
     await checkViews('Curva de primas');
-    await panel.getByRole('group', { name: 'Base activa' }).getByRole('button', { name: '100', exact: true }).click();
+    await panel.getByLabel('Elegir base activa').selectOption('100');
     await panel.getByRole('heading', { name: 'Base 100', exact: true }).waitFor();
     assert(await panel.getByRole('table', { name: 'Desvíos por base' }).evaluate(el => el.scrollWidth <= el.parentElement.clientWidth + 1),
       'Curve detail shows all columns without horizontal scrolling');
     const wheel = panel.getByLabel('Rueda de la curva', { exact: true });
-    const closedWheel = await wheel.inputValue();
+    const closedWheel = await wheel.locator('option:not([value="today"]):not([value="book"])').first().getAttribute('value');
     await wheel.selectOption('today');
     const curveRows = panel.getByRole('table', { name: 'Desvíos por base' });
+    const baseline = panel.getByLabel('Cierre de referencia', { exact: true });
+    equal(await baseline.inputValue(), closedWheel, 'Curve compares with latest closed wheel by default');
+    equal(await panel.locator('.ct-bases-series-line').count(), 2, 'Two curves visible');
+    await panel.getByRole('button', { name: 'Var. %', exact: true }).click();
+    equal(await panel.locator('.ct-bases-series-line').count(), 1, 'Relative curve shows percentage changes');
+    await baseline.selectOption({ index: 2 });
+    await panel.getByRole('button', { name: 'Primas', exact: true }).click();
+    await baseline.selectOption('off');
+    equal(await panel.locator('.ct-bases-series-line').count(), 1, 'Overlay can be disabled');
+    await baseline.selectOption(closedWheel);
+    pass('bases-live-comparison', 'Cambio del vertical, libro vs. cierres y curva por base con referencia y variación.');
     await curveRows.getByText('10:41:12', { exact: true }).waitFor();
     const priorPut = curveRows.getByRole('row').filter({ has: page.getByRole('button', { name: '80', exact: true }) });
     equal(await priorPut.locator('td').first().innerText(), '—', 'A trade from a prior wheel is absent from today’s curve');
     equal(await priorPut.locator('td').nth(1).innerText(), '—', 'Missing trade has no timestamp');
+    equal(await priorPut.locator('.ct-bases-change').innerText(), '—', 'Missing trade has no variation');
     await wheel.selectOption(closedWheel);
     pass('bases-today', 'Hoy en curso muestra las horas de ambas patas y un punto separado. La curva incluye solo las operaciones de hoy.');
     await page.evaluate(() => {
@@ -1739,17 +1784,17 @@ async (page, group) => {
       socket.socket = {};
       for (const security of market.securityStore.securities) security.md.seq = 1;
     });
-    await panel.getByLabel('Fuente de la curva', { exact: true }).selectOption('book');
+    await wheel.selectOption('book');
     const liveCurve = panel.getByRole('img', { name: 'Primas por strike con base activa' });
     await liveCurve.locator('.ct-bases-whisker').first().waitFor({ state: 'attached' });
     const traffic = await page.evaluate(() => window.basesBookTraffic.flatMap(({ topic, ids }) => ids.map(id => [topic, id])));
     const activeIds = traffic.filter(([topic, id]) => topic === 'md' && id.startsWith('md.put-'));
     const oppositeIds = traffic.filter(([topic, id]) => topic === 'md' && id.startsWith('md.call-'));
-    equal(activeIds.length, 6, 'Book curve subscribes to its six active puts');
+    equal(activeIds.length, 7, 'Book curve subscribes to all seven active puts');
     equal(oppositeIds.length, 0, 'Book curve md subscriptions for the opposite kind');
     const requests = await page.evaluate(() => window.basesBookSnapshots);
-    assert(requests.length > 0 && requests.every(ids => ids.length === 7 && !ids.some(id => id.startsWith('call-'))),
-      'Book curve requests only six active puts and the underlying');
+    assert(requests.length > 0 && requests.every(ids => ids.length === 8 && !ids.some(id => id.startsWith('call-'))),
+      'Book curve requests all seven puts and the underlying');
     equal(traffic.filter(([topic]) => topic === 'book').length, 0, 'Book curve needs native top only');
     const focusRow = panel.getByRole('table', { name: 'Desvíos por base' }).getByRole('row').filter({
       has: page.getByRole('button', { name: '100', exact: true }),
@@ -1761,13 +1806,34 @@ async (page, group) => {
     await panel.getByRole('heading', { name: 'Curva de primas · Calls' }).waitFor();
     await liveCurve.locator('.ct-bases-whisker').first().waitFor({ state: 'attached' });
     const callRequests = await page.evaluate(() => window.basesBookSnapshots.filter(ids => ids.some(id => id.startsWith('call-'))));
-    assert(callRequests.length > 0 && callRequests.every(ids => ids.length === 7 && !ids.some(id => id.startsWith('put-'))),
-      'Call book curve requests only six active calls and the underlying');
-    pass('bases-book-curve', 'Puntas por nominal y seis bases del tipo activo, sin lecturas del tipo opuesto ni de profundidad.');
+    assert(callRequests.length >= 2 && callRequests.every(ids => ids.length <= 13 && !ids.some(id => id.startsWith('put-'))),
+      'Call book curve stays within the top-of-book batch limit');
+    equal(new Set(callRequests.flat()).size, 14, 'All thirteen calls and the underlying are covered');
+    equal(await panel.locator('.ct-bases-curve-table tbody tr').count(), 13, 'Curve includes strikes beyond the radar');
+    await panel.getByRole('button', { name: 'Histórico', exact: true }).click();
+    await panel.getByLabel('Par de la tabla', { exact: true }).selectOption('40/160');
+    await panel.getByRole('button', { name: 'Quitar 40/160' }).waitFor();
+    await panel.getByRole('button', { name: 'Radar', exact: true }).click();
+    await panel.getByRole('button', { name: 'Par 100/110', exact: true }).click();
+    await panel.getByRole('button', { name: 'Ver histórico del par', exact: true }).click();
+    equal(await panel.getByRole('button', { name: 'Quitar 40/160' }).count(), 1,
+      'The comparison outside the radar window survives opening another pair');
+    await panel.getByRole('button', { name: 'Quitar 100/110' }).click();
+    await panel.getByRole('button', { name: 'Radar', exact: true }).click();
+    await center.selectOption('110');
+    await panel.getByRole('button', { name: 'Curva de primas', exact: true }).click();
+    await panel.getByRole('button', { name: 'Histórico', exact: true }).click();
+    equal(await panel.getByLabel('Par de la tabla', { exact: true }).inputValue(), '40/160',
+      'Returning from the curve keeps the table on the remaining plotted pair');
+    await panel.locator('.ct-bases-plot g[data-selected=true]').waitFor({ state: 'attached' });
+    equal(await selectedPair.getAttribute('aria-label'), 'Quitar 40/160', 'History still highlights that pair');
+    await panel.getByRole('button', { name: 'Curva de primas', exact: true }).click();
+    await panel.getByLabel('Elegir base activa').selectOption('100');
+    pass('bases-book-curve', 'Todas las bases del tipo activo, sin lecturas del tipo opuesto ni de profundidad.');
     await panel.getByRole('button', { name: 'Puts', exact: true }).click();
-    await panel.getByLabel('Fuente de la curva', { exact: true }).selectOption('close');
+    await wheel.selectOption('today');
     await panel.getByRole('button', { name: 'Ver pares con 100' }).click();
-    equal(await panel.getByRole('table', { name: 'Radar de pares' }).locator('button:enabled').count(), 4,
+    equal(await panel.getByRole('table', { name: 'Radar de pares' }).locator('button:enabled').count(), 5,
       'Focused strike filters the radar to compatible pairs');
     await panel.getByRole('button', { name: 'Histórico', exact: true }).click();
     await panel.getByLabel('Par de la tabla', { exact: true }).selectOption('70/80');
@@ -1775,6 +1841,7 @@ async (page, group) => {
     await panel.getByRole('button', { name: 'Radar', exact: true }).click();
     await panel.getByRole('button', { name: 'Par 70/100', exact: true }).click();
     await panel.getByRole('button', { name: 'Ver histórico del par', exact: true }).click();
+    const highlighted = panel.locator('.ct-bases-plot g[data-selected=true]');
     await highlighted.locator('.ct-bases-live-dot').waitFor();
     const sparseSeries = await highlighted.getAttribute('data-series');
     const sparse = historyChart.locator(`g[data-series="${sparseSeries}"]`);

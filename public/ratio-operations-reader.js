@@ -227,7 +227,7 @@
       return [id, { points }];
     }));
   }
-  async function optionDailyHistory(c, { underlyingId, expiration, ids, refresh }, op) {
+  async function optionDailyHistory(c, { underlyingId, expiration, ids, refresh, omitUnderlying }, op) {
     const { today, scope, store } = dailyMarket(c);
     const expiry = typeof expiration === "string" && /^\d{8}$/.test(expiration)
       ? Date.parse(expiration.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3")) : NaN;
@@ -251,7 +251,7 @@
     // Matriz reuses option IDs. A bounded window in the current annual cycle
     // keeps old series out even when the endpoint advertises earlier pages.
     const from = Math.max(today - 60 * DAY, expiry - 300 * DAY), to = today - DAY;
-    const instruments = [underlyingId, ...ids];
+    const instruments = omitUnderlying === true ? ids : [underlyingId, ...ids];
     if (from > to) return Object.fromEntries(instruments.map(id => [id, { points: [] }]));
     const entries = await Promise.all(instruments.map(async id =>
       [id, await readDailySeries({ scope, store }, id, from, to, refresh === true, op, true)]));

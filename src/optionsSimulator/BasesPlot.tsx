@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { formatOptionNumber } from "./format";
 
-export const show = (value?: number, digits = 2) => formatOptionNumber(value ?? NaN, digits);
+// Reuse the three number formats across all cells and chart points on each tick.
+const formats = [0, 1, 2].map(maximumFractionDigits => new Intl.NumberFormat("es-AR", { maximumFractionDigits }));
+export const show = (value?: number, digits: 0 | 1 | 2 = 2) =>
+  value !== undefined && Number.isFinite(value) ? formats[digits].format(value) : "—";
 export const signed = (value?: number) => value === undefined || !Number.isFinite(value) ? "—" : (value > 0 ? "+" : "") + show(value);
 export const percent = (value?: number) => value === undefined ? "—" : show(value, 1) + "%";
 export const isoDate = (day: number) => new Date(day).toISOString().slice(0, 10);
@@ -13,7 +15,9 @@ export interface PlotPoint {
 }
 
 type PlotConfig = {
-  focus?: number; selectedSeries?: number; reference?: PlotPoint[]; spot?: number; minZero?: boolean;
+  selectedSeries?: number;
+  level?: { value: number; label: string };
+  focus?: number; reference?: PlotPoint[]; spot?: number; minZero?: boolean;
   formatX(value: number): string; formatY(value: number): string; onSelect(value: number): void;
 };
 
@@ -77,12 +81,15 @@ export default function BasesPlot({ active, label, series, children, config }: {
   const xs = [...new Set(points.map(point => point.x))].sort((a,b) => a-b);
   const ys = [...points, ...(config.reference ?? [])].flatMap(point =>
     [point.y, point.bid, point.ask].filter((value): value is number => value !== undefined && Number.isFinite(value)));
+  if (config.level) ys.push(config.level.value);
   const left = 48, top = 16, right = Math.max(left + 20, size.width - 25), bottom = Math.max(top + 25, size.height - 26);
   const minX = Math.min(xs[0] ?? 0, config.spot ?? Infinity), maxX = Math.max(xs.at(-1) ?? 0, config.spot ?? -Infinity);
-  const low = Math.min(0, ...ys), high = Math.max(0, ...ys);
+  const low = config.minZero || !ys.length ? 0 : Math.min(...ys);
+  const high = ys.length ? Math.max(...ys) : 0;
   const step = Math.pow(10, Math.floor(Math.log10(Math.max(high - low, 1)))) / 2;
-  const minY = config.minZero ? 0 : Math.floor(low / step) * step;
-  const maxY = Math.max(minY + step, Math.ceil(high / step) * step);
+  const padding = config.minZero ? 0 : Math.max((high - low) * .05, .01);
+  const minY = Math.floor((low - padding) / step) * step;
+  const maxY = Math.max(minY + step, Math.ceil((high + padding) / step) * step);
   const x = (value: number) => left + (value - minX) / Math.max(maxX - minX, 1) * (right - left);
   const y = (value: number) => bottom - (value - minY) / (maxY - minY) * (bottom - top);
   const maxLabels = Math.max(2, Math.floor((right - left) / 59));
@@ -114,7 +121,10 @@ export default function BasesPlot({ active, label, series, children, config }: {
       {ticks.map(value => <text key={value} className={value === config.focus ? "ct-bases-focus-label" : undefined}
         x={x(value)} y={bottom + 17} textAnchor="middle">{config.formatX(value)}</text>)}
       {!!config.reference?.length && <path className="ct-bases-reference" d={pathFor(config.reference, x, y)} />}
-      {series.map((line, index) => <g key={index} data-series={index} data-selected={index === config.selectedSeries || undefined}>
+      {config.level && <line className="ct-bases-level" x1={left} x2={right} y1={y(config.level.value)} y2={y(config.level.value)}>
+        <title>{config.level.label} · {config.formatY(config.level.value)}</title>
+      </line>}
+      {series.map((line, index) => <g key={index} data-series={index} data-selected={config.selectedSeries === index || undefined}>
         <path className="ct-bases-series-line" d={pathFor(line, x, y)} />
         {line.map(point => <g key={point.x}>
           {point.ask !== undefined && point.bid !== undefined && <line className="ct-bases-whisker"
