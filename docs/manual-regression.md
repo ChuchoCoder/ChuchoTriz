@@ -795,14 +795,15 @@ la VI y los días estén disponibles en **Config.** con teclado y mouse. En
 **Posición actual**, **σ** junto a Strike abre la referencia de esa grilla.
 Se ejecuta en claro y oscuro a 1024 × 1000 y 1920 × 670 px.
 
-`ratio-deviation` pasó 30 comprobaciones en claro y 30 en oscuro. El caso con
+`ratio-deviation` pasó 32 comprobaciones en claro y 32 en oscuro. El caso con
 fecha fija 28/12/2026 compara todos los puntos abiertos desde la fila y desde
 el indicador de **3 meses · Estáticas**. La base
 saltaba del cierre de noviembre a la cotización en curso. El gráfico corregido
 incluye los cierres de diciembre y muestra las fechas de la muestra de la banda.
 El indicador y la fila reutilizan las series del Monitor, sin lecturas nativas
-adicionales cuando cubren todo el rango. La prueba también verifica el trazado
-parcial, el reintento y la fecha de corte al cambiar el mes con la señal abierta.
+adicionales cuando cubren todo el rango. La prueba verifica el trazado parcial
+ante errores o respuestas vacías, el reintento, la fecha de corte al cambiar el
+mes y la continuidad de la serie al modificar las bandas del Monitor.
 
 El 28 de diciembre de 2026, `ratio-history` pasó 80 comprobaciones y
 `ratio-deviation` pasó 24 en cada tema con el paquete compilado y datos

@@ -194,8 +194,24 @@ async page => {
     (await line.getAttribute('d')).match(/M/g).length === 2 &&
     await chart.locator('[data-band-label]').count() === 5,
   'A failed history request keeps the known closes and levels, marks the chart as partial and breaks the line to today');
-  await page.evaluate(() => window.ratiosFixture.failDailySeries('AL30-2', false));
-  await press(history, 'Reintentar histórico').click();
+  await page.evaluate(() => {
+    window.ratiosFixture.failDailySeries('AL30-2', false);
+    const store = window.mainStore.seriesStore, original = store.getDailySeries;
+    store.getDailySeries = async function (id, from, to) {
+      if (id !== 'AL30-2') return original.call(this, id, from, to);
+      store.getDailySeries = original;
+      return { series: [] };
+    };
+  });
+  const retryHistory = press(history, 'Reintentar histórico');
+  await retryHistory.click();
+  await history.getByText('Matriz no devolvió cierres diarios para todas las patas.', { exact: true }).waitFor();
+  await chart.press('ArrowLeft');
+  assert((await summary.innerText()).startsWith('Histórico parcial · ') &&
+    await history.locator('.ct-ratio-history-point time').getAttribute('datetime') === '2026-11-30' &&
+    await retryHistory.isVisible(),
+  'An empty market series preserves the known sample and offers retry');
+  await retryHistory.click();
   await history.getByText('Cargando cierres diarios…', { exact: true }).waitFor({ state: 'hidden' });
   await chart.press('ArrowLeft');
   assert(!(await summary.innerText()).includes('Histórico parcial') &&
@@ -203,10 +219,16 @@ async page => {
   'Retry restores the December closes and clears the partial-history status');
   await press(history, 'Cerrar histórico de Ratios').click();
 
+  await mep.getByText('MEP AL30', { exact: true }).click();
+  const rowBeforeSettings = await plottedSeries();
+  const readsBeforeSettings = await mepHistoryReads();
   await gear.click();
   await press(settings, 'Móviles').click();
   await press(settings, 'Móviles').and(page.locator('[aria-pressed=true][aria-disabled=false]')).waitFor();
   await gear.click();
+  assert(JSON.stringify(await plottedSeries()) === JSON.stringify(rowBeforeSettings) && await mepHistoryReads() === readsBeforeSettings,
+    'Changing the Monitor bands leaves the open row chart and its native reads unchanged');
+  await press(history, 'Cerrar histórico de Ratios').click();
   for (const [id, price, target, badge] of [
     ['BMA-2', 10300, bma, '↑1σ'], ['BMA-2', 9700, bma, '↓1σ'],
     ['AL30-2', 51500, mep, '↑2σ'], ['AL30-2', 48500, mep, '↓2σ'],

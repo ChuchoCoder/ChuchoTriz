@@ -358,7 +358,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     );
     return () => controller.abort();
   }, [needsHistory, visible, contextId, ids, readFrom, readTo, currentResponse, requestKey, attempt, read, exact, movingSignal]);
-  const incompleteSignal = !!staticSignal && (!history || ids.some(id => history[id]?.issue));
+  const incompleteSignal = !!staticSignal && (!history || ids.some(id => history[id]?.issue || id !== spotId && !history[id]?.points.length));
   const aligned = useMemo(() => {
     if (movingSignal) return (movingSignal.observed ?? movingSignal.closes)
       .map(point => ({ ...point, value: displayValue(point.value, format) }));
@@ -445,7 +445,8 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   if (c && !spot && priceFactor === undefined) issues.push(missingPriceFactor);
   const olderIssue = needsOlder && (older?.error || Object.values(older?.history ?? {}).some(series => series.issue) &&
     "Matriz no devolvió todos los cierres previos para las bandas móviles.");
-  const status = error || (issues.length ? [...new Set(issues)].join(" · ") : olderIssue || "");
+  const status = error || (issues.length ? [...new Set(issues)].join(" · ")
+    : history && incompleteSignal ? "Matriz no devolvió cierres diarios para todas las patas." : olderIssue || "");
   function closeDates() {
     setEditing(false);
     setDateIssue("");
