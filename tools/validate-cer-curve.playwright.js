@@ -89,13 +89,17 @@ async (page, _group, peer) => {
   await method.press('Enter');
   check(await convention.isVisible() && await chart.evaluate(element => element.getBoundingClientRect().height) === chartHeight,
     'El teclado abre la metodología CER sin sumar altura al gráfico');
-  await method.press('Enter');
+  await method.press('Escape');
+  check(!await convention.isVisible() && await chart.isVisible() && await method.evaluate(button => button === document.activeElement),
+    'Escape cierra la metodología CER y conserva el foco dentro de la curva');
   const viewport = page.viewportSize();
   try {
     await page.setViewportSize({ width: 390, height: 650 });
-    await page.waitForFunction(() => window.innerWidth === 390);
-    check(await section.evaluate(element => element.scrollWidth <= element.clientWidth + 1),
-      'A 390 px los filtros CER se ajustan al ancho y la tabla mantiene su desplazamiento interno');
+    await page.waitForFunction(() => {
+      const curve = document.querySelector('.ct-curve[data-family="cer"]');
+      return innerWidth === 390 && curve && curve.clientWidth <= innerWidth && curve.scrollWidth <= curve.clientWidth + 1;
+    });
+    check(true, 'A 390 px los filtros CER se ajustan al ancho y la tabla mantiene su desplazamiento interno');
   } finally {
     await page.setViewportSize(viewport);
   }

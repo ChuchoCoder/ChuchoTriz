@@ -84,30 +84,46 @@
   gap: 6px;
   padding-block: 1px;
 }
-.ct-curve-method summary {
+.ct-curve .ct-curve-method-trigger {
   display: grid;
   place-items: center;
   width: 22px;
   min-height: 22px;
+  padding: 0;
+  border: 0;
   border-radius: 3px;
+  background: transparent;
   list-style: none;
   cursor: pointer;
 }
-.ct-curve-method summary::-webkit-details-marker { display: none; }
-.ct-curve-method summary .ct-tool-icon { width: 14px; height: 14px; }
-.ct-curve-method:is([open], :hover) summary { background: var(--curve-selected); }
-.ct-curve .ct-curve-method summary:focus-visible { outline: 2px solid var(--curve-current); outline-offset: 1px; }
-.ct-curve .ct-curve-method p {
-  position: absolute;
-  z-index: 3;
-  inset: calc(100% + 3px) 5px auto auto;
+.ct-curve-method-trigger::-webkit-details-marker { display: none; }
+.ct-curve .ct-curve-method-trigger .ct-tool-icon { width: 14px; height: 14px; }
+.ct-curve :is(.ct-curve-method-trigger:hover, .ct-curve-method-fallback[open] summary) { background: var(--curve-selected); }
+.ct-curve .ct-curve-method-trigger:focus-visible { outline: 2px solid var(--curve-current); outline-offset: 1px; }
+.ct-curve p.ct-curve-method {
   width: max-content;
-  max-width: min(320px, calc(100% - 10px));
   padding: 7px 9px;
   border: 1px solid var(--curve-border);
   border-radius: 4px;
   background: var(--curve-field);
   box-sizing: border-box;
+}
+.ct-curve p.ct-curve-method-popover {
+  max-width: min(320px, calc(100vw - 20px));
+  margin: auto;
+}
+@supports (top: anchor(bottom)) {
+  .ct-curve p.ct-curve-method-popover {
+    inset: anchor(bottom) anchor(right) auto auto;
+    margin: 4px 0;
+    position-try-fallbacks: flip-block, flip-inline;
+  }
+}
+.ct-curve-method-fallback p {
+  position: absolute;
+  z-index: 3;
+  inset: calc(100% + 3px) 5px auto auto;
+  max-width: min(320px, calc(100% - 10px));
 }
 .ct-curve-method a { color: var(--curve-current); }
 .ct-curve .ct-curve-empty { padding: 10px 8px; color: var(--curve-muted); }

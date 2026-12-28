@@ -12,8 +12,10 @@ async page => {
       `${title} muestra la métrica y ubica la acción en los controles`);
     await disclosure.press('Enter');
     check(await notes.isVisible(), `${title} abre la metodología con teclado`);
-    await disclosure.press('Enter');
-    check(!await notes.isVisible(), `${title} cierra la metodología con teclado`);
+    await disclosure.press('Escape');
+    check(!await notes.isVisible() && await chart.isVisible() &&
+      await disclosure.evaluate(button => button === document.activeElement),
+      `${title} cierra la metodología con Escape, conserva el foco y deja la curva abierta`);
   }
   const modules = [];
   const observe = request => { if (/\/Capitalizables-[\w-]+\.js$/.test(request.url())) modules.push(request.url()); };
