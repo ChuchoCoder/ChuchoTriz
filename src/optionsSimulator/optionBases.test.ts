@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Contract, Quote } from "./market";
-import { closeMaps, dailyPair, indicativeMid, pairAtBook, pairsOf, tradeOnMarketDay } from "./optionBases";
+import { changeFromClose, closedPercentile, closeMaps, dailyPair, indicativeMid, pairAtBook, pairsOf, tradeOnMarketDay, visibleBases } from "./optionBases";
 
 const pair = [100, 110] as const;
 const level = (price: number) => ({ price, size: 10 });
@@ -11,6 +11,26 @@ const calls = new Map<number, Contract>([[100, { ...lower, kind: "call" }],
   [110, { ...lower, kind: "call", id: "high", strike: 110 }]]);
 const puts = new Map<number, Contract>([[100, { ...lower, kind: "put" }],
   [110, { ...lower, kind: "put", id: "high", strike: 110 }]]);
+
+it("centers the ten-strike radar on the closest strike and fits the requested window at either edge", () => {
+  const chain = Array.from({ length: 37 }, (_, i) => ({ ...calls.get(100)!, strike: 100 + i * 10 }));
+  expect(visibleBases(chain, 271).map(item => item.strike)).toEqual([220, 230, 240, 250, 260, 270, 280, 290, 300, 310]);
+  expect(visibleBases(chain, 99, 8)[0].strike).toBe(100);
+  expect(visibleBases(chain, 500, 12).at(-1)?.strike).toBe(460);
+  expect(visibleBases(chain, 140, Infinity)).toHaveLength(37);
+  expect(pairsOf(chain)).toHaveLength(666);
+});
+
+it("compares with the selected close and leaves missing data and short samples unranked", () => {
+  expect(changeFromClose(90, 100)).toBeCloseTo(-10);
+  expect(changeFromClose(100, 80)).toBeCloseTo(25);
+  expect(changeFromClose(undefined, 90)).toBeUndefined();
+  expect(changeFromClose(10, 0)).toBeUndefined();
+  expect(closedPercentile(4, [1, 2, 3, 4, 5, 6, 7])).toBeUndefined();
+  expect(closedPercentile(4, [1, 2, 3, 4, 5, 6, 7, 8])).toBe(50);
+  expect(pairAtBook("call", "down", pair, calls, quotes, 1, []).price).toBe(2);
+  expect(pairAtBook("call", "up", pair, calls, quotes, 1, []).price).toBe(6);
+});
 
 it("uses only dated trades from the current Buenos Aires wheel, in the strike's unit", () => {
   const day = Date.UTC(2027, 1, 16);

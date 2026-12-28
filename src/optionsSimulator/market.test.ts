@@ -136,6 +136,20 @@ it("reads a large chain in small sequential groups and publishes the whole resul
   expect(groups.length).toBe(8); expect(groups.every((call: unknown[]) => (call[1] as { ids: string[] }).ids.length <= 24)).toBe(true);
   expect(Object.keys(state.data!.instruments)).toHaveLength(171);
 });
+it("publishes all 37 strikes using only top-of-book batches of up to 13 instruments including the underlying", async () => {
+  function Curve() {
+    const ids = Array.from({ length: 37 }, (_, index) => "option-" + index);
+    state = useOptionMarket(true, "GGAL", ids, false, "top");
+    return null;
+  }
+  await act(async () => root.render(createElement(Curve)));
+  const calls: unknown[][] = read.mock.calls;
+  const batches = calls.filter(([method]) => method === "snapshot")
+    .map(([, params]) => params as { ids: string[]; bestOnly: boolean });
+  expect(batches.map(params => params.ids.length)).toEqual([13, 13, 13, 2]);
+  expect(batches.every(params => params.bestOnly && params.ids[0] === "GGAL")).toBe(true);
+  expect(Object.keys(state.data!.instruments)).toHaveLength(38);
+});
 it("discards an incomplete batch and never publishes a partially read chain", async () => {
   let snapshotCount = 0;
   const original = read.getMockImplementation()!;

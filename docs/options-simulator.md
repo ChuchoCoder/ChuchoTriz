@@ -5,13 +5,17 @@
 Entre bases está disponible para usuarios de **Cocos Pro** desde
 `https://matriz.cocos.xoms.com.ar`. En otros sitios, la pestaña muestra cómo acceder.
 
-En Matriz, abrí **Simulador de opciones → Entre bases**. Seleccioná el subyacente, vencimiento y **Calls** o **Puts**. **Centrar en** mueve el grupo de hasta seis bases de pesos a 24 h alrededor de un strike.
+En Matriz, abrí **Simulador de opciones → Entre bases**. Seleccioná el subyacente, vencimiento y **Calls** o **Puts** en pesos a 24 h. El Radar muestra hasta diez bases alrededor del strike más cercano al precio del subyacente (ATM). Usá las flechas o elegí un strike para fijar el centro. Podés elegir 6, 8, 10, 12, todas o una selección propia en **Elegir bases**.
 
 - **Radar** muestra las dos patas del vertical para el sesgo elegido, su débito o crédito a puntas confirmadas, el tamaño visible, los gastos ingresados y el resultado al vencimiento. Cuando faltan puntas, la celda muestra el último cierre común con su fecha. Los gastos se ingresan en ARS por unidad.
 - **Histórico** compara hasta tres pares con el gráfico y la tabla lado a lado. **Hoy · en curso** agrega un punto separado y una fila con el último operado y la hora argentina de cada pata. Si falta una operación de hoy, el vertical queda vacío. Las horas de ambas patas pueden diferir. La variación del subyacente de hoy usa su referencia fechada de Matriz.
 - **Curva de primas** marca el strike seleccionado y su distancia respecto del subyacente. En el selector de rueda, **Hoy · últimas operaciones** muestra los precios operados y la hora por base. También se pueden consultar un cierre anterior o el libro de Matriz. **Ver pares con** abre el Radar filtrado por esa base.
 
-La consulta de cierres abarca hasta 60 días calendario para contratos vigentes y termina en el día anterior. Los percentiles usan únicamente cierres comunes de ruedas cerradas. El límite del vertical se evalúa a puntas observadas después de los gastos ingresados.
+En Radar, Δ es la diferencia en ARS entre el valor neto del vertical y su último cierre común bruto. Un asterisco indica un cierre más antiguo que la última rueda de la muestra. **Ver histórico del par** destaca el par en el gráfico. Podés seleccionar cualquier par compatible del vencimiento y usar **Agregar par…** para compararlo. La línea horizontal muestra el nivel actual según la métrica y la fuente del resumen. Cuando faltan puntas se identifican las últimas operaciones disponibles de hoy.
+
+La curva incluye todas las bases del tipo y vencimiento elegidos. **Rueda** permite ver últimas operaciones, punto medio entre BID y ASK o un cierre. **Comparar con** elige un cierre previo y **Var. %** expresa el cambio sobre ese cierre para cada base. La referencia de vecinas compara strikes dentro de una misma rueda. Las bases sin datos dejan huecos.
+
+La consulta de cierres abarca hasta 60 días calendario para contratos vigentes y termina en el día anterior. Los percentiles requieren ocho cierres comunes de ruedas cerradas. Radar usa todos los disponibles e Histórico usa el período seleccionado. El límite del vertical se evalúa a puntas observadas después de los gastos ingresados. El ícono de actualización permite volver a consultar el catálogo y los cierres.
 
 Las puntas de opciones y los cierres se expresan en ARS por nominal en las tres vistas. Entre bases convierte cada prima de Matriz con el factor monetario dividido por los nominales por contrato. La cantidad del libro se muestra en la unidad que informa Matriz.
 

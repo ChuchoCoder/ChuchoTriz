@@ -214,6 +214,8 @@ export function useOptionMarket(active: boolean, underlyingId: string, ids: stri
           const same = previous.catalog?.contextRevision === catalog.contextRevision &&
             previous.catalog?.catalogRevision === catalog.catalogRevision && previous.catalog.version === catalog.version &&
             previous.catalog.excluded === catalog.excluded;
+          if (mode === "top" && same && previous.selectionKey === selectionKey &&
+              previous.catalogRefresh === catalogRefresh && !previous.issue) return previous;
           return { catalog: same ? previous.catalog : catalog, catalogRefresh, selectionKey, data: same ? previous.data : undefined };
         });
         if (mode !== "catalog" && underlyingId && ids.length && catalog.underlyings.some(item => item.id === underlyingId)) {
@@ -221,8 +223,9 @@ export function useOptionMarket(active: boolean, underlyingId: string, ids: stri
           const includeNativeGreeks = requestNativeGreeks();
           let data: Snapshot | undefined;
           // Same small sequential read groups as Premium; publish only a complete chain.
-          for (let offset = 0; offset < Math.max(1, optionIds.length); offset += 23) {
-            const batch = [underlyingId, ...optionIds.slice(offset, offset + 23)];
+          const batchSize = mode === "top" ? 12 : 23;
+          for (let offset = 0; offset < Math.max(1, optionIds.length); offset += batchSize) {
+            const batch = [underlyingId, ...optionIds.slice(offset, offset + batchSize)];
             const next = await reader.call<Snapshot>("snapshot", {
               underlyingId, ids: batch, includeNativeGreeks, ...(mode === "top" && { bestOnly: true }),
             }, options);

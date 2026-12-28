@@ -50,6 +50,31 @@ it("refreshes only the requested selection and consumes a completed retry", asyn
   }
 });
 
+it("loads a wide chain sequentially in groups of six with one shared context", async () => {
+  call.mockReset().mockImplementation(async (method, params) => method === "ratioHistoryContext"
+    ? { contextId: "fixture" } : Object.fromEntries(params.ids.map((id: string) => [id, { points: [] }])));
+  const root = createRoot(document.createElement("div"));
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let current: ReturnType<typeof useBasisHistory> | undefined;
+  const ids = Array.from({ length: 37 }, (_, i) => "option-" + i);
+  function Panel() {
+    current = useBasisHistory("GGAL", "20270219", ids, 1);
+    return null;
+  }
+  try {
+    await act(async () => root.render(<Panel />));
+    expect(call.mock.calls.slice(1).map(([, params]) => params.ids.length)).toEqual([6, 6, 6, 6, 6, 6, 1]);
+    expect(Object.keys(current?.data ?? {})).toEqual(ids);
+    call.mockClear();
+    await act(async () => current?.retry());
+    expect(call.mock.calls.slice(1).map(([, params]) => [params.refresh, params.omitUnderlying]))
+      .toEqual([[true, false], ...Array(6).fill([true, true])]);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
 it("reads new closes on the next market day without re-reading on same-day resume", async () => {
   call.mockReset().mockResolvedValue({ contextId: "fixture" });
   const host = document.createElement("div");

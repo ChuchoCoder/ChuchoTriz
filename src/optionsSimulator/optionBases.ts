@@ -4,10 +4,10 @@ import type { Contract, Quote } from "./market";
 export type OptionKind = Contract["kind"];
 export type Bias = "up" | "down";
 export type BasePair = readonly [number, number];
-export type DailyMetric = "fill" | "price" | "ratio" | "inverse";
+export type DailyMetric = "fill" | "price" | "relative" | "ratio" | "inverse";
 export type BasisTrade = { price: number; at: number };
 
-export const MAX_BASES = 6;
+export const DEFAULT_RADAR_SIZE = 10;
 export const pairKey = ([low, high]: BasePair) => `${low}/${high}`;
 export const optionKindLabel = (kind: OptionKind) => kind === "call" ? "Call" : "Put";
 export const positive = (value?: number): value is number => value !== undefined && Number.isFinite(value) && value > 0;
@@ -46,12 +46,16 @@ export function uniqueBases(contracts: readonly Contract[], kind: OptionKind) {
   return [...byStrike.values()].filter((item): item is Contract => !!item).sort((a, b) => a.strike - b.strike);
 }
 
-export function visibleBases(bases: readonly Contract[], anchor?: number) {
-  if (bases.length <= MAX_BASES) return bases;
-  const index = anchor === undefined ? Math.floor(bases.length / 2) : bases.reduce((best, contract, i) =>
+export function nearestIndex(bases: readonly Contract[], anchor?: number) {
+  return anchor === undefined ? Math.floor(bases.length / 2) : bases.reduce((best, contract, i) =>
     Math.abs(contract.strike - anchor) < Math.abs(bases[best].strike - anchor) ? i : best, 0);
-  const start = Math.max(0, Math.min(index - Math.floor(MAX_BASES / 2), bases.length - MAX_BASES));
-  return bases.slice(start, start + MAX_BASES);
+}
+
+export function visibleBases(bases: readonly Contract[], anchor?: number, count = DEFAULT_RADAR_SIZE) {
+  if (count >= bases.length) return bases;
+  const index = nearestIndex(bases, anchor);
+  const start = Math.max(0, Math.min(index - Math.floor(count / 2), bases.length - count));
+  return bases.slice(start, start + count);
 }
 
 export function pairsOf(bases: readonly Contract[]): BasePair[] {
@@ -105,15 +109,23 @@ export function pairAtBook(kind: OptionKind, bias: Bias, pair: BasePair, contrac
   const size = cash !== undefined && ask && bid ? Math.min(ask.size, bid.size) : undefined;
   const price = cash === undefined ? undefined : side.longVertical ? -cash : cash;
   const fill = price === undefined ? undefined : 100 * price / width;
-  const rank = fill === undefined || history.length < 8 ? undefined
-    : Math.round(100 * history.filter(value => value <= fill).length / history.length);
+  const rank = closedPercentile(fill, history);
   const preferred = rank !== undefined && (side.longVertical ? rank <= 20 : rank >= 80);
   const edge = cash === undefined ? undefined : side.longVertical ? cash : cash - width;
   const worst = cash === undefined ? undefined : side.longVertical ? cash : cash - width;
   const best = cash === undefined ? undefined : side.longVertical ? width + cash : cash;
   const equilibrium = price !== undefined && price >= 0 && price <= width
     ? kind === "call" ? pair[0] + price : pair[1] - price : undefined;
-  return { ...side, width, buy, sell, compatible, ask, bid, gross, cash, size, fill, rank, preferred, edge, worst, best, equilibrium };
+  return { ...side, width, buy, sell, compatible, ask, bid, gross, cash, size, price, fill, rank, preferred, edge, worst, best, equilibrium };
+}
+
+export function closedPercentile(current: number | undefined, history: readonly number[]) {
+  if (current === undefined || history.length < 8) return;
+  return Math.round(100 * history.filter(value => value <= current).length / history.length);
+}
+
+export function changeFromClose(value?: number, close?: number) {
+  if (value !== undefined && positive(close)) return (value / close - 1) * 100;
 }
 
 export function closeMaps(history: DailyHistory | undefined, contracts: readonly Contract[]) {
@@ -136,8 +148,7 @@ export function dailyPair(kind: OptionKind, pair: BasePair, low?: number, high?:
     ratio: n * high - low, inverse: low - inverseN * high };
 }
 
-export function localPremium(bases: readonly Contract[], focused: number, read: (contract: Contract) => number | undefined) {
-  const i = bases.findIndex(item => item.strike === focused);
+export function localPremium(bases: readonly Contract[], i: number, read: (contract: Contract) => number | undefined) {
   const base = bases[i], left = bases[i - 1], right = bases[i + 1];
   const value = base && read(base);
   const a = left && read(left), b = right && read(right);
