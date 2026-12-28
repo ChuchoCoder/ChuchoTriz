@@ -1552,18 +1552,22 @@ async (page, group) => {
     await panel.getByRole('button', { name: 'Histórico', exact: true }).click();
     await panel.getByLabel('Par de la tabla', { exact: true }).selectOption('70/80');
     equal(await panel.getByLabel('Par de la tabla', { exact: true }).inputValue(), '70/80', 'Radar filter does not constrain the historical pair');
+    const previousReads = await page.evaluate(() => window.basesHistoryReads);
     await page.evaluate(() => {
       const store = window.mainStore.securityStore;
       store.options = store.options.filter(base => base.id !== 'put-70');
+      window.mainStore.webSocketConnectionStatus = false;
     });
     await panel.getByRole('button', { name: 'Actualizar cierres', exact: true }).click();
     await panel.getByLabel('Par de la tabla', { exact: true }).locator('option[value="70/80"]').waitFor({ state: 'detached' });
     assert(await panel.getByLabel('Par de la tabla', { exact: true }).inputValue() !== '70/80',
       'Refreshing historical closes replaces options removed from the catalog');
+    await page.waitForFunction(before => window.basesHistoryReads > before, previousReads);
+    await panel.getByRole('img', { name: 'Evolución de los pares por rueda' }).waitFor();
     equal(await page.evaluate(() => window.basesPlotObservers.size), 2, 'Visible plot measures its frame and size');
     await page.getByRole('tab', { name: 'Armado', exact: true }).click();
     await page.waitForFunction(() => window.basesPlotObservers.size === 0);
-    pass('bases-curve', 'Base activa, filtro del Radar, actualización de catálogo y pausa de los observadores.');
+    pass('bases-curve', 'Base activa, filtro del Radar, actualización de cierres sin conexión en vivo y pausa de los observadores.');
   } else if (group === 'layout') {
     await openSimulator(); await selectCall();
     for (const width of [1024, 1920]) {

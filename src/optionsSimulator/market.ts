@@ -205,7 +205,7 @@ export function useOptionMarket(active: boolean, underlyingId: string, ids: stri
     const reader = new MarketReader();
     const stop = pollWhileVisible(mode === "catalog" ? undefined : 1500, async options => {
       try {
-        const catalog = await reader.call<Catalog>("catalog", {}, options);
+        const catalog = await reader.call<Catalog>("catalog", mode === "depth" ? {} : { allowOffline: true }, options);
         if (!options.canDispatch()) return;
         if (!catalog || !Array.isArray(catalog.contracts) || !Array.isArray(catalog.underlyings) || !Number.isSafeInteger(catalog.contextRevision)) throw Error("Catálogo inválido.");
         if (sequence.current.context !== catalog.contextRevision) sequence.current = { context: catalog.contextRevision, highest: new Map() };

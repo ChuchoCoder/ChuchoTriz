@@ -49,6 +49,15 @@ test('marks the same 24-hour BYMA underlyings accepted by the option history rea
   delete f.underlying.settlementType;
   assert.equal((await f.call('catalog')).result.underlyings[0].basisHistoryEligible, undefined);
 });
+test('lets historical views read the local catalog while the live socket is unavailable', async () => {
+  const f = fixture();
+  f.store.webSocketConnectionStatus = false;
+  assert.match((await f.call('catalog')).error, /desconectado/);
+  delete f.store.dmaWebSocket;
+  assert.equal((await f.call('catalog', { allowOffline: true })).result.contracts.length, 2);
+  assert.ok((await f.call('snapshot', { underlyingId: 'GGAL', ids: ['option-0'], bestOnly: true })).error);
+  assert.equal(f.subscriptions.length, 0);
+});
 test('native top uses only market topics and preserves the full Armado depth budget', async () => {
   const f = fixture();
   const makeOptions = (prefix, count) => Array.from({ length: count }, (_, index) => {
@@ -59,6 +68,9 @@ test('native top uses only market topics and preserves the full Armado depth bud
     return id;
   });
   const top = makeOptions('top-', 255), depth = makeOptions('depth-', 255);
+  for (const prop of ['book', 'greeks', 'impliedVolatility']) {
+    Object.defineProperty(f.securities.get(top[0]), prop, { get() { throw Error('Unexpected native read: ' + prop); } });
+  }
   async function read(ids, bestOnly) {
     return f.call('snapshot', { underlyingId: 'GGAL', ids: ['GGAL', ...ids], bestOnly });
   }
@@ -73,6 +85,19 @@ test('native top uses only market topics and preserves the full Armado depth bud
   assert.equal(topics('md').filter(id => id === 'md.GGAL').length, 1);
   assert.equal(topics('book').some(id => id.startsWith('book.top-')), false);
   assert.match((await read([top[0]], false)).error, /Límite de suscripciones/);
+});
+test('native top remains hidden after reconnect until a fresh md sequence arrives', async () => {
+  const f = fixture(), security = f.contracts[0];
+  Object.assign(security.md, { ask: 5.75, asz: 7, seq: 100 });
+  const read = async () => (await f.call('snapshot', {
+    underlyingId: 'GGAL', ids: [security.id], bestOnly: true,
+  })).result.instruments[security.id];
+  assert.equal((await read()).bestAsk.price, 5.75);
+  f.store.dmaWebSocket.socket = {};
+  security.md.ask = 6.75;
+  assert.equal((await read()).bestAsk, undefined);
+  security.md.seq = 1;
+  assert.equal((await read()).bestAsk.price, 6.75);
 });
 test('preserves displayed fallback quotes without confirming depth from an incomplete book', async () => {
   const f = fixture();

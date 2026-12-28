@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { marketDay, type DailyHistory } from "../ratios/dailyRatioHistory";
 import { MarketReader } from "./market";
 
-export function useBasisHistory(underlyingId: string, expiration: string, ids: readonly string[], revision?: number, catalogRevision?: number) {
+export function useBasisHistory(underlyingId: string, expiration: string, ids: readonly string[], revision?: number, contractTerms?: string) {
   const selection = JSON.stringify(ids);
   const day = marketDay(Date.now());
   const [, setResumedDay] = useState(day);
-  const key = JSON.stringify([underlyingId, expiration, selection, revision, catalogRevision, day]);
+  const key = JSON.stringify([underlyingId, expiration, selection, revision, contractTerms, day]);
   const [requestedRetry, setRequestedRetry] = useState<{ key: string; id: number }>();
   const attempt = requestedRetry?.key === key ? requestedRetry.id : 0;
   const completedRetry = useRef(0);

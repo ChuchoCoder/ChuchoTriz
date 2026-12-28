@@ -61,6 +61,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const contractMap = useMemo(() => new Map(bases.map(item => [item.strike, item])), [bases]);
   const otherMap = useMemo(() => new Map(visibleBases(otherBases, anchor).map(item => [item.strike, item])), [otherBases, anchor]);
   const ids = useMemo(() => bases.map(item => item.id), [bases]);
+  const contractTerms = useMemo(() => JSON.stringify(bases.map(item => [item.strike, item.factor, item.nominalsPerContract])), [bases]);
   const quoteIds = useMemo(() => [...ids, ...bases.flatMap(item => {
     const other = otherMap.get(item.strike);
     return other ? [other.id] : [];
@@ -71,8 +72,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   useEffect(() => {
     if (reading.catalog) setCatalog(reading.catalog);
   }, [reading.catalog]);
-  const history = useBasisHistory(underlyingId, expiration, ids, active ? catalog?.contextRevision : undefined,
-    catalog?.catalogRevision);
+  const history = useBasisHistory(underlyingId, expiration, ids, active ? catalog?.contextRevision : undefined, contractTerms);
   useEffect(() => {
     if (!active || !catalog || catalog !== reading.catalog ||
       catalogRefresh !== reading.catalogRefresh || catalogRefresh <= retriedCatalog.current) return;

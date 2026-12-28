@@ -7,29 +7,34 @@
   const channels = new Set([channel]), subscribed = new Set(), topSubscribed = new Set(), caucionSubscribed = new Set();
   const latestCaucionTrade = new Map();
   let previousContext, revision = 0, signature, catalogRevision = 0, active;
-  let observedQuotes = new Map(), retainedQuotes = new Map();
+  const depthQuotes = { observed: new Map(), retained: new Map() };
+  const topQuotes = { observed: new Map(), retained: new Map() };
   const finite = value => typeof value === "number" && Number.isFinite(value) ? value : undefined;
   function computedNumber(source, field) {
     try { return finite(source?.[field]); } catch { /* Native computed value unavailable. */ }
   }
   const positive = value => finite(value) !== undefined && value > 0;
   const marketVersion = () => document.body?.innerText.match(/Versi[oó]n:\s*(\S+)/)?.[1] || "";
-  function context() {
+  function context(requireConnection = true) {
     const ms = window.mainStore;
-    if (!ms?.securityStore || typeof ms.securityStore.getSecurity !== "function" || !ms.dmaWebSocket || typeof ms.dmaWebSocket.addSubscription !== "function")
+    if (!ms?.securityStore || typeof ms.securityStore.getSecurity !== "function" ||
+      requireConnection && typeof ms.dmaWebSocket?.addSubscription !== "function")
       throw Error("El catálogo de Matriz todavía no está disponible.");
-    const next = [ms, ms.securityStore, ms.profileStore?.activeAccount, ms.dmaWebSocket, ms.dmaWebSocket.socket, ms.webSocketConnectionStatus];
+    const next = [ms, ms.securityStore, ms.profileStore?.activeAccount, ms.dmaWebSocket, ms.dmaWebSocket?.socket, ms.webSocketConnectionStatus];
     if (!previousContext || next.some((value, i) => value !== previousContext[i])) {
-      if (!previousContext || next.slice(0, 3).some((value, i) => value !== previousContext[i])) {
-        observedQuotes.clear();
-        retainedQuotes.clear();
-      } else if (observedQuotes.size) {
-        retainedQuotes = observedQuotes;
-        observedQuotes = new Map();
+      const newAccount = !previousContext || next.slice(0, 3).some((value, i) => value !== previousContext[i]);
+      for (const quotes of [depthQuotes, topQuotes]) {
+        if (newAccount) {
+          quotes.observed.clear();
+          quotes.retained.clear();
+        } else if (quotes.observed.size) {
+          quotes.retained = quotes.observed;
+          quotes.observed = new Map();
+        }
       }
       previousContext = next; revision++; subscribed.clear(); topSubscribed.clear(); caucionSubscribed.clear(); latestCaucionTrade.clear();
     }
-    if (!ms.webSocketConnectionStatus) throw Error("Market data desconectado. Esperando reconexión de Matriz.");
+    if (requireConnection && !ms.webSocketConnectionStatus) throw Error("Market data desconectado. Esperando reconexión de Matriz.");
     return { ms, revision };
   }
   function sources(ms) {
@@ -64,15 +69,17 @@
     if (next !== signature) { signature = next; catalogRevision++; }
     return { underlyings, contracts, catalogRevision, excluded: source.options.length - contracts.length };
   }
-  function snapshotOf(sec, includeNativeGreeks) {
-    const md = sec.md || {}, book = sec.book || {};
+  function nativeTopOf(md) {
     // Matriz exposes the best punta and its quantity in md. Book1 is depth.
     const best = (side, size) => positive(md[side]) && positive(md[size])
       ? { price: md[side], size: md[size] } : undefined;
-    const level = (side, size) => {
+    return { bestBid: best("bid", "bsz"), bestAsk: best("ask", "asz"), last: finite(md.lst), seq: finite(md.seq) };
+  }
+  function snapshotOf(sec, md, top, includeNativeGreeks) {
+    const book = sec.book || {};
+    const level = (side, size, native) => {
       const price = finite(book[side + "Book1"]), quantity = finite(book[size + "Book1"]);
       if (positive(price) && positive(quantity)) return { price, size: quantity };
-      const native = best(side, size);
       if (!native) return undefined;
       // Keep the quote visible, but an incomplete book cannot confirm executable size.
       return { ...native,
@@ -89,24 +96,24 @@
         nativeGreeks = { gamma, theta, vega };
       }
     }
-    return { bid: level("bid", "bsz"), ask: level("ask", "asz"),
-      bestBid: best("bid", "bsz"), bestAsk: best("ask", "asz"), last: finite(md.lst), referencePrice: finite(md.refp),
-      seq: finite(md.seq), impliedVolatility, delta: computedNumber(greeks, "ggd"),
+    return { ...top, bid: level("bid", "bsz", top.bestBid), ask: level("ask", "asz", top.bestAsk),
+      referencePrice: finite(md.refp), impliedVolatility, delta: computedNumber(greeks, "ggd"),
       ...(nativeGreeks && { nativeGreeks }),
       nominalVolume: finite(md.von), changePercent: finite(sec.change), lastTradeAt: tradeTimestamp(md.lstdStr) };
   }
-  function quoteAfterReconnect(id, quote) {
-    const retained = retainedQuotes.get(id);
+  function quoteAfterReconnect(id, quote, quotes) {
+    const retained = quotes.retained.get(id);
     if (!retained) return quote;
-    const observed = observedQuotes.get(id);
+    const observed = quotes.observed.get(id);
     const sequenceChanged = quote.seq !== retained.seq;
     // The native cache may have advanced since our last poll. Only a reset
     // or a subsequent sequence change can establish the new watermark.
     if (sequenceChanged && quote.seq !== undefined &&
         (quote.seq < retained.seq || observed && quote.seq !== observed.seq)) {
-      retainedQuotes.delete(id);
+      quotes.retained.delete(id);
       return quote;
     }
+    if (quotes === topQuotes) return {};
     const sameLevel = side => quote[side]?.price === retained[side]?.price &&
       quote[side]?.size === retained[side]?.size && quote[side]?.depthUnverified === retained[side]?.depthUnverified;
     if (!sequenceChanged && sameLevel("bid") && sameLevel("ask") && quote.last === retained.last &&
@@ -176,13 +183,15 @@
       ms.dmaWebSocket.addSubscription("book", depthIds.map(id => "book." + id));
       depthIds.forEach(id => { subscribed.add(id); topSubscribed.delete(id); });
     }
-    const instruments = {};
+    const instruments = {}, native = new Map();
     for (const id of params.ids) {
       assertCurrent(operation);
       const sec = await ms.securityStore.getSecurity(id);
       assertCurrent(operation);
       if (!sec || sec.id !== id) throw Error("Instrumento no disponible en Matriz.");
-      instruments[id] = snapshotOf(sec, id !== underlying.id && params.includeNativeGreeks === true);
+      const md = sec.md || {}, top = nativeTopOf(md);
+      native.set(id, top);
+      if (!bestOnly) instruments[id] = snapshotOf(sec, md, top, id !== underlying.id && params.includeNativeGreeks === true);
     }
     const final = sources(ms), finalOptions = new Map();
     for (const sec of final.options) {
@@ -193,11 +202,15 @@
     if (catalogOf(final).catalogRevision !== catalog.catalogRevision || params.ids.some(id => allowed.get(id) !== (id === underlying.id ? finalUnderlying : finalOptions.get(id))))
       throw Error("Cambió el catálogo durante la lectura.");
     for (const id of params.ids) {
-      const quote = instruments[id];
-      const current = quoteAfterReconnect(id, quote);
-      const { bestBid, bestAsk, last, seq } = current;
-      instruments[id] = bestOnly ? { bestBid, bestAsk, last, seq } : current;
-      observedQuotes.set(id, quote);
+      const top = native.get(id);
+      const confirmed = quoteAfterReconnect(id, top, topQuotes);
+      topQuotes.observed.set(id, top);
+      if (bestOnly) instruments[id] = confirmed;
+      else {
+        const depth = instruments[id];
+        instruments[id] = quoteAfterReconnect(id, depth, depthQuotes);
+        depthQuotes.observed.set(id, depth);
+      }
     }
     return { instruments, underlyingId: underlying.id, capturedAt: Date.now(), contextRevision: operation.revision, catalogRevision: catalog.catalogRevision };
   }
@@ -218,7 +231,7 @@
       // A request posted before hiding can arrive before its retirement message.
       if (document.hidden) throw Error("Lectura de mercado pausada mientras la pestaña esté oculta.");
       if (msg.method === "catalog") {
-        const current = context();
+        const current = context(msg.params?.allowOffline !== true);
         const version = marketVersion();
         reply({ result: { ...catalogOf(sources(current.ms)), contextRevision: current.revision, version } });
       } else if (msg.method === "caucion") {
