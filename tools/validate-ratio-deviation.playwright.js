@@ -132,6 +132,7 @@ async page => {
   const closes = await line.getAttribute('d');
   const signalThresholds = await thresholds();
   assert(await historyMonths.getAttribute('aria-pressed') === 'true' && await dates.getAttribute('aria-pressed') === 'false' &&
+    await press(history, 'Estáticas').getAttribute('aria-pressed') === 'true' &&
     (await summary.innerText()).startsWith(closeCount + ' · Media ') && signalThresholds.length === 5,
   'The deviation chip selects 3 months and displays the original sample and all five levels');
   await historyMonths.click();
@@ -149,6 +150,38 @@ async page => {
   assert(await history.getByLabel('Desde').inputValue() === firstDay && await history.getByLabel('Hasta').inputValue() === today,
     'The 3-month signal retains its calendar-month dates with today plotted separately');
   await press(history, 'Cerrar histórico de Ratios').click();
+
+  await gear.click();
+  await press(settings, 'Móviles').click();
+  await press(settings, 'Móviles').and(page.locator('[aria-pressed=true][aria-disabled=false]')).waitFor();
+  await gear.click();
+  for (const [id, price, target, badge] of [
+    ['BMA-2', 10300, bma, '↑1σ'], ['BMA-2', 9700, bma, '↓1σ'],
+    ['AL30-2', 51500, mep, '↑2σ'], ['AL30-2', 48500, mep, '↓2σ'],
+  ]) {
+    await page.evaluate(([id, price]) => window.ratiosFixture.price(id, price), [id, price]);
+    await findChip(target, badge).and(page.locator('[title$="Móviles · 3 meses"]')).click();
+    assert(await press(history, 'Móviles').getAttribute('aria-pressed') === 'true' &&
+      await historyMonths.getAttribute('aria-pressed') === 'true', `${badge} opens with Móviles and 3 meses selected`);
+  }
+  await history.getByText('Cargando cierres diarios…', { exact: true }).waitFor({ state: 'hidden' });
+  const movingThresholds = await thresholds();
+  assert(movingThresholds.length === 5 && movingThresholds.every(path =>
+    new Set([...path.matchAll(/[ML][^,]+,([^ML]+)/g)].map(([, y]) => y)).size > 1),
+  'The five moving levels vary along the available closes');
+  const movingReads = await mepHistoryReads();
+  await historyMonths.click();
+  await press(history, 'Móviles').click();
+  assert(JSON.stringify(await thresholds()) === JSON.stringify(movingThresholds) && await mepHistoryReads() === movingReads,
+    'Reselecting the moving signal period and mode keeps its plot and does not read series again');
+  await press(history, 'Estáticas').click();
+  assert(await press(history, 'Estáticas').getAttribute('aria-pressed') === 'true' &&
+    await dates.getAttribute('aria-pressed') === 'true', 'A manual switch to Estáticas keeps the exact dates of the signal');
+  await press(history, 'Cerrar histórico de Ratios').click();
+  await gear.click();
+  await press(settings, 'Estáticas').click();
+  await press(settings, 'Estáticas').and(page.locator('[aria-pressed=true][aria-disabled=false]')).waitFor();
+  await gear.click();
   await page.setViewportSize({ width: 420, height: 900 });
   await two.scrollIntoViewIfNeeded();
   assert(await filter.evaluate(node => {

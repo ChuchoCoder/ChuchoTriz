@@ -469,6 +469,77 @@ test('reads closed daily bars by exact catalog ID without a dashboard, follows n
   assert.deepEqual(requested.slice(6), ['AL30', 'AL30D'].map(id => ({
     id, start: (from - 365 * day) / 1000, end: (from - 90 * day) / 1000 - 1,
   })));
+  const exact = await f.request('ratioDailyHistory', { ...params, exact: true });
+  assert.deepEqual(exact.result, answer.result);
+  assert.equal(requested.length, 8, 'An exact read uses the covered dates of the Monitor cache');
+});
+
+test('an exact daily range combines cached closes with only the uncovered dates', async () => {
+  const day = 86400000, last = Date.UTC(2026, 10, 26), first = last - 11 * day;
+  let now = last + day + 9 * 3600000;
+  const f = fixture('4.24.4', class extends Date { static now() { return now; } });
+  const ranges = [];
+  let price = 100;
+  f.ms.seriesStore = { async getDailySeries(_id, from, to) {
+    ranges.push([from * 1000, to * 1000 + 1000 - day]);
+    if (price === undefined) return { series: [] };
+    return { series: Array.from({ length: Math.ceil((to - from) * 1000 / day) }, (_, index) => ({
+      date: new Date(from * 1000 + index * day).toISOString(), close: price + index,
+    })) };
+  } };
+  const params = { contextId: (await f.context()).contextId, ids: ['AL30'], exact: true };
+  const seed = await f.request('ratioDailyHistory', { ...params, from: first + 3 * day, to: last - 3 * day });
+  assert.equal(seed.result.AL30.points.length, 6);
+  const complete = await f.request('ratioDailyHistory', { ...params, from: first, to: last });
+  assert.deepEqual(complete.result.AL30.points.map(point => point.day), Array.from({ length: 12 }, (_, index) => first + index * day));
+  assert.deepEqual(ranges.slice(1), [[first, first + 2 * day], [last - 2 * day, last]]);
+  await f.request('ratioDailyHistory', { ...params, from: first, to: last });
+  assert.equal(ranges.length, 3, 'The cache covers the exact range with multiple consecutive intervals');
+  price = 200;
+  const refreshed = await f.request('ratioDailyHistory', { ...params, from: first + 2 * day, to: last - 2 * day, refresh: true });
+  const reopened = await f.request('ratioDailyHistory', { ...params, from: first, to: last });
+  assert.deepEqual(reopened.result.AL30.points.slice(2, -2), refreshed.result.AL30.points);
+  assert.deepEqual(reopened.result.AL30.points.slice(0, 2), complete.result.AL30.points.slice(0, 2));
+  assert.deepEqual(reopened.result.AL30.points.slice(-2), complete.result.AL30.points.slice(-2));
+  assert.equal(ranges.length, 4, 'Reopening the range retains newer closes and reads nothing again');
+  price = undefined;
+  const cleared = { ...params, from: first + 5 * day, to: first + 6 * day };
+  assert.deepEqual((await f.request('ratioDailyHistory', { ...cleared, refresh: true })).result.AL30.points, []);
+  assert.deepEqual((await f.request('ratioDailyHistory', cleared)).result.AL30.points, []);
+  assert.equal(ranges.length, 5, 'New empty coverage suppresses older closes without another request');
+  now += 31000;
+  assert.deepEqual((await f.request('ratioDailyHistory', cleared)).result.AL30.points, []);
+  assert.equal(ranges.length, 6, 'An expired empty interval is reread without restoring obsolete closes');
+});
+
+test('overlapping exact reads retain the corrected close from the latest native page', async () => {
+  const day = 86400000, last = Date.UTC(2026, 10, 26), middle = last - 5 * day, first = middle - 5 * day;
+  const f = fixture('4.24.4', class extends Date { static now() { return last + day + 9 * 3600000; } });
+  let entered, release;
+  const waiting = new Promise(resolve => { entered = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  let price = 100, calls = 0;
+  f.ms.seriesStore = { async getDailySeries(_id, _from, to) {
+    calls++;
+    if (to === (last + day) / 1000 - 1) {
+      entered();
+      await held;
+      return { nextTime: new Date(middle).toISOString(), series: [{ date: new Date(last).toISOString(), close: 300 }] };
+    }
+    return { series: [{ date: new Date(middle).toISOString(), close: price }] };
+  } };
+  const request = { contextId: (await f.context()).contextId, ids: ['AL30'], exact: true, from: first, to: last };
+  const wide = f.request('ratioDailyHistory', request);
+  await waiting;
+  const narrow = await f.request('ratioDailyHistory', { ...request, to: middle });
+  assert.equal(narrow.result.AL30.points[0].value, 100);
+  price = 200;
+  release();
+  const corrected = await wide;
+  assert.equal(corrected.result.AL30.points[0].value, 200);
+  const reopened = await f.request('ratioDailyHistory', request);
+  assert.deepEqual(reopened.result.AL30.points, corrected.result.AL30.points);
+  assert.equal(calls, 3);
 });
 
 test('reads the dated spot reference without treating the live price as a close', async () => {

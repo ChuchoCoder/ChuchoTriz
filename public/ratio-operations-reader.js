@@ -11,7 +11,7 @@
   const DAY = 86400000, DAILY_LOOKBACK = 90 * DAY, DAILY_MAX_LOOKBACK = 365 * DAY, DAILY_MAX_RANGE = 366 * DAY;
   const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
   const dailyHistory = new Map(), curveSubscribed = new Set();
-  let dailyScope;
+  let dailyScope, dailyReadRevision = 0;
   const finite = n => typeof n === "number" && Number.isFinite(n);
   const positive = n => finite(n) && n > 0;
   const text = (s, max = 240) => typeof s === "string" && s.length > 0 && s.length <= max && !/[\u0000-\u001f\u007f]/.test(s);
@@ -103,6 +103,7 @@
     if (cached && !refresh && cached.until > Date.now()) return cached.result;
     const entry = { readers: new Set([op]), until: 0 };
     const found = new Map();
+    const pages = [];
     let timer, expired = false, paused = false;
     const query = async () => {
       if (typeof store?.getDailySeries !== "function") return "Matriz no ofrece cierres diarios";
@@ -112,6 +113,7 @@
           paused = true;
           return "Lectura de cierres diarios pausada";
         }
+        const revision = ++dailyReadRevision;
         const response = await store.getDailySeries(id, from / 1000, (end + DAY) / 1000 - 1);
         if (expired) return;
         if (!Array.isArray(response?.series)) return "Respuesta de cierres diarios inválida";
@@ -123,8 +125,9 @@
           if ((tradedOnly ? positive(point.close) && positive(point.volume) : finite(point.close)) && !found.has(day)) found.set(day, point.close);
         }
         const next = dailyDate(response.nextTime);
-        if (next === undefined || next < from || next > end) return;
-        end = Math.min(next, (earliest ?? end) - DAY);
+        const nextEnd = next !== undefined && next >= from && next <= end ? Math.min(next, (earliest ?? end) - DAY) : from - DAY;
+        pages.push({ from: Math.max(from, nextEnd + DAY), to: end, revision });
+        end = nextEnd;
         if (end < from) return;
       }
       return "Matriz devolvió un histórico diario incompleto";
@@ -138,6 +141,7 @@
     }).then(issue => {
       const points = [...found].sort((a, b) => a[0] - b[0]).map(([day, value]) => ({ day, value }));
       entry.until = paused ? 0 : Date.now() + (issue || !points.length ? 30000 : 300000);
+      if (!issue) entry.coverage = { id, tradedOnly, points, pages };
       return { points, ...(issue ? { issue } : {}) };
     }).finally(() => { clearTimeout(timer); entry.readers.clear(); });
     if (dailyScope === scope) {
@@ -145,6 +149,48 @@
       dailyHistory.set(key, entry);
     }
     return entry.result;
+  }
+  async function readExactDailySeries(market, id, from, to, refresh, op) {
+    if (refresh) return readDailySeries(market, id, from, to, true, op);
+    const now = Date.now();
+    const cached = [...dailyHistory.values()].flatMap(({ coverage, until }) => {
+      if (coverage?.id !== id || coverage.tradedOnly) return [];
+      return coverage.pages.filter(page => page.from <= to && page.to >= from)
+        .map(page => ({ ...page, points: coverage.points, fresh: until > now }));
+    });
+    cached.sort((left, right) => right.revision - left.revision);
+    const points = [];
+    const expired = [];
+    let missing = [{ from, to }];
+    for (const entry of cached) {
+      if (!missing.length) break;
+      missing = missing.flatMap(range => {
+        const start = Math.max(range.from, entry.from), end = Math.min(range.to, entry.to);
+        if (start > end) return [range];
+        // Expired coverage still supersedes older pages and must be read again.
+        if (entry.fresh) points.push(...entry.points.filter(point => point.day >= start && point.day <= end));
+        else expired.push({ from: start, to: end });
+        const uncovered = [];
+        if (range.from < start) uncovered.push({ from: range.from, to: start - DAY });
+        if (end < range.to) uncovered.push({ from: end + DAY, to: range.to });
+        return uncovered;
+      });
+    }
+    const unread = [...missing.map(range => ({ ...range, refresh: false })), ...expired.map(range => ({ ...range, refresh: true }))];
+    unread.sort((left, right) => left.from - right.from);
+    const requests = [];
+    for (const range of unread) {
+      const previous = requests.at(-1);
+      if (previous && previous.to + DAY === range.from) {
+        previous.to = range.to;
+        previous.refresh ||= range.refresh;
+      } else requests.push(range);
+    }
+    const results = await Promise.all(requests.map(range => readDailySeries(market, id, range.from, range.to, range.refresh, op)));
+    const issue = results.find(series => series.issue)?.issue;
+    points.push(...results.flatMap(series => series.points));
+    points.sort((left, right) => left.day - right.day);
+    return { points, ...(issue ? { issue } : {}) };
   }
   async function ratioDailyHistory(c, params, op) {
     const { ids, from, to } = params;
@@ -156,13 +202,15 @@
     if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from % DAY || to % DAY ||
       from < DAILY_LOOKBACK || to >= today || from > to || to - from > DAILY_MAX_RANGE) throw new ReadError("Rango de cierres diarios inválido.");
     const older = params.older === true;
-    const start = older ? Math.max(0, from - DAILY_MAX_LOOKBACK) : from - DAILY_LOOKBACK;
+    const exact = !older && params.exact === true;
+    const start = older ? Math.max(0, from - DAILY_MAX_LOOKBACK) : exact ? from : from - DAILY_LOOKBACK;
     const end = older ? from - DAILY_LOOKBACK - DAY : to;
     if (end < start) return Object.fromEntries(ids.map(id => [id, { points: [] }]));
+    const read = exact ? readExactDailySeries : readDailySeries;
     const entries = await Promise.all(ids.map(async id => {
       if (id === SPOT) return; // The spot reference is a dated quote, without daily bars.
       return c.ss.securities.some(s => s?.id === id && descriptor(s))
-        ? readDailySeries(market, id, start, end, params.refresh === true, op)
+        ? read(market, id, start, end, params.refresh === true, op)
         : { points: [], issue: "Instrumento no disponible en el catálogo" };
     }));
     current(op);

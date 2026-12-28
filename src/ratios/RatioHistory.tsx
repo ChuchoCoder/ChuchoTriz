@@ -6,7 +6,7 @@ import { MarketReader } from "../optionsSimulator/market";
 import { installToolStyles } from "../toolStyles";
 import { missingPriceFactor, numberLabel, pairLabel, type RatioPair, type RatioQuote } from "./model";
 import {
-  closedHistoryRange, currentDailyPoint, dailyRatioPoints, datedSpotReference, dayMilliseconds, displayValue, historicalBands, marketDay, maxHistoryDays, monthRange, movingCloseCount,
+  closedHistoryRange, currentDailyPoint, dailyRatioPoints, datedSpotReference, dayMilliseconds, displayValue, historicalBands, marketDay, maxHistoryDays, monthRange, movingCloseCount, movingMonitorBands, spotSignalCloses,
   type BandMode, type CloseBand, type DailyHistory, type DailyRange, type Deviation, type MonitorBandPreferences, type ReadDailyHistory,
 } from "./dailyRatioHistory";
 import { isoDay, officialDollarApi, officialDollarSource, officialDollarAt, referenceSourceLabels, saveOfficialDollar, spotId, useOfficialDollar, type OfficialDollar } from "./officialDollar";
@@ -58,7 +58,7 @@ function useA3500Sync(current: string[], previous: string[], visible: boolean) {
 const rangePresets = [["1", "1 mes"], ["3", "3 meses"], ["6", "6 meses"], ["12", "12 meses"]] as const;
 type PlotPoints = ReturnType<typeof historicalBands>;
 type ChartPoint = PlotPoints[number] & { inProgress?: true };
-type HistoryReply = { key: string; history?: DailyHistory; error?: string };
+type HistoryReply = { key: string; history?: DailyHistory; error?: string; signalSample?: RatioHistoryCloseWindow };
 const limits = [-2, -1, 1, 2] as const;
 const descendingLevels = [2, 1, 0, -1, -2] as const;
 type SigmaLimit = typeof limits[number];
@@ -283,7 +283,7 @@ function ImportOfficialDollar({ from, to, onImported }: DailyRange & { onImporte
   </details>;
 }
 
-export type RatioHistoryCloseWindow = CloseBand & Pick<MonitorBandPreferences, "months">;
+export type RatioHistoryCloseWindow = CloseBand & MonitorBandPreferences;
 
 export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read, official, closeWindow, onLeaveCloseWindow, onClose }: {
   id: string; pair: RatioPair; reverse: boolean; label: string; contextId: string; quotes?: Record<string, RatioQuote>;
@@ -312,17 +312,22 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   const activePreset = closeWindow ? String(closeWindow.months) : preset;
   const range = useMemo(() => closeWindow?.range ?? (preset === "custom" && custom ? custom : monthRange(end, Number(preset))),
     [closeWindow, preset, custom, end]);
-  const mode = closeWindow ? "static" : bandMode;
+  const mode = closeWindow?.mode ?? bandMode;
   const { from, to } = range;
   const { from: closeFrom, to: closeTo } = closedHistoryRange(range, end);
   const hasClosedDays = from <= closeTo;
-  const needsHistory = !closeWindow && (hasClosedDays || mode === "moving");
+  const movingSignal = closeWindow?.mode === "moving" ? closeWindow : undefined;
+  const pairId = pair.id, a = pair.a.id, b = pair.b.id, c = pair.c?.id;
+  const spot = c === spotId;
+  const exact = movingSignal ? true : undefined;
+  const needsHistory = !!movingSignal || !closeWindow && (hasClosedDays || mode === "moving");
+  const readFrom = movingSignal ? monthRange(from, movingSignal.months).from : closeFrom;
+  const previousTo = from - dayMilliseconds;
+  const readTo = movingSignal ? previousTo : closeTo;
   const includesToday = to === end;
   const { value: todayValue, priceA, priceB, priceC, source } =
     (includesToday && quotes ? currentDailyPoint(pair, end, quotes, reverse) : undefined) ?? {};
   const hasToday = todayValue !== undefined;
-  const pairId = pair.id, a = pair.a.id, b = pair.b.id, c = pair.c?.id;
-  const spot = c === spotId;
   useEffect(() => { title.current?.focus(); }, [pairId]);
   useEffect(() => {
     setEditing(false);
@@ -332,31 +337,32 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   const priceFactor = pair.c?.priceFactor, format = pair.format, percent = format === "percent";
   const { day: spotDay, value: spotValue } = (spot ? datedSpotReference(quotes?.[spotId], priceFactor) : undefined) ?? {};
   const ids = useMemo(() => [...new Set(c ? [a, b, c] : [a, b])], [a, b, c]);
-  const key = JSON.stringify([contextId, pairId, ids, closeFrom, closeTo]);
+  const key = JSON.stringify([contextId, pairId, ids, readFrom, readTo, exact]);
   const attempt = retry?.key === key ? retry.attempt : 0;
   const requestKey = key + ":" + attempt;
-  const history = needsHistory && response?.key === requestKey ? response.history : undefined;
-  const error = needsHistory && response?.key === requestKey ? response.error : undefined;
+  const currentResponse = needsHistory && response?.key === requestKey && response.signalSample === movingSignal ? response : undefined;
+  const history = currentResponse?.history;
+  const error = currentResponse?.error;
   useEffect(() => {
-    if (!needsHistory || !visible || document.hidden || response?.key === requestKey) return;
+    if (!needsHistory || !visible || document.hidden || currentResponse) return;
     const controller = new AbortController(), { signal } = controller;
     const refresh = attempt > usedRetry.current;
     if (refresh) usedRetry.current = attempt;
-    void read({ contextId, ids, from: closeFrom, to: closeTo, refresh }, signal).then(
-      history => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, history }); },
-      error => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, error: error instanceof Error ? error.message : "No se pudo cargar el histórico diario." }); },
+    void read({ contextId, ids, from: readFrom, to: readTo, refresh, exact }, signal).then(
+      history => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, history, signalSample: movingSignal }); },
+      error => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, error: error instanceof Error ? error.message : "No se pudo cargar el histórico diario.", signalSample: movingSignal }); },
     );
     return () => controller.abort();
-  }, [needsHistory, visible, contextId, ids, closeFrom, closeTo, response?.key, requestKey, attempt, read]);
+  }, [needsHistory, visible, contextId, ids, readFrom, readTo, currentResponse, requestKey, attempt, read, exact, movingSignal]);
   const aligned = useMemo(() => closeWindow
     ? (closeWindow.observed ?? closeWindow.closes).map(point => ({ ...point, value: displayValue(point.value, format) }))
     : history ? dailyRatioPoints({ a, b, c, priceFactor, format, reverse }, history, official,
       spotDay !== undefined && spotValue !== undefined ? { day: spotDay, value: spotValue } : undefined) : [],
   [closeWindow, history, a, b, c, priceFactor, format, reverse, official, spotDay, spotValue]);
-  const needsOlder = useMemo(() => mode === "moving" && !!history &&
+  const needsOlder = useMemo(() => !closeWindow && mode === "moving" && !!history &&
     (hasToday || aligned.some(point => point.day >= from && point.value !== undefined)) &&
     aligned.filter(point => point.day < from && point.value !== undefined).length < movingCloseCount,
-  [mode, history, hasToday, aligned, from]);
+  [closeWindow, mode, history, hasToday, aligned, from]);
   const older = olderResponse?.key === requestKey ? olderResponse : undefined;
   useEffect(() => {
     if (!visible || document.hidden || !needsOlder || older) return;
@@ -369,22 +375,34 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     );
     return () => controller.abort();
   }, [visible, needsOlder, older, contextId, ids, closeFrom, closeTo, requestKey, attempt, read]);
-  const currentA3500 = useMemo(() => spot && hasClosedDays ? missingA3500Dates(history, a, b, closeFrom, closeTo) : [],
-    [spot, hasClosedDays, history, a, b, closeFrom, closeTo]);
+  const currentA3500 = useMemo(() => {
+    if (!spot || !hasClosedDays) return [];
+    if (movingSignal) return aligned.flatMap(point => point.day <= closeTo && point.priceA !== undefined && point.priceB !== undefined &&
+      officialDollarAt(point.day) === undefined ? [isoDay(point.day)] : []);
+    return missingA3500Dates(history, a, b, closeFrom, closeTo);
+  }, [spot, hasClosedDays, movingSignal, aligned, history, a, b, closeFrom, closeTo]);
   const previousA3500 = useMemo(() => {
     if (!spot || mode !== "moving") return [];
-    const until = from - dayMilliseconds;
-    return [...missingA3500Dates(older?.history, a, b, Number.NEGATIVE_INFINITY, until),
-      ...missingA3500Dates(history, a, b, Number.NEGATIVE_INFINITY, until)];
-  }, [spot, mode, history, older?.history, a, b, from]);
+    if (movingSignal) return missingA3500Dates(history, a, b, readFrom, previousTo);
+    return [...missingA3500Dates(older?.history, a, b, Number.NEGATIVE_INFINITY, previousTo),
+      ...missingA3500Dates(history, a, b, Number.NEGATIVE_INFINITY, previousTo)];
+  }, [spot, mode, movingSignal, history, older?.history, a, b, previousTo, readFrom]);
   const a3500 = useA3500Sync(currentA3500, previousA3500, visible);
   const { closed, count, observed, todayBand } = useMemo(() => {
     if (closeWindow) {
       const mean = displayValue(closeWindow.mean, format);
       const sigma = percent ? closeWindow.sigma * 100 : closeWindow.sigma;
       const band = mean !== undefined && Number.isFinite(sigma) ? { mean, sigma } : undefined;
-      const points = aligned.map(point => ({ ...point, band }));
-      return { closed: points, count: closeWindow.closes.length, observed: points.length, todayBand: includesToday ? band : undefined };
+      const todayBand = includesToday ? band : undefined;
+      if (movingSignal && history) {
+        const historyPair = { a, b, c, priceFactor, format, reverse };
+        const { previous, visible } = spot ? spotSignalCloses(historyPair, history, aligned, from, official)
+          : { previous: dailyRatioPoints(historyPair, history, official), visible: aligned };
+        const closed = movingMonitorBands(previous, visible, movingSignal.months);
+        return { closed, count: closed.filter(point => point.value !== undefined).length, observed: closed.length, todayBand };
+      }
+      const points = aligned.map(point => ({ ...point, band: movingSignal ? undefined : band }));
+      return { closed: points, count: closeWindow.closes.length, observed: points.length, todayBand };
     }
     const prefix = mode === "moving" && older?.history ? dailyRatioPoints({ a, b, c, priceFactor, format, reverse }, older.history, official) : [];
     const series = [...prefix, ...aligned];
@@ -394,13 +412,13 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     const todayBand = includesToday ? points.pop()?.band : undefined;
     const matched = points.filter(point => point.value !== undefined);
     return { closed: spot ? points : matched, count: matched.length, observed: points.length, todayBand };
-  }, [closeWindow, aligned, range, mode, older?.history, a, b, c, priceFactor, format, percent, reverse, official, spot, includesToday, end]);
+  }, [closeWindow, movingSignal, history, aligned, range, mode, older?.history, a, b, c, priceFactor, format, percent, reverse, official, spot, includesToday, from, end]);
   const points = useMemo<ChartPoint[]>(() => todayValue !== undefined
     ? [...closed, { day: end, value: todayValue, priceA, priceB, priceC, source, band: todayBand, inProgress: true }]
     : closed, [closed, end, todayValue, priceA, priceB, priceC, source, todayBand]);
   const lastBand = points.findLast(point => point.value !== undefined)?.band;
   const hasBands = points.some(point => point.band);
-  const noCloses = hasClosedDays && !!history && !count;
+  const noCloses = !closeWindow && hasClosedDays && !!history && !count;
 
   const issues = [pair.a, pair.b, ...(pair.c ? [pair.c] : [])].flatMap(({ id, symbol }) =>
     history?.[id]?.issue ? [`${symbol}: ${history[id].issue}`] : []);
@@ -413,6 +431,16 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     setDateIssue("");
     datesButton.current?.focus();
   }
+  function leaveSignal(nextMode: BandMode) {
+    setBandMode(nextMode);
+    onLeaveCloseWindow?.();
+  }
+  function changeBandMode(nextMode: BandMode) {
+    if (nextMode === mode) return;
+    if (closeWindow) {
+      setCustom(range); setPreset("custom"); leaveSignal(nextMode);
+    } else setBandMode(nextMode);
+  }
   function applyDates(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
@@ -422,7 +450,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       return;
     }
     setCustom({ from, to }); setPreset("custom");
-    if (closeWindow) { setBandMode("static"); onLeaveCloseWindow?.(); }
+    if (closeWindow) leaveSignal(mode);
     closeDates();
   }
   return <section id={id} className="ct-ratio-history" aria-labelledby={titleId}>
@@ -437,7 +465,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
           setEditing(false); setDateIssue("");
           if (closeWindow && activePreset === value) return;
           setPreset(value);
-          if (closeWindow) { setBandMode("static"); onLeaveCloseWindow?.(); }
+          if (closeWindow) leaveSignal(mode);
         }}>{caption}</button>)}
         <button ref={datesButton} type="button" aria-pressed={activePreset === "custom"} aria-expanded={editing}
           aria-controls={editing ? dateFormId : undefined}
@@ -445,13 +473,8 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       </div>
       <div className="ct-ratio-history-toggles" role="group" aria-label="Tipo de bandas">
         <span>Bandas</span>
-        <button type="button" aria-pressed={mode === "static"} onClick={() => { if (!closeWindow) setBandMode("static"); }}>Estáticas</button>
-        <button type="button" aria-pressed={mode === "moving"} onClick={() => {
-          setBandMode("moving");
-          if (closeWindow) {
-            setCustom(range); setPreset("custom"); onLeaveCloseWindow?.();
-          }
-        }}>Móviles</button>
+        <button type="button" aria-pressed={mode === "static"} onClick={() => changeBandMode("static")}>Estáticas</button>
+        <button type="button" aria-pressed={mode === "moving"} onClick={() => changeBandMode("moving")}>Móviles</button>
       </div>
     </div>
     {editing && <form id={dateFormId} className="ct-ratio-history-controls" onSubmit={applyDates}>
@@ -481,7 +504,8 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
         {lastBand && `${hasClosedDays ? " · " : ""}Media ${formatBandAmount(lastBand.mean)}${percent ? "%" : ""} · σ ${formatBandSigma(lastBand.sigma)}${percent ? " p.p." : ""}`}
       </p>}
       {mode === "moving" && <p className="ct-ratio-history-summary">
-        {needsOlder && !older ? "Buscando cierres previos…" : hasBands ? `Bandas de los ${movingCloseCount} cierres coincidentes previos.`
+        {movingSignal ? `Ventana móvil de ${movingSignal.months === 1 ? "1 mes" : "3 meses"} por punto.`
+          : needsOlder && !older ? "Buscando cierres previos…" : hasBands ? `Bandas de los ${movingCloseCount} cierres coincidentes previos.`
           : `Se necesitan ${movingCloseCount} cierres previos para las bandas móviles.`}
       </p>}
     </>}
@@ -491,8 +515,8 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       <button className="ct-ratio-history-retry" type="button" onClick={a3500.retrySync}>Reintentar A 3500</button>
     </>}
     {spot && hasClosedDays && <ImportOfficialDollar from={from} to={closeTo} onImported={() => {
-      if (closeWindow) {
-        setCustom(range); setPreset("custom"); setBandMode("static"); onLeaveCloseWindow?.();
+      if (closeWindow && !movingSignal) {
+        setCustom(range); setPreset("custom"); leaveSignal(mode);
       }
     }} />}
   </section>;

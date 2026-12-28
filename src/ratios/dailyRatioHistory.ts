@@ -10,7 +10,7 @@ export interface DailyRange { from: number; to: number }
 export interface DailyClose { day: number; value: number }
 export type DailyHistory = Record<string, { points: DailyClose[]; issue?: string }>;
 export interface DailyHistoryRequest extends DailyRange {
-  contextId: string; ids: string[]; refresh: boolean; older?: true;
+  contextId: string; ids: string[]; refresh: boolean; older?: true; exact?: true;
 }
 export type ReadDailyHistory = (request: DailyHistoryRequest, signal: AbortSignal) => Promise<DailyHistory>;
 export interface HistoryPair { a: string; b: string; c?: string; priceFactor?: number; format?: RatioFormat; reverse?: boolean }
@@ -76,17 +76,39 @@ export function dailyRatioPoints(pair: HistoryPair, history: DailyHistory, impor
   const hasSpotPrices = (day: number) => referencePrice(a.get(day), 1) !== undefined && referencePrice(b.get(day), 1) !== undefined;
   const latestPaired = spot ? days.findLast(hasSpotPrices) : undefined;
   return days.map(day => {
-    if (spot && !hasSpotPrices(day)) return { day, value: undefined };
     const priceA = a.get(day), priceB = b.get(day);
+    if (spot && !hasSpotPrices(day)) return { day, value: undefined, priceA, priceB };
     const official = spot ? officialDollarAt(day, imported) : undefined;
     const provisional = day === latestPaired ? (spotQuote?.day === day ? spotQuote.value : c?.get(day)) : undefined;
     const priceC = spot ? official ?? provisional : c?.get(day);
     const ratio = calculateRatio({ last: pair.reverse ? priceB : priceA }, { last: pair.reverse ? priceA : priceB },
       c ? { last: spot ? priceC : referencePrice(priceC, pair.priceFactor) } : undefined).ratio;
     const value = displayValue(ratio, pair.format);
-    if (value === undefined) return { day, value };
+    if (value === undefined) return spot ? { day, value, priceA, priceB } : { day, value };
     return { day, value, priceA, priceB, priceC, ...(spot ? { source: official === undefined ? "spot" : "bcra" } : {}) };
   });
+}
+
+export function spotSignalCloses(pair: HistoryPair, history: DailyHistory, sample: DailyPoint[], from: number, official?: OfficialDollar) {
+  const withSample = (id: string, field: "priceA" | "priceB") => {
+    const series = history[id];
+    const previous = (series?.points ?? []).filter(point => point.day < from);
+    const closes = [...previous];
+    for (const point of sample) {
+      const value = point[field];
+      if (value !== undefined) closes.push({ day: point.day, value });
+    }
+    return { ...series, points: closes };
+  };
+  const observed = dailyRatioPoints(pair, { ...history, [pair.a]: withSample(pair.a, "priceA"), [pair.b]: withSample(pair.b, "priceB") }, official);
+  const visible = new Map(sample.map(point => [point.day, point]));
+  for (const point of observed) {
+    if (point.day >= from && (point.source === "bcra" || !visible.has(point.day) && point.value === undefined)) visible.set(point.day, point);
+  }
+  return {
+    previous: observed.filter(point => point.day < from && point.source !== "spot"),
+    visible: [...visible.values()].sort((a, b) => a.day - b.day),
+  };
 }
 
 function deviation(values: number[]): Deviation | undefined {
@@ -147,4 +169,12 @@ export function historicalBands(points: DailyPoint[], { from, to }: DailyRange, 
 
 export function staticCloseBand(points: DailyPoint[]) {
   return deviation(points.flatMap(point => point.value ?? []));
+}
+
+export function movingMonitorBands(previous: DailyPoint[], points: DailyPoint[], months: MonitorBandPreferences["months"]) {
+  const series = [...previous, ...points];
+  return points.map(point => {
+    const { from, to } = monitorBandRange(point.day, { mode: "moving", months });
+    return { ...point, band: staticCloseBand(series.filter(close => close.day >= from && close.day <= to)) };
+  });
 }
