@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { isoDay } from "../bcraA3500";
 import { MarketReader } from "../optionsSimulator/market";
 import type { DailyHistory } from "../ratios/dailyRatioHistory";
+import { inflationPermissionGranted, inflationPermissionPage } from "../matrizHost";
 import ToolbarIcon from "../ToolbarIcon";
 import { dayMilliseconds, marketDay } from "./calendar";
 import { inflationPairs, inflationRows, type InflationMetric, type InflationRow } from "./inflation";
@@ -235,8 +236,11 @@ export default function InflationCurve() {
       const options = { signal: controller.signal, canDispatch: () => !document.hidden };
       const client = reader ??= new MarketReader("ratio-operations-reader.js");
       try {
+        if (scope && refreshedAt && Date.now() - refreshedAt < 5 * 60_000) {
+          const current = await client.call<{ contextId: string }>("ratioHistoryContext", {}, options);
+          if (scope === current.contextId) return;
+        }
         const catalog = await client.call<Catalog>("inflationCatalog", {}, options);
-        if (scope === catalog.contextId && refreshedAt && Date.now() - refreshedAt < 5 * 60_000) return;
         if (scope !== catalog.contextId) setSnapshot({});
         const permitted = await chrome.runtime.sendMessage<{ type: "inflation:permission" }, boolean>({ type: "inflation:permission" });
         if (controller.signal.aborted) return;
@@ -252,7 +256,7 @@ export default function InflationCurve() {
           return;
         }
         const today = Date.parse(marketDay(Date.now()));
-        const from = Math.max(Date.UTC(2026, 0, 1), today - 48 * dayMilliseconds);
+        const from = Math.max(Date.UTC(2026, 0, 1), today - 62 * dayMilliseconds);
         const bounds = { from, to: today - dayMilliseconds, contextId: catalog.contextId };
         const fixed = [...new Map(pairs.map(item => [item.fixed.ticker, item.fixed])).values()];
         const cer = [...new Set(pairs.map(item => item.cer.ticker))];
@@ -308,9 +312,20 @@ export default function InflationCurve() {
       if (document.hidden) setSnapshot({});
       else void load();
     };
+    const permissionGranted = (message: unknown, sender: chrome.runtime.MessageSender) => {
+      if (sender.id === chrome.runtime.id && sender.url === chrome.runtime.getURL(inflationPermissionPage) &&
+        message && typeof message === "object" && "type" in message && message.type === inflationPermissionGranted) {
+        setReload(value => value + 1);
+      }
+    };
     void load();
     document.addEventListener("visibilitychange", visible);
-    return () => { cancel(); document.removeEventListener("visibilitychange", visible); };
+    chrome.runtime.onMessage.addListener(permissionGranted);
+    return () => {
+      cancel();
+      document.removeEventListener("visibilitychange", visible);
+      chrome.runtime.onMessage.removeListener(permissionGranted);
+    };
   }, [items, reload]);
 
   const sessions = useMemo(() => snapshot.sessions?.slice(-count) ?? [], [snapshot.sessions, count]);
@@ -329,7 +344,7 @@ export default function InflationCurve() {
       </div>
       <label>Últimas <select value={count} onChange={event => setCount(Number(event.currentTarget.value))}>
         {[5, 11, 20, 30].map(value => <option key={value}>{value}</option>)}
-      </select> ruedas</label>
+      </select> ruedas{snapshot.sessions && sessions.length < count && <small> ({sessions.length} disponibles)</small>}</label>
       {session && <label>Rueda <select value={session.day} onChange={event => setDay(event.currentTarget.value)}>
         {[...sessions].reverse().map(item => <option key={item.day} value={item.day}>{dateText(item.day)}</option>)}
       </select></label>}

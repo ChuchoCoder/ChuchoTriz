@@ -17,14 +17,25 @@ it("usa la edición efectivamente publicada y la mediana mensual nacional del RE
   const editions = remEditions(Buffer.from(workbook).toString("base64"), "<table></table>",
     "<p>RESUMEN EJECUTIVO | NOVIEMBRE DE 2026</p><p>publicado el día 4 de diciembre de 2026</p>", "2026-12-01");
   expect(editions).toEqual([{ published: "2026-12-04", medians: { "2026-12": 1.9428864589963319 / 100 } }]);
+  const calendar = "<table><tr><td>Relevamiento de Expectativas de Mercado</td><td>4 Dic. 2026</td></tr></table>";
+  const newEdition = remEditions(Buffer.from(workbook).toString("base64"), calendar,
+    "<p>RESUMEN EJECUTIVO | DICIEMBRE DE 2026</p><p>publicado el día 8 de enero de 2027</p>", "2026-12-01");
+  expect(newEdition.at(-1)).toEqual({ published: "2027-01-08", medians: {} });
 });
 
 it("exige informe publicado y dato observado, y distingue fecha de referencia y divulgación", () => {
   const schedule = [{ url: "https://www.indec.gob.ar/Calendario/FiltrosCalendario/mes/Diciembre-2026/0",
     html: '<div><div class="nro-dia">15</div></div><div class="col-xl-9"><a href="/uploads/informesdeprensa/ipc_12.pdf">Índice de precios al consumidor (IPC). Cobertura nacional. Noviembre de 2026 16:00hs</a></div>' }];
   expect(ipcPublications(schedule)).toEqual([]);
-  expect(ipcPublications(schedule, JSON.stringify({ results: [{ idVariable: 27, detalle: [{ fecha: "2026-11-30", valor: 0 }] }] })))
+  expect(ipcPublications(schedule, "<html>Servicio temporalmente caído")).toEqual([]);
+  expect(ipcPublications(schedule, JSON.stringify({ results: [{ idVariable: 27, detalle: {} }] }))).toEqual([]);
+  expect(ipcPublications(schedule, JSON.stringify({ results: [{ idVariable: 27, detalle: [null, { fecha: "2026-11-30", valor: 0 }] }] })))
     .toEqual([{ month: "2026-11", day: "2026-12-15", hour: 16 }]);
+  const newerIpc = JSON.stringify({ results: [{ idVariable: 27, detalle: [
+    { fecha: "2026-11-30", valor: 1.5 },
+    { fecha: "2026-12-31", valor: 2 },
+  ] }] });
+  expect(ipcPublications(schedule, newerIpc)).toEqual([]);
 });
 
 it("quita el CER ya publicado, mantiene las ruedas sin precio y compara el mismo tramo REM", () => {
@@ -32,16 +43,19 @@ it("quita el CER ya publicado, mantiene las ruedas sin precio y compara el mismo
     [{ ticker: "T30J7", id: "fixed", maturity: "2027-06-30", priceFactor: .01 }],
     [{ ticker: "TZX27", id: "cer", maturity: "2027-06-30", priceFactor: .01 }]);
   expect(pairs).toHaveLength(1);
-  const days = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-23"];
+  const days = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-23", "2027-06-29"];
   const fixed = { T30J7: { points: days.map(day => ({ day: Date.parse(day), value: 136.45 })) } };
   const cer = { TZX27: { points: days.filter(day => !day.endsWith("16")).map(day => ({ day: Date.parse(day), value: 430.45 })) } };
   const rows = inflationRows(pairs, fixed, cer, { "2026-12-15": 889.84858234182, "2027-01-15": 903.19631107695 },
     [{ month: "2026-10", day: "2026-11-12", hour: 16 }, { month: "2026-11", day: "2026-12-15", hour: 16 }],
     [{ published: "2026-12-04", medians: { "2026-11": .018, "2026-12": .019, "2027-01": .018, "2027-02": .017, "2027-03": .018, "2027-04": .017 } }], new Set());
-  expect(rows.map(item => item.rows[0].known)).toEqual(["2026-12-15", "2027-01-15", "2027-01-15", "2027-01-15"]);
+  expect(rows.map(item => item.rows[0].known)).toEqual(["2026-12-15", "2027-01-15", "2027-01-15", "2027-01-15", undefined]);
   expect(rows[2].rows[0].status).toBe("Sin cierre comparable");
   expect(rows[2].rows[0].monthly).toBeUndefined();
   expect(rows[3].rows[0]).toMatchObject({ paidFixing: "2027-06-15", settlement: "2026-12-28", period: "2026-12 a 2027-04" });
   expect(rows[3].rows[0].residual).toBeCloseTo(.0921309154);
   expect(rows[3].rows[0].remResidual).toBeCloseTo(1.019 * 1.018 * 1.017 * 1.018 * 1.017 - 1);
+  expect(rows[4].rows[0]).toMatchObject({ settlement: "2027-06-30", status: "Liquidación sin derecho al pago" });
+  expect(rows[4].rows[0].residual).toBeUndefined();
+  expect(rows[4].rows[0].remResidual).toBeUndefined();
 });

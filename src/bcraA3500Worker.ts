@@ -3,7 +3,7 @@ import {
   validDay, validRate, type A3500Cache, type A3500Status, type CerHistoryReading, type CerReading, type OfficialDollar,
 } from "./bcraA3500";
 import { applyPreferenceWrite } from "./preferencesStorage";
-import { cocosMatrizOrigin } from "./matrizHost";
+import { cocosMatrizOrigin, inflationPermissionPage } from "./matrizHost";
 
 const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
 const maxResponse = 512_000;
@@ -45,19 +45,42 @@ async function downloadRates(from: string, to: string, series: BcraSeries) {
   return rates;
 }
 
-function macroFile(url: string, maxAge: number, binary = false): Promise<string> {
+function macroFile(slot: string, url: string, maxAge: number, binary = false): Promise<string> {
   const running = macroRequests.get(url);
   if (running) return running;
-  const key = "InflationSources:" + url;
+  const key = "InflationSources:" + slot;
   const request = (async () => {
     const values = await chrome.storage.session.get(key);
-    const cached = values[key] as { at: number; value: string } | undefined;
-    if (cached && Date.now() - cached.at < maxAge) return cached.value;
+    const cached = values[key] as { url: string; at: number; value: string } | undefined;
+    if (cached?.url === url && Date.now() - cached.at < maxAge) return cached.value;
     const response = await officialResponse(new URL(url));
     const maxSize = binary ? 4_000_000 : 1_200_000;
     if (Number(response.headers.get("content-length")) > maxSize) throw Error("Fuente oficial demasiado grande.");
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.length > maxSize || binary && (bytes[0] !== 80 || bytes[1] !== 75)) throw Error("Formato oficial inválido.");
+    const reader = response.body?.getReader();
+    if (!reader) throw Error("Fuente oficial sin contenido.");
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+    try {
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        length += chunk.value.length;
+        if (length > maxSize) {
+          await reader.cancel();
+          throw Error("Fuente oficial demasiado grande.");
+        }
+        chunks.push(chunk.value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const bytes = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    }
+    if (binary && (bytes[0] !== 80 || bytes[1] !== 75)) throw Error("Formato oficial inválido.");
     let value: string;
     if (binary) {
       const parts: string[] = [];
@@ -65,7 +88,7 @@ function macroFile(url: string, maxAge: number, binary = false): Promise<string>
       value = btoa(parts.join(""));
     } else value = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     // A slow or failed cache write must not discard a valid response.
-    await chrome.storage.session.set({ [key]: { at: Date.now(), value } }).catch(() => undefined);
+    await chrome.storage.session.set({ [key]: { url, at: Date.now(), value } }).catch(() => undefined);
     return value;
   })().finally(() => macroRequests.delete(url));
   macroRequests.set(url, request);
@@ -85,17 +108,19 @@ async function inflationSources(from: string, today: string) {
     const date = new Date(day);
     calendarDates.add(`${indecSite}/Calendario/FiltrosCalendario/mes/${months[date.getUTCMonth()]}-${date.getUTCFullYear()}/0`);
   }
-  const safe = (url: string, ttl: number, binary = false) => macroFile(url, ttl, binary).catch(() => undefined);
+  const safe = (slot: string, url: string, ttl: number, binary = false) => macroFile(slot, url, ttl, binary).catch(() => undefined);
   const [cer, ipc, rem, remCalendar, remLatest, bank, schedules] = await Promise.all([
-    safe(series(30, through), hour / 2), safe(series(27, today), hour / 2),
-    safe(`${bcraSite}/archivos/Pdfs/PublicacionesEstadisticas/informes/relevamiento-expectativas-mercado-historico.xlsx`, 6 * hour, true),
-    safe(`${bcraSite}/calendario-de-informes/`, 6 * hour),
-    safe(`${bcraSite}/relevamiento-expectativas-mercado-rem/`, 6 * hour),
-    safe(`${bcraSite}/consulta-feriados-bancarios/`, 24 * hour),
-    Promise.all([...calendarDates].map(async url => ({ url, html: await safe(url, hour) }))),
+    safe("cer", series(30, through), hour / 2), safe("ipc", series(27, today), hour / 2),
+    safe("rem", `${bcraSite}/archivos/Pdfs/PublicacionesEstadisticas/informes/relevamiento-expectativas-mercado-historico.xlsx`, 6 * hour, true),
+    safe("rem-calendar", `${bcraSite}/calendario-de-informes/`, 6 * hour),
+    safe("rem-latest", `${bcraSite}/relevamiento-expectativas-mercado-rem/`, 6 * hour),
+    safe("banks", `${bcraSite}/consulta-feriados-bancarios/`, 24 * hour),
+    Promise.all([...calendarDates].map(async (url, index) => ({ url, html: await safe(`ipc-calendar-${index}`, url, hour) }))),
   ]);
-  return { permission: true, cer: cer ? decodeBcraRates(JSON.parse(cer), limit, 30, "CER") : undefined,
-    ipc, rem, remCalendar, remLatest, bank, schedules };
+  let officialCer;
+  try { if (cer) officialCer = decodeBcraRates(JSON.parse(cer), limit, 30, "CER"); }
+  catch { /* The remaining official sources can still be displayed. */ }
+  return { permission: true, cer: officialCer, ipc, rem, remCalendar, remLatest, bank, schedules };
 }
 
 async function sync(dates: string[], today: string, retry: boolean, series: BcraSeries):
@@ -160,7 +185,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
     if (message.type === "inflation:enable") {
       if (sender.tab?.id === undefined) { reply(false); return; }
       void chrome.tabs.create({
-        url: chrome.runtime.getURL("index.html?inflation-sources=1"),
+        url: chrome.runtime.getURL(inflationPermissionPage),
         windowId: sender.tab.windowId,
         openerTabId: sender.tab.id,
       }).then(() => reply(true), () => reply(false));

@@ -1,7 +1,6 @@
 import { unzipSync, strFromU8 } from "fflate";
-import { isoDay, type OfficialDollar } from "../bcraA3500";
+import { isoDay, validDay, type OfficialDollar } from "../bcraA3500";
 
-export const inflationOrigins = ["https://www.bcra.gob.ar/*", "https://www.indec.gob.ar/*"];
 export type InflationSources = {
   permission: boolean; cer?: OfficialDollar; ipc?: string; rem?: string; remCalendar?: string; remLatest?: string; bank?: string;
   schedules?: { url: string; html?: string }[];
@@ -23,9 +22,12 @@ function namedDate(day: string, month: string, year: string) {
 }
 
 export function ipcPublications(schedules: NonNullable<InflationSources["schedules"]>, payload?: string) {
-  const rows: { fecha: string; valor: number }[] | undefined = payload && JSON.parse(payload)?.results?.[0]?.idVariable === 27
-    ? JSON.parse(payload).results[0].detalle : undefined;
-  const observed = new Set(rows?.filter(row => typeof row.fecha === "string" && Number.isFinite(row.valor)).map(row => row.fecha.slice(0, 7)));
+  let series: { idVariable?: unknown; detalle?: unknown } | undefined;
+  try { series = payload ? JSON.parse(payload)?.results?.[0] : undefined; }
+  catch { return []; }
+  if (series?.idVariable !== 27 || !Array.isArray(series.detalle)) return [];
+  const observed = new Set(series.detalle.filter(row => validDay(row?.fecha) && Number.isFinite(row?.valor))
+    .map(row => row.fecha.slice(0, 7)));
   const releases = new Map<string, IpcPublication>();
   for (const source of schedules) {
     const calendar = /\/mes\/([a-z]+)-(\d{4})\/0$/i.exec(source.url);
@@ -40,7 +42,9 @@ export function ipcPublications(schedules: NonNullable<InflationSources["schedul
       if (month && date && observed.has(month)) releases.set(month, { month, day: date, hour: Number(time[1]) + Number(time[2]) / 60 });
     }
   }
-  return [...releases.values()].sort((a, b) => a.day.localeCompare(b.day));
+  const latestObserved = [...observed].sort().at(-1);
+  return latestObserved && releases.has(latestObserved)
+    ? [...releases.values()].sort((a, b) => a.day.localeCompare(b.day)) : [];
 }
 
 function remDates(calendar: string, latest: string) {
@@ -58,17 +62,18 @@ function remDates(calendar: string, latest: string) {
   const edition = period && namedDate("1", period[1], period[2])?.slice(0, 7);
   const published = release && namedDate(release[1], release[2], release[3]);
   if (edition && published) dates.set(edition, published);
-  return { dates, edition };
+  return { dates, edition, published };
 }
 
 const excelMonth = (value: number) => isoDay(Date.UTC(1899, 11, 30) + Math.floor(value) * 86_400_000).slice(0, 7);
 
 export function remEditions(binary: string, calendar: string, latest: string, from: string) {
-  const { dates, edition } = remDates(calendar, latest);
+  const { dates, edition, published } = remDates(calendar, latest);
   if (!edition) return [];
-  const worksheets = new Set(["xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/sharedStrings.xml"]);
-  const parts = unzipSync(Uint8Array.from(atob(binary), char => char.charCodeAt(0)), {
-    filter: entry => entry.originalSize <= 16_000_000 && (worksheets.has(entry.name) || /^xl\/worksheets\/sheet\d+\.xml$/.test(entry.name)),
+  const workbookFiles = new Set(["xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/sharedStrings.xml"]);
+  const archive = Uint8Array.from(atob(binary), char => char.charCodeAt(0));
+  const parts = unzipSync(archive, {
+    filter: entry => entry.originalSize <= 4_000_000 && workbookFiles.has(entry.name),
   });
   const xml = (path: string) => new DOMParser().parseFromString(strFromU8(parts[path] ?? new Uint8Array()), "application/xml");
   const workbook = xml("xl/workbook.xml");
@@ -78,9 +83,11 @@ export function remEditions(binary: string, calendar: string, latest: string, fr
     .find(item => item.getAttribute("Id") === relation)?.getAttribute("Target");
   if (!target || !/^\/?(?:xl\/)?worksheets\/sheet\d+\.xml$/.test(target)) return [];
   const path = target.replace(/^\/?(?:xl\/)?/, "xl/");
+  parts[path] = unzipSync(archive, { filter: entry => entry.name === path && entry.originalSize <= 16_000_000 })[path];
   const strings = [...xml("xl/sharedStrings.xml").getElementsByTagName("si")].map(row =>
     [...row.getElementsByTagName("t")].map(node => node.textContent).join(""));
   const grouped = new Map<string, RemEdition>();
+  if (published) grouped.set(edition, { published, medians: {} });
   for (const row of xml(path).getElementsByTagName("row")) {
     const cells: Record<string, string> = {};
     for (const cell of [...row.children].slice(0, 5)) {

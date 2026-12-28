@@ -135,6 +135,38 @@ it("abre la autorización junto a la pestaña de Cocos que la solicitó", async 
   });
 });
 
+it("limita una fuente sin Content-Length, conserva las otras y reutiliza la clave al cambiar el rango", async () => {
+  Object.defineProperty(chrome, "permissions", { value: { contains: vi.fn(async () => true) } });
+  const cache: Record<string, unknown> = {};
+  Object.defineProperty(chrome.storage, "session", { value: {
+    get: vi.fn(async (key: string) => ({ [key]: cache[key] })),
+    set: vi.fn(async (values: Record<string, unknown>) => { Object.assign(cache, values); }),
+  } });
+  const cancel = vi.fn();
+  fetcher.mockImplementation(async (url: URL) => {
+    if (url.pathname.endsWith("/30")) return new Response("CER inválido");
+    if (url.pathname.endsWith("/27")) return response([[early, 1.5]], 1, 27);
+    if (url.pathname.endsWith("/consulta-feriados-bancarios/")) {
+      return new Response(new ReadableStream({
+        pull(controller) { controller.enqueue(new Uint8Array(700_000)); },
+        cancel,
+      }));
+    }
+    return new Response("fuente disponible");
+  });
+  const origin = "https://matriz.cocos.xoms.com.ar";
+  const request = (from: string) => new Promise(resolve =>
+    listener({ type: "inflation:sources", from }, { id: "extension", origin, url: `${origin}/`, frameId: 0 }, resolve));
+  await expect(request(early)).resolves.toMatchObject({
+    permission: true, cer: undefined, bank: undefined, ipc: expect.stringContaining('"idVariable":27'),
+  });
+  expect(cancel).toHaveBeenCalledOnce();
+  const keys = Object.keys(cache).sort();
+  await expect(request("2026-12-02")).resolves.toMatchObject({ permission: true, bank: undefined });
+  expect(Object.keys(cache).sort()).toEqual(keys);
+  expect(cache["InflationSources:cer"]).toMatchObject({ url: expect.stringContaining("desde=2026-10-01") });
+});
+
 describe("CER worker", () => {
   const cer = (date: string, retry = false) => new Promise<Reply>(resolve =>
     listener({ type: "cer:sync", date, retry }, { id: "extension" }, resolve));

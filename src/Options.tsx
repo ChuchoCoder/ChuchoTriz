@@ -2,7 +2,7 @@ import "./OptionsPage.css";
 import React, { useEffect, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import ChuchoTrizTools, { type ChuchoTrizTool } from "./ChuchoTrizTools";
-import { cocosMatrizOrigin } from "./matrizHost";
+import { cocosMatrizOrigin, inflationPermissionGranted } from "./matrizHost";
 
 function OptionsPage() {
   const [tab, setTab] = useState<ChuchoTrizTool>("presets");
@@ -34,6 +34,7 @@ function InflationSourceAccess() {
       const tab = await chrome.tabs.getCurrent();
       if (tab?.openerTabId !== undefined) {
         await chrome.tabs.update(tab.openerTabId, { active: true });
+        void chrome.tabs.sendMessage(tab.openerTabId, { type: inflationPermissionGranted }, { frameId: 0 }).catch(() => undefined);
         return;
       }
     } catch { /* The original tab may have been closed. */ }

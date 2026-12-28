@@ -124,3 +124,19 @@ Con el permiso pendiente, Matriz muestra una sola acción para abrir la autoriza
 Se comparó la compilación anterior instalada con la nueva en Chrome compartido, CPU 4×, ventana de 1320 × 560, un par simulado y una demora de 300 ms en cada respuesta de cierres. En tres corridas por versión, la mediana hasta la acción de autorización bajó de 1.210 ms (1.209–1.434) a 598 ms (535–922). El botón quedó 50 px más arriba al ocultar los controles del gráfico que requieren datos. Ambas versiones hicieron cero lecturas de inflación al arrancar. Tras abrir la vista y avanzar 61 segundos, la anterior había solicitado cuatro historiales y dos respuestas de fuentes. La nueva hizo una comprobación local del permiso, sin pedir cierres ni fuentes mientras seguía pendiente.
 
 La verificación del 28/12/2026 confirmó Cocos conectado y los permisos de BCRA e INDEC activos en el perfil compartido. Se recargó la extensión porque Matriz ejecutaba un paquete anterior. Tras usar **Volver a Matriz**, se reabrió **Inflación implícita** para que la vista tomara el permiso. El gráfico cargó las 11 ruedas del 09/12 al 23/12 y marcó la publicación del IPC de noviembre el 15/12. Para T30A7 / TZXA7 el 23/12 se observaron cierres de 144,12 y 133,55, CER publicado hasta el 15/01/2027, inflación implícita de 1,70 % mensual equivalente y REM de 1,81 % para el mismo período. Se confirmaron 11 puntos REM para ese par y tres pares comparables en la última rueda. S29E7 / X29E7 mostró cierres y el estado **CER ya fijado**.
+
+En la revisión del PR, **Volver a Matriz** pasó a avisar directamente a la
+pestaña de origen para que vuelva a consultar el permiso. Se usa un rango de
+62 días corridos y la interfaz indica cuando hay menos ruedas disponibles.
+Se excluyen los cierres que liquidan en la fecha de pago o después. Una
+edición de REM confirmada y aún ausente del XLSX queda sin medianas, y una
+publicación de IPC más reciente sin fecha verificada deja el cálculo pendiente.
+Los casos de respuesta inválida o incompleta se verificaron con fuentes
+simuladas y el retorno desde permisos se probó en claro y oscuro.
+
+La comprobación de sesión en reposo mantiene el intervalo de un minuto. Durante
+los cinco minutos de vigencia del cálculo ahora consulta el identificador del
+contexto de Matriz. La versión anterior recorría dos veces el catálogo en cada
+comprobación. El caso de apertura confirmó una lectura de fuentes y ocho
+historiales. Se acotó la descarga al límite de bytes de cada fuente, la
+descompresión a la hoja requerida y la caché a espacios fijos por fuente.

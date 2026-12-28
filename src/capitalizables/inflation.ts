@@ -83,6 +83,9 @@ export function inflationRows(pairs: InflationPair[], fixed: DailyHistory, cer: 
     const cerPrice = (cerCloses.get(pair.cer.ticker)?.get(day) ?? 0) * pair.cer.priceFactor! * 100;
     const base = { pair, day, settlement: liquidation, fixedPrice: fixedPrice || undefined, cerPrice: cerPrice || undefined };
     if (!liquidation) return { ...base, status: "Liquidación sin confirmar" };
+    if (liquidation >= pair.maturity || liquidation >= pair.bond.flows[0].date) {
+      return { ...base, status: "Liquidación sin derecho al pago" };
+    }
     const paidFixing = estimatedFixing(pair.bond.flows[0].date, closures);
     const published = publications.findLast(item => item.day < day || item.day === day && item.hour < (day.endsWith("-12-24") ? 15 : 17));
     if (!published) return { ...base, paidFixing, status: "Publicación de IPC sin confirmar" };

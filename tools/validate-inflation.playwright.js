@@ -65,6 +65,7 @@ async page => {
       chrome.tabs = {
         getCurrent: async () => ({ id: 20, openerTabId: 10 }),
         update: async (id, properties) => { window.inflationReturn = { id, ...properties }; },
+        sendMessage: async (id, message, options) => { window.inflationReturnMessage = { id, message, options }; },
       };
     }, origin);
     await page.goto(`${origin}/fixture?scenario=regression`);
@@ -81,6 +82,17 @@ async page => {
       window.inflationPermission = false;
       window.inflationPermissionReads = 0;
       window.inflationOpens = 0;
+      const listeners = new Set();
+      chrome.runtime.onMessage = {
+        addListener: listener => listeners.add(listener),
+        removeListener: listener => listeners.delete(listener),
+      };
+      window.confirmInflationPermission = () => {
+        window.inflationPermission = true;
+        for (const listener of listeners) listener({ type:'inflation:permission-granted' }, {
+          id:chrome.runtime.id, url:chrome.runtime.getURL('index.html?inflation-sources=1'),
+        });
+      };
       window.mainStore.seriesStore = { getDailySeries: async (id,from) => {
         window.inflationReads.closes.push({ id, from });
         return { series:['2026-12-14','2026-12-15','2026-12-23'].map(date => ({ date, close:prices[id.replace('-24h','')], volume:1 })) };
@@ -116,7 +128,7 @@ async page => {
     const blockedReads = await page.evaluate(() => ({
       permission: window.inflationPermissionReads,
       sources: window.inflationReads.sources,
-      closes: window.inflationReads.closes.filter(item => item.from === Date.parse('2026-11-06') / 1000),
+      closes: window.inflationReads.closes.filter(item => item.from === Date.parse('2026-10-23') / 1000),
     }));
     check(blockedReads.permission === 1 && blockedReads.sources === 0 && blockedReads.closes.length === 0,
       `Con permiso pendiente, la apertura se pausa antes de leer datos: ${JSON.stringify(blockedReads)}`);
@@ -126,9 +138,8 @@ async page => {
     check(await page.evaluate(() => window.inflationOpens === 2), 'Matriz permite reintentar abrir la autorización');
     const start = Date.now();
     await page.evaluate(() => {
-      window.inflationPermission = true;
       window.inflationReads.sources = 0;
-      document.dispatchEvent(new Event('visibilitychange'));
+      window.confirmInflationPermission();
     });
     await feature.getByRole('group', { name:'Inflación implícita por rueda' }).waitFor();
     await feature.locator('.ct-inflation-dot').first().waitFor();
@@ -210,7 +221,7 @@ async page => {
     await feature.getByText('Datos de cálculo', { exact:true }).click();
     check(await feature.getByText('15/01/2027', { exact:true }).isVisible(), 'El detalle expone el corte conocido');
     const reads = await page.evaluate(() => window.inflationReads);
-    const requested = reads.closes.filter(item => item.from === Date.parse('2026-11-06') / 1000);
+    const requested = reads.closes.filter(item => item.from === Date.parse('2026-10-23') / 1000);
     check(requested.length === 8 && new Set(requested.map(item => item.id)).size === 8 && reads.sources === 1,
       `Una lectura oficial y un cierre por especie al abrir: ${JSON.stringify(reads)}`);
     await page.getByRole('button', { name:'Bonos USD', exact:true }).last().click();
@@ -253,7 +264,8 @@ async page => {
     await page.evaluate(() => window.finishInflationRequest(true));
     const back = access.getByRole('button', { name:'Volver a Matriz' });
     await back.click();
-    await page.waitForFunction(() => window.inflationReturn?.id === 10 && window.inflationReturn.active);
+    await page.waitForFunction(() => window.inflationReturn?.id === 10 && window.inflationReturn.active &&
+      window.inflationReturnMessage?.id === 10 && window.inflationReturnMessage.message.type === 'inflation:permission-granted');
     check(await access.getByRole('heading', { name:'Fuentes autorizadas' }).isVisible(), 'Tras reintentar, el permiso concedido lleva a la pestaña original');
     await page.reload();
     await back.waitFor();
