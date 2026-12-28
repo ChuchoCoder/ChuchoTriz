@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import ToolbarIcon from "../ToolbarIcon";
 
 function positionMethod(trigger: HTMLButtonElement, popup: HTMLParagraphElement) {
@@ -18,6 +18,34 @@ function positionMethod(trigger: HTMLButtonElement, popup: HTMLParagraphElement)
   popup.style.maxHeight = `${placeAbove ? above : below}px`;
 }
 
+function observeEarlierContent(button: HTMLButtonElement, reposition: () => void) {
+  const view = button.closest(".ct-curve");
+  const ancestors: Element[] = [];
+  for (let element: Element | null = button; element && element !== view; element = element.parentElement) {
+    ancestors.push(element);
+  }
+  const sizes = new ResizeObserver(reposition);
+  function observeSizes() {
+    sizes.disconnect();
+    sizes.observe(button);
+    for (const element of ancestors) {
+      for (let sibling = element.previousElementSibling; sibling; sibling = sibling.previousElementSibling) sizes.observe(sibling);
+    }
+  }
+  const structure = new MutationObserver(() => {
+    observeSizes();
+    reposition();
+  });
+  for (const element of ancestors) {
+    if (element.parentElement) structure.observe(element.parentElement, { childList: true });
+  }
+  observeSizes();
+  return () => {
+    sizes.disconnect();
+    structure.disconnect();
+  };
+}
+
 export default function CurveCardHeading({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   const label = "Metodología y fuente";
@@ -25,9 +53,6 @@ export default function CurveCardHeading({ title, children }: { title: string; c
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLParagraphElement>(null);
   const [open, setOpen] = useState(false);
-  useLayoutEffect(() => {
-    if (open && trigger.current && popup.current) positionMethod(trigger.current, popup.current);
-  });
   useEffect(() => {
     const button = trigger.current, method = popup.current;
     if (!open || !button || !method) return;
@@ -43,9 +68,11 @@ export default function CurveCardHeading({ title, children }: { title: string; c
       const target = event.target;
       if (target === document || (target instanceof Element && target.contains(button))) reposition();
     };
+    const stopObserving = observeEarlierContent(button, reposition);
     window.addEventListener("resize", reposition);
     document.addEventListener("scroll", onScroll, true);
     return () => {
+      stopObserving();
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", reposition);
       document.removeEventListener("scroll", onScroll, true);

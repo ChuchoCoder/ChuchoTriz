@@ -949,13 +949,15 @@ async page => {
     await bondMethod.press('Enter');
     await page.evaluate(() => window.setBondPreferencesFailure(true));
     await readError.waitFor();
-    check(await bondMethod.evaluate(button => {
+    await page.waitForFunction(() => {
+      const button = document.querySelector('.ct-bond-curve .ct-curve-method-trigger');
       const trigger = button.getBoundingClientRect();
       const popup = button.nextElementSibling.getBoundingClientRect();
       const hit = document.elementFromPoint(trigger.left + trigger.width / 2, trigger.top + trigger.height / 2);
       const gap = Math.min(Math.abs(popup.top - trigger.bottom), Math.abs(trigger.top - popup.bottom));
       return button.contains(hit) && gap <= 8;
-    }), 'La metodología sigue junto al botón cuando aparece un aviso encima del gráfico');
+    });
+    check(true, 'La metodología sigue junto al botón cuando aparece un aviso encima del gráfico');
     await bondMethod.press('Escape');
     await page.evaluate(() => window.setBondPreferencesFailure(false));
     await readError.waitFor({ state: 'hidden' });
