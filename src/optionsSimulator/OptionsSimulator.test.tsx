@@ -894,9 +894,13 @@ it("keeps position accounting above the single-row header and shows deviations w
   await act(async () => button("Posición actual").click());
   const chain = container.querySelector<HTMLTableElement>(".ct-opt-position-chain")!;
   expect(chain.tHead?.rows).toHaveLength(1);
-  expect(Array.from(chain.tHead!.rows[0].cells, cell => cell.textContent)).toEqual([
+  expect(Array.from(chain.tHead!.rows[0].cells, cell => cell.getAttribute("aria-label") ?? cell.textContent)).toEqual([
     "Acciones", "CALLS · Cant.", "Prima histórica", "Strike", "PUTS · Cant.", "Prima histórica", "Acciones",
   ]);
+  const reference = chain.tHead!.querySelector<HTMLButtonElement>('button[aria-label="Referencia de desvíos"]')!;
+  expect(reference.closest("th")?.getAttribute("aria-label")).toBe("Strike");
+  const referencePanel = document.getElementById(reference.getAttribute("aria-controls")!)!;
+  expect(referencePanel.textContent).toContain(byLabel("Desvíos estándar en la cadena").getAttribute("aria-description"));
   const strikeRow = chain.querySelector<HTMLTableRowElement>('tr[data-option-strike="100"]')!;
   expect(strikeRow.cells[4].contains(byLabel("Cantidad posición PUT 100"))).toBe(true);
   expect(strikeRow.cells[5].contains(byLabel("Prima histórica PUT 100"))).toBe(true);
@@ -1606,14 +1610,29 @@ it("colors both sides of the exact deviation boundaries symmetrically at a decim
 });
 
 it("updates market deviations without a strategy and handles missing quotes or VI", async () => {
+  const catalog = marketState.current.catalog!;
   const quotes = marketState.current.data!.instruments;
+  const contract = catalog.contracts.find(item => item.id === "call-100")!;
+  for (const strike of [70, 130]) {
+    const id = `call-${strike}`;
+    catalog.contracts.push({ ...contract, id, strike });
+    quotes[id] = {};
+  }
+  catalog.excluded = 2;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function(this: HTMLElement) {
+    const strike = this.dataset.optionStrike;
+    return strike === undefined ? new DOMRect(0, 0, 750, 280) : new DOMRect(0, 52 + (Number(strike) - 70) / 10 * 32, 750, 32);
+  });
   quotes["call-100"].impliedVolatility = 30;
   quotes["put-100"].impliedVolatility = 50;
   for (const key of ["call-100", "put-100"]) quotes[key].lastTradeAt = 0;
   await mount();
-  const summary = () => byLabel("Desvíos estándar");
-  const values = () => [...summary().querySelectorAll("strong")].map(node => node.textContent?.trim());
-  expect(summary().title).toContain("VI 40,00 % · 30 días");
+  const overlay = () => byLabel("Desvíos estándar en la cadena");
+  const description = () => overlay().getAttribute("aria-description");
+  const values = () => [...overlay().querySelectorAll(".ct-opt-sigma-center > span")].map(node => node.textContent?.trim());
+  expect(container.querySelector(".ct-opt-sigma-key")).toBeNull();
+  expect(container.querySelector(".ct-sim-chain-counts")?.textContent).toContain("2 incompletos");
+  expect(description()).toContain("VI 40,00 % · 30 días");
   expect(values()).toEqual(["-2σ · 77,06", "-1σ · 88,53", "+1σ · 111,47", "+2σ · 122,94"]);
   expect(container.querySelector(".ct-sim-chart")).toBeNull();
 
@@ -1621,28 +1640,31 @@ it("updates market deviations without a strategy and handles missing quotes or V
   quotes["call-110"].impliedVolatility = 20;
   quotes["put-110"].impliedVolatility = undefined;
   await mount();
-  expect(summary().title).toContain("VI 20,00 %");
+  expect(description()).toContain("VI 20,00 %");
   expect(values()).not.toContain("+1σ · 111,47");
 
-  marketState.current.catalog!.contracts.find(contract => contract.id === "put-110")!.strikeCurrency = "USD";
+  const put = catalog.contracts.find(contract => contract.id === "put-110")!;
+  put.strikeCurrency = "USD";
   quotes["put-110"].impliedVolatility = 80;
   await mount();
-  expect(summary().title).toContain("VI 20,00 %");
+  expect(description()).toContain("VI 20,00 %");
+  put.strikeCurrency = "ARS";
 
   marketState.current.issue = "Cotizaciones no disponibles";
   await mount();
-  expect(summary().textContent).toContain("sin datos");
+  expect(description()).toContain("Sin datos");
+  expect(values()).toHaveLength(0);
   marketState.current.issue = undefined;
   for (const quote of Object.values(quotes)) quote.impliedVolatility = undefined;
   await mount();
   expect(values()).toHaveLength(0);
   quotes["call-120"].impliedVolatility = 25;
   await mount();
-  expect(summary().title).toContain("VI 25,00 %");
+  expect(description()).toContain("VI 25,00 %");
   expect(values()).toHaveLength(4);
 });
 
-it("positions chain deviation lines on row boundaries and summarizes levels outside the strikes", async () => {
+it("positions chain deviation lines on row boundaries within the strike range", async () => {
   const priceScale = 100;
   for (const contract of marketState.current.catalog!.contracts) contract.strike *= priceScale;
   marketState.current.data!.instruments.GGAL.last = 100 * priceScale;
@@ -1654,7 +1676,6 @@ it("positions chain deviation lines on row boundaries and summarizes levels outs
   const markers = () => [...container.querySelectorAll<HTMLElement>('.ct-opt-sigma-line')];
   const rowCount = container.querySelectorAll('.ct-opt-chain tbody tr').length;
   expect(markers()).toHaveLength(2);
-  expect(byLabel("Desvíos estándar").querySelectorAll("strong")).toHaveLength(4);
   await act(async () => byLabel<HTMLButtonElement>("Comprar CALL 100 en simulación").click());
   // ±2σ are outside this chain's 80..120 strikes: never pin them to its edges.
   expect(markers()).toHaveLength(2);
@@ -1672,14 +1693,13 @@ it("positions chain deviation lines on row boundaries and summarizes levels outs
   expect(chartLabels.every(label => /σ: [\d.]+ ARS$/.test(label ?? ""))).toBe(true);
   expect(markers().flatMap(node => [...node.querySelectorAll('.ct-opt-sigma-center span')]).every(node => !node.textContent?.includes(','))).toBe(true);
   await fill("Fecha teórica", addDays(expiry, 1));
-  expect(byLabel("Desvíos estándar").title).toContain("Desvíos de mercado");
+  expect(byLabel("Desvíos estándar en la cadena").getAttribute("aria-description")).toContain("Desvíos de mercado");
   expect(markers()).toHaveLength(2);
   await fill("Fecha teórica", localDate());
   expect(markers()).toHaveLength(4);
   await showAnalysis();
   await act(async () => byLabel<HTMLButtonElement>("Fecha Vencimiento").click());
   await showBuild(); expect(markers()).toHaveLength(0);
-  expect(byLabel("Desvíos estándar").querySelectorAll("strong")).toHaveLength(4);
 });
 
 it("adjusts all quantities proportionally and shifts the whole strategy to native neighboring strikes", async () => {

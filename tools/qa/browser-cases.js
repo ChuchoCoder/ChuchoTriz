@@ -1730,10 +1730,33 @@ async (page, group) => {
     await page.waitForFunction(() => window.basesPlotObservers.size === 0);
     pass('bases-curve', 'Base activa, filtro del Radar, actualización de cierres sin conexión en vivo y pausa de los observadores.');
   } else if (group === 'layout') {
-    await openSimulator(); await selectCall();
-    for (const width of [1024, 1920]) {
-      await page.setViewportSize({ width, height: 1000 });
+    await page.evaluate(() => {
+      const options = window.mainStore.securityStore.options;
+      for (const option of options) option.impliedVolatility = option.id === 'call-100' ? 30 : 20;
+      options.push({ ...options[0], id: 'incomplete-option', fixSymbol: 'DEMO FIX incomplete', refData: { ...options[0].refData, strikePrice: 0 } });
+    });
+    await openSimulator(); await b('Comprar DEMO CALL 90 en simulación').click();
+    const warning = page.locator('.ct-sim-chain-counts').getByText('1 incompletos', { exact: false });
+    await warning.waitFor();
+    equal(await page.locator('.ct-sim-market-toolbar').getByRole('group', { name: 'Desvíos estándar', exact: true }).count(), 0,
+      'The market toolbar has no duplicate deviation summary');
+    const sigma = page.getByRole('group', { name: 'Desvíos estándar en la cadena', exact: true });
+    const labels = sigma.locator('.ct-opt-sigma-center');
+    const viewports = [[1024, 1000], [1920, 670]];
+    for (const [width, height] of viewports) {
+      await page.setViewportSize({ width, height });
+      await warning.scrollIntoViewIfNeeded();
+      assert(await warning.evaluate(element => {
+        const bounds = element.getBoundingClientRect();
+        const toolbar = element.closest('.ct-sim-market-toolbar').getBoundingClientRect();
+        return bounds.width > 0 && bounds.height > 0
+          && bounds.left >= Math.max(0, toolbar.left) - 1 && bounds.right <= Math.min(innerWidth, toolbar.right) + 1
+          && bounds.top >= Math.max(0, toolbar.top) - 1 && bounds.bottom <= Math.min(innerHeight, toolbar.bottom) + 1;
+      }), `Incomplete-contract warning fits at ${width}×${height}`);
       await page.waitForFunction(() => document.querySelector('.ct-opt-chain-grid')?.clientWidth > 0);
+      await labels.first().waitFor();
+      equal(await labels.locator('span[class*="ct-opt-sigma-"]:not(.ct-opt-sigma-spot)').count(), 4,
+        `All four deviation labels are present at ${width}×${height}`);
       const layout = await page.locator('.ct-opt-chain-grid').evaluate(grid => {
         const width = grid.getBoundingClientRect().width;
         return { table: grid.querySelector('table').getBoundingClientRect().width, width,
@@ -1743,15 +1766,62 @@ async (page, group) => {
       assert(Math.abs(layout.table - layout.width) < 2, `Aligned grid at ${width}`);
       assert(layout.overlays.every(w => Math.abs(w - layout.width) < 2), `Aligned sigma at ${width}`);
       assert(!layout.pageOverflow, `No page overflow at ${width}`);
-      await page.getByRole('region', { name: 'Cadena de opciones', exact: true }).evaluate(e => { e.scrollLeft = e.scrollWidth; e.scrollTop = e.scrollHeight; });
-      await b('Configurar cadena de opciones').click(); await b('Listo').click();
+      for (const label of await labels.all()) {
+        assert(await label.evaluate(element => {
+          element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+          const bounds = element.getBoundingClientRect();
+          const scroll = element.closest('.ct-opt-chain-scroll');
+          const frame = scroll.getBoundingClientRect();
+          const header = scroll.querySelector('thead').getBoundingClientRect();
+          return bounds.left >= Math.max(0, frame.left) - 1 && bounds.right <= Math.min(innerWidth, frame.left + scroll.clientWidth) + 1
+            && bounds.top >= Math.max(0, frame.top, header.bottom) - 1
+            && bounds.bottom <= Math.min(innerHeight, frame.top + scroll.clientHeight) + 1;
+        }), `Deviation label fits when scrolled into view at ${width}×${height}`);
+      }
+      const config = b('Configurar cadena de opciones');
+      if (width === 1024) await config.press('Enter');
+      else await config.click();
+      await page.getByText('Referencia de desvíos', { exact: true }).waitFor();
+      await page.getByText(/Desvíos de la simulación · VI 20,00 % · \d+ días restantes/).waitFor();
+      await b('Listo').click();
     }
     const tab = page.getByRole('tab', { name: 'Armado', exact: true }); await tab.focus(); await page.keyboard.press('ArrowRight');
     equal(await page.getByRole('tab', { name: 'Análisis', exact: true }).getAttribute('aria-selected'), 'true', 'Keyboard switches analysis tab');
     await page.keyboard.press('ArrowLeft');
     await b('Elegir estrategia').click(); await page.keyboard.press('Escape');
     equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Elegir estrategia', 'Selector restores focus');
-    pass('RG-10', '1024/1920 grid/overlay alignment, scroll, controls, keyboard tabs and Escape focus');
+    await loadPosition();
+    await labels.first().waitFor();
+    const reference = b('Referencia de desvíos');
+    const panel = page.getByRole('group', { name: 'Referencia de desvíos', exact: true });
+    for (const [width, height] of viewports) {
+      await page.setViewportSize({ width, height });
+      await reference.scrollIntoViewIfNeeded();
+      assert(await reference.evaluate(button => {
+        const bounds = button.getBoundingClientRect();
+        const cell = button.closest('th').getBoundingClientRect();
+        const frame = button.closest('.ct-opt-chain-scroll').getBoundingClientRect();
+        return bounds.left >= Math.max(0, cell.left, frame.left) - 1 && bounds.right <= Math.min(innerWidth, cell.right, frame.right) + 1
+          && bounds.top >= Math.max(0, cell.top, frame.top) - 1 && bounds.bottom <= Math.min(innerHeight, cell.bottom, frame.bottom) + 1;
+      }), `Position deviation button fits the Strike header at ${width}×${height}`);
+      if (width === 1024) await reference.press('Enter');
+      else await reference.click();
+      const details = panel.getByText(/Desvíos de la simulación · VI 30,00 % · \d+ días restantes/);
+      await details.waitFor();
+      assert(await details.evaluate(element => {
+        const popup = element.closest('.ct-opt-chain-config').getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const lines = [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+        return lines.length > 0 && lines.every(rect =>
+          rect.left >= Math.max(0, popup.left) - 1 && rect.right <= Math.min(innerWidth, popup.right) + 1
+          && rect.top >= Math.max(0, popup.top) - 1 && rect.bottom <= Math.min(innerHeight, popup.bottom) + 1);
+      }), `Position reference text fits at ${width}×${height}`);
+      equal(await panel.getByLabel('Columnas de cotizaciones').count(), 0, 'Position panel only shows the reference');
+      equal(await b('Posición actual').getAttribute('aria-pressed'), 'true', 'Reference opens without leaving position mode');
+      await b('Listo').click();
+    }
+    pass('RG-10', 'Aviso y niveles visibles a 1024/1920, con la referencia correcta en Cotizaciones y Posición actual.');
   } else {
     throw Error(`Unimplemented group ${group}`);
   }

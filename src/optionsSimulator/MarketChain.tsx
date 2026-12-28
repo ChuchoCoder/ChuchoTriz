@@ -751,17 +751,26 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
         </ol>
       </div>
       <button type="button" onClick={resetColumns}>Restablecer columnas</button>
-      <button type="button" popoverTarget={nativePopover ? chainConfigId : undefined} popoverTargetAction={nativePopover ? "hide" : undefined}
-        onClick={nativePopover ? undefined : () => configDialog.current?.close()}>Listo</button>
   </>;
-  const configAttributes = { id: chainConfigId, "aria-label": "Configuración de la cadena", className: "ct-opt-chain-config", "data-ct-inline-editor": true };
+  const referenceLabel = "Referencia de desvíos";
+  const chainConfigPanel = <>
+    <p className="ct-opt-config-deviation"><strong>{referenceLabel}</strong><br />{deviationTitle}</p>
+    {!editingPosition && chainConfigContents}
+    <button type="button" popoverTarget={nativePopover ? chainConfigId : undefined} popoverTargetAction={nativePopover ? "hide" : undefined}
+      onClick={nativePopover ? undefined : () => configDialog.current?.close()}>Listo</button>
+  </>;
+  const configAttributes = { id: chainConfigId, "aria-label": editingPosition ? referenceLabel : "Configuración de la cadena",
+    className: "ct-opt-chain-config", "data-ct-inline-editor": true };
   const chainConfig = <>
-    <button type="button" className="ct-opt-config-trigger" popoverTarget={nativePopover ? chainConfigId : undefined} disabled={!savedColumns}
+    <button type="button" className="ct-opt-config-trigger" popoverTarget={nativePopover ? chainConfigId : undefined} disabled={!editingPosition && !savedColumns}
       aria-controls={chainConfigId} aria-haspopup={nativePopover ? undefined : "dialog"} onClick={nativePopover ? undefined : () => configDialog.current?.showModal()}
-      aria-label="Configurar cadena de opciones" title="Configurar columnas y filtro de VI"><ToolbarIcon name="settings" /> Config.</button>
+      aria-label={editingPosition ? referenceLabel : "Configurar cadena de opciones"}
+      title={editingPosition ? referenceLabel : "Configurar columnas y filtro de VI, consultar referencia de desvíos"}>
+      {editingPosition ? "σ" : <><ToolbarIcon name="settings" /> Config.</>}
+    </button>
     {nativePopover
-      ? <div {...configAttributes} popover="auto" role="group">{chainConfigContents}</div>
-      : <dialog {...configAttributes} ref={configDialog}>{chainConfigContents}</dialog>}
+      ? <div {...configAttributes} popover="auto" role="group">{chainConfigPanel}</div>
+      : <dialog {...configAttributes} ref={configDialog}>{chainConfigPanel}</dialog>}
   </>;
   return <section className="ct-sim-card ct-options ct-sim-market">
     {rolling && <RollPicker key={rolling.id} input={input} source={rolling} market={draftMarket} onClose={() => setRollSource(undefined)}
@@ -799,12 +808,6 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
       {!!catalog?.excluded && <span title="Contratos del catálogo con metadatos incompletos, excluidos de la cadena"><ToolbarIcon name="alert" size={13} /> {catalog.excluded} incompletos</span>}
     </span>
     {spotOutsideGrid && <span className="ct-sim-spot-outside">{money(spot)} {spotChange}</span>}
-    <span className="ct-opt-sigma-key" role="group" aria-label="Desvíos estándar" title={deviationTitle}>
-      <span>Desvíos{deviations ? ` (${deviationCurrency})` : ""}</span>
-      {deviations ? deviations.levels.map(level => <strong key={level.sigma} className={`ct-opt-sigma-${Math.abs(level.sigma)}`}>
-        {sigmaLabel(level.sigma)} · {formatOptionAmount(level.price, deviationCurrency)}
-      </strong>) : <span>sin datos</span>}
-    </span>
   </div>, toolbar)}
     {reading.issue && <p role="status" className="ct-sim-error ct-sim-chain-notice">{reading.issue}</p>}
     {editingPosition && <fieldset className="ct-sim-position-toolbar" aria-label="Controles de posición" disabled={loadingPosition}>
@@ -824,7 +827,7 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
         style={editingPosition ? undefined : marketTableStyle}>
         {editingPosition ? <><colgroup><col className="actions" /><col /><col /><col className="strike" /><col /><col /><col className="actions" /></colgroup>
           <thead><tr><th scope="col" title="Acciones de Calls">Acciones</th><th scope="col" title="Cantidad de Calls · + compra, − venta">CALLS · Cant.</th><th scope="col" title="Prima histórica por unidad de Calls">Prima histórica</th>
-            <th className="ct-opt-strike" scope="col">Strike</th><th scope="col" title="Cantidad de Puts · + compra, − venta">PUTS · Cant.</th><th scope="col" title="Prima histórica por unidad de Puts">Prima histórica</th><th scope="col" title="Acciones de Puts">Acciones</th></tr></thead>
+            <th className="ct-opt-strike" scope="col" aria-label="Strike">Strike {active && chainConfig}</th><th scope="col" title="Cantidad de Puts · + compra, − venta">PUTS · Cant.</th><th scope="col" title="Prima histórica por unidad de Puts">Prima histórica</th><th scope="col" title="Acciones de Puts">Acciones</th></tr></thead>
         </> : <>
         <colgroup>{columnWidths(callColumns)}<col className="strike" />{columnWidths(putColumns)}</colgroup>
         <thead><tr className="ct-sim-chain-legend" aria-label="Resumen de mercado y escala de VI">
@@ -871,7 +874,8 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
               : chainCells(putColumns, put, "put", highlighted)}
           </tr>{itmSpot !== undefined && strike === spotBoundary && <tr className="ct-opt-itm-boundary"><td colSpan={editingPosition ? 7 : 2 * callColumns.length + 1}><div className="ct-opt-itm-line" aria-label={`Límite ITM, subyacente ${fmt(itmSpot)}`}><span className="ct-opt-itm-call">↑ ITM</span>{!spotSharesSigma && <span className="ct-opt-itm-spot">$ {fmt(itmSpot)} {spotChange}</span>}<span className="ct-opt-itm-put">↓ ITM</span></div></td></tr>}</Fragment>;
         })}</tbody>
-      </table><div className="ct-opt-sigma-overlay" role="group" aria-label="Desvíos estándar en la cadena">{gridLevels.map(level =>
+      </table><div className="ct-opt-sigma-overlay" role="group" aria-label="Desvíos estándar en la cadena"
+        aria-description={deviationTitle}>{gridLevels.map(level =>
         <div key={level.sigma} className={`ct-opt-sigma-line ct-opt-sigma-${Math.abs(level.sigma)}`} style={{ top: level.y }}
           aria-label={`${sigmaLabel(level.sigma)} en cadena: ${formatOptionAmount(level.price, deviationCurrency)} ${deviationCurrency}`}>
           {gridLevels.find(item => item.y === level.y) === level && <strong className="ct-opt-sigma-center">
