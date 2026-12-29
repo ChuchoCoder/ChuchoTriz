@@ -599,11 +599,14 @@ async page => {
     await panel.locator('header strong').evaluate(title => title === document.activeElement),
   'The focused chip opens its own range from the keyboard even when another history is already open');
   await chipDates.click();
+  await panel.getByLabel('Desde').waitFor();
   await row('MEP AL30').getByText('MEP AL30', { exact: true }).click();
+  await panel.getByLabel('Desde').waitFor({ state: 'detached' });
   await loading.waitFor({ state: 'hidden' });
-  assert(await pressed(chipMonth) && await pressed(chipMode) && !await panel.getByLabel('Desde').count() &&
-    JSON.stringify(await bandLabels(chipChart).allTextContents()) === JSON.stringify(expectedBands),
-    'Clicking the row keeps the moving signal instead of restoring the previous static chart');
+  const reopenedBands = await bandLabels(chipChart).allTextContents();
+  assert(await pressed(chipMonth) && await pressed(chipMode) &&
+    JSON.stringify(reopenedBands) === JSON.stringify(expectedBands),
+    'Clicking the row keeps the moving signal instead of restoring the previous static chart: ' + JSON.stringify(reopenedBands));
   await monitorChip.press('Enter');
   await chipChart.waitFor();
   await page.evaluate(() => window.ratiosFixture.connected(false));

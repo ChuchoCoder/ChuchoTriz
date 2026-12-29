@@ -380,7 +380,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const closeBands = useMonitorCloseBands(bandPairs.length ? marketContextId : undefined, today, bandRange,
     bandPairs.flatMap(p => !canReadBand(p) ? [] : [{
       id: p.id, a: p.a.id, b: p.b.id, c: p.c?.id, priceFactor: p.c?.priceFactor, reverse: monitorChartPair(p) !== p,
-    }]), market.readHistory, official, bandPairs.length ? datedSpotReference(quotes[spotId]) : undefined);
+    }]), market.readHistory, official, bandPairs.length ? datedSpotReference(quotes[spotId]) : undefined, pendingPair?.id);
   // A row can open before its closes arrive or before both legs have traded today.
   const pendingBand = pendingPair && closeBands.get(pendingPair.id);
   const waitingForBand = !!pendingPair && canReadBand(pendingPair) &&

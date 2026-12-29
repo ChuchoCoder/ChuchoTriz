@@ -346,7 +346,10 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   const attempt = retry?.key === key ? retry.attempt : 0;
   const requestKey = key + ":" + attempt;
   const signalSample = closeWindow?.closes;
-  const currentResponse = needsHistory && !waitingForBand && response?.key === requestKey && response.signalSample === signalSample ? response : undefined;
+  // Manual bands can reuse the same visible closes. A new Monitor sample must
+  // pick up any corrections even when the requested dates are unchanged.
+  const currentResponse = needsHistory && !waitingForBand && response?.key === requestKey &&
+    (!signalSample || response.signalSample === signalSample) ? response : undefined;
   const history = currentResponse?.history;
   const error = currentResponse?.error;
   useEffect(() => {

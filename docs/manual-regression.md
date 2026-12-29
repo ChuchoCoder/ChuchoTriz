@@ -1146,6 +1146,13 @@ pedir el histórico. En ambas corridas hubo 20 cierres visibles, con media
 −0,68 % y σ de 1,88 p.p. La prueba de reconexión también verifica que, si se
 corrige un cierre, al reabrir se actualicen tanto la media como el último precio.
 
+Con 100 pares simulados y 200 instrumentos se seleccionó el último par durante
+el primer lote. Antes quedaba al final de la cola (lote 67). Ahora entran
+ambas patas en el segundo lote sin cancelar el primero. Si falla ese segundo
+lote, el gráfico puede pedir el histórico aunque el tercero siga pendiente.
+Se midió el orden de las lecturas con promesas controladas, sin estimar tiempos
+de red. Al cambiar de estáticas a móviles sólo se consultan cierres previos.
+
 Para el selector de fuente se compararon la versión instalada y el módulo
 de prueba en Matriz de Cocos, en claro, con ocho Puts y 56 cruces.
 En una corrida por versión, la mediana de 14 cambios de par desde el clic

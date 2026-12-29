@@ -162,6 +162,11 @@ it.each([
     });
     expect(host.querySelector(".ct-ratio-history-point")?.textContent).toContain("63%");
     expect(readHistory.mock.calls.at(-1)?.[0].exact).toBe(true);
+    const beforeSwitch = readHistory.mock.calls.length;
+    await click('[aria-label="Tipo de bandas"] button:last-of-type');
+    const prior = readHistory.mock.calls.slice(beforeSwitch);
+    expect(prior.length).toBeGreaterThan(0);
+    expect(prior.every(([request]) => request.older || request.to < Date.parse("2026-09-29"))).toBe(true);
     await click(".ct-ratio-history-close");
     market.context.connected = false;
     await render();

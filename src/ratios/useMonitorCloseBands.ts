@@ -21,10 +21,13 @@ function closeBand(pair: HistoryPair, history: DailyHistory, range: DailyRange, 
 }
 
 export function useMonitorCloseBands(contextId: string | undefined, today: number, { from, to }: DailyRange, pairs: MonitorPair[], read: ReadDailyHistory,
-  official?: OfficialDollar, spotQuote?: DailyClose) {
+  official?: OfficialDollar, spotQuote?: DailyClose, selectedId?: string) {
   // Live quotes recreate the watch rows. Only changes to the historical formula change this selection.
   const pairKey = JSON.stringify(pairs);
   const selection = useMemo<MonitorPair[]>(() => JSON.parse(pairKey), [pairKey]);
+  // A click can reprioritize the next batch without restarting a read in progress.
+  const priority = useRef(selectedId);
+  priority.current = selectedId;
   const key = contextId && `${contextId}:${today}`;
   const cache = useRef<Snapshot>(undefined);
   const [result, setResult] = useState<MonitorBands>();
@@ -81,29 +84,40 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
       const readSelection = async (retry: boolean) => {
         // Recheck recent closes after a long pause, since Matriz may have since finalized a close.
         const now = Date.now();
-        const missing = ids.filter(id => !hasSeries(data.history, id) || id !== spotId && !data.history[id].points.length ||
-          now - (data.readAt.get(id) ?? 0) >= recentCacheMs);
+        const missing = new Set(ids.filter(id => !hasSeries(data.history, id) || id !== spotId && !data.history[id].points.length ||
+          now - (data.readAt.get(id) ?? 0) >= recentCacheMs));
         let needsRetry = false;
         // The historical reader accepts at most three legs. Finish each batch before starting the next.
-        for (let index = 0; index < missing.length && !signal.aborted; index += 3) {
-          const batch = missing.slice(index, index + 3);
+        while (missing.size && !signal.aborted) {
+          const selected = priority.current && selection.find(pair => pair.id === priority.current);
+          const batch: string[] = [];
+          if (selected) {
+            for (const id of pairIds(selected)) if (missing.delete(id)) batch.push(id);
+          }
+          for (const id of missing) {
+            if (batch.length === 3) break;
+            batch.push(id);
+            missing.delete(id);
+          }
+          let response: DailyHistory;
           try {
-            const response = await read({ contextId, ids: batch, from: data.from, to: lastClose, refresh: false }, signal);
-            if (signal.aborted) return;
-            const fetched = batch.filter(id => hasSeries(response, id) && !response[id].issue);
-            needsRetry ||= fetched.length < batch.length || fetched.some(id => id !== spotId && !response[id].points.length);
-            if (fetched.length) {
-              fetched.forEach(id => { data.history[id] = response[id]; data.readAt.set(id, Date.now()); });
-              new Set(fetched.flatMap(id => byInstrument.get(id) ?? [])).forEach(updateBand);
-              publish();
+            response = await read({ contextId, ids: batch, from: data.from, to: lastClose, refresh: false }, signal);
+          } catch { response = {}; }
+          if (signal.aborted) return;
+          for (const id of batch) {
+            if (!hasSeries(response, id) || response[id].issue) {
+              needsRetry = true;
+              for (const pair of byInstrument.get(id) ?? []) bands.set(pair.id, undefined);
+              continue;
             }
-          } catch { needsRetry = true; }
-        }
-        if (signal.aborted) return;
-        if (bands.size < selection.length) {
-          for (const pair of selection) if (!bands.has(pair.id)) bands.set(pair.id, undefined);
+            data.history[id] = response[id];
+            data.readAt.set(id, Date.now());
+            if (id !== spotId && !response[id].points.length) needsRetry = true;
+          }
+          new Set(batch.flatMap(id => byInstrument.get(id) ?? [])).forEach(updateBand);
           publish();
         }
+        if (signal.aborted) return;
         if (!retry && needsRetry) retryTimer = setTimeout(() => void readSelection(true), retryDelayMs);
         else if (controller === run) controller = undefined;
       };

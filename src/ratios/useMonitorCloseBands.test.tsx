@@ -96,6 +96,26 @@ it("no publica una muestra vencida mientras espera los cierres corregidos", asyn
   expect(container.textContent).toBe("12.50");
 });
 
+it("adelanta el par seleccionado y libera su histórico ante un error sin esperar los otros lotes", async () => {
+  const watch = Array.from({ length: 100 }, (_, i) => ({ id: String(i), a: "a" + i, b: "b" + i }));
+  let release!: () => void;
+  const read = vi.fn<ReadDailyHistory>()
+    .mockImplementationOnce(() => new Promise(resolve => { release = () => resolve({}); }))
+    .mockRejectedValueOnce(new Error("Sin cierres"))
+    .mockImplementation(() => new Promise(() => {}));
+  function Monitor({ selected }: { selected?: string }) {
+    const bands = useMonitorCloseBands("account", today, monitorBandRange(today, defaultPreferences), watch, read, undefined, undefined, selected);
+    return <output>{bands.has("99") ? "resuelto" : "pendiente"}</output>;
+  }
+  await act(async () => root.render(<Monitor />));
+  await act(async () => root.render(<Monitor selected="99" />));
+  expect(read).toHaveBeenCalledTimes(1);
+  await act(async () => release());
+  expect(read.mock.calls[1][0].ids).toEqual(expect.arrayContaining(["a99", "b99"]));
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(container.textContent).toBe("resuelto");
+});
+
 it("solo amplía la lectura si el período excede los datos en caché y reutiliza el rango al volver", async () => {
   const read = vi.fn<ReadDailyHistory>().mockResolvedValue(history);
   await render(read);
