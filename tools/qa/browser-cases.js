@@ -1579,6 +1579,28 @@ async (page, group) => {
     await panel.getByText('15 disponibles en el libro', { exact: false }).waitFor();
     const radar = panel.getByRole('table', { name: 'Radar de pares' });
     const radarSource = panel.getByLabel('Fuente del Radar', { exact: true });
+    const checkAxes = async (kind, exact) => {
+      const result = await radar.evaluate(table => {
+        const columns = [...table.querySelectorAll('thead th')].slice(1);
+        const rows = [...table.tBodies[0].rows];
+        const marks = headers => headers.map(h => h.dataset.zone);
+        const cuts = els => els.flatMap((el, i) => el.hasAttribute('data-divider') ? [i] : []);
+        return { strikes: columns.map(h => Number(h.firstChild.textContent)), cols: marks(columns),
+          rows: marks(rows.map(row => row.cells[0])), xs: cuts(columns), ys: cuts(rows),
+          aligned: rows.every(row => cuts([...row.cells].slice(1)).join() === cuts(columns).join()),
+          vertical: getComputedStyle(columns.find(c => c.hasAttribute('data-divider')), '::after').width,
+          horizontal: getComputedStyle(rows.find(r => r.hasAttribute('data-divider')).cells[0], '::before').height };
+      });
+      const expected = result.strikes.map(k => exact && k === 100 ? 'ATM' : (k < (exact ? 100 : 101)) === (kind === 'call') ? 'ITM' : 'OTM');
+      const cuts = expected.flatMap((zone, i) => i && expected[i - 1] !== zone ? [i] : []);
+      equal(result.cols, expected, 'Sale axis follows the underlying');
+      equal(result.rows, expected, 'Purchase axis follows the underlying');
+      equal(result.xs, cuts, 'Vertical dividers');
+      equal(result.ys, cuts, 'Horizontal dividers');
+      assert(result.aligned && result.vertical === '2px' && result.horizontal === '2px', 'Lines use the existing gaps');
+    };
+    await radar.locator('.ct-radar-corner[data-reference=last]').waitFor();
+    await checkAxes('call', true);
     equal(await radarSource.inputValue(), 'auto', 'Radar defaults to automatic pricing');
     const bull = radar.getByRole('button', { name: 'Par 100/110', exact: true });
     const bear = radar.getByRole('button', { name: 'Par 110/100', exact: true });
@@ -1664,6 +1686,8 @@ async (page, group) => {
     pass('bases-radar-layout', 'Diez strikes del mismo ancho, filas compactas y desplazamiento dentro del Radar.');
     await panel.getByRole('button', { name: 'Puts', exact: true }).click();
     await panel.getByRole('heading', { name: 'Bull Put 100/110' }).waitFor();
+    await radar.locator('.ct-radar-corner[data-reference=last]').waitFor();
+    await checkAxes('put', true);
     await bear.click();
     await panel.getByRole('heading', { name: 'Bear Put 100/110' }).waitFor();
     await bear.locator('b').filter({ hasText: '−$' }).waitFor();
@@ -1705,6 +1729,9 @@ async (page, group) => {
     equal(await missingToday.getAttribute('data-source'), null, 'A prior-day trade cannot complete a vertical');
     await radarSource.selectOption('close');
     equal(await bear.getAttribute('data-source'), 'close', 'Manual close ignores available quotes and trades');
+    await radar.locator('.ct-radar-corner[data-reference=close]').waitFor();
+    await checkAxes('put', false);
+    pass('bases-price-axis', 'Referencia de último y cierre, corte ITM/OTM en ambos ejes, Calls, Puts y ATM exacto.');
     assert(await panel.getByLabel('Usar gastos automáticos').isDisabled(), 'Close ignores broker charges');
     await checkQuantities(false);
     for (const cell of [bull, bear]) {

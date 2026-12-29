@@ -11,7 +11,7 @@ import { useOptionMarket, type Catalog, type Contract, type Quote } from "./mark
 import { useBasisHistory } from "./useBasisHistory";
 import { clearStrikes, forChain, nextExpiration, proportions, radarSizes, useBasisPreferences, type BasisPreferences } from "./basisPreferences";
 import { nearestIndex, changeFromClose, closedPercentile, closeMaps, comparableContract, comparablePair, confirmedLevel, dailyPair, indicativeMid, localPremium, optionKindLabel, pairAtBook, pairKey,
-  pairsOf, positive, radarLegs, tradeOnMarketDay, uniqueBases, visibleBases, type BasePair, type BasisTrade, type Bias, type DailyMetric, type OptionKind, type RadarDraft } from "./optionBases";
+  pairsOf, positive, radarAxis, radarLegs, tradeOnMarketDay, uniqueBases, visibleBases, type BasePair, type BasisTrade, type Bias, type DailyMetric, type OptionKind, type RadarDraft } from "./optionBases";
 import BasesPlot, { isoDate, maturityLabel, percent, shortDate, show, signed, useBasesHeight } from "./BasesPlot";
 import styles from "./OptionsBases.css?inline";
 installToolStyles(styles);
@@ -206,6 +206,10 @@ export default function OptionsBases({ active, initial, toolbar, hasDraft, onBui
   const historyDate = pickedDay === "today" || pickedDay !== undefined && sessions.includes(pickedDay) ? pickedDay : lastDay;
   const lastSpotDay = sessions.findLast(day => spotCloses?.has(day));
   const spotClose = lastSpotDay !== undefined ? spotCloses?.get(lastSpotDay) : undefined;
+  const radarLast = radarSource !== "close" && positive(spotQuote?.last) ? spotQuote.last : undefined;
+  const radarPrice = radarLast ?? (positive(spotClose) ? spotClose : undefined);
+  const axis = view === "radar" ? radarAxis(bases, kind, radarPrice) : [];
+  const spotLabel = radarLast !== undefined ? "Último" : lastSpotDay !== undefined ? "Cierre " + shortDate(lastSpotDay) : "Sin precio";
   const spot = reading.data?.instruments[underlyingId]?.last ?? spotClose;
   useEffect(() => {
     if (!underlyingId || !liveMode || (!reading.data && !reading.issue)) return;
@@ -404,8 +408,10 @@ export default function OptionsBases({ active, initial, toolbar, hasDraft, onBui
         <header><div><h3 className="ct-bases-directions">Radar {optionKindLabel(kind)}s
           <span>↗ Bull {optionKindLabel(kind)}</span><span>↙ Bear {optionKindLabel(kind)}</span></h3>
           <small>Comprás la fila · Vendés la columna · Diagonal {useBook ? "BID / ASK" : radarSource === "last" ? "último de hoy" : "último cierre"} · ARS/u</small></div>
-          {positive(spotQuote?.last) && <span className="ct-bases-pill">{underlying?.symbol} {show(spotQuote.last)} · ATM {show(atm)}</span>}
-          {lastSpotDay !== undefined && <span className="ct-bases-pill">Cierre {underlying?.symbol} {shortDate(lastSpotDay)} · {show(spotClose)}</span>}
+          {positive(spotQuote?.last) && <span className="ct-bases-pill" data-reference={radarLast !== undefined} title="Último precio del subyacente">
+            {underlying?.symbol} $ {show(spotQuote.last)}</span>}
+          {lastSpotDay !== undefined && <span className="ct-bases-pill" data-reference={radarLast === undefined}>
+            Cierre {underlying?.symbol} {shortDate(lastSpotDay)} · {show(spotClose)}</span>}
           {filteredStrike !== undefined && <button type="button" onClick={() => update({ filter: undefined })}>Quitar filtro {show(filteredStrike)}</button>}
         </header>
         {!!flagged.length && <div className="ct-bases-comparison" aria-label="Pares para revisar">{flagged.map(({ item, direction, result }) =>
@@ -415,31 +421,38 @@ export default function OptionsBases({ active, initial, toolbar, hasDraft, onBui
           <div className="ct-bases-scroll ct-bases-radar-scroll" tabIndex={0} aria-label="Desplazar radar de pares">
           <table className="ct-bases-matrix" aria-label="Radar de pares" style={{ "--bases-columns": bases.length } as CSSProperties}>
             <colgroup><col className="ct-bases-matrix-axis" /><col span={bases.length} /></colgroup>
-            <thead><tr><th scope="col">Compra / Venta</th>{bases.map(item => <th key={item.id} scope="col">{show(item.strike)}</th>)}</tr></thead>
+            <thead><tr><th scope="col" className="ct-radar-corner" data-reference={radarLast !== undefined ? "last" : radarPrice !== undefined ? "close" : undefined}
+              title={`${spotLabel} · ${underlying?.symbol} ${show(radarPrice)} · Comprás la fila y vendés la columna`}>
+              {radarPrice === undefined ? "Compra / Venta" : <b>{radarLast === undefined ? "Cierre " : "$ "}{show(radarPrice)}</b>}
+            </th>{bases.map((item, i) => <th key={item.id} scope="col" data-zone={axis[i].zone} data-divider={axis[i].divider || undefined}>
+              {show(item.strike)}{axis[i].zone && <span>{axis[i].zone}</span>}
+            </th>)}</tr></thead>
             <tbody onClick={event => {
               if (!(event.target instanceof Element)) return;
               const button = event.target.closest("button");
               const cell = button && radarRows.get(button.value);
               if (cell?.result.compatible) selectPair(cell.item, cell.direction);
-            }}>{bases.map((buy, i) => <tr key={buy.id}><th scope="row">{show(buy.strike)}</th>{bases.map((sell, j) => {
+            }}>{bases.map((buy, i) => <tr key={buy.id} data-divider={axis[i].divider || undefined}>
+              <th scope="row" data-zone={axis[i].zone}>{show(buy.strike)}{axis[i].zone && <span>{axis[i].zone}</span>}</th>
+              {bases.map((sell, j) => {
               if (j === i) {
                 if (!useBook) {
                   const trade = todayTrades.get(buy.strike);
                   const day = radarSource === "close" ? sessions.findLast(value => getClose(buy.strike, value) !== undefined) : undefined;
                   const price = trade?.price ?? getClose(buy.strike, day);
-                  return <td key={sell.id} className="ct-bases-diagonal" title={buy.symbol}>
+                  return <td key={sell.id} className="ct-bases-diagonal" title={buy.symbol} data-divider={axis[j].divider || undefined} data-zone={axis[i].zone}>
                     <b>{show(buy.strike)}</b><small>{show(price)} {trade ? <TradeTime trade={trade} /> : day !== undefined && shortDate(day)}</small>
                   </td>;
                 }
                 const bid = confirmedLevel(buy, quotes[buy.id], "bid"), ask = confirmedLevel(buy, quotes[buy.id], "ask");
-                return <td key={sell.id} className="ct-bases-diagonal" title={buy.symbol + " · BID / ASK"}>
+                return <td key={sell.id} className="ct-bases-diagonal" title={buy.symbol + " · BID / ASK"} data-divider={axis[j].divider || undefined} data-zone={axis[i].zone}>
                   <b>{show(buy.strike)}</b><small>{show(bid?.price)} / {show(ask?.price)}</small>
                 </td>;
               }
               const key = buy.strike + "/" + sell.strike;
               const cell = radarRows.get(key), result = cell?.result;
               const record = cell && result?.compatible ? pairHistory.get(pairKey(cell.item)) : undefined;
-              return <RadarCell key={sell.id} buy={buy.strike} sell={sell.strike} selected={activeKey === key}
+              return <RadarCell key={sell.id} buy={buy.strike} sell={sell.strike} selected={activeKey === key} divider={axis[j].divider}
                 name={result?.name} source={cell?.value?.source} cash={cell?.value?.cash} price={cell?.value?.price}
                 fill={cell?.value?.fill} rank={result?.rank} missing={missingPrice[radarSource]}
                 disabled={result?.compatible ? undefined : comparablePair(i < j ? buy : sell, i < j ? sell : buy)
@@ -540,9 +553,9 @@ export default function OptionsBases({ active, initial, toolbar, hasDraft, onBui
 
 // The close is shared by both directions and stable between ticks. Keep the
 // changing book values scalar so selecting another pair only redraws two buttons.
-const RadarCell = memo(function RadarCell({ buy, sell, selected, name, source, cash, price, fill, rank, missing, disabled, signal, day, close, lastDay }: {
+const RadarCell = memo(function RadarCell({ buy, sell, selected, divider, name, source, cash, price, fill, rank, missing, disabled, signal, day, close, lastDay }: {
   source?: Exclude<RadarSource, "auto">; missing: string;
-  buy: number; sell: number; selected: boolean; name?: string; cash?: number; price?: number; fill?: number; rank?: number;
+  buy: number; sell: number; selected: boolean; divider: boolean; name?: string; cash?: number; price?: number; fill?: number; rank?: number;
   disabled?: string; signal?: "edge" | "relative"; day?: number; close?: ReturnType<typeof dailyPair>; lastDay?: number;
 }) {
   const key = buy + "/" + sell;
@@ -552,7 +565,7 @@ const RadarCell = memo(function RadarCell({ buy, sell, selected, name, source, c
   const title = (name ? name + " · " : "") + legs + (source === "close" ? "" : " · " + (source ? radarSources[source] : disabled ?? missing)) +
     (close && day !== undefined ? " · Cierre " + shortDate(day) + " · " +
       (source === "close" ? cashText(cash) : "$ " + show(close.price)) : "");
-  return <td data-side={buy < sell ? "up" : "down"}
+  return <td data-side={buy < sell ? "up" : "down"} data-divider={divider || undefined}
     onPointerEnter={e => markInverse(e.currentTarget, "data-mirror", true)}
     onPointerLeave={e => markInverse(e.currentTarget, "data-mirror", false)}
     onFocus={e => markInverse(e.currentTarget, "data-keyboard", e.target.matches(":focus-visible"))}

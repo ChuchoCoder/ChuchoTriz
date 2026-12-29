@@ -54,6 +54,13 @@ export function nearestIndex(bases: readonly Pick<Contract, "strike">[], anchor?
     Math.abs(contract.strike - anchor) < Math.abs(bases[best].strike - anchor) ? i : best, 0);
 }
 
+// Compare visible strikes independently of the manual center or nearest strike.
+export function radarAxis(bases: readonly Pick<Contract, "strike">[], kind: OptionKind, price?: number) {
+  const zones = bases.map(({ strike }) => !positive(price) ? undefined : strike === price ? "ATM"
+    : (strike < price) === (kind === "call") ? "ITM" : "OTM");
+  return zones.map((zone, i) => ({ zone, divider: i > 0 && zone !== zones[i - 1] }));
+}
+
 export function visibleBases(bases: readonly Contract[], anchor?: number, count = DEFAULT_RADAR_SIZE) {
   if (count >= bases.length) return bases;
   const index = nearestIndex(bases, anchor);

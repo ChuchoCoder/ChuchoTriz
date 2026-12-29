@@ -1,8 +1,20 @@
 import { expect, it } from "vitest";
 import type { Contract, Quote } from "./market";
-import { changeFromClose, closedPercentile, closeMaps, dailyPair, indicativeMid, pairAtBook, pairsOf, radarLegs, tradeOnMarketDay, visibleBases } from "./optionBases";
+import { changeFromClose, closedPercentile, closeMaps, dailyPair, indicativeMid, pairAtBook, pairsOf, radarAxis, radarLegs, tradeOnMarketDay, visibleBases } from "./optionBases";
 
 const pair = [100, 110] as const;
+it("separates visible ITM and OTM strikes without using the nearest strike as the cutoff", () => {
+  const bases = [90, 100, 130].map(strike => ({ strike }));
+  const labels = (kind: "call" | "put", price?: number) =>
+    radarAxis(bases, kind, price).map(({ zone, divider }) => (divider ? "|" : "") + (zone ?? "—"));
+  expect(labels("call", 100.01)).toEqual(["ITM", "ITM", "|OTM"]);
+  expect(labels("put", 100.01)).toEqual(["OTM", "OTM", "|ITM"]);
+  expect(labels("call", 100)).toEqual(["ITM", "|ATM", "|OTM"]);
+  expect(labels("put", 100)).toEqual(["OTM", "|ATM", "|ITM"]);
+  expect(labels("call", 140)).toEqual(["ITM", "ITM", "ITM"]);
+  expect(labels("put", 80)).toEqual(["ITM", "ITM", "ITM"]);
+  for (const missing of [undefined, NaN, 0]) expect(labels("put", missing)).toEqual(["—", "—", "—"]);
+});
 const level = (price: number) => ({ price, size: 10 });
 const lower = { id: "low", symbol: "LOW", underlyingId: "GGAL", strike: 100, expiration: "20270219",
   currency: "ARS", strikeCurrency: "ARS", settlement: "2", factor: 100, nominalsPerContract: 100 } as const;

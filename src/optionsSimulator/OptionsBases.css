@@ -70,6 +70,26 @@
   background: var(--sim-card);
 }
 .ct-bases-matrix th { font-weight: 600; }
+.ct-bases-pill[data-reference="true"], .ct-bases-matrix .ct-radar-corner b {
+  color: var(--bases-warm); font-weight: 700; border-color: currentColor;
+}
+.ct-bases-matrix th[data-zone] > span {
+  display: inline-block; margin-left: 5px; font-size: 9px; font-weight: 700; color: var(--sim-muted);
+}
+.ct-bases-matrix th[data-zone="ITM"] > span { color: var(--sim-theory); }
+.ct-bases-matrix th[data-zone="ATM"], .ct-bases-matrix th[data-zone="ATM"] > span,
+.ct-bases-matrix .ct-bases-diagonal[data-zone="ATM"] b { color: var(--bases-warm); }
+.ct-bases-matrix .ct-bases-diagonal[data-zone="ATM"] { box-shadow: inset 0 0 0 1px var(--bases-warm); }
+/* Use the existing 4 × 3 px gaps, without moving sticky axes or intercepting clicks. */
+.ct-bases-matrix td[data-divider], .ct-bases-matrix tr[data-divider] > td { position: relative; }
+.ct-bases-matrix tr[data-divider] > *::before, .ct-bases-matrix tr > [data-divider]::after {
+  content: ""; position: absolute; pointer-events: none; background: var(--bases-warm);
+}
+.ct-bases-matrix tr[data-divider] > *::before { height: 2px; top: -2.5px; left: -2px; right: -2px; }
+.ct-bases-matrix tr[data-divider] > th::before { left: 0; right: 0; }
+.ct-bases-matrix tr[data-divider] > td:first-of-type::before { left: -4px; }
+.ct-bases-matrix .ct-radar-corner[data-reference="close"] b { font-size: 10px; }
+.ct-bases-matrix tr > [data-divider]::after { width: 2px; left: -3px; top: -2px; bottom: -2px; }
 .ct-bases-matrix td > button { width: 100%; min-height: 34px; padding: 2px 4px; display: grid; align-content: center; gap: 0; line-height: 1.2; }
 .ct-bases-matrix b { font-size: 12px; }
 .ct-bases-matrix small { font-size: 10px; }

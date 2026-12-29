@@ -907,11 +907,18 @@ reutilización de históricos. Comprueba el contraste en seis intensidades.
 En Espejo verifica el orden inicial por base ascendente, la continuidad entre
 las dos tablas y la recuperación del orden al volver desde Volumen.
 El caso `bases-volume-load-error` interrumpe la descarga del módulo y
-verifica que Radar siga accesible. En claro y oscuro pasaron los 20 casos
+verifica que Radar siga accesible. En claro y oscuro pasaron los 21 casos
 de `option-bases` por tema. Se verificaron las tres vistas con datos reales
 en Matriz de Cocos cambiando el tema local del panel. En 1440 × 650, con
 37 bases, Mapa mostró las 20 ruedas y Espejo las 37 bases en dos tablas.
 Perfil permite plegar el gráfico para dar más espacio al detalle.
+
+En **Entre bases → Radar**, `bases-price-axis` verifica en claro y oscuro
+el último precio y el cierre, el cambio de ITM a OTM al alternar Calls y
+Puts, y ambas líneas alrededor de una base ATM exacta. Revisar que la
+referencia siga visible al desplazarse a la derecha y que el corte siga
+alineado con filas y columnas. Si todas las bases elegidas quedan del
+mismo lado del precio, no debe aparecer un corte en el borde.
 
 El aviso de Entre bases usa el formato de Inflación implícita, con ícono y
 borde de advertencia, título y una indicación debajo. En el paquete compilado,
