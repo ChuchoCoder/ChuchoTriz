@@ -1,3 +1,4 @@
+import type { RecordUsage } from "../UsageEvents";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { addDays, chartPriceRange, curve, dateDay, daysToExpiry, expirySummary, initialSimulation, Leg, MAX_LEGS,
   newLeg, numeric, openRollContracts, parseSignedQuantity, parseSimulation, resultAt, rollFees, simulationLegs, Simulation,
@@ -370,8 +371,9 @@ function ResultsChart({ strategy, currency, scenarioDate, selectedPrice, onPrice
   </>;
 }
 
-export default function OptionsSimulator({ active = true, marketReference = false, operationsOpen, onOperationsChange }: {
+export default function OptionsSimulator({ active = true, marketReference = false, operationsOpen, onOperationsChange, trackUsage }: {
   active?: boolean; marketReference?: boolean; operationsOpen?: boolean; onOperationsChange?: (open: boolean) => void;
+  trackUsage?: RecordUsage;
 }) {
   const canOpenBases = location.origin === cocosMatrizOrigin;
   const [simulationView, setSimulationView] = useState<Exclude<SimulatorView, "operations">>("build");
@@ -485,6 +487,7 @@ export default function OptionsSimulator({ active = true, marketReference = fals
   function changeView(next: SimulatorView) {
     if (next !== "operations") setSimulationView(next);
     if ((next === "operations") !== showOperations) {
+      if (next === "operations") trackUsage?.("simulator_operations_open");
       (onOperationsChange ?? setLocalOperationsOpen)(next === "operations");
     }
     if (viewport.current) {
@@ -664,7 +667,7 @@ export default function OptionsSimulator({ active = true, marketReference = fals
         toolProps={{ active: basesActive, initial: chainContext }} />}
     </div>
     <div id={`${menusId}-build-panel`} role="tabpanel" aria-labelledby={`${menusId}-build-tab`} hidden={view !== "build"} className="ct-sim-market-layout"><MarketChain active={active && view === "build"} toolbar={toolbarHost} input={input} setInput={setInput} onStrikeMarket={setStrikeMarket} onNewStrategy={() => setChartZoom(undefined)}
-      onIncludePosition={() => setIncludePosition(true)}
+      onIncludePosition={() => setIncludePosition(true)} onQuoteSelected={trackUsage && (() => trackUsage("simulator_chain_used"))}
       automaticCaucion={useAutomaticCaucion} caucion={caucion} usdRate={usdRate} onMarketContext={setChainContext}
       loadingTicket={loadingTicket} onLoadTicket={loadTicket}
       deviationReference={chainDeviations} positionMode={positionMode} setPositionMode={setPositionMode} positionAccounting={view === "build" ? historicalCosts : undefined}

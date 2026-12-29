@@ -11,7 +11,7 @@ const matrizResources = ['options-market-reader.js', 'options-position-reader.js
 const sourceWorker = 'src/bcraA3500Worker.ts';
 const builtWorkerLoader = 'service-worker-loader.js';
 const workerLoaderImport = /^import ['"]\.\/(assets\/bcraA3500Worker\.ts-[\w-]+\.js)['"];?\s*$/;
-const builtToolScripts = /^assets\/(?:src-main\.tsx|InstrumentPresetsRepository|InstrumentPresetsOptions|ChuchoTrizTools|rolldown-runtime|OptionsOperations|IntradayPnl|PpcChart|intradayTradePnl|OptionsSimulator|OptionsBases|dailyRatioHistory|OptionQuoteValue|RatioOperations|RatioHistory|Capitalizables|CerCurve|InflationCurve|cerBonds|preferences|matrizHost|Heatmap|calendar|officialDollar|bcraA3500|toolStyles|positionStorage|SyncSnapshotControls|chromeSyncSnapshot|preferencesSync|preferencesStorage|presetPriority|monitorSync|storageSelection|format|tradingMarket|tradingStorage)-[\w-]+\.js$/;
+const builtToolScripts = /^assets\/(?:src-main\.tsx|InstrumentPresetsRepository|InstrumentPresetsOptions|ChuchoTrizTools|rolldown-runtime|OptionsOperations|IntradayPnl|PpcChart|intradayTradePnl|OptionsSimulator|OptionsBases|dailyRatioHistory|OptionQuoteValue|RatioOperations|RatioHistory|Capitalizables|CerCurve|InflationCurve|cerBonds|preferences|matrizHost|Heatmap|calendar|officialDollar|bcraA3500|toolStyles|positionStorage|SyncSnapshotControls|chromeSyncSnapshot|preferencesSync|preferencesStorage|presetPriority|monitorSync|storageSelection|extensionConfig|format|tradingMarket|tradingStorage)-[\w-]+\.js$/;
 const builtSharedToolsStyles = /^assets\/ChuchoTrizTools-[\w-]+\.css$/;
 const builtEntryAssets = /^assets\/(?:main\.tsx-loader|src-main(?:\.tsx)?|InstrumentPresetsRepository|InstrumentPresetsOptions|ChuchoTrizTools|index(?:\.html)?|manifest)-[\w-]+\.(?:js|css|json)$/;
 const same = (actual, expected) => JSON.stringify(actual) === JSON.stringify(expected);
@@ -79,10 +79,10 @@ export function assertManifest(manifest, built = false) {
   }
 }
 
-export function assertFreeText(text, path, bcraWorker = false) {
+export function assertFreeText(text, path, fetchCount = 0) {
   const forbidden = /matriz-bridge|CHUCHOTRIZ_BRIDGE|__matriz|\b(?:WebSocket|XMLHttpRequest|eval)\s*\(/i;
   const fetches = (text.match(/\bfetch\s*\(/gi) ?? []).length;
-  assert(fetches === (bcraWorker ? 1 : 0), `Unexpected fetch in ${path}`);
+  assert(fetches === fetchCount, `Unexpected fetch in ${path}`);
   assert(!forbidden.test(text), `Unexpected page bridge or network code found in ${path}`);
   assert(!/\b(?:orderStore|orderEntryStore|positionStore|balanceStore)\b|\b(?:sendOrder|cancelOrder|replaceOrder|submitOrder)\s*\(/.test(text),
     `Unexpected account or execution capability found in ${path}`);
@@ -103,7 +103,8 @@ export function checkFree({ built = false, directory = root, distDirectory = joi
     const inputs = filesIn(join(directory, folder)).map(path => `${folder}/${path}`);
     assertAllowed(inputs, allowed);
     for (const path of inputs.filter(path => /\.(?:tsx?|css|js|json|txt)$/.test(path))) {
-      assertFreeText(readFileSync(join(directory, path), 'utf8'), path, input.background?.service_worker === path);
+      const fetchCount = input.background?.service_worker === path || path === 'src/usageWorker.ts' ? 1 : 0;
+      assertFreeText(readFileSync(join(directory, path), 'utf8'), path, fetchCount);
     }
   }
   if (built) {
@@ -128,7 +129,11 @@ export function checkFree({ built = false, directory = root, distDirectory = joi
       assert(files.filter(path => /^assets\/bcraA3500Worker\.ts-[\w-]+\.js$/.test(path)).length === 1, 'Expected exactly one BCRA worker chunk');
     }
     for (const path of files) {
-      if (/\.(?:js|css|json|html|txt)$/.test(path)) assertFreeText(read(path), path, path === workerPath);
+      if (!/\.(?:js|css|json|html|txt)$/.test(path)) continue;
+      const text = read(path);
+      if (path === workerPath) assert(!text.includes('/ChuchoTrizTools-'), 'Worker must not import the content script');
+      const fetchCount = path === workerPath ? (text.includes('no-referrer') ? 2 : 1) : 0;
+      assertFreeText(text, path, fetchCount);
     }
     assert(manifest.version === input.version, 'Stale build version');
     const referenced = [manifest.options_page, ...Object.values(manifest.icons),

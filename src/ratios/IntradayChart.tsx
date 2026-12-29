@@ -543,7 +543,7 @@ export function IntradayDialog({ pair, close, initialView = "comparison", alertD
   </dialog>, document.body);
 }
 
-export function IntradayChartButton({ pair }: { pair: IntradayPair }) {
+export function IntradayChartButton({ pair, onOpen }: { pair: IntradayPair; onOpen?: () => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const label = pairLabel({ a: pair.a, b: pair.b });
@@ -551,7 +551,7 @@ export function IntradayChartButton({ pair }: { pair: IntradayPair }) {
     <button type="button" ref={trigger} className="ct-intraday-chart-button" aria-haspopup="dialog"
       aria-label={pair.c ? `Comparar ${label} con ${pair.c.symbol}` : `Ver intradiario de ${label}`}
       title={pair.c ? "Comparación y brecha intradiarias con Referencia C" : "Gráfico intradiario en intervalos de 5 minutos"}
-      onMouseDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); setOpen(true); }}>
+      onMouseDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onOpen?.(); setOpen(true); }}>
       <ToolbarIcon name="analysis" /><span aria-hidden="true">{pair.c ? "C" : "5m"}</span>
     </button>
     {open && <IntradayDialog pair={pair} close={() => { setOpen(false); requestAnimationFrame(() => trigger.current?.focus()); }} />}

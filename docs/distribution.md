@@ -52,6 +52,39 @@ Los controles adicionales de dependencias, workflows, inyección y secretos est�
 documentados en [SECURITY.md](../SECURITY.md). Mantener un único propietario
 humano, `@chuchocoder`, y los checks obligatorios de GitHub.
 
+### Estadísticas de uso
+
+El receptor de ChuchoTriz usa `https://chuchotriz-analytics.chuchotriz.workers.dev/usage`
+y el flujo web `G-JMVHQ9JRSR`. Pasá esa URL al compilar la edición de Chrome Web
+Store que incluya la medición. El origen permitido es la edición publicada en
+la tienda. Las instalaciones de desarrollo pueden usar otro ID de extensión.
+
+- Usá el flujo web **ChuchoTriz** para eventos de la extensión, con la medición
+  mejorada deshabilitada.
+  [Integración de GA4 en Manifest V3](https://developer.chrome.com/docs/extensions/how-to/integrate/google-analytics-4).
+- Ejecutá `node server/usage-ga4.mjs` detrás del proxy HTTPS del servidor.
+  Configurá `CHUCHOTRIZ_EXTENSION_ORIGIN` con el origen exacto
+  `chrome-extension://<id>` del paquete, `GA4_MEASUREMENT_ID` con el identificador
+  del flujo y `GA4_API_SECRET` como secreto del servidor. El proxy debe conservar
+  la cabecera `Origin`, limitar la frecuencia de solicitudes a `/usage` y evitar
+  registrar el cuerpo. La comprobación de `Origin` controla CORS y no autentica
+  a clientes externos. El proceso acepta sólo lotes acotados y eventos revisados.
+- Para Cloudflare Workers se usa `server/wrangler.toml`. El archivo configura
+  el ID de medición público y el origen de la edición de Chrome Web Store.
+  El Worker requiere el secreto `GA4_API_SECRET` y el límite de solicitudes
+  `USAGE_RATE_LIMITER`. La IP se usa sólo como clave del límite, sin incluirse
+  en el evento de GA4. Para empaquetar sin publicar, probá
+  `wrangler deploy --config server/wrangler.toml --dry-run`.
+- Al compilar, `VITE_CHUCHOTRIZ_ANALYTICS_ENDPOINT` contiene sólo la URL pública
+  `https://<servidor>/usage`. Sin un endpoint válido, el paquete no ofrece el
+  aviso ni envía estadísticas. La credencial de GA4 no se configura con Vite.
+- Antes de distribuir un paquete configurado, verificá un envío con eventos de
+  prueba, actualizá la ficha y las declaraciones de privacidad del Store,
+  informá el cambio a instalaciones existentes e incluí los datos efectivamente
+  recolectados, el destino y la retención en la política publicada. En GA4 usá
+  conteos de eventos por versión para el piloto. Los identificadores efímeros
+  generados por lote no representan personas ni instalaciones únicas.
+
 ## Pruebas de la versión instalada
 
 Antes de un PR o release, seguir la [guía manual](manual-regression.md),

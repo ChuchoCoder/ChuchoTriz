@@ -1,0 +1,17 @@
+name = "chuchotriz-analytics"
+main = "usage-cloudflare.mjs"
+compatibility_date = "2026-12-28"
+workers_dev = true
+preview_urls = false
+
+[vars]
+CHUCHOTRIZ_EXTENSION_ORIGIN = "chrome-extension://bagjpmlfnfkbcnaboapeogoohncfbnpd"
+GA4_MEASUREMENT_ID = "G-JMVHQ9JRSR"
+
+[[ratelimits]]
+name = "USAGE_RATE_LIMITER"
+namespace_id = "571873288"
+
+[ratelimits.simple]
+limit = 60
+period = 60

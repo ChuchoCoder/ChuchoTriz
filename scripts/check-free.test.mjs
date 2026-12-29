@@ -57,9 +57,9 @@ test('permits the reviewed BCRA worker without granting host permissions or expo
   for (const path of ['service-worker-loader.js', 'assets/bcraA3500Worker.ts-test.js']) {
     assert.throws(() => assertManifest({ ...built, web_accessible_resources: [{ resources: [path], matches: manifest().content_scripts[0].matches }] }, true));
   }
-  assert.doesNotThrow(() => assertFreeText('fetch(fixedUrl, options)', 'worker', true));
-  assert.throws(() => assertFreeText('fetch(fixedUrl); fetch(other)', 'worker', true));
-  assert.throws(() => assertFreeText('fetch(fixedUrl); new XMLHttpRequest()', 'worker', true));
+  assert.doesNotThrow(() => assertFreeText('fetch(fixedUrl, options)', 'worker', 1));
+  assert.throws(() => assertFreeText('fetch(fixedUrl); fetch(other)', 'worker', 1));
+  assert.throws(() => assertFreeText('fetch(fixedUrl); new XMLHttpRequest()', 'worker', 1));
 });
 
 test('rejects page bridges, network code, secrets and source maps', () => {
