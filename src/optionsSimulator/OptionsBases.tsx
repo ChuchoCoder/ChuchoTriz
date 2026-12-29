@@ -214,7 +214,7 @@ export default function OptionsBases({ active, initial, toolbar, hasDraft, onBui
     if (!zone) return null;
     if (zone !== "ITM" || !(divider || axis[index + 1]?.divider)) return <span>{zone}</span>;
     const arrow = direction === "row" ? (divider ? "↓" : "↑") : (divider ? "→" : "←");
-    return <span className="ct-radar-itm">{arrow} ITM</span>;
+    return <span className="ct-radar-itm"><i>{arrow}</i> ITM</span>;
   }
   const spotLabel = radarLast !== undefined ? "Último" : lastSpotDay !== undefined ? "Cierre " + shortDate(lastSpotDay) : "Sin precio";
   const spot = reading.data?.instruments[underlyingId]?.last ?? spotClose;

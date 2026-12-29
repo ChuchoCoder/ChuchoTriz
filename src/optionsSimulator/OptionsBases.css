@@ -79,8 +79,9 @@
 .ct-bases-matrix th[data-zone="ITM"] > span { color: var(--sim-theory); }
 .ct-bases-matrix th[scope="row"][data-zone] { white-space: normal; }
 .ct-bases-matrix th[data-zone] > .ct-radar-itm {
-  background: #ffd45a; color: #24200b; padding: 0 3px; border-radius: 2px; line-height: 12px; white-space: nowrap;
+  background: #ffd45a; color: #24200b; padding: 0 3px; border-radius: 2px; font-size: 10px; line-height: 14px; white-space: nowrap;
 }
+.ct-bases-matrix .ct-radar-itm i { font: bold 14px/0 Arial, sans-serif; vertical-align: -1px; }
 .ct-bases-matrix th[data-zone="ATM"], .ct-bases-matrix th[data-zone="ATM"] > span,
 .ct-bases-matrix .ct-bases-diagonal[data-zone="ATM"] b { color: var(--bases-warm); }
 .ct-bases-matrix .ct-bases-diagonal[data-zone="ATM"] { box-shadow: inset 0 0 0 1px var(--bases-warm); }
