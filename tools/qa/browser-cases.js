@@ -1702,11 +1702,25 @@ async (page, group) => {
       assert(!layout.pageScrolls, 'Radar does not widen the Matriz page');
     }
     await page.setViewportSize({ width: 1440, height: 670 });
+    const moveSpot = value => page.evaluate(value => {
+      const md = window.mainStore.securityStore.underlyingsForMatrix[0].md;
+      md.lst = value;
+      md.seq++;
+    }, value);
+    await moveSpot(119);
+    await center.locator('option:checked').filter({ hasText: 'ATM 120' }).waitFor({ state: 'attached' });
+    await radarSource.selectOption('close');
+    await center.locator('option:checked').filter({ hasText: 'ATM 100' }).waitFor({ state: 'attached' });
+    await moveSpot(100);
+    await radarSource.selectOption('auto');
+    await radar.locator('.ct-radar-corner[data-reference=last]').filter({ hasText: '$ 100' }).waitFor();
     pass('bases-radar-layout', 'Diez strikes del mismo ancho, filas compactas y desplazamiento dentro del Radar.');
     await panel.getByRole('button', { name: 'Puts', exact: true }).click();
     await panel.getByRole('heading', { name: 'Bull Put 100/110' }).waitFor();
     await radar.locator('.ct-radar-corner[data-reference=last]').waitFor();
     await checkAxes('put', true);
+    assert(await panel.getByRole('button', { name: 'Ir a Armado' }).isDisabled(), 'Incompatible payoff scale blocks transfer');
+    await panel.getByText(/prima y el ejercicio usan multiplicadores distintos/).waitFor();
     await bear.click();
     await panel.getByRole('heading', { name: 'Bear Put 100/110' }).waitFor();
     await bear.locator('b').filter({ hasText: '−$' }).waitFor();
@@ -2201,9 +2215,16 @@ async (page, group) => {
     await page.route(/\/assets\/BasisVolume-[\w-]+\.js$/, route => route.abort(), { times: 1 });
     await reset();
     await seedBases();
+    await page.evaluate(() => {
+      window.volumeRequests = [];
+      window.addEventListener('message', ({ data }) => {
+        if (data?.kind === 'request' && (data.params?.bars || data.params?.dailyStats)) window.volumeRequests.push(data.method);
+      });
+    });
     await openBases();
     await basesButton('Volumen').click();
     await page.getByText('No se pudo cargar esta herramienta. Recargá la página para volver a intentarlo.', { exact: true }).waitFor();
+    equal(await page.evaluate(() => window.volumeRequests), [], 'No volume history or live reads after module failure');
     await volumeButton('Radar').click();
     await radar.waitFor();
     pass('bases-volume-load-error', 'Se puede volver al Radar si falla la descarga de Volumen.');
@@ -2296,6 +2317,12 @@ async (page, group) => {
     pass('bases-broker-radar', 'Comisión de General, neto del libro, señales y tamaños, dos fallbacks brutos por sentido, delta y percentil brutos y persistencia independiente.');
     await reset();
     await seedBases();
+    await page.evaluate(() => {
+      for (const base of window.mainStore.securityStore.options.filter(base => base.id.startsWith('put-'))) {
+        base.refData.totalAmountFactor = 1;
+        base.refData.roundLot = 50;
+      }
+    });
     await openBases();
     await waitForSource(bull, 'book');
     await bull.click();
@@ -2314,8 +2341,18 @@ async (page, group) => {
     await checkSpread('100', '110', 'C');
     equal(await b('Editar Precio pata 1').innerText(), '8,1', 'Buy at ASK');
     equal(await b('Editar Precio pata 2').innerText(), '5,9', 'Sell at BID');
+    await b('VI 35,00 % · DEMO CALL 100').waitFor();
     await simulatorTab('Análisis').click();
     await page.getByLabel('Patas analizadas').waitFor();
+    await page.getByText('VI por pata', { exact: true }).click();
+    equal(await b('Editar VI pata 1').innerText(), '35,00', 'Buy leg gets matching Armado VI');
+    equal(await b('Editar VI pata 2').innerText(), '40,00', 'Sell leg gets matching Armado VI');
+    await edit('VI pata 1', '47');
+    await simulatorTab('Armado').click();
+    await b('VI 35,00 % · DEMO CALL 100').waitFor();
+    await simulatorTab('Análisis').click();
+    if (!await b('Editar VI pata 1').isVisible()) await page.getByText('VI por pata', { exact: true }).click();
+    equal(await b('Editar VI pata 1').innerText(), '47,00', 'Subsequent snapshots respect manual VI');
     await simulatorTab('Entre bases').click();
     await chooseBearPut();
     await radarSource.selectOption('last');

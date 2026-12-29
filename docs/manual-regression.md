@@ -912,7 +912,8 @@ anteriores. En `bases-volume-day` la celda del Mapa abre la distribución de
 esa rueda. Cambiar de base conserva la fecha y **Acumulado** recupera
 los totales del período. Probar también la selección desde la tabla.
 El caso `bases-volume-load-error` interrumpe la descarga del módulo y
-verifica que Radar siga accesible. En claro y oscuro pasaron los 23 casos
+verifica que no se soliciten históricos ni cotizaciones de Volumen y
+que Radar siga accesible. En claro y oscuro pasaron los 23 casos
 de `option-bases` por tema. Se verificaron las tres vistas con datos reales
 en Matriz de Cocos cambiando el tema local del panel. En 1440 × 650, con
 37 bases, Mapa mostró las 20 ruedas y Espejo las 37 bases en dos tablas.
@@ -926,6 +927,10 @@ hacia las bases ITM (↑ y ← en Calls, ↓ y → en Puts). Revisar que la
 referencia siga visible al desplazarse a la derecha y que el corte siga
 alineado con filas y columnas. Si todas las bases elegidas quedan del
 mismo lado del precio, no debe aparecer un corte en el borde.
+Al elegir Cierre, el centro automático sigue esa referencia. El caso
+`bases-build` comprueba que Armado complete las VI al recibir los
+contratos y conserve los cambios manuales. También se verifica que
+Radar bloquee el pase de contratos con escalas de prima y ejercicio distintas.
 
 El aviso de Entre bases usa el formato de Inflación implícita, con ícono y
 borde de advertencia, título y una indicación debajo. En el paquete compilado,

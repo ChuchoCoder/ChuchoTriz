@@ -1,4 +1,4 @@
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import ToolbarIcon from "../ToolbarIcon";
 import { installToolStyles } from "../toolStyles";
@@ -27,6 +27,7 @@ type SelectDetail = (strike: number, day?: number) => void;
 const sizes = [1, 5, 10, 20, 24, 60];
 
 type Props = {
+  setMounted: (mounted: boolean) => void;
   includeToday: boolean; setIncludeToday: (value: boolean) => void; snapshot?: Snapshot;
   toolbar?: HTMLElement | null; selectors: ReactNode;
   underlyingId: string; symbol: string; expiration: string; contracts: readonly Contract[]; ambiguous: boolean;
@@ -34,6 +35,11 @@ type Props = {
 };
 
 export default function BasisVolume(props: Props) {
+  const { setMounted } = props;
+  useEffect(() => {
+    setMounted(true);
+    return () => setMounted(false);
+  }, [setMounted]);
   const [mode, setMode] = useState<Mode>("profile");
   const [side, setSide] = useState<Side>("both");
   const [metric, setMetric] = useState<Metric>("volume");
@@ -98,7 +104,7 @@ function ChainVolume({ underlyingId, symbol, contracts, ambiguous, history, issu
   }, [setMode, showDay]);
   const message = issue || history.issue || (history.loading ? `Leyendo volumen de Matriz… ${history.loaded}/${contracts.length} series`
     : !contracts.length ? "Sin bases comparables para este vencimiento."
-    : index.missingVolume ? "Faltan datos de volumen. Solo se suman las ruedas con volumen informado."
+    : index.missingVolume ? "Volumen parcial. Se excluyeron datos sin precio o volumen válido."
     : index.incomplete ? "Volumen parcial. Falló la lectura de una o más series."
     : ambiguous ? "Volumen parcial. Se excluyeron bases con más de un contrato del mismo tipo."
     : !last && until !== undefined ? "Sin ruedas hasta esa fecha. Elegí otra fecha de cierre."

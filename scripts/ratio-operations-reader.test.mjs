@@ -23,6 +23,7 @@ test('option closes are bounded to the listed expiry and exclude the current whe
       { date: day - duration, close: 999, volume: 10000 },
       { date: day - 2 * duration, close: 200, volume: 0 },
       ...(id === 'a' ? [{ date: day - 3 * duration, close: 202 }] : []),
+      ...(id === 'b' ? [{ date: day - 4 * duration, volume: 47, close: 0 }] : []),
       { date: day - 365 * duration, close: 300, volume: 20 },
     ] };
   } };
@@ -33,7 +34,9 @@ test('option closes are bounded to the listed expiry and exclude the current whe
   const detailed = await f.request('optionDailyHistory', { ...params, bars: true });
   assert.equal(result.a.missingVolume, undefined);
   assert.equal(detailed.result.a.missingVolume, true);
-  assert.equal(detailed.result.b.missingVolume, undefined);
+  assert.equal(detailed.result.b.missingVolume, true);
+  assert.equal(detailed.result.GGAL.missingVolume, undefined);
+  assert.deepEqual(structuredClone(result.b.points), [{ day: day - duration, value: 100 }]);
   for (const id of ['a','b','GGAL']) {
     assert.deepEqual(structuredClone(detailed.result[id].points),
       [{ day: day - duration, value: 100, volume: 10, low: 91, high: 111 }]);

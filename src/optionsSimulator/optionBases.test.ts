@@ -35,15 +35,17 @@ it("centers the ten-strike radar on the closest strike and fits the requested wi
 
 it("copies the chosen direction and raw premiums to Armado, independently of fees and available size", () => {
   for (const kind of ["call", "put"] as const) for (const direction of ["up", "down"] as const) {
-    const chain = new Map([...calls].map(([key, contract]) => [key, { ...contract, kind, factor: 50 }]));
+    const chain = new Map([...calls].map(([key, contract]) => [key, { ...contract, kind, factor: 50, nominalsPerContract: 50 }]));
     const book = pairAtBook(kind, direction, pair, chain, quotes, 0.15, []);
-    const legs = radarLegs(book, quotes, book.ask?.price, book.bid?.price)!;
+    const legs = radarLegs(book, book.ask?.price, book.bid?.price)!;
     expect(legs.map(l => [l.side, l.securityId, l.kind, l.contracts, l.premium])).toEqual(direction === "up"
       ? [["buy", "low", kind, "1", "8"], ["sell", "high", kind, "1", "3"]]
       : [["buy", "high", kind, "1", "4"], ["sell", "low", kind, "1", "7"]]);
-    expect(radarLegs(book, quotes, 3, undefined)?.map(l => l.premium)).toEqual(["", ""]);
+    expect(radarLegs(book, 3, undefined)?.map(l => l.premium)).toEqual(["", ""]);
   }
-  expect(radarLegs(pairAtBook("call", "up", pair, puts, quotes, 0, []), quotes)).toBeUndefined();
+  expect(radarLegs(pairAtBook("call", "up", pair, puts, quotes, 0, []))).toBeUndefined();
+  const scaled = new Map([...calls].map(([key, contract]) => [key, { ...contract, factor: 50 }]));
+  expect(radarLegs(pairAtBook("call", "up", pair, scaled, quotes, 0, []), 4, 1.5)).toBeUndefined();
 });
 
 it("compares with the selected close and leaves missing data and short samples unranked", () => {

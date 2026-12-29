@@ -141,21 +141,16 @@ export type RadarDraft = {
   mode: "append" | "replace"; chain: readonly Contract[];
 };
 
-// Radar shows premiums per nominal. Armado stores the original quoted premium
-// and applies the contract factor and entry fees itself.
-export function radarLegs(pair: ReturnType<typeof pairAtBook>, quotes: Readonly<Record<string, Quote>>,
+// Armado applies the same multiplier to both the quoted premium and intrinsic value.
+export function radarLegs(pair: ReturnType<typeof pairAtBook>,
   buyPrice?: number, sellPrice?: number): [Leg, Leg] | undefined {
   const { buy, sell } = pair;
-  if (!pair.compatible || !buy || !sell) return;
-  const scale = premiumScale(buy);
-  if (scale === undefined) return;
+  if (!pair.compatible || !buy || !sell || buy.factor !== buy.nominalsPerContract) return;
   const priced = positive(buyPrice) && positive(sellPrice);
   const leg = (contract: Contract, side: Leg["side"], price?: number): Leg => {
-    const vi = quotes[contract.id]?.impliedVolatility;
     return { ...newLeg(side === "buy" ? 1 : 2), securityId: contract.id, symbol: contract.symbol,
       kind: contract.kind, side, strike: String(contract.strike), contracts: "1",
-      premium: priced && price !== undefined ? formatOptionInput(price / scale) : "",
-      volatility: positive(vi) ? String(vi) : "" };
+      premium: priced && price !== undefined ? formatOptionInput(price) : "", volatility: "" };
   };
   return [leg(buy, "buy", buyPrice), leg(sell, "sell", sellPrice)];
 }

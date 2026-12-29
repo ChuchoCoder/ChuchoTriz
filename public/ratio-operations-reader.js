@@ -134,7 +134,8 @@
           const day = dailyDate(point?.date);
           if (day === undefined || day < from || day > end) continue;
           earliest = Math.min(day, earliest ?? day);
-          if (optionExpiry && positive(point.close) && point.volume !== 0 && !positive(point.volume)) missingVolume.add(day);
+          if (optionExpiry && ((positive(point.close) && point.volume !== 0 && !positive(point.volume)) ||
+              (positive(point.volume) && !positive(point.close)))) missingVolume.add(day);
           if (found.has(day) || !finite(point.close) || (tradedOnly && !(positive(point.close) && positive(point.volume)))) continue;
           const bar = { day, value: point.close };
           // Share the native read between all bases views, even when Radar warms the cache.

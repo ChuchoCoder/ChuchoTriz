@@ -274,7 +274,7 @@ export default function MarketChain({ ref, active, toolbar, input, setInput, onS
       : columns);
   }
   const [viEnabled, setViEnabled] = useState(true), [viMinutes, setViMinutes] = useState("30");
-  const [notice, setNotice] = useState<string | { announcement: string } | { legs: Leg[]; source: string }>("");
+  const [notice, setNotice] = useState<string | { announcement: string } | { legs: Leg[]; source: string; pendingVI?: boolean }>("");
   const [openQuote, setOpenQuote] = useState<string>();
   const [strikeDrag, setStrikeDrag] = useState<{ leg: Leg; target?: number }>();
   const pendingQuantity = useRef<{ leg: Leg; next: Leg }>(undefined);
@@ -391,6 +391,26 @@ export default function MarketChain({ ref, active, toolbar, input, setInput, onS
   }, [active, catalog, data, underlyingId, expiration, market, reading.issue, onStrikeMarket]);
   const itmSpot = comparable ? spot : undefined;
   const sameContext = comparable && input.underlying === underlying?.symbol && input.expiry === expiryDate(expiration) && input.currency === underlying?.currency;
+  // Radar never reads native VI. Only hydrate the two imported rows, while
+  // the user still has the exact draft handed to Armado.
+  useEffect(() => {
+    if (!sameContext || !strategyQuotes || typeof notice === "string" || !("legs" in notice) ||
+        !notice.pendingVI || notice.legs !== input.legs) return;
+    const legs = input.legs.slice();
+    let changed = false;
+    for (let i = legs.length - 2; i < legs.length; i++) {
+      const leg = legs[i];
+      if (leg.volatility || !leg.securityId) continue;
+      const vi = strategyQuotes[leg.securityId]?.impliedVolatility;
+      if (!positive(vi) || vi > 500 || !selected.some(c => c.id === leg.securityId && c.symbol === leg.symbol &&
+          c.kind === leg.kind && c.strike === numeric(leg.strike) && c.factor === numeric(input.multiplier))) continue;
+      legs[i] = { ...leg, volatility: String(vi) };
+      changed = true;
+    }
+    if (!changed) return;
+    setInput(current => current.legs === notice.legs ? { ...current, legs } : current);
+    setNotice({ ...notice, legs, pendingVI: legs.slice(-2).some(leg => !leg.volatility) });
+  }, [sameContext, strategyQuotes, notice, input.legs, input.multiplier, setInput]);
   const draftMarket = sameContext && underlying && strategyQuotes ? {
     underlying: underlying.symbol, expiry: expiryDate(expiration), currency: underlying.currency, contracts: selected, quotes: strategyQuotes,
   } : undefined;
@@ -572,12 +592,12 @@ export default function MarketChain({ ref, active, toolbar, input, setInput, onS
     setOpenQuote(undefined);
     setPositionMode(false);
     if (addition) {
-      setNotice({ legs: addition.legs, source: "Dos patas agregadas · " + draft.reference });
+      setNotice({ legs: addition.legs, source: "Dos patas agregadas · " + draft.reference, pendingVI: true });
       setInput(current => ({ ...current, legs: addition.legs }));
       return;
     }
     const today = localDate();
-    setNotice({ legs: draft.legs, source: draft.reference });
+    setNotice({ legs: draft.legs, source: draft.reference, pendingVI: true });
     onNewStrategy();
     setInput(current => ({ ...current, underlying: draft.underlying, currency: "ARS", expiry,
       multiplier: String(draft.factor), legs: draft.legs,

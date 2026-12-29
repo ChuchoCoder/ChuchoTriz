@@ -91,6 +91,7 @@ export default function OptionsBases({ active, initial, toolbar, hasDraft, onBui
 }) {
   const { saved, ready, save, issue: storageIssue } = useBasisPreferences();
   const [volumeToolbar, setVolumeToolbar] = useState<HTMLDivElement | null>(null);
+  const [volumeMounted, setVolumeMounted] = useState(false);
   const [includeToday, setIncludeToday] = useState(true);
   const { view, kind, bias, fees, source, radarSource, metric, period, ratio, inverse } = saved;
   const useBook = radarSource === "auto" || radarSource === "book";
@@ -180,12 +181,13 @@ export default function OptionsBases({ active, initial, toolbar, hasDraft, onBui
   const liveWheel = view === "history" || todayCurve || (view === "radar" && (radarSource === "auto" || radarSource === "last"));
   const liveMode = bookMode || liveWheel;
   const liveVolume = view === "volume" && includeToday;
-  const reading = useOptionMarket(active && ready, liveMode || liveVolume ? underlyingId : "", liveMode || liveVolume ? quoteIds : [], false,
+  const readActive = active && ready && (view !== "volume" || volumeMounted);
+  const reading = useOptionMarket(readActive, liveMode || liveVolume ? underlyingId : "", liveMode || liveVolume ? quoteIds : [], false,
     liveVolume ? "volume" : liveMode ? "top" : "catalog", catalogRefresh);
   useEffect(() => {
     if (reading.catalog) setCatalog(reading.catalog);
   }, [reading.catalog]);
-  const history = useBasisHistory(underlyingId, expiration, ids, active ? catalog?.contextRevision : undefined, contractTerms, view === "volume");
+  const history = useBasisHistory(underlyingId, expiration, ids, readActive ? catalog?.contextRevision : undefined, contractTerms, view === "volume");
   useEffect(() => {
     if (!active || !catalog || catalog !== reading.catalog ||
       catalogRefresh !== reading.catalogRefresh || catalogRefresh <= retriedCatalog.current) return;
@@ -219,7 +221,7 @@ export default function OptionsBases({ active, initial, toolbar, hasDraft, onBui
     return <span className="ct-radar-itm"><i>{arrow}</i> ITM</span>;
   }
   const spotLabel = radarLast !== undefined ? "Último" : lastSpotDay !== undefined ? "Cierre " + shortDate(lastSpotDay) : "Sin precio";
-  const spot = reading.data?.instruments[underlyingId]?.last ?? spotClose;
+  const spot = view === "radar" ? radarPrice : reading.data?.instruments[underlyingId]?.last ?? spotClose;
   useEffect(() => {
     if (!underlyingId || !liveMode || (!reading.data && !reading.issue)) return;
     if (reference?.id === underlyingId && (!positive(spot) || spot === reference.price)) return;
@@ -363,7 +365,7 @@ export default function OptionsBases({ active, initial, toolbar, hasDraft, onBui
     return <>
       {toolbar ? createPortal(nav, toolbar) : nav}
       <DeferredTool active={active} keepMounted load={loadVolume} toolProps={{
-        toolbar: volumeToolbar, selectors, underlyingId, symbol: underlying?.symbol ?? "", expiration,
+        toolbar: volumeToolbar, setMounted: setVolumeMounted, selectors, underlyingId, symbol: underlying?.symbol ?? "", expiration,
         contracts: required, ambiguous: listed.length !== required.length, history,
         includeToday, setIncludeToday, snapshot: liveVolume && !reading.issue ? reading.data : undefined,
         issue: catalogIssue ? reading.issue : !catalog ? "Leyendo el catálogo de Matriz…" : storageIssue,
@@ -652,6 +654,7 @@ function BookDetails({ item, result, mode, value, trades, other, contracts, quot
   const closing = value?.source === "close" || mode === "close";
   const [confirm, setConfirm] = useState(false);
   const [buildIssue, setBuildIssue] = useState<string>();
+  const differentScale = result.compatible && result.buy?.factor !== result.buy?.nominalsPerContract;
   function openBuild(action: RadarDraft["mode"]) {
     const { buy, sell } = result;
     if (!buy || !sell || !positive(buy.factor)) return;
@@ -662,7 +665,7 @@ function BookDetails({ item, result, mode, value, trades, other, contracts, quot
     }
     const price = (contract: Contract, side: "ask" | "bid") => !value ? undefined
       : book ? result[side]?.price : last ? trades.get(contract.strike)?.price : close(contract.strike, day);
-    const legs = radarLegs(result, quotes, price(buy, "ask"), price(sell, "bid"));
+    const legs = radarLegs(result, price(buy, "ask"), price(sell, "bid"));
     if (!legs) return;
     const reference = !legs[0].premium ? "Sin referencia común. Completá ambas primas."
       : book ? "Libro · compra al ASK y venta al BID" : last ? "Últimas operaciones de hoy"
@@ -682,9 +685,10 @@ function BookDetails({ item, result, mode, value, trades, other, contracts, quot
   return <aside className="ct-bases-card ct-bases-detail">
     <header><div><h3>{result.name} {pairKey(item)}</h3>
       <small>{result.longVertical ? "Comprar" : "Vender"} el vertical · {show(result.width)} de ancho</small></div>
-      <button type="button" className="ct-bases-build" disabled={!result.compatible || confirm} onClick={() => openBuild("replace")}
+      <button type="button" className="ct-bases-build" disabled={!result.compatible || differentScale || confirm} onClick={() => openBuild("replace")}
         title="Simular un contrato por pata con los precios del Radar"><ToolbarIcon name="build" size={14} />Ir a Armado</button></header>
-    {confirm && <div className="ct-bases-ticket" role="group" aria-label="Agregar o reemplazar patas simuladas">
+    {differentScale && <p className="ct-bases-note" role="status">Armado no puede simular este par porque la prima y el ejercicio usan multiplicadores distintos.</p>}
+    {confirm && !differentScale && <div className="ct-bases-ticket" role="group" aria-label="Agregar o reemplazar patas simuladas">
       <p>¿Qué querés hacer con las dos patas del par?</p>
       <div className="ct-bases-build-actions">
         <button type="button" className="ct-bases-build" onClick={() => openBuild("append")}>Sumar al armado</button>

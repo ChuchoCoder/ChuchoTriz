@@ -53,7 +53,7 @@ export function indexVolume(contracts: readonly Contract[], underlyingId: string
           if (contract) dates.add(today);
         }
       } else if (contract && (trade || (positive(quote?.nominalVolume) &&
-          (!positive(quote.lastTradeAt) || quote.lastTradeAt > snapshot.capturedAt)))) {
+          (!positive(quote.lastTradeAt) || quote.lastTradeAt > snapshot.capturedAt || marketDay(quote.lastTradeAt) === today)))) {
         missingVolume = true;
       }
     }
