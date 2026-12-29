@@ -1617,7 +1617,7 @@ async page => {
     }
     await chrome.storage.local.set({ [key]: { ...value, revision: crypto.randomUUID() } });
   }, future.id);
-  await spotDetail.getByText('DDMM 0.003%', { exact: true }).waitFor();
+  await spotDetail.getByText('DDMM 0.003% · ALyC 0%', { exact: true }).waitFor();
   await wait(() => document.querySelector('[aria-label^="Usar Último para el cierre C:"]')?.disabled === false);
   assert(await label('Cantidad cierre C').inputValue() === '2' && await label('Precio cierre C').inputValue() === '1600',
     'A traded C leg also starts with its full open contracts and latest price');
