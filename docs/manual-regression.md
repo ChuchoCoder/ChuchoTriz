@@ -1257,6 +1257,15 @@ de hasta 725 ms en la versión optimizada. Son referencias locales.
 | Espejo | 96 ms | 82 ms |
 | Otra base en Perfil | 89 ms | 67 ms |
 
+En la nueva prueba tras corregir el contraste, las medianas en el mismo
+orden fueron 63, 85, 70 y 69 ms. Para alternar entre dos vencimientos se
+separó la caché de opciones (160 series, hasta 60 días por serie) de la de
+Ratios (120). En el fixture de 126 series la vuelta al primero no generó
+lecturas nativas nuevas. En Matriz se midió desde la selección hasta el
+perfil visible. Volver al primero tomó 7,9 s antes y 3,0 y 2,9 s después.
+Son muestras independientes bajo carga variable. La primera apertura en
+frío desde Armado llegó a 18,2 s, con progreso durante la espera.
+
 Para **Entre bases** se comparó `444eeaa` con el candidato revisado en Chrome compartido
 con CPU 4×, caché desactivada y la misma cadena simulada. Se alternaron tres
 corridas. Ninguno leyó opciones con el Simulador cerrado. El candidato cargó

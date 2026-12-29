@@ -11,6 +11,9 @@
   const DAY = 86400000, DAILY_LOOKBACK = 90 * DAY, DAILY_MAX_LOOKBACK = 365 * DAY, DAILY_MAX_RANGE = 366 * DAY;
   const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
   const dailyHistory = new Map(), curveSubscribed = new Set();
+  // Two active expiries can exceed 120 series. Keep their short (<= 60 day)
+  // histories separate so switching chains cannot evict the ratios' coverage.
+  const optionHistory = new Map();
   let dailyScope, dailyReadRevision = 0;
   const finite = n => typeof n === "number" && Number.isFinite(n);
   const positive = n => finite(n) && n > 0;
@@ -90,17 +93,25 @@
     if (!dailyScope || scope.some((value, i) => value !== dailyScope[i])) {
       dailyScope = scope;
       dailyHistory.clear();
+      optionHistory.clear();
     }
     return { store, today, scope: dailyScope };
   }
   function readDailySeries({ store, scope }, id, from, to, refresh, op, tradedOnly = false, optionExpiry) {
     const key = JSON.stringify([id, from, to, tradedOnly, optionExpiry]);
-    const cached = dailyHistory.get(key);
+    const cache = optionExpiry ? optionHistory : dailyHistory;
+    const cached = cache.get(key);
     if (cached?.readers.size) {
       cached.readers.add(op);
       return cached.result;
     }
-    if (cached && !refresh && cached.until > Date.now()) return cached.result;
+    if (cached && !refresh && cached.until > Date.now()) {
+      if (optionExpiry) {
+        cache.delete(key);
+        cache.set(key, cached);
+      }
+      return cached.result;
+    }
     const entry = { readers: new Set([op]), until: 0 };
     const found = new Map();
     const missingVolume = new Set();
@@ -158,8 +169,9 @@
       return { points, ...(issue ? { issue } : {}), ...(partial ? { missingVolume: true } : {}) };
     }).finally(() => { clearTimeout(timer); entry.readers.clear(); });
     if (dailyScope === scope) {
-      if (dailyHistory.size >= 120) dailyHistory.delete(dailyHistory.keys().next().value);
-      dailyHistory.set(key, entry);
+      cache.delete(key);
+      if (cache.size >= (optionExpiry ? 160 : 120)) cache.delete(cache.keys().next().value);
+      cache.set(key, entry);
     }
     return entry.result;
   }

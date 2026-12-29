@@ -45,6 +45,40 @@ test('option closes are bounded to the listed expiry and exclude the current whe
   assert.equal(reads.length, 3);
 });
 
+test('keeps two large expiries warm without sharing a stale store or ignoring refresh', async () => {
+  const day = Date.parse('2026-12-24');
+  const f = fixture('4.24.9', class extends Date { static now() { return day + 12 * 3_600_000; } });
+  const ss = f.ms.securityStore;
+  ss.underlyingsForMatrix = [{ id: 'U', currency: 'ARS', marketId: 'bm', settlementType: '2', cfiCode: 'ESXXXX' }];
+  const chains = ['20270219', '20270416'].map((maturityDateStr, index) =>
+    Array.from({ length: index ? 50 : 74 }, (_, i) => ({ id: maturityDateStr + '-' + i, currency: 'ARS',
+      marketId: 'bm', settlementType: '2', underlying: 'U', cfiCode: 'OCASPS', refData: { maturityDateStr } })));
+  ss.options = chains.flat();
+  let reads = 0;
+  f.ms.seriesStore = { getDailySeries: async () => {
+    reads++;
+    return { series: [{ date: day - 86_400_000, close: 100, volume: 10 }] };
+  } };
+  const { contextId } = (await f.request('ratioHistoryContext')).result;
+  async function load(chain, refresh = false) {
+    for (let start = 0; start < chain.length; start += 6) {
+      const ids = chain.slice(start, start + 6).map(item => item.id);
+      const response = await f.request('optionDailyHistory', { contextId, underlyingId: 'U', refresh,
+        expiration: chain[0].refData.maturityDateStr, ids, omitUnderlying: start > 0, bars: true });
+      assert.equal(response.error, undefined);
+    }
+  }
+  await load(chains[0]);
+  await load(chains[1]);
+  await load(chains[0]);
+  assert.equal(reads, 126);
+  await load(chains[0].slice(0, 1), true);
+  assert.equal(reads, 128);
+  f.ms.seriesStore = { ...f.ms.seriesStore };
+  await load(chains[0].slice(0, 1));
+  assert.equal(reads, 130);
+});
+
 test('rejects option history outside the exact Cocos HTTPS origin before reading the native store', async () => {
   for (const origin of ['https://matriz.maxcapital.matrizoms.com.ar', 'https://remarkets.matriz.com.ar',
     'http://matriz.cocos.xoms.com.ar', 'https://matriz.cocos.xoms.com.ar:8443',
