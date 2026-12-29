@@ -1,5 +1,6 @@
 import { memo, useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import ToolbarIcon from "../ToolbarIcon";
+import { createPortal } from "react-dom";
 import DeferredTool from "../DeferredTool";
 import { installToolStyles } from "../toolStyles";
 import { formatOptionNumber as feeText } from "./format";
@@ -87,6 +88,7 @@ export default function OptionsBases({ active, initial, toolbar }: {
   active: boolean; initial?: { underlyingId?: string; expiration?: string }; toolbar?: HTMLElement | null;
 }) {
   const { saved, ready, save, issue: storageIssue } = useBasisPreferences();
+  const [volumeToolbar, setVolumeToolbar] = useState<HTMLDivElement | null>(null);
   const { view, kind, bias, fees, source, radarSource, metric, period, ratio, inverse } = saved;
   const useBook = radarSource === "auto" || radarSource === "book";
   const size = saved.size === "all" ? Infinity : saved.size;
@@ -341,12 +343,18 @@ export default function OptionsBases({ active, initial, toolbar }: {
       <label>Vence <select aria-label="Vencimiento de bases" value={expiration} onChange={event => changeChain(underlyingId, event.target.value)}>
         {expirations.map(item => <option key={item} value={item}>{maturityLabel(item)}</option>)}</select></label>
   </>;
-  if (view === "volume") return <DeferredTool active={active} keepMounted load={loadVolume} toolProps={{
-    toolbar, navigation, selectors, underlyingId, symbol: underlying?.symbol ?? "", expiration,
-    contracts: required, ambiguous: listed.length !== required.length, history,
-    issue: catalogIssue ? reading.issue : !catalog ? "Leyendo el catálogo de Matriz…" : storageIssue,
-    refresh: () => setCatalogRefresh(previous => previous + 1),
-  }} />;
+  if (view === "volume") {
+    const nav = <div className="ct-bases ct-volume-nav">{navigation}<div ref={setVolumeToolbar} /></div>;
+    return <>
+      {toolbar ? createPortal(nav, toolbar) : nav}
+      <DeferredTool active={active} keepMounted load={loadVolume} toolProps={{
+        toolbar: volumeToolbar, selectors, underlyingId, symbol: underlying?.symbol ?? "", expiration,
+        contracts: required, ambiguous: listed.length !== required.length, history,
+        issue: catalogIssue ? reading.issue : !catalog ? "Leyendo el catálogo de Matriz…" : storageIssue,
+        refresh: () => setCatalogRefresh(previous => previous + 1),
+      }} />
+    </>;
+  }
   return <section className="ct-bases" aria-label="Histórico entre bases">
     <div className="ct-bases-toolbar">
       {navigation}

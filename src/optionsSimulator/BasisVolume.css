@@ -4,10 +4,10 @@
 .ct-volume-nav, .ct-volume .bv-controls, .ct-volume .bv-summary, .ct-volume .bv-head, .ct-volume label {
   display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap;
 }
-.ct-volume-nav .ct-bases-segment + .ct-bases-segment {
+.ct-volume-nav > :last-child .ct-bases-segment {
   border-inline-start: 1px solid var(--sim-border); padding-inline-start: 8px;
 }
-.ct-volume-nav .ct-bases-segment + .ct-bases-segment button[aria-pressed=true] {
+.ct-volume-nav > :last-child .ct-bases-segment button[aria-pressed=true] {
   color: var(--sim-theory); border-color: currentColor; background: color-mix(in srgb,currentColor 12%,var(--sim-field));
 }
 .ct-volume {
@@ -58,8 +58,8 @@
   margin-inline-end: 7px; position: relative; background: var(--line);
 }
 .ct-volume .bv-rail i { position: absolute; height: 10px; width: 3px; top: -3px; border-radius: 2px; background: var(--bases-warm); }
-.ct-volume td:nth-child(7) .bv-rail i { background: var(--call); }
-.ct-volume td:nth-child(10) .bv-rail i { background: var(--put); }
+.ct-volume td[data-side="call"] .bv-rail i { background: var(--call); }
+.ct-volume td[data-side="put"] .bv-rail i { background: var(--put); }
 .ct-volume .bv-price { border-inline-start: 1px solid var(--line); }
 .ct-volume .bv-volume { position: relative; isolation: isolate; }
 .ct-volume .bv-volume i { position: absolute; right: 4px; border-radius: 2px; height: 74%; top: 13%; background: currentColor; opacity: .2; z-index: -1; }
@@ -108,9 +108,15 @@
 .ct-volume .bv-map thead button { writing-mode: vertical-rl; transform: rotate(180deg); height: 35px; font-size: 10.5px; }
 .ct-volume .bv-map thead tr:last-child button { height: 42px; background: var(--line); }
 .ct-volume .bv-map[data-values=true] thead button { writing-mode: horizontal-tb; transform: none; height: 21px; }
-.ct-volume .bv-map tbody button { display: block; background: color-mix(in srgb,var(--tone) var(--heat,0%),var(--sim-field)); }
+.ct-volume .bv-map tbody button {
+  --cell: color-mix(in srgb,var(--tone) var(--heat,0%),var(--sim-field));
+  display: block; background: var(--cell);
+}
 .ct-volume .bv-map[data-values=true] tbody button { height: clamp(15px,calc((var(--ct-bv-height) - 55px)/var(--bv-count)),32px); }
 .ct-volume .bv-map button[data-strong=true] { color: var(--sim-field); }
+@supports (color: contrast-color(black)) {
+  .ct-volume .bv-map tbody button[data-strong] { color: contrast-color(var(--cell)); }
+}
 .ct-volume .bv-map button[data-atm=true] { box-shadow: inset 0 0 0 1px var(--bases-warm); }
 .ct-volume .bv-map button:hover, .ct-volume .bv-map button[aria-pressed=true] { outline: 2px solid var(--sim-theory); outline-offset: -2px; }
 .ct-volume .bv-map tbody tr:hover button { border-bottom-color: var(--sim-muted); }

@@ -103,6 +103,7 @@
     if (cached && !refresh && cached.until > Date.now()) return cached.result;
     const entry = { readers: new Set([op]), until: 0 };
     const found = new Map();
+    const missingVolume = new Set();
     const pages = [];
     let timer, expired = false, paused = false;
     const query = async () => {
@@ -122,6 +123,7 @@
           const day = dailyDate(point?.date);
           if (day === undefined || day < from || day > end) continue;
           earliest = Math.min(day, earliest ?? day);
+          if (optionExpiry && positive(point.close) && point.volume !== 0 && !positive(point.volume)) missingVolume.add(day);
           if (found.has(day) || !finite(point.close) || (tradedOnly && !(positive(point.close) && positive(point.volume)))) continue;
           const bar = { day, value: point.close };
           // Share the native read between all bases views, even when Radar warms the cache.
@@ -152,7 +154,8 @@
       const points = [...found.values()].sort((a, b) => a.day - b.day);
       entry.until = paused ? 0 : Date.now() + (issue || !points.length ? 30000 : 300000);
       if (!issue) entry.coverage = { id, tradedOnly, points, pages };
-      return { points, ...(issue ? { issue } : {}) };
+      const partial = [...missingVolume].some(day => !found.has(day));
+      return { points, ...(issue ? { issue } : {}), ...(partial ? { missingVolume: true } : {}) };
     }).finally(() => { clearTimeout(timer); entry.readers.clear(); });
     if (dailyScope === scope) {
       if (dailyHistory.size >= 120) dailyHistory.delete(dailyHistory.keys().next().value);
@@ -265,7 +268,8 @@
     if (from > to) return Object.fromEntries(instruments.map(id => [id, { points: [] }]));
     const entries = await Promise.all(instruments.map(async id => {
       const result = await readDailySeries({ scope, store }, id, from, to, refresh === true, op, true, expiration);
-      return [id, bars === true ? result : { ...result, points: result.points.map(({ day, value }) => ({ day, value })) }];
+      return [id, bars === true ? result : { ...(result.issue ? { issue: result.issue } : {}),
+        points: result.points.map(({ day, value }) => ({ day, value })) }];
     }));
     current(op);
     check(dailyMarket(context()).scope === scope, "Cambió el contexto durante la lectura de bases.");

@@ -13,6 +13,14 @@ const history: BasisHistory = {
   C2: { points: [] },
 };
 describe("volume by strike", () => {
+  it("keeps a missing cutoff bounded after a refresh and reports partial cached data", () => {
+    const index = indexVolume(chain, "U", { ...history, C: { points: [], missingVolume: true },
+      P: { points: [history.P.points[1]] } });
+    expect(index.missingVolume).toBe(true);
+    expect(volumePeriod(index, "both", 20, 2).sessions.map(s => s.day)).toEqual([1]);
+    expect(volumePeriod(index, "both", 20, 0).sessions).toEqual([]);
+    expect(volumePeriod(index, "both", 20, 0).total).toBeUndefined();
+  });
   it("keeps an option-only wheel, never counts the underlying and counts simultaneous trades once per wheel", () => {
     const index = indexVolume(chain, "U", history);
     const p = volumePeriod(index, "both", 2);

@@ -29,6 +29,7 @@ export function indexVolume(contracts: readonly Contract[], underlyingId: string
     const series = history?.[id];
     const bars = new Map<number, Bar>();
     if (!series || series.issue) incomplete = true;
+    if (series?.missingVolume) missingVolume = true;
     for (const point of series?.points ?? []) {
       const value = bar(point, contract);
       if (!value || value.volume === undefined) {
@@ -61,8 +62,8 @@ export function sumVolume(a?: number, b?: number) {
 }
 
 export function volumePeriod(index: ReturnType<typeof indexVolume>, side: Side, size: number, until?: number) {
-  const offset = Math.max(0, index.sessions.findIndex(s => s.day === until));
-  const sessions = index.sessions.slice(offset, offset + size);
+  const offset = until === undefined ? 0 : index.sessions.findIndex(s => s.day <= until);
+  const sessions = offset < 0 ? [] : index.sessions.slice(offset, offset + size);
   const totals: Record<OptionKind, number | undefined> = { call: undefined, put: undefined };
   let max = 0;
   const kinds = visibleSides(side);

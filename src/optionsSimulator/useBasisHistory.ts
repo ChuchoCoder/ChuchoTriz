@@ -3,7 +3,7 @@ import { marketDay, type DailyClose } from "../ratios/dailyRatioHistory";
 import { MarketReader } from "./market";
 
 export type BasisBar = DailyClose & { volume?: number; low?: number; high?: number };
-export type BasisHistory = Record<string, { points: BasisBar[]; issue?: string }>;
+export type BasisHistory = Record<string, { points: BasisBar[]; issue?: string; missingVolume?: boolean }>;
 
 export function useBasisHistory(underlyingId: string, expiration: string, ids: readonly string[], revision?: number, contractTerms?: string, bars = false) {
   const selection = JSON.stringify(ids);
@@ -24,6 +24,7 @@ export function useBasisHistory(underlyingId: string, expiration: string, ids: r
     let completed = false;
     async function read() {
       if (document.hidden || pending || completed) return;
+      if (bars) setProgress(undefined);
       const controller = pending = new AbortController();
       const canDispatch = () => !controller.signal.aborted && !document.hidden;
       const options = { signal: controller.signal, canDispatch };

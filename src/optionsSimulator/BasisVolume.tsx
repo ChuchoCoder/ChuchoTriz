@@ -25,7 +25,7 @@ type SelectDetail = (strike: number, day?: number) => void;
 const sizes = [1, 5, 10, 20, 24, 60];
 
 type Props = {
-  toolbar?: HTMLElement | null; navigation: ReactNode; selectors: ReactNode;
+  toolbar?: HTMLElement | null; selectors: ReactNode;
   underlyingId: string; symbol: string; expiration: string; contracts: readonly Contract[]; ambiguous: boolean;
   history: ReturnType<typeof useBasisHistory>; issue?: string; refresh: () => void;
 };
@@ -44,11 +44,9 @@ export default function BasisVolume(props: Props) {
     if (value !== "volume" && side === "both") setSide("call");
     setMetric(value);
   }, [side]);
-  const nav = <div className="ct-bases ct-volume-nav">{props.navigation}
-    <div className="ct-bases-segment" role="group" aria-label="Vistas de volumen">
+  const nav = <div className="ct-bases-segment" role="group" aria-label="Vistas de volumen">
       {views.map(([key, label, icon]) => <button key={key} type="button" aria-pressed={key === mode}
         onClick={() => setMode(key)}><ToolbarIcon name={icon} size={14} />{label}</button>)}
-    </div>
   </div>;
   return <section className="ct-bases ct-volume" aria-label="Volumen por base">
     {props.toolbar ? createPortal(nav, props.toolbar) : nav}
@@ -79,9 +77,10 @@ function ChainVolume({ underlyingId, symbol, contracts, ambiguous, history, issu
   }, [setMode]);
   const message = issue || history.issue || (history.loading ? `Leyendo volumen de Matriz… ${history.loaded}/${contracts.length} series`
     : !contracts.length ? "Sin bases comparables para este vencimiento."
-    : index.missingVolume ? "Faltan datos de volumen. Recargá Matriz y volvé a intentarlo."
+    : index.missingVolume ? "Faltan datos de volumen. Solo se suman las ruedas con volumen informado."
     : index.incomplete ? "Volumen parcial. Falló la lectura de una o más series."
     : ambiguous ? "Volumen parcial. Se excluyeron bases con más de un contrato del mismo tipo."
+    : !last && until !== undefined ? "Sin ruedas hasta esa fecha. Elegí otra fecha de cierre."
     : !last ? "Sin ruedas operadas en los últimos 60 días." : "");
   return <>
     <div className="bv-controls">
@@ -94,7 +93,8 @@ function ChainVolume({ underlyingId, symbol, contracts, ambiguous, history, issu
       <label>Ruedas<select aria-label="Ruedas" value={size} onChange={event => setSize(Number(event.target.value))}>
         {sizes.map(n => <option key={n} value={n}>{n === 60 ? "Todas" : n}</option>)}
       </select></label>
-      <label>Hasta<select aria-label="Hasta" value={last?.day ?? ""} disabled={!last} onChange={event => setUntil(Number(event.target.value))}>
+      <label>Hasta<select aria-label="Hasta" value={last?.day ?? ""} disabled={!index.sessions.length} onChange={event => setUntil(Number(event.target.value))}>
+        {!last && <option value="" disabled>{until === undefined ? "—" : shortDate(until)}</option>}
         {index.sessions.map(({ day }) => <option value={day} key={day}>{shortDate(day)}/{new Date(day).getUTCFullYear() % 100}</option>)}
       </select></label>
       {last && <div className="bv-summary" title={"Ruedas cerradas del " + shortDate(sessions[sessions.length-1].day) +
@@ -172,8 +172,8 @@ const Profile = memo(function Profile({ period, strike, select }: { period: Peri
   </div>;
 });
 
-function RangeCell({ bar }: { bar?: Bar }) {
-  return <td title={describe(bar) + "\nPosición del cierre entre mínimo y máximo. s/r indica precio único."}>
+function RangeCell({ bar, kind }: { bar?: Bar; kind?: "call" | "put" }) {
+  return <td data-side={kind} title={describe(bar) + "\nPosición del cierre entre mínimo y máximo. s/r indica precio único."}>
     {bar?.range !== undefined && <span className="bv-rail"><i style={{ left: bar.range + "%" }} /></span>}{range(bar)}
   </td>;
 }
@@ -232,7 +232,7 @@ function SideHeader({ kind }: { kind: "call" | "put" }) {
 function SideCells({ bar, kind, peak }: { bar?: Bar; kind: "call" | "put"; peak: number }) {
   return <><td className="bv-price" title={describe(bar)}>{number(bar?.close)}</td>
     <td className="bv-volume">{bar?.volume && <i className={kind} style={{ width: 95 * bar.volume / peak + "%" }} />}{number(bar?.volume)}</td>
-    <RangeCell bar={bar} /></>;
+    <RangeCell bar={bar} kind={kind} /></>;
 }
 
 const metrics = { volume: "Volumen", close: "Cierre", range: "Rango %" };

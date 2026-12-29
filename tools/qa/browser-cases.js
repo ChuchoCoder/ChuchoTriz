@@ -2068,6 +2068,11 @@ async (page, group) => {
     equal(await detail.locator('tbody tr').count(), 20, 'Twenty closed wheels');
     await volume.getByLabel('Base', { exact: true }).selectOption('100');
     equal(await detail.locator('tbody tr:first-child td').nth(4).innerText(), '10', 'Daily volume is not the contract multiplier');
+    const rangeColor = () => detail.locator('td[data-side=put] .bv-rail i').first().evaluate(el => getComputedStyle(el).backgroundColor);
+    const putColor = await rangeColor();
+    await volume.getByRole('button', { name: 'Puts', exact: true }).click();
+    equal(await rangeColor(), putColor, 'Put range retains its color in single-side mode');
+    await volume.getByRole('button', { name: 'Ambos', exact: true }).click();
     await volumeButton('Ocultar').click();
     equal(await volume.locator('.bv-profile').count(), 0, 'Chart collapses');
     await volumeButton('Ver perfil').click();
@@ -2076,6 +2081,28 @@ async (page, group) => {
     await volumeMap.waitFor();
     await volume.getByRole('button', { name: 'Valores', exact: true }).click();
     await volume.getByRole('button', { name: 'Rango %', exact: true }).click();
+    const minContrast = await volumeMap.locator('tbody tr').first().getByRole('button', { name: / · 100 · 50,0%/ }).evaluate(cell => {
+      const ctx = document.createElement('canvas').getContext('2d');
+      const luminance = color => {
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].map(v => {
+          const x = v / 255;
+          return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4;
+        });
+        return .2126 * r + .7152 * g + .0722 * b;
+      };
+      const original = cell.style.getPropertyValue('--heat');
+      const ratios = [8, 38, 54, 61, 76, 100].map(heat => {
+        cell.style.setProperty('--heat', heat + '%');
+        const style = getComputedStyle(cell);
+        const a = luminance(style.color), b = luminance(style.backgroundColor);
+        return (Math.max(a,b) + .05) / (Math.min(a,b) + .05);
+      });
+      cell.style.setProperty('--heat', original);
+      return Math.min(...ratios);
+    });
+    assert(minContrast >= 4.5, 'Heatmap text contrast ' + minContrast);
     await volumeMap.locator('tbody tr').first().getByRole('button', { name: / · 100 · 50,0%/ }).click();
     await detail.locator('tbody tr[data-focus=true]').waitFor();
     await volume.getByRole('button', { name: 'Ambos', exact: true }).click();
@@ -2091,6 +2118,15 @@ async (page, group) => {
     await volumeButton('Radar').click();
     await radar.waitFor();
     pass('bases-volume', 'Perfil, mapa, rango, detalle y espejo reutilizan los datos sin pedir libros nuevos.');
+    await page.route(/\/assets\/BasisVolume-[\w-]+\.js$/, route => route.abort(), { times: 1 });
+    await reset();
+    await seedBases();
+    await openBases();
+    await basesButton('Volumen').click();
+    await page.getByText('No se pudo cargar esta herramienta. Recargá la página para volver a intentarlo.', { exact: true }).waitFor();
+    await volumeButton('Radar').click();
+    await radar.waitFor();
+    pass('bases-volume-load-error', 'Se puede volver al Radar si falla la descarga de Volumen.');
     await reset();
     await seedBases();
     await page.evaluate(() => {

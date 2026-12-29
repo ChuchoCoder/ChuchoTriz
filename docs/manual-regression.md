@@ -880,6 +880,14 @@ El vencimiento se simuló en las pruebas locales. El fixture
 emula el origen habilitado solo para los casos positivos. Ejecutá
 `node tools/qa/run.mjs --group=option-bases` después de empaquetar.
 
+En **Entre bases → Volumen**, el caso `bases-volume` comprueba el detalle
+diario, el cambio de lado, el rango en Mapa, la selección en Espejo y la
+reutilización de históricos. En claro y oscuro pasaron los 17 casos de
+`option-bases` por tema. Se verificaron las tres vistas con datos reales
+en Matriz de Cocos cambiando el tema local del panel. En 1440 × 650, con
+37 bases, Mapa mostró las 20 ruedas y Espejo las 37 bases en dos tablas.
+Perfil permite plegar el gráfico para dar más espacio al detalle.
+
 El aviso de Entre bases usa el formato de Inflación implícita, con ícono y
 borde de advertencia, título y una indicación debajo. En el paquete compilado,
 `theme-controls` verificó el contraste del título, texto, borde e ícono en
@@ -1190,6 +1198,26 @@ el lector consulta únicamente los intervalos faltantes. La prueba del lector
 verifica que combina los cierres en orden, conserva la página nativa más reciente
 en fechas superpuestas incluso cuando está vacía y vuelve a consultar los
 intervalos vencidos sin recuperar cierres anteriores.
+
+Para **Entre bases → Volumen**, se comparó la primera versión funcional
+con la optimizada en el mismo Chrome compartido, con Matriz a 2048 × 1010,
+37 bases y 20 ruedas. La carga diferida lee lotes de hasta seis opciones
+y un único subyacente compartido. En una apertura desde Radar, con parte de
+la caché caliente, los 13 lotes tardaron 5,7 s. El tiempo depende de Matriz.
+Durante 1,65 s sin interacción no hubo mutaciones en el panel. Ni en reposo
+ni durante las 40 acciones se pidieron más históricos, catálogos o libros.
+
+Las vistas visitadas conservan sus tablas fuera del cálculo de diseño mientras
+están ocultas. Medianas de diez clics sintéticos por acción hasta forzar el
+cálculo de diseño, sin medir pintura. La carga del equipo varió y hubo picos
+de hasta 725 ms en la versión optimizada. Son referencias locales.
+
+| Acción | Inicial | Optimizada |
+| --- | ---: | ---: |
+| Perfil | 90 ms | 73 ms |
+| Mapa | 165 ms | 103 ms |
+| Espejo | 96 ms | 82 ms |
+| Otra base en Perfil | 89 ms | 67 ms |
 
 Para **Entre bases** se comparó `444eeaa` con el candidato revisado en Chrome compartido
 con CPU 4×, caché desactivada y la misma cadena simulada. Se alternaron tres
