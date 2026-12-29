@@ -113,9 +113,30 @@ son opcionales. Sus consultas incluyen fechas y series públicas, sin datos de
 la cuenta, posiciones u operaciones. La caché de esas fuentes usa
 `chrome.storage.session` y se descarta al cerrar la sesión del navegador.
 
-La extensión no incorpora analítica, servidores propios, cuentas de usuario ni
-pagos. No lee contraseñas, cookies ni tokens de autenticación. Las comunicaciones
-de Matriz con su broker son independientes de esta extensión.
+La extensión no incorpora cuentas de usuario ni pagos. No lee contraseñas,
+cookies ni tokens de autenticación. Las comunicaciones de Matriz con su broker
+son independientes de esta extensión.
+
+Las versiones de ChuchoTriz Free que ofrecen **Compartir estadísticas de uso**
+solicitan una decisión explícita antes de empezar a medir. La casilla del aviso
+aparece marcada como propuesta. El envío se habilita al pulsar **Aceptar** con
+la casilla marcada. La decisión se guarda en `chrome.storage.local` y se puede
+cambiar en **Configuración → General**. Volver a habilitar el envío requiere
+confirmar otra vez el aviso. Al desactivar el envío, se descartan
+los eventos pendientes y se cancelan los envíos en curso que todavía pueden
+interrumpirse.
+
+Se envían lotes de nombres de acciones de Ratios, Simulador de opciones y
+P/L de hoy, el resultado de la carga de P/L de hoy en categorías predefinidas
+y la versión de la extensión. Los lotes no incluyen identificadores de cuenta
+o instalación, instrumentos, órdenes, posiciones, precios, URLs ni textos de
+error de Matriz. Un servidor de ChuchoTriz alojado en Cloudflare Workers recibe
+los lotes y los reenvía a Google Analytics 4 para medir y mejorar esas
+herramientas. Cada lote usa un identificador aleatorio nuevo para la API
+de Google Analytics. El servidor
+recibe la IP de la conexión para limitar la frecuencia de solicitudes. La IP
+no se reenvía como dato del evento. La función permanece inactiva en paquetes
+sin servidor configurado.
 
 Las acciones **Guardar en Chrome** y **Recuperar de Chrome** son voluntarias.
 La copia de preferencias incluye presets, Autocompletar por instrumento,

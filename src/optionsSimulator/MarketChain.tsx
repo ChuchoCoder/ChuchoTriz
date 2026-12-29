@@ -196,7 +196,7 @@ function PositionPremium({ label, leg, disabled, onChange, onReview }: {
 
 export default function MarketChain({ active, toolbar, input, setInput, onStrikeMarket, onNewStrategy, deviationReference,
   positionMode, setPositionMode, positionAccounting, onPremiumChange, onPremiumReview, onIncludePosition,
-  automaticCaucion, caucion, usdRate, onMarketContext, loadingTicket, onLoadTicket }: {
+  automaticCaucion, caucion, usdRate, onMarketContext, loadingTicket, onLoadTicket, onQuoteSelected }: {
   active: boolean; toolbar: HTMLDivElement | null; input: Simulation; setInput: Dispatch<SetStateAction<Simulation>>;
   onStrikeMarket(market: StrikeMarket | undefined): void;
   onNewStrategy(): void;
@@ -204,6 +204,7 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
   positionMode: boolean; setPositionMode(value: boolean): void; positionAccounting?: ReactNode;
   onPremiumChange(id: number, value: string): void; onPremiumReview(id: number): void;
   onIncludePosition(): void;
+  onQuoteSelected?(): void;
   automaticCaucion: boolean; caucion?: CaucionReference; usdRate: string;
   onMarketContext(context: { currency?: Simulation["currency"]; version: string; ticketCatalog?: Contract[];
     underlyingId?: string; expiration?: string }): void;
@@ -528,6 +529,7 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
     const allLegs = simulationLegs(input);
     const mismatched = (input.position || allLegs.length) && (input.underlying !== underlying.symbol || input.expiry !== expiry || input.currency !== contract.currency || Number(input.multiplier) !== contract.factor || allLegs.some(leg => !leg.securityId || !selected.some(item => item.id === leg.securityId)));
     if (mismatched) { setNotice("Limpiá las patas antes de cambiar el contexto de la simulación o combinar con datos manuales."); return; }
+    onQuoteSelected?.();
     const leg: Leg = { ...newLeg(existing?.id ?? Math.max(0, ...input.legs.map(item => item.id)) + 1), securityId: contract.id, symbol: contract.symbol,
       kind: contract.kind, side, strike: String(contract.strike), premium: premium === undefined ? "" : formatOptionInput(premium),
       contracts: existing?.contracts ?? "1", volatility: positive(quote.impliedVolatility) ? String(quote.impliedVolatility) : "" };

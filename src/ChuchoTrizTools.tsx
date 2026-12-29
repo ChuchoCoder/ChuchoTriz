@@ -1,9 +1,12 @@
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { PresetEditorRequest } from "./InstrumentPresetsOptions";
 import DeferredTool from "./DeferredTool";
 import GeneralSettings from "./GeneralSettings";
 import type { useBooleanPreference } from "./GeneralPreferences";
 import ToolbarIcon from "./ToolbarIcon";
+import { UsageConsentNotice, UsageConsentPreference, useUsageConsent } from "./UsageConsent";
+import { usageMessage, type RecordUsage, type UsageEvent } from "./UsageEvents";
+import { usageEndpoint } from "./usageEndpoint";
 import "./ChuchoTrizTools.css";
 import "./ratios/RatiosDashboard.css";
 import "./ratios/IntradayChart.css";
@@ -32,6 +35,15 @@ export const toolTabs = [
 
 export type ChuchoTrizTool = typeof toolTabs[number]["id"];
 
+const sectionOpen: Partial<Record<ChuchoTrizTool, UsageEvent>> = {
+  ratios: "ratios_open", simulator: "simulator_open", pnl: "pnl_open",
+};
+
+const recordUsage: RecordUsage = event => {
+  try { void chrome.runtime.sendMessage({ type: usageMessage, event }).catch(() => undefined); }
+  catch { /* The extension context can be invalidated by a Chrome update. */ }
+};
+
 export function sameTabClick(event: Pick<MouseEvent, "button" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey" | "defaultPrevented">) {
   return !event.defaultPrevented && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
 }
@@ -46,6 +58,17 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
   operationsOpen?: boolean; onOperationsChange?: (open: boolean) => void;
 }) {
   const id = useId();
+  const consent = useUsageConsent();
+  const [showConsent, setShowConsent] = useState<boolean | null>(null);
+  const trackUsage = usageEndpoint && consent.decision === true ? recordUsage : undefined;
+  const previousSection = useRef<ChuchoTrizTool | null>(null);
+  useEffect(() => {
+    if (!usageEndpoint || consent.decision === undefined) return;
+    const current = active ? tab : null;
+    const event = current && current !== previousSection.current ? sectionOpen[current] : undefined;
+    previousSection.current = current;
+    if (event) trackUsage?.(event);
+  }, [active, tab, consent.decision, trackUsage]);
   const inSettings = tab === "general" || tab === "presets";
   const title = !splitNavigation ? "ChuchoTriz" : inSettings ? "ChuchoTriz · Configuración" : toolTabs.find(tool => tool.id === tab)?.label;
   const visibleTabs = splitNavigation ? (inSettings ? [presetsTab, generalTab] : []) : toolTabs;
@@ -70,11 +93,14 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
     })}
   </nav>;
   return <div className={`ct-tools${embedded ? " ct-tools-embedded" : ""}`}>
+    {usageEndpoint && active && consent.decision !== undefined && consent.decision !== true &&
+      (showConsent ?? consent.decision === null) &&
+      <UsageConsentNotice consent={consent} onDismiss={() => setShowConsent(false)} />}
     {embedded ? <header className="ct-free-settings-header"><h1>{title}</h1>{navigation}{headerAction}</header> : navigation}
     <div id={`${id}-ratios`} className="ct-tools-content" hidden={tab !== "ratios"}>
       {!embedded && tab === "ratios" && <h1 className="ct-options-ratios-heading">Ratios</h1>}
       <DeferredTool active={active && tab === "ratios"} keepMounted load={loadRatioOperations}
-        toolProps={{ active: active && tab === "ratios" }} />
+        toolProps={{ active: active && tab === "ratios", trackUsage }} />
     </div>
     <div id={`${id}-heatmap`} className="ct-tools-content" hidden={tab !== "heatmap"}>
       <DeferredTool active={active && tab === "heatmap"} load={loadHeatmap} toolProps={{ path: marketPath, onPanel: onMarketPanel }} />
@@ -84,10 +110,10 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
     </div>
     <div id={`${id}-simulator`} className="ct-tools-content" hidden={tab !== "simulator"}>
       <DeferredTool active={active && tab === "simulator"} keepMounted load={loadOptionsSimulator}
-        toolProps={{ active: active && tab === "simulator", marketReference: embedded, operationsOpen, onOperationsChange }} />
+        toolProps={{ active: active && tab === "simulator", marketReference: embedded, operationsOpen, onOperationsChange, trackUsage }} />
     </div>
     <div id={`${id}-pnl`} className="ct-tools-content" hidden={tab !== "pnl"}>
-      <DeferredTool active={active && tab === "pnl"} load={loadIntradayPnl} toolProps={{ embedded }} />
+      <DeferredTool active={active && tab === "pnl"} load={loadIntradayPnl} toolProps={{ embedded, trackUsage }} />
     </div>
     <div id={`${id}-presets`} className="ct-tools-content" hidden={tab !== "presets"}>
       <DeferredTool active={active && tab === "presets"} keepMounted load={loadInstrumentPresets}
@@ -95,6 +121,7 @@ export default function ChuchoTrizTools({ tab, onTabChange, embedded = false, ac
     </div>
     <div id={`${id}-general`} className="ct-tools-content" hidden={tab !== "general"}>
       {active && tab === "general" && <GeneralSettings sidebar={sidebarPreference}>
+        {usageEndpoint && <UsageConsentPreference consent={consent} onEnable={() => setShowConsent(true)} />}
         <DeferredTool active loading={null} load={loadSyncControls} toolProps={{}} />
       </GeneralSettings>}
     </div>

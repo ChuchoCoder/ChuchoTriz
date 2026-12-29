@@ -1103,6 +1103,34 @@ y confirmó el foco durante un guardado demorado y después de confirmar Matriz.
 Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 `tool-loading` en claro y oscuro, con 282 comprobaciones en el fixture.
 
+### Aviso de estadísticas de uso
+
+Con un paquete de prueba compilado con `VITE_CHUCHOTRIZ_ANALYTICS_ENDPOINT`
+apuntando a `https://analytics.example.test/usage`, ejecutar
+`node tools/qa/run.mjs --group=usage-consent`. La prueba usa el fixture de
+Matriz y registra los mensajes de la extensión en memoria. No contacta al
+servidor de estadísticas ni a Google. Si el launcher del runner no está
+disponible, se puede ejecutar `tools/qa/usage-consent.playwright.js` en el
+MCP compartido sobre el fixture de cada tema.
+
+En el candidato sobre `9d63797` pasaron 13 comprobaciones en claro y 13 en
+oscuro, con ventana de 1100 × 480. Se verificaron la casilla inicial tildada,
+el único botón **Aceptar**, la paleta, el cierre sin consentimiento, ambas
+respuestas, la revocación en General y la reactivación con una nueva confirmación.
+Sobre `2b3ce74` (Free 0.0.52) se repitieron las 13 comprobaciones de cada tema
+con el navegador compartido y el paquete configurado, sin errores de página
+ni solicitudes externas. El worker se probó por separado con consentimiento
+pendiente, rechazo, aceptación y revocación. El relay aceptó eventos
+simulados y rechazó eventos no admitidos y campos adicionales.
+
+El 29 de diciembre de 2026 a las 01:24 UTC, el relay HTTPS desplegado en
+Cloudflare devolvió `204` para un `simulator_chain_used` simulado con versión
+`0.0.0`. El informe **Realtime overview** de ChuchoTriz en GA4 mostró ese
+evento con conteo `1`. El servidor devolvió `403` para un origen ajeno y `400`
+para un campo adicional. Una prueba separada cargó el worker del paquete
+compilado sin DOM y comprobó, con el envío simulado, que sólo usa el endpoint
+después del consentimiento. La prueba del relay se hizo con datos sintéticos.
+
 ## Rendimiento
 
 Con los importes firmados se repitió una corrida en claro con CPU a 4×,
@@ -1559,6 +1587,24 @@ El build después de la revisión aprobó siete comprobaciones en claro y siete 
 Para el préstamo automático, se comparó `ed5e464` con el candidato en Chrome compartido, CPU 4× y caché HTTP desactivada. Con tres muestras por build, la mediana hasta el enlace Configuración fue de 450 a 418 ms (rangos 416–906 y 385–909 ms). El trabajo del hilo principal en ventanas de 2 s con Ratios cerrado fue de 35,7 a 29,2 ms (18,4–66,7 y 27,2–88,8 ms). Abrir el registro de 50 operaciones desde el Monitor tomó 1.263 y 1.288 ms (1.116–1.379 y 933–1.485 ms). En 16 alternancias de detalle, la actualización del DOM tomó 269 y 218 ms de mediana (93–394 y 142–411 ms). Los rangos se solapan en las cuatro mediciones.
 
 En el cálculo aislado de 50 operaciones con 20 cierres parciales cada una, el primer cálculo de P&L pasó de 0,08 a 3,93 ms de mediana en nueve corridas. Las reevaluaciones pasaron de 0,05 a 0,16 ms por registro. El costo adicional corresponde al cálculo local del préstamo, que reutiliza las fechas de cierre. La estimación usa el calendario incluido en la extensión. Fuera de su cobertura, el formulario pide confirmar la fecha de inicio para aplicar el préstamo. [Calendario de BYMA](https://www.byma.com.ar/mercado/calendario-bursatil)
+
+### Estadísticas de uso
+
+Comparación del paquete `9d63797` y del candidato configurado con el fixture
+oscuro, sin aceptar estadísticas. Ambos hicieron 10 solicitudes locales en
+el arranque, 13 al abrir Ratios y 5 al abrir el Simulador a continuación.
+No hubo solicitudes en las ventanas de reposo de 650 ms tras el arranque y
+tras abrir el Simulador. El JavaScript y CSS de entrada medidos agregaron
+alrededor de 1,6 kB comprimidos y el worker agregó alrededor de 0,4 kB. La comparación
+mide solicitudes y tamaño de paquete en el fixture, sin extrapolar latencia a
+Matriz real. El worker arma lotes sólo cuando recibe una acción consentida y
+no usa un temporizador periódico.
+
+En la compilación conectada al relay, la configuración compartida se separó
+del módulo de interfaz para que el worker pueda cargarla sin DOM. Frente
+a `9d63797`, el grafo estático de entrada pasó de 7 a 8 archivos y de 130.658 a
+132.389 bytes comprimidos. La medición anterior de solicitudes del fixture
+corresponde al candidato previo a esa separación.
 
 ## Cobertura automática y comprobaciones humanas
 

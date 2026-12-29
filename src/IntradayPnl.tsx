@@ -1,3 +1,4 @@
+import type { RecordUsage } from "./UsageEvents";
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import ToolbarIcon, { MatrizRefreshButton } from "./ToolbarIcon";
 import { MarketReader } from "./optionsSimulator/market";
@@ -388,7 +389,7 @@ function TickerOperations({ ticker, lines, blocked, controls }: {
   </tbody>;
 }
 
-export default function IntradayPnl({ embedded }: { embedded: boolean }) {
+export default function IntradayPnl({ embedded, trackUsage }: { embedded: boolean; trackUsage?: RecordUsage }) {
   const reader = useRef<MarketReader | null>(null);
   const revision = useRef(0);
   const scope = useRef<Pick<IntradayReport, "contextId" | "day"> | null>(null);
@@ -405,11 +406,14 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
   const [detail, setDetail] = useState<number>();
   const [section, setSection] = useState<(typeof pnlTabs)[number][0]>("operations");
   const sectionsId = useId();
+  const usage = useRef(trackUsage);
+  useEffect(() => { usage.current = trackUsage; }, [trackUsage]);
 
   const clearSelection = () => { setSelected(new Set()); setDetail(undefined); };
 
   const refresh = useCallback(async () => {
     const currentRevision = ++revision.current;
+    const started = usage.current ? performance.now() : undefined;
     setReport(undefined); setMarks(new Map()); setIssue(""); setBusy(true); clearSelection();
     try {
       const client = reader.current ??= new MarketReader("options-executions-reader.js");
@@ -420,8 +424,13 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
       }
       scope.current = { contextId: next.contextId, day: next.day };
       setReport(next);
+      if (started !== undefined && usage.current) {
+        const elapsed = performance.now() - started;
+        usage.current(elapsed < 1000 ? "pnl_report_under_1s" : elapsed < 3000 ? "pnl_report_1_to_3s" : "pnl_report_over_3s");
+      }
     } catch (error) {
       if (currentRevision !== revision.current) return;
+      if (started !== undefined) usage.current?.("pnl_report_error");
       setIssue(error instanceof Error ? error.message : "No se pudo leer el reporte intradiario.");
       scope.current = null;
       reader.current?.dispose();

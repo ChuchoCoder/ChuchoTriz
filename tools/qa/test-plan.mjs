@@ -47,7 +47,8 @@ export function testPlan(mode, selected, selectedTheme) {
     { group: 'intraday-quotes', file: 'qa/intraday-quotes.playwright.js', fixture: 'ratios' },
     { group: 'ratio-deviation', file: 'validate-ratio-deviation.playwright.js', fixture: 'ratios' },
   ];
-  const suites = mode === 'smoke' ? common : [baseline, ...common, ...dedicated];
+  const suites = selected === 'usage-consent' ? [{ group: 'usage-consent', file: 'qa/usage-consent.playwright.js', fixture: 'preview' }]
+    : mode === 'smoke' ? common : [baseline, ...common, ...dedicated];
   if (selected && !suites.some(suite => suite.group === selected)) throw Error(`Unknown group: ${selected}`);
   return (selectedTheme ? [selectedTheme] : themes).flatMap(theme => suites.filter(suite => !selected || suite.group === selected)
     .map(suite => ({ ...suite, theme, id: `${theme}/${suite.group}` })));

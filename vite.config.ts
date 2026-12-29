@@ -22,6 +22,11 @@ export default defineConfig({
             test: /\/src\/storageSelection\.ts$/,
             priority: 1,
           }, {
+            // Keep modules shared by Chrome's service worker and the UI independent of React and Matriz.
+            name: "extensionConfig",
+            test: /\/src\/(?:matrizHost|UsageEvents|usageEndpoint)\.ts$/,
+            priority: 1,
+          }, {
             name: "ChuchoTrizTools",
             test: /\/src\/(?:ChuchoTrizTools\.tsx|heatmap\/panels\.ts|InstrumentPresetsRepository\.tsx|InstrumentPresets\.ts|PresetBook\.ts|Matriz\.ts|pageStructure\.ts|optionsSimulator\/market\.ts|ratios\/RatiosDashboard\.tsx)$|\/public\/logo48\.png\?inline$|\/node_modules\/react-dom\/client\.js$/,
           }],

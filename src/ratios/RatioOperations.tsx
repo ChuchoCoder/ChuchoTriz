@@ -1,3 +1,4 @@
+import type { RecordUsage } from "../UsageEvents";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
 import { InstrumentPicker } from "./RatiosDashboard";
 import RatioOrderBook from "./RatioOrderBook";
@@ -209,7 +210,7 @@ const operationQuoteTime = (o: RatioOperation, quotes: Record<string, TradingQuo
 const operationStatus = (o: RatioOperation) => isClosed(o) ? "Cerrada" : o.legs.some(l => l.exits.length) ? "Parcial" : "Abierta";
 const dailyLabel = (n: number) => n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" }) + "%";
 
-export default function RatioOperations({ active }: { active: boolean }) {
+export default function RatioOperations({ active, trackUsage }: { active: boolean; trackUsage?: RecordUsage }) {
   const [session, setSession] = useState<TradingRegisterSnapshot & { scope: string }>();
   const observation = useRef<ReturnType<typeof observeTradingRegister> | undefined>(undefined);
   const [view, setView] = useState<View>("monitor"), [draft, setDraft] = useState<Draft>(emptyDraft);
@@ -335,7 +336,10 @@ export default function RatioOperations({ active }: { active: boolean }) {
     if (!chartFromAlert && alertChart) setAlertChart(undefined);
   }, [chartFromAlert, alertChart]);
   function openAlertChart(alert: RatioAlert, trigger: HTMLButtonElement) {
-    if (alertContext) setAlertChart({ contextId: alertContext, alert, trigger });
+    if (alertContext) {
+      trackUsage?.("ratios_intraday_open");
+      setAlertChart({ contextId: alertContext, alert, trigger });
+    }
   }
   const priceSearch = useCallback(async (query: string) => (await market.search(query)).filter(i => !isMonitorOnly(i)), [market.search]);
   const op = ready ? book.operations.find(o => o.id === selected) : undefined;
@@ -1422,7 +1426,10 @@ export default function RatioOperations({ active }: { active: boolean }) {
         const selectedHistory = historyPair === p;
         const alert = monitorAlerts.markers.get(p.id);
         return <tr key={p.id} ref={restoreMonitorFocus} data-row-id={p.id} {...rowDrop("watch", p.id)} onClick={event => {
-          if (!(event.target as Element).closest("button,input,select,a")) openRowHistory(p.id);
+          if (!(event.target as Element).closest("button,input,select,a")) {
+            if (!selectedHistory) trackUsage?.("ratios_history_open");
+            openRowHistory(p.id);
+          }
         }} className={dropTarget === `watch:${p.id}` ? "ro-drop-target" : gridDrag?.from === p.id ? "ro-dragging" : selectedHistory ? "ro-selected" : undefined}><td><div className="ro-pair-cell">
           <input type="checkbox" className="ro-watch-check" aria-label={`Seleccionar ${label}`} disabled={!available}
             checked={visibleWatchSelection.has(p.id)} onChange={event => {
@@ -1442,8 +1449,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
               {deviation && band && scope && <button type="button" className="ro-deviation-chip" data-level={deviation.level} ref={restoreMonitorFocus}
                 title={deviationLabel} aria-label={`Ver histórico de ${label} · ${deviationLabel}`}
                 aria-controls={selectedHistory && historySample ? historyPanelId : undefined}
-                onClick={event => setHistorySelection({ pairId: p.id, trigger: event.currentTarget, reuseMonitorCloses: indicator.value.mode === "static",
-                  sample: { band: { ...band, ...indicator.value }, scope, pair: p } })}>{deviation.arrow}{deviation.level}σ</button>}
+                onClick={event => {
+                  if (!selectedHistory) trackUsage?.("ratios_history_open");
+                  setHistorySelection({ pairId: p.id, trigger: event.currentTarget, reuseMonitorCloses: indicator.value.mode === "static",
+                    sample: { band: { ...band, ...indicator.value }, scope, pair: p } });
+                }}>{deviation.arrow}{deviation.level}σ</button>}
             </span>
           </td>}
           {showMonitor("daily") && <td className={`ro-daily ${signed(result.change)}`} title={result.referenceIssue || result.issue || "(Ratio actual / ratio de referencia diaria − 1) × 100"}>{result.change === undefined ? "—" : dailyLabel(result.change)}</td>}
@@ -1451,10 +1461,17 @@ export default function RatioOperations({ active }: { active: boolean }) {
           <td className="ro-watch-group-name">{watchGroupLabel(p.groupId ?? "")}</td>
           <td><div className="ro-actions">
             <RatioChartLink pair={chartPair} />
-            <IntradayChartButton pair={{ ...chartPair, format: defaultRatioFormat(chartPair.a, chartPair.b) }} />
+            <IntradayChartButton pair={{ ...chartPair, format: defaultRatioFormat(chartPair.a, chartPair.b) }}
+              onOpen={trackUsage && (() => trackUsage("ratios_intraday_open"))} />
             <button type="button" className="ro-history-button" ref={selectedHistory ? historyButton : undefined} aria-pressed={selectedHistory}
               aria-controls={selectedHistory ? historyPanelId : undefined}
-              aria-label={`Histórico diario de ${label}`} onClick={() => selectedHistory ? setHistorySelection(undefined) : openRowHistory(p.id)}>Histórico</button>
+              aria-label={`Histórico diario de ${label}`} onClick={() => {
+                if (selectedHistory) setHistorySelection(undefined);
+                else {
+                  trackUsage?.("ratios_history_open");
+                  openRowHistory(p.id);
+                }
+              }}>Histórico</button>
             <button type="button" className="ro-monitor-operation" disabled={!available || monitorOnly} title={monitorOnly ? "A y B deben admitir el registro de una posición." : undefined} onClick={() => begin(p)}>{monitorOnly ? "Sólo monitor" : "Abrir operación"}</button>
             <button type="button" aria-label={`Editar ${label}`} title="Editar ratio" aria-haspopup="dialog" disabled={!available}
               onClick={event => openWatchEditor({ kind: "pair", pairId: p.id }, event.currentTarget)}><GridActionIcon action="edit" /></button>
