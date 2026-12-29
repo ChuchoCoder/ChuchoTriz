@@ -134,7 +134,9 @@ export async function readMovingLookback(
 function deviation(values: number[]): Deviation | undefined {
   if (values.length < 2) return;
   if (values.every(value => value === values[0])) return { mean: values[0], sigma: 0 };
-  const mean = values.reduce((sum, value) => sum + value / values.length, 0);
+  // Sum differences so a long series of near-equal ratios keeps its small changes.
+  const origin = values[0];
+  const mean = origin + values.reduce((sum, value) => sum + (value - origin) / values.length, 0);
   const sigma = Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2 / values.length, 0));
   if (Number.isFinite(mean) && Number.isFinite(sigma) && Number.isFinite(mean + 2 * sigma) && Number.isFinite(mean - 2 * sigma)) return { mean, sigma };
 }
@@ -155,8 +157,15 @@ export function monitorCloseBand(points: DailyPoint[], { from, to }: DailyRange,
 
 export function ratioDeviation(value: number | undefined, band: Deviation) {
   if (value === undefined || !(band.sigma > 0)) return;
-  const z = (value - band.mean) / band.sigma;
-  if (!Number.isFinite(z) || Math.abs(z) <= 1) return;
+  const delta = value - band.mean;
+  const distance = Math.abs(delta);
+  // Compare before division. A few rounding units in the original prices can
+  // otherwise look like a crossing, especially when sigma is small.
+  const tolerance = 4 * Number.EPSILON * Math.max(Math.abs(value), Math.abs(band.mean), band.sigma);
+  if (distance - band.sigma <= tolerance) return;
+  const atTwo = Math.abs(distance - 2 * band.sigma) <= tolerance;
+  const z = atTwo ? Math.sign(delta) * 2 : delta / band.sigma;
+  if (!Number.isFinite(z)) return;
   return { z, level: Math.abs(z) > 2 ? 2 : 1, arrow: z > 0 ? "↑" : "↓" };
 }
 

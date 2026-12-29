@@ -235,6 +235,16 @@ describe("histórico diario de Ratios", () => {
     expect(ratioDeviation(109, { ...band, sigma: 0 })).toBeUndefined();
   });
 
+  it("no convierte el redondeo binario en cruces de los límites decimales", () => {
+    const band = monitorCloseBand([row(2, 1.1), row(3, 1.3)], range, date(7))!;
+    expect(ratioDeviation(1.1, band)).toBeUndefined();
+    expect(ratioDeviation(1.3, band)).toBeUndefined();
+    expect(ratioDeviation(1, band)?.level).toBe(1);
+    expect(ratioDeviation(1.4, band)?.level).toBe(1);
+    expect(ratioDeviation(1.099999999, band)?.level).toBe(1);
+    expect(ratioDeviation(1.400000001, band)?.level).toBe(2);
+  });
+
   it("muestra si el ratio cruzó el umbral aunque la diferencia sea menor a un millonésimo", () => {
     expect(formatRatioDeviation(2.0000001)).toBe("+2,0000001σ");
     expect(formatRatioDeviation(-1.0000001)).toBe("-1,0000001σ");

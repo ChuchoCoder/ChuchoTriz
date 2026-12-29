@@ -225,6 +225,25 @@ async page => {
   assert((await calls()).length === afterChip && recentIds.length === new Set(recentIds).size,
     'Live ticks clear the chip within one deviation without additional history reads, and rows share their instruments');
   await page.evaluate(() => window.ratiosFixture.price('AL30-2', 70000));
+  await monitorChip.waitFor();
+  await rowButton('MEP AL30').press('Enter');
+  await chipChart.waitFor();
+  await loading.waitFor({ state: 'hidden' });
+  assert(await chipMonth.getAttribute('aria-pressed') === 'true' && await chipMode.getAttribute('aria-pressed') === 'true' &&
+    JSON.stringify(await bandLabels(chipChart).allTextContents()) === JSON.stringify(expectedBands),
+  'Histórico opens the same calendar month and all five moving levels as the chip');
+  await panel.getByRole('button', { name: 'Cerrar histórico de Ratios' }).click();
+  // Exercise standalone history, including arbitrary ranges, with the indicator disabled.
+  const showIndicator = async visible => {
+    const gear = monitor.getByRole('button', { name: 'Configurar Monitor', exact: true });
+    await gear.click();
+    const settings = monitor.getByRole('dialog', { name: 'Configurar Monitor', exact: true });
+    await settings.getByRole('checkbox', { name: 'Ratio / brecha', exact: true }).setChecked(visible);
+    await page.keyboard.press('Escape');
+    await settings.waitFor({ state: 'hidden' });
+    await ratioValue.waitFor({ state: visible ? 'visible' : 'detached' });
+  };
+  await showIndicator(false);
   await holdDailySeries();
   await rowButton('MEP AL30').press('Enter');
   const mep = graph('MEP AL30');
@@ -270,7 +289,7 @@ async page => {
     window.ratiosFixture.price('AL30D-2', 35);
     return time;
   });
-  await row('MEP AL30').getByText('2.000,00', { exact: true }).waitFor();
+  await panel.getByText(/2\.000 · En curso/).waitFor();
   assert(lastValue !== '—' && await quoteTime.innerText() === lastValue &&
     await mep.locator('.ct-ratio-history-in-progress').count() === 1 && (await calls()).length === beforePartialQuote,
   'A book update that repeats a last price without its time preserves Últ. valor and today’s chart point');
@@ -280,7 +299,7 @@ async page => {
     md.seq++;
     window.ratiosFixture.price('AL30D-2', 50);
   }, al30Time);
-  await row('MEP AL30').getByText('1.400,00', { exact: true }).waitFor();
+  await panel.getByText(/1\.400 · En curso/).waitFor();
   const table = monitor.locator('.ro-monitor-wrap');
   const tableRect = await table.boundingBox(), panelRect = await panel.boundingBox();
   assert(panelRect.x >= tableRect.x + tableRect.width - 1 && Math.abs(panelRect.y - tableRect.y) < 1, 'The wide Monitor displays history to the right of the table');
@@ -338,7 +357,7 @@ async page => {
     JSON.stringify(previousBands) !== JSON.stringify(latestBands) &&
     JSON.stringify(await bandLabels(mep).allTextContents()) === JSON.stringify(latestBands),
   'The keyboard cursor shows the moving thresholds of an earlier day while the axis keeps the latest values');
-  await row('CCL AL30').locator('.ro-ratio').click();
+  await row('CCL AL30').locator('.ro-daily').click();
   await graph('CCL AL30').waitFor();
   await loading.waitFor({ state: 'hidden' });
   assert(await rowButton('CCL AL30').getAttribute('aria-pressed') === 'true' &&
@@ -561,6 +580,7 @@ async page => {
   }), 'The moving tooltip fits a narrow chart and leaves the entire right axis visible');
   assert(JSON.stringify(await inspectedBands()) === JSON.stringify(await bandLabels(graph(future)).allTextContents()),
     'The moving tooltip shows the same rounded percentages as the axis for the latest point');
+  await showIndicator(true);
   await page.evaluate(value => window.ratiosFixture.price('AL30-2', value), (mean + 2.5 * sigma) * 50);
   await row('MEP AL30').getByRole('button', { name: 'Ver histórico de MEP AL30 · +2,50σ · ' + indicatorSummary, exact: true }).waitFor();
   const fixedDeviation = await monitorChip.getAttribute('title');
@@ -581,8 +601,9 @@ async page => {
   await chipDates.click();
   await row('MEP AL30').getByText('MEP AL30', { exact: true }).click();
   await loading.waitFor({ state: 'hidden' });
-  assert(await rangeButton('1 mes').getAttribute('aria-pressed') === 'true' && !await panel.getByLabel('Desde').count(),
-    'Clicking the regular row restores its previous chart range and clears the chip date editor');
+  assert(await pressed(chipMonth) && await pressed(chipMode) && !await panel.getByLabel('Desde').count() &&
+    JSON.stringify(await bandLabels(chipChart).allTextContents()) === JSON.stringify(expectedBands),
+    'Clicking the row keeps the moving signal instead of restoring the previous static chart');
   await monitorChip.press('Enter');
   await chipChart.waitFor();
   await page.evaluate(() => window.ratiosFixture.connected(false));

@@ -150,16 +150,31 @@ async page => {
     }
     return points;
   };
+  const bandSnapshot = () => history.evaluate(node => ({
+    levels: [...node.querySelectorAll('[data-band-label]')].map(label => label.textContent),
+    summary: [...node.querySelectorAll('.ct-ratio-history-summary')].map(line => line.textContent),
+    selected: [...node.querySelectorAll('button[aria-pressed=true]')].map(button => button.textContent),
+  }));
   const signalSeries = await plottedSeries();
+  const staticBands = await bandSnapshot();
   const readsAfterSignal = await mepHistoryReads();
   await mep.getByText('MEP AL30', { exact: true }).click();
   const rowSeries = await plottedSeries();
+  assert(staticBands.levels.length === 5 && JSON.stringify(await bandSnapshot()) === JSON.stringify(staticBands),
+    'The row and the static chip use identical presets, sample dates, counts, mean, sigma and thresholds');
   assert(JSON.stringify(signalSeries) === JSON.stringify(rowSeries),
     `The indicator and the row plot the same dates and ratios (${signalSeries[1].text} / ${rowSeries[1].text} as latest close)`);
   assert(signalSeries[0].text.includes('En curso') && signalSeries[1].day === '2026-12-27' && signalSeries.at(-1).day === '2026-09-28',
     'The three-month chart includes December closes and retains the separate in-progress point');
   assert(readsBefore === readsAfterSignal && await mepHistoryReads() === readsAfterSignal,
     'The signal and the row reuse Monitor coverage without native reads');
+  await press(history, '1 mes').click();
+  await history.getByText('Cargando cierres diarios…', { exact: true }).waitFor({ state: 'hidden' });
+  await mep.getByText('MEP AL30', { exact: true }).click();
+  await sample.waitFor();
+  await history.getByText('Cargando cierres diarios…', { exact: true }).waitFor({ state: 'hidden' });
+  assert(JSON.stringify(await bandSnapshot()) === JSON.stringify(staticBands),
+    'Clicking the row restores the indicator even after a different chart period');
   await threeMonthChip.click();
   const thresholds = () => chart.locator('path.ct-ratio-history-mean, path[data-sigma]').evaluateAll(
     paths => paths.map(path => path.getAttribute('d')),
@@ -279,6 +294,12 @@ async page => {
   }
   await history.getByText('Cargando cierres diarios…', { exact: true }).waitFor({ state: 'hidden' });
   const movingThresholds = await thresholds();
+  const movingBands = await bandSnapshot();
+  await mep.getByText('MEP AL30', { exact: true }).click();
+  await history.getByText('Cargando cierres diarios…', { exact: true }).waitFor({ state: 'hidden' });
+  assert(JSON.stringify(await bandSnapshot()) === JSON.stringify(movingBands) &&
+    JSON.stringify(await thresholds()) === JSON.stringify(movingThresholds),
+  'The row preserves the moving chip window and every point of all five bands');
   assert(movingThresholds.length === 5 && movingThresholds.every(path =>
     new Set([...path.matchAll(/[ML][^,]+,([^ML]+)/g)].map(([, y]) => y)).size > 1),
   'The five moving levels vary along the available closes');

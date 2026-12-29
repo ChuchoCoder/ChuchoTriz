@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import RatioOperations from "./RatioOperations";
+import type { ReadDailyHistory } from "./dailyRatioHistory";
 import { emptyBook, type RatioOperation, type TradingBook, type TradingInstrument } from "./trading";
 import { tradingStorageKey } from "./tradingStorage";
 
@@ -76,6 +77,70 @@ it.each([
     await act(async () => root.unmount());
     host.remove();
     Reflect.deleteProperty(navigator, "locks");
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each(["light", "dark"])("usa las mismas bandas desde la fila, Histórico y el indicador en %s", async theme => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const tradedAt = Date.parse("2026-12-29T15:00:00Z");
+  vi.spyOn(Date, "now").mockReturnValue(tradedAt);
+  const days = ["2026-09-01", "2026-10-02", "2026-11-02", "2026-11-30", "2026-12-28"].map(day => Date.parse(day));
+  const series = (values: number[]) => ({ points: days.map((day, index) => ({ day, value: values[index] })) });
+  const data = { BMA: series([165, 169, 165, 169, 160]), GGAL: series(days.map(() => 100)) };
+  const readHistory = vi.fn<ReadDailyHistory>(async ({ from, to, exact }) => Object.fromEntries(
+    Object.entries(data).map(([id, { points }]) => [id, { points: points.filter(p => (!exact || p.day >= from) && p.day <= to) }])));
+  const originalMarket = { ...market };
+  Object.assign(market, { context: { storageScope: scope, connected: true, contextId: "market" }, readHistory,
+    quotes: { BMA: { last: 161 }, GGAL: { last: 100 } } });
+  const stored: Record<string, unknown> = {
+    [tradingStorageKey(scope)]: { ...emptyBook(), schema: 2, revision: "test", watchDefaults: 1, watch: [{ id: "pair", a, b }] },
+    [`RatioMonitorBandsV1:${scope}`]: { mode: "static", months: 3 },
+  };
+  vi.stubGlobal("chrome", { storage: {
+    local: { get: async (key: string) => ({ [key]: stored[key] }) },
+    onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
+  } });
+  const host = document.createElement("div");
+  host.className = "ct-free-settings-panel";
+  host.dataset.colorScheme = theme;
+  document.body.append(host);
+  const root = createRoot(host);
+  const click = (selector: string) => act(async () => host.querySelector<HTMLElement>(selector)!.click());
+  const levels = () => [...host.querySelectorAll("[data-band-label]")].map(node => node.textContent);
+  try {
+    const render = () => act(async () => root.render(<RatioOperations active />));
+    await render();
+    await click(".ro-ratio");
+    const row = levels();
+    // Four September–November closes at 65% and 69%. December is visible only.
+    expect(row).toEqual(["+2σ 71%", "+1σ 69%", "Media 67%", "−1σ 65%", "−2σ 63%"]);
+    expect(host.querySelector(".ro-deviation-chip")).toBeNull();
+    expect(host.querySelector(".ct-ratio-history-in-progress")).toBeNull();
+    market.quotes = { BMA: { last: 161, tradedAt }, GGAL: { last: 100, tradedAt } };
+    await render();
+    expect(host.querySelector(".ct-ratio-history-in-progress")).toBeTruthy();
+    expect(host.querySelector(".ro-deviation-chip")?.textContent).toBe("↓2σ");
+    expect(host.querySelector(".ro-deviation-chip")?.getAttribute("title")).toContain("-3,00σ · 4 cierres");
+    expect(levels()).toEqual(row);
+    await click(".ro-deviation-chip");
+    expect(levels()).toEqual(row);
+    await click(".ct-ratio-history-close");
+    await click(".ro-history-button");
+    expect(levels()).toEqual(row);
+    const reads = readHistory.mock.calls.length;
+    market.quotes = { BMA: { last: 167, tradedAt }, GGAL: { last: 100, tradedAt } };
+    await render();
+    expect(host.querySelector(".ro-deviation-chip")).toBeNull();
+    expect(levels()).toEqual(row);
+    expect(readHistory).toHaveBeenCalledTimes(reads);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    Object.assign(market, originalMarket);
+    Reflect.deleteProperty(market, "readHistory");
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   }
 });

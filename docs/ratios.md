@@ -537,12 +537,20 @@ el par queda disponible en **Todos**.
 
 El indicador de **Ratio / brecha** usa las mismas bandas que el filtro. La
 flecha muestra la dirección y el tooltip muestra el desvío con signo, la
-cantidad de cierres y la configuración. Hacé clic o pulsá **Enter** sobre el
-chip para abrir el histórico con el período y el tipo de banda de la señal.
-En **Estáticas**, la línea muestra los mismos cierres que el histórico de la
-fila para ese período, hasta la última rueda que devolvió Matriz. Las bandas
-conservan los niveles del indicador y **Muestra de la señal** indica las fechas
-y la cantidad de cierres que se usaron para calcularlos. Si falla la consulta,
+cantidad de cierres y la configuración. Al abrir el histórico desde la fila,
+**Histórico** o el chip, los tres accesos usan la misma muestra del indicador,
+incluso si antes elegiste otro período en el gráfico. La fila puede mostrar
+las bandas aunque el ratio esté dentro de ±1σ o falte la hora de una pata.
+El punto **En curso** y el chip requieren cotizaciones de hoy en todas las patas.
+
+En **Estáticas**, la línea llega hasta la última rueda disponible. **Muestra de
+la señal** indica las fechas y la cantidad de cierres usados para las bandas.
+Por ejemplo, el 29 de diciembre, con **3 meses**, la línea comienza el 29 de
+septiembre y la muestra va del 1 de septiembre al 30 de noviembre. Las ruedas de
+diciembre se ven en el gráfico y recién entran en la muestra en enero.
+El desvío es poblacional (divisor N). El indicador compara el ratio actual con
+la media y divide la diferencia por ese desvío, antes de redondear los valores
+para mostrarlos. Si falla la consulta,
 **Histórico parcial** muestra los cierres disponibles y permite reintentar. La
 vista estática de la señal mantiene la fecha en la que se abrió. En **Móviles**,
 las bandas de cada rueda usan los cierres del período de **1 mes** o **3 meses**
@@ -557,9 +565,11 @@ En **Ratios → Monitor**, hacé clic en la fila del par o pulsá **Histórico**
 El gráfico aparece a la derecha de la tabla o debajo si el Monitor es angosto.
 En el widget **Panel de ratios - ChuchoTriz**, pulsá **1D** en la fila para
 abrir el mismo gráfico.
-**Rango** abre en **3 meses**. Los botones permiten elegir **1, 6 o 12 meses**
-o abrir **Fechas** para aplicar un intervalo de hasta 12 meses. El rango
-y el tipo de bandas activos quedan resaltados al pasar a otra fila.
+El histórico independiente del indicador (por ejemplo, en el widget o con
+la columna oculta y sin filtro) abre en **3 meses**. También podés elegir
+**1, 3, 6 o 12 meses** o abrir **Fechas** para aplicar un intervalo de hasta
+12 meses. En este histórico y al cambiar manualmente el período o las bandas
+del gráfico se aplican estas reglas.
 
 - **Estáticas** usa la media y el desvío estándar de los cierres coincidentes
   del rango visible. **Móviles** usa los 20 cierres coincidentes anteriores a

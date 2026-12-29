@@ -789,6 +789,16 @@ usa su propio grupo de concurrencia. También podés ejecutarla localmente con
 
 ## Temas claro y oscuro
 
+El 29/12/2026 se ejecutaron los validadores del Monitor en el perfil compartido
+por Playwright MCP, con el paquete local y series simuladas. En claro pasaron
+40 comprobaciones de `ratio-deviation` y 81 de `ratio-history`. En oscuro pasaron
+40 y 81 respectivamente. Se compararon los niveles, las fechas de la muestra,
+la media y σ al abrir desde la fila y la señal, incluso después de cambiar el
+período. También se verificó **Histórico** por teclado y el histórico independiente
+con la columna de ratio oculta. En ambos temas, `RatioOperations.test.tsx` cubre
+una fila abierta antes de recibir los horarios de mercado y la llegada de una
+cotización dentro de la banda sin cambios de los niveles.
+
 En Armado, `layout` verifica que el aviso de contratos incompletos siga visible,
 que los cuatro desvíos se puedan leer al desplazar la grilla y que la fuente,
 la VI y los días estén disponibles en **Config.** con teclado y mouse. En
@@ -1116,6 +1126,16 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 `tool-loading` en claro y oscuro, con 282 comprobaciones en el fixture.
 
 ## Rendimiento
+
+En el Monitor de Ratios se comparó la apertura desde la fila en 489e636 y
+la corrección de las bandas. En el fixture oscuro de 1440 × 1000, con dos
+series de tres meses estáticos y caché del Monitor, hubo dos lecturas nativas
+del par al inicio, cero durante 1,3 s en reposo y cero adicionales durante
+11 aperturas en ambas versiones. La mediana desde el clic hasta observar
+los cinco niveles, comprobando cada dos cuadros, fue 42,1 ms antes y 40,1 ms
+después. Una corrida por versión no permite afirmar una mejora de velocidad.
+Si todavía no hay precios fechados de hoy, al abrir la fila se puede consultar
+la muestra sólo para ese par. No se agregó sondeo periódico.
 
 Para el selector de fuente se compararon la versión instalada y el módulo
 de prueba en Matriz de Cocos, en claro, con ocho Puts y 56 cruces.

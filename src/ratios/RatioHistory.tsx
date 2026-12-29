@@ -474,7 +474,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     if (nextMode === mode) return;
     if (closeWindow) {
       setCustom(range); setPreset("custom"); leaveSignal(nextMode);
-    } else setBandMode(nextMode);
+    } else leaveSignal(nextMode);
   }
   function applyDates(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -485,7 +485,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       return;
     }
     setCustom({ from, to }); setPreset("custom");
-    if (closeWindow) leaveSignal(mode);
+    leaveSignal(mode);
     closeDates();
   }
   return <section id={id} className="ct-ratio-history" aria-labelledby={titleId}>
@@ -500,7 +500,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
           setEditing(false); setDateIssue("");
           if (closeWindow && activePreset === value) return;
           setPreset(value);
-          if (closeWindow) leaveSignal(mode);
+          leaveSignal(mode);
         }}>{caption}</button>)}
         <button ref={datesButton} type="button" aria-pressed={activePreset === "custom"} aria-expanded={editing}
           aria-controls={editing ? dateFormId : undefined}
@@ -537,6 +537,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
         {incompleteSignal && "Histórico parcial · "}
         {hasClosedDays && `${count} ${count === 1 ? "cierre coincidente" : "cierres coincidentes"}`}
         {count < observed && ` de ${observed}`}
+        {onLeaveCloseWindow && !closeWindow && mode === "static" && lastBand && " · Bandas del rango visible"}
         {lastBand && !staticSignal && `${hasClosedDays ? " · " : ""}Media ${formatBandAmount(lastBand.mean)}${percent ? "%" : ""} · σ ${formatBandSigma(lastBand.sigma)}${percent ? " p.p." : ""}`}
       </p>}
       {staticSignal && staticSampleRange && <p className="ct-ratio-history-summary">
