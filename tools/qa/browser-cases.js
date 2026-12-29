@@ -2058,6 +2058,93 @@ async (page, group) => {
     equal(await center.inputValue(), '110', 'Restored manual center');
     equal(await panel.getByLabel('Cantidad de bases').inputValue(), '8', 'A successful retry includes previous edits');
     pass('bases-save-error', 'Un error local avisa en pantalla y la siguiente edición recupera la configuración completa.');
+    await reset();
+    await seedBases();
+    await page.evaluate(() => {
+      const options = window.mainStore.securityStore.options;
+      const low = options.find(base => base.id === 'put-100');
+      const high = options.find(base => base.id === 'put-110');
+      Object.assign(low.md, { bid: 14, ask: 14.2 });
+      Object.assign(high.md, { bid: 11.8, ask: 12 });
+      for (const base of [low, high]) {
+        Object.assign(base.book, { bidBook1: base.md.bid, askBook1: base.md.ask });
+      }
+    });
+    const otherBroker = 'BrokerFeesV1:https://other-broker.example';
+    const otherRates = { equity: 0.2, options: 0.7, debt: 0.3, futures: 0 };
+    await page.evaluate(({ key, rates }) => chrome.storage.local.set({ [key]: rates }), { key: otherBroker, rates: otherRates });
+    await openBases();
+    const chooseBearPut = async () => {
+      await basesButton('Puts').click();
+      await bear.click();
+      await panel.getByRole('heading', { name: 'Bear Put 100/110' }).waitFor();
+    };
+    await chooseBearPut();
+    await bear.locator('.ct-bases-delta').filter({ hasText: /Δ [+-]?\d/ }).waitFor();
+    const referenceDelta = await bear.locator('.ct-bases-delta').innerText();
+    const rank = async () => (await bear.locator('small').innerText()).match(/\bP\d+\b/)?.[0];
+    const referenceRank = await rank();
+    assert(referenceRank, 'Book prices have a gross historical percentile');
+    equal(await bear.locator('b').innerText(), '+$ 0,97', 'Book cash with market charges and zero broker commission');
+
+    const feeSection = page.getByRole('region', { name: 'Comisiones por broker' });
+    const optionsCommission = feeSection.getByRole('textbox', { name: /Opciones/ });
+    await b('General').click();
+    await optionsCommission.fill('1');
+    await feeSection.getByRole('button', { name: 'Guardar comisiones' }).click();
+    await feeSection.getByRole('status').filter({ hasText: 'Comisiones guardadas.' }).waitFor();
+    await b('Simulador de opciones').click();
+    await simulatorTab('Entre bases').click();
+    await chooseBearPut();
+
+    const waitForSource = (cell, source) => cell.and(page.locator('[data-source="' + source + '"]')).waitFor();
+    const checkReference = async (source, cash) => {
+      await waitForSource(bear, source);
+      equal(await bear.locator('b').innerText(), cash, 'Fallback uses gross cash from ' + source);
+      equal(await bull.getAttribute('data-source'), 'book', 'The inverse direction keeps its book');
+      equal(await bear.getAttribute('data-signal'), null, 'No executable signal on ' + source);
+      await checkQuantities(false);
+      await ticket.getByText(/Referencia bruta/).waitFor();
+    };
+    await bear.locator('b').filter({ hasText: '+$ 0,84' }).waitFor();
+    equal(await bear.getAttribute('data-signal'), 'edge', 'Confirmed net book can show a signal');
+    await checkQuantities(true);
+    equal(await bear.locator('.ct-bases-delta').innerText(), referenceDelta, 'Broker fees leave the gross delta unchanged');
+    equal(await rank(), referenceRank, 'Broker fees leave the gross percentile unchanged');
+
+    await page.evaluate(() => {
+      const quote = window.mainStore.securityStore.options.find(base => base.id === 'put-100').md;
+      Object.assign(quote, { bsz: 0, lst: 15, seq: quote.seq + 1 });
+    });
+    await checkReference('last', '−$ 0,5');
+    await page.evaluate(() => {
+      const options = window.mainStore.securityStore.options;
+      const quote = options.find(base => base.id === 'put-100').md;
+      quote.lstdStr = options.find(base => base.id === 'put-80').md.lstdStr;
+      quote.seq++;
+    });
+    await checkReference('close', '−$ 1');
+    await page.evaluate(() => {
+      const quote = window.mainStore.securityStore.options.find(base => base.id === 'put-100').md;
+      quote.bsz = 25;
+      quote.seq++;
+    });
+    await waitForSource(bear, 'book');
+    equal(await bear.locator('b').innerText(), '+$ 0,84', 'Restored book charges the 1% commission once per leg');
+    await checkQuantities(true);
+
+    await radarSource.selectOption('last');
+    await basesButton('Curva de primas').click();
+    await wheel.selectOption('book');
+    await reopen();
+    equal(await wheel.inputValue(), 'book', 'Curve keeps its own source after reload');
+    await basesButton('Radar').click();
+    equal(await radarSource.inputValue(), 'last', 'Radar keeps its own source after reload');
+    await b('General').click();
+    equal(await optionsCommission.inputValue(), '1', 'Commission persists for this broker');
+    const otherStored = await page.evaluate(async key => (await chrome.storage.local.get(key))[key], otherBroker);
+    equal(otherStored, otherRates, 'Saving one broker leaves another broker unchanged');
+    pass('bases-broker-radar', 'Comisión de General, neto del libro, señales y tamaños, dos fallbacks brutos por sentido, delta y percentil brutos y persistencia independiente.');
   } else if (group === 'layout') {
     await page.evaluate(() => {
       const options = window.mainStore.securityStore.options;
