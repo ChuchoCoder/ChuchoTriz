@@ -46,7 +46,7 @@ beforeEach(() => {
   const quote: Quote = { bid: { price: 4, size: 100 }, ask: { price: 5, size: 200 }, impliedVolatility: 40,
     delta: .5, nominalVolume: 1000, changePercent: 0, lastTradeAt: Date.now(), seq: 1 };
   marketState.current = {
-    catalog: { contracts, underlyings: [{ id: "GGAL", symbol: "GGAL", currency: "ARS" }], contextRevision: 1, catalogRevision: 1, version: "4.24.4", excluded: 0 },
+    catalog: { contracts, underlyings: [{ id: "GGAL", symbol: "GGAL", currency: "ARS", cfi: "ESXXXX" }], contextRevision: 1, catalogRevision: 1, version: "4.24.4", excluded: 0 },
     data: { contextRevision: 1, catalogRevision: 1, underlyingId: "GGAL", capturedAt: Date.now(), instruments: {
       GGAL: { ...quote, last: 100, changePercent: 1.25 }, ...Object.fromEntries(contracts.map(contract => [contract.id, { ...quote }])),
     } },
@@ -82,6 +82,19 @@ async function fill(label: string, value: string) {
 async function mount(marketReference = false) { await act(async () => root.render(<OptionsSimulator marketReference={marketReference} />)); }
 async function showAnalysis() { await act(async () => button("Análisis").click()); }
 async function showBuild() { await act(async () => button("Armado").click()); }
+
+it("quotes the selected bond chain even when the current draft is manual", async () => {
+  marketState.current.catalog!.underlyings[0].cfi = "DBXXXX";
+  await mount();
+  await act(async () => button("+ Pata manual").click());
+  expect(container.querySelector(".ct-sim-entry-fees")?.textContent).toContain("0,242%");
+  await act(async () => byLabel<HTMLButtonElement>("Elegir estrategia").click());
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-family-name="option"]')!.click());
+  expect(byLabel("Vista previa de la estrategia").textContent).toContain("500,3 ARS");
+  await act(async () => byLabel<HTMLButtonElement>("Armar Option · Long Call").click());
+  expect(byLabel("Crédito o débito de la estrategia").textContent).toBe("Débito 500,3 ARS");
+  expect(container.querySelector(".ct-sim-entry-fees")?.textContent).toContain("0,06%");
+});
 
 it("keeps manual valuation before caución support is confirmed and enables it without the options catalogue", async () => {
   marketState.current = {};

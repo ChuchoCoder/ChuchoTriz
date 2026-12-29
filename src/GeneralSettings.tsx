@@ -1,4 +1,4 @@
-import { categories, feeGroups, feeKey, parseBrokerFees, useBrokerFees } from "./brokerFees";
+import { categories, feeGroups, saveBrokerFees, parseBrokerFees, useBrokerFees } from "./brokerFees";
 import { useId, useState, type ReactNode } from "react";
 import { positionProjectionKey, quickQuantitiesKey, sidebarShortcutsKey, useBooleanPreference } from "./GeneralPreferences";
 
@@ -37,7 +37,7 @@ function BrokerSettings() {
     if (!parsed || saving || !ready) return;
     setSaving(true);
     try {
-      await chrome.storage.local.set({ [feeKey()]: parsed });
+      await saveBrokerFees(draft);
       setDraft({});
       setMessage("Comisiones guardadas.");
     } catch {

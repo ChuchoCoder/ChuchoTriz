@@ -32,6 +32,16 @@ export function parseBrokerFees(value: unknown): BrokerFees | undefined {
   return rates;
 }
 
+/** Re-read untouched categories before saving. A failed read must never erase existing rates. */
+export async function saveBrokerFees(draft: Partial<Record<keyof BrokerFees, string>>) {
+  const key = feeKey();
+  const stored = (await chrome.storage.local.get(key))[key];
+  const current = stored === undefined ? zeroFees : parseBrokerFees(stored);
+  const next = current && parseBrokerFees({ ...current, ...draft });
+  if (!next) throw new Error("Comisiones guardadas inválidas");
+  await chrome.storage.local.set({ [key]: next });
+}
+
 export function useBrokerFees() {
   const [state, set] = useState({ rates: zeroFees, ready: false, error: "" });
   useEffect(() => {

@@ -3,7 +3,7 @@ import { addDays, chartPriceRange, curve, dateDay, daysToExpiry, expirySummary, 
   newLeg, numeric, openRollContracts, parseSignedQuantity, parseSimulation, resultAt, entryFees, rollFees, simulationLegs, Simulation,
   standardDeviationLevels, Strategy, underlyingExposure, validOptionTicketValues } from "./model";
 import { useBrokerFees } from "../brokerFees";
-import { bondOptionRight, equityOptionRight, optionPercent, rightsPercent } from "../intradayMarketFees";
+import { equityOptionRight, optionRight, optionPercent, rightsPercent } from "../intradayMarketFees";
 import simulatorStyles from "./OptionsSimulator.css?inline";
 import metricsStyles from "./OptionsMetrics.css?inline";
 import chainStyles from "./MarketChain.css?inline";
@@ -401,9 +401,10 @@ export default function OptionsSimulator({ active = true, marketReference = fals
   useEffect(() => { setTicketNotice(""); }, [active, input.legs, positionMode, view]);
   const broker = useBrokerFees();
   const [manualFees, setManualFees] = useState(false);
-  const cfi = input.underlying === "Manual" ? undefined : chainContext?.underlyingCfi;
-  const right = cfi === "DBXXXX" || cfi === "DYXTXR" ? bondOptionRight :
-    !cfi || /^E[SM]/.test(cfi) ? equityOptionRight : undefined;
+  // Templates quote the selected chain even when they would replace a manual draft.
+  const chainRight = optionRight(chainContext?.underlyingCfi);
+  const chainPercent = manualFees || !chainRight ? 0 : optionPercent(broker.rates.options, chainRight);
+  const right = input.underlying === "Manual" ? equityOptionRight : chainRight;
   const feePercent = manualFees || !right ? 0 : optionPercent(broker.rates.options, right);
   const pricedInput = useMemo(() => ({ ...input, entryFeePercent: feePercent }), [input, feePercent]);
   const valuationInput = useMemo(() => {
@@ -682,7 +683,7 @@ export default function OptionsSimulator({ active = true, marketReference = fals
       {canOpenBases && <DeferredTool active={basesActive} keepMounted load={loadOptionsBases}
         toolProps={{ active: basesActive, initial: chainContext }} />}
     </div>
-    <div id={`${menusId}-build-panel`} role="tabpanel" aria-labelledby={`${menusId}-build-tab`} hidden={view !== "build"} className="ct-sim-market-layout"><MarketChain feePercent={feePercent} active={active && view === "build"} toolbar={toolbarHost} input={input} setInput={setInput} onStrikeMarket={setStrikeMarket} onNewStrategy={() => setChartZoom(undefined)}
+    <div id={`${menusId}-build-panel`} role="tabpanel" aria-labelledby={`${menusId}-build-tab`} hidden={view !== "build"} className="ct-sim-market-layout"><MarketChain feePercent={chainPercent} active={active && view === "build"} toolbar={toolbarHost} input={input} setInput={setInput} onStrikeMarket={setStrikeMarket} onNewStrategy={() => setChartZoom(undefined)}
       onIncludePosition={() => setIncludePosition(true)}
       automaticCaucion={useAutomaticCaucion} caucion={caucion} usdRate={usdRate} onMarketContext={setChainContext}
       loadingTicket={loadingTicket} onLoadTicket={loadTicket}
