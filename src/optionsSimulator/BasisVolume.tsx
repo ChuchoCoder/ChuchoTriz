@@ -65,7 +65,7 @@ function ChainVolume({ underlyingId, symbol, contracts, ambiguous, history, issu
   const [selection, setSelection] = useState<{ strike: number; day?: number }>();
   const [folded, setFolded] = useState(false);
   const [dual, setDual] = useState(true);
-  const [sort, setSort] = useState<Sort>("volume");
+  const [sort, setSort] = useState<Sort>("strike");
   const index = useMemo(() => indexVolume(contracts, underlyingId, history.data), [contracts, underlyingId, history.data]);
   const period = useMemo(() => volumePeriod(index, side, size, until), [index, side, size, until]);
   const { rows, totals, total, sessions, kinds } = period;
@@ -339,7 +339,7 @@ const Mirror = memo(function Mirror({ period, strike, select, sort, setSort, dua
         <button key={String(split)} type="button" aria-pressed={dual === split} onClick={() => setDual(split)}>
           {split ? "Dos tablas" : "Una tabla"}</button>)}</div>
       <label>Ordenar por<select aria-label="Ordenar por" value={sort} onChange={e => setSort(e.target.value as Sort)}>
-        <option value="volume">Volumen ↓</option><option value="strike">Base ↑</option><option value="days">Ruedas con datos ↓</option>
+        <option value="strike">Base ↑</option><option value="volume">Volumen ↓</option><option value="days">Ruedas con datos ↓</option>
       </select></label>
     </div>
     <div className="bv-scroll bv-mirror" ref={ref} data-dual={groups.length > 1}

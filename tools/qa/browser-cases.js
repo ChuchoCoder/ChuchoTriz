@@ -2108,8 +2108,18 @@ async (page, group) => {
     await volume.getByRole('button', { name: 'Ambos', exact: true }).click();
     await volumeButton('Espejo').click();
     equal(await volume.locator('.bv-mirror table').count(), 2, 'Compact ranking');
+    const mirrorSort = volume.getByLabel('Ordenar por');
+    equal(await mirrorSort.inputValue(), 'strike', 'Mirror defaults to ascending strike');
+    const mirrorStrikes = async () => (await volume.locator('.bv-middle button').allTextContents())
+      .map(text => Number(text.replace('◆', '').trim()));
+    const initialStrikes = await mirrorStrikes();
+    assert(initialStrikes.length > 1 && initialStrikes.every((strike, i) => !i || strike > initialStrikes[i - 1]),
+      'Strike order continues across both tables');
     await volumeButton('Una tabla').click();
-    await volume.getByLabel('Ordenar por').selectOption('strike');
+    equal(await mirrorStrikes(), initialStrikes, 'Single table keeps the same order');
+    await mirrorSort.selectOption('volume');
+    await mirrorSort.selectOption('strike');
+    equal(await mirrorStrikes(), initialStrikes, 'Returning to strike restores ascending order');
     await volume.locator('.bv-middle button').filter({ hasText: '110' }).click();
     equal(await volume.getByLabel('Base', { exact: true }).inputValue(), '110', 'Mirror opens the chosen strike');
     await volume.getByLabel('Ruedas', { exact: true }).selectOption('5');

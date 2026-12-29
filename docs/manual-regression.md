@@ -894,6 +894,8 @@ emula el origen habilitado solo para los casos positivos. Ejecutá
 En **Entre bases → Volumen**, el caso `bases-volume` comprueba el detalle
 diario, el cambio de lado, el rango en Mapa, la selección en Espejo y la
 reutilización de históricos. Comprueba el contraste en seis intensidades.
+En Espejo verifica el orden inicial por base ascendente, la continuidad entre
+las dos tablas y la recuperación del orden al volver desde Volumen.
 El caso `bases-volume-load-error` interrumpe la descarga del módulo y
 verifica que Radar siga accesible. En claro y oscuro pasaron los 18 casos
 de `option-bases` por tema. Se verificaron las tres vistas con datos reales
