@@ -27,6 +27,8 @@
 .ct-bases-history-layout { grid-template-columns: minmax(330px,.9fr) minmax(575px,1.1fr); }
 .ct-bases-card { min-width: 0; background: var(--sim-card); border: 1px solid color-mix(in srgb, var(--sim-border) 75%, transparent); border-radius: 7px; overflow: hidden; }
 .ct-bases-card > header { justify-content: flex-start; padding: 6px 8px 5px; }
+.ct-bases .ct-bases-build { color: var(--sim-accent); border-color: currentColor; }
+.ct-bases-detail .ct-bases-ticket p { margin: 0 0 5px; }
 .ct-bases-card > header > div:first-child, .ct-bases-card > header > h3:first-child { margin-inline-end: auto; }
 .ct-bases-card > header h3 { margin: 0; font-size: 14px; line-height: 1.25; }
 .ct-bases-card small, .ct-bases-note, .ct-bases-guide, .ct-bases-card footer { color: var(--sim-muted); font-size: 11px; }

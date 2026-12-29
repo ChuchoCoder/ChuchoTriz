@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Contract, Quote } from "./market";
-import { changeFromClose, closedPercentile, closeMaps, dailyPair, indicativeMid, pairAtBook, pairsOf, tradeOnMarketDay, visibleBases } from "./optionBases";
+import { changeFromClose, closedPercentile, closeMaps, dailyPair, indicativeMid, pairAtBook, pairsOf, radarLegs, tradeOnMarketDay, visibleBases } from "./optionBases";
 
 const pair = [100, 110] as const;
 const level = (price: number) => ({ price, size: 10 });
@@ -19,6 +19,19 @@ it("centers the ten-strike radar on the closest strike and fits the requested wi
   expect(visibleBases(chain, 500, 12).at(-1)?.strike).toBe(460);
   expect(visibleBases(chain, 140, Infinity)).toHaveLength(37);
   expect(pairsOf(chain)).toHaveLength(666);
+});
+
+it("copies the chosen direction and raw premiums to Armado, independently of fees and available size", () => {
+  for (const kind of ["call", "put"] as const) for (const direction of ["up", "down"] as const) {
+    const chain = new Map([...calls].map(([key, contract]) => [key, { ...contract, kind, factor: 50 }]));
+    const book = pairAtBook(kind, direction, pair, chain, quotes, 0.15, []);
+    const legs = radarLegs(book, quotes, book.ask?.price, book.bid?.price)!;
+    expect(legs.map(l => [l.side, l.securityId, l.kind, l.contracts, l.premium])).toEqual(direction === "up"
+      ? [["buy", "low", kind, "1", "8"], ["sell", "high", kind, "1", "3"]]
+      : [["buy", "high", kind, "1", "4"], ["sell", "low", kind, "1", "7"]]);
+    expect(radarLegs(book, quotes, 3, undefined)?.map(l => l.premium)).toEqual(["", ""]);
+  }
+  expect(radarLegs(pairAtBook("call", "up", pair, puts, quotes, 0, []), quotes)).toBeUndefined();
 });
 
 it("compares with the selected close and leaves missing data and short samples unranked", () => {

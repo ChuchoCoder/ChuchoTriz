@@ -1,4 +1,5 @@
-import { Dispatch, Fragment, SetStateAction, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Dispatch, Fragment, SetStateAction, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import type { RadarDraft } from "./optionBases";
 import { createPortal } from "react-dom";
 import { Catalog, Contract, lastTradedPremium, optionTicketRestriction, Quote, useOptionMarket } from "./market";
 import { deriveOptionMetrics, marketDeviationLevels } from "./marketMetrics";
@@ -194,9 +195,12 @@ function PositionPremium({ label, leg, disabled, onChange, onReview }: {
   </>;
 }
 
-export default function MarketChain({ active, toolbar, input, setInput, onStrikeMarket, onNewStrategy, deviationReference,
+export type LoadRadar = (draft: RadarDraft) => string | undefined;
+
+export default function MarketChain({ ref, active, toolbar, input, setInput, onStrikeMarket, onNewStrategy, deviationReference,
   positionMode, setPositionMode, positionAccounting, onPremiumChange, onPremiumReview, onIncludePosition,
   automaticCaucion, caucion, usdRate, onMarketContext, loadingTicket, onLoadTicket, feePercent }: {
+  ref?: Ref<LoadRadar>;
   feePercent: number;
   active: boolean; toolbar: HTMLDivElement | null; input: Simulation; setInput: Dispatch<SetStateAction<Simulation>>;
   onStrikeMarket(market: StrikeMarket | undefined): void;
@@ -270,7 +274,7 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
       : columns);
   }
   const [viEnabled, setViEnabled] = useState(true), [viMinutes, setViMinutes] = useState("30");
-  const [notice, setNotice] = useState<string | { announcement: string }>("");
+  const [notice, setNotice] = useState<string | { announcement: string } | { legs: Leg[]; source: string }>("");
   const [openQuote, setOpenQuote] = useState<string>();
   const [strikeDrag, setStrikeDrag] = useState<{ leg: Leg; target?: number }>();
   const pendingQuantity = useRef<{ leg: Leg; next: Leg }>(undefined);
@@ -551,6 +555,29 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
       ? { ...current, legs: current.legs.map(item => item === before ? next : item) }
       : current);
   }
+  // Switch the chain and both simulated legs together, before Armado resumes
+  // its normal reader. The ordinary chain selector clears the current legs.
+  useImperativeHandle(ref, () => (draft: RadarDraft) => {
+    if (!selectionReady || loadingPosition) return "Esperá a que termine de cargar Armado.";
+    const expiry = expiryDate(draft.expiration);
+    if (input.position && (underlyingId !== draft.underlyingId || input.underlying !== draft.underlying ||
+        input.expiry !== expiry || input.currency !== "ARS" || numeric(input.multiplier) !== draft.factor)) {
+      return "La posición cargada en Armado no es compatible con este par. Elegí la misma serie o iniciá una nueva simulación.";
+    }
+    const today = localDate();
+    setUnderlying(draft.underlyingId);
+    setExpiration(draft.expiration);
+    setMarket("ARS|2");
+    setOpenQuote(undefined);
+    setPositionMode(false);
+    setNotice({ legs: draft.legs, source: draft.reference });
+    onNewStrategy();
+    setInput(current => ({ ...current, underlying: draft.underlying, currency: "ARS", expiry,
+      multiplier: String(draft.factor), legs: draft.legs,
+      ...(!current.position ? { spot: draft.spot === undefined ? "" : String(draft.spot),
+        marketSpotMissing: draft.spot === undefined, valuationDate: today, scenarioDate: today } : {}) }));
+    return undefined;
+  });
   function chooseStrategy(choice: StrategyChoice): boolean {
     const recipe = strategyRecipe(choice, selected, spot), prices = recipeDraftPrices(recipe, strategyQuotes, underlying?.currency);
     if (!recipe.ok || !prices.ok || !strategyQuotes || !underlying || !positive(spot)) {
@@ -821,7 +848,8 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
       </button>
     </fieldset>}
     {notice && (typeof notice === "string" ? <p role="status" className="ct-sim-chain-notice">{notice}</p>
-      : <span role="status" className="ct-sim-sr">{notice.announcement}</span>)}
+      : "announcement" in notice ? <span role="status" className="ct-sim-sr">{notice.announcement}</span>
+      : input.legs === notice.legs && !editingPosition && <p role="status" className="ct-sim-chain-notice">Radar · {notice.source}</p>)}
     <div ref={chainScroll} className="ct-table-scroll ct-opt-chain-scroll" role="region" aria-label="Cadena de opciones" aria-busy={loadingPosition} tabIndex={0}>
       <div ref={grid} className={`ct-opt-chain-grid${editingPosition ? " ct-opt-position-grid" : ""}`}><table
         className={editingPosition ? "ct-opt-chain ct-opt-position-chain" : `ct-opt-chain ct-opt-metrics-chain${compactChain ? " ct-opt-compact-chain" : ""}`}

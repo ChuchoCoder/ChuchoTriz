@@ -891,13 +891,20 @@ El vencimiento se simuló en las pruebas locales. El fixture
 emula el origen habilitado solo para los casos positivos. Ejecutá
 `node tools/qa/run.mjs --group=option-bases` después de empaquetar.
 
+En **Entre bases → Radar**, el caso `bases-build` transfiere un Bull Call
+de libro a Armado y abre Análisis. Cancela el reemplazo, verifica las patas
+originales y prueba el Bear Put con último operado y cierre común. Controla
+sentido, cantidades, vencimiento y primas sin duplicar el factor. Se usa la
+lectura existente del par y se reactiva la cadena normal al volver a Armado.
+No se agregan consultas ni temporizadores al Radar.
+
 En **Entre bases → Volumen**, el caso `bases-volume` comprueba el detalle
 diario, el cambio de lado, el rango en Mapa, la selección en Espejo y la
 reutilización de históricos. Comprueba el contraste en seis intensidades.
 En Espejo verifica el orden inicial por base ascendente, la continuidad entre
 las dos tablas y la recuperación del orden al volver desde Volumen.
 El caso `bases-volume-load-error` interrumpe la descarga del módulo y
-verifica que Radar siga accesible. En claro y oscuro pasaron los 18 casos
+verifica que Radar siga accesible. En claro y oscuro pasaron los 19 casos
 de `option-bases` por tema. Se verificaron las tres vistas con datos reales
 en Matriz de Cocos cambiando el tema local del panel. En 1440 × 650, con
 37 bases, Mapa mostró las 20 ruedas y Espejo las 37 bases en dos tablas.

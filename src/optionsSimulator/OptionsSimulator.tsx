@@ -9,7 +9,7 @@ import metricsStyles from "./OptionsMetrics.css?inline";
 import chainStyles from "./MarketChain.css?inline";
 import { installToolStyles } from "../toolStyles";
 import DeferredTool from "../DeferredTool";
-import MarketChain, { SignedQuantityInput } from "./MarketChain";
+import MarketChain, { SignedQuantityInput, type LoadRadar } from "./MarketChain";
 import ToolbarIcon from "../ToolbarIcon";
 import { preloadOptionTicket } from "../Matriz";
 import { cocosMatrizOrigin } from "../matrizHost";
@@ -386,6 +386,7 @@ export default function OptionsSimulator({ active = true, marketReference = fals
   const volatilityDetails = useRef<HTMLDetailsElement>(null);
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   const [basesToolbar, setBasesToolbar] = useState<HTMLDivElement | null>(null);
+  const loadRadar = useRef<LoadRadar>(null);
   const [input, setInput] = useState<Simulation>(() => ({
     ...initialSimulation(), underlying: "", spot: "", rangeMin: undefined, rangeMax: undefined, legs: [],
   }));
@@ -683,9 +684,17 @@ export default function OptionsSimulator({ active = true, marketReference = fals
         </div>
       </div>}
       {canOpenBases && <DeferredTool active={basesActive} keepMounted load={loadOptionsBases}
-        toolProps={{ active: basesActive, initial: chainContext, toolbar: basesToolbar }} />}
+        toolProps={{ active: basesActive, initial: chainContext, toolbar: basesToolbar, hasDraft: input.legs.length > 0,
+          onBuild: draft => {
+            if (!basesActive || !loadRadar.current) return "Armado no está disponible.";
+            const issue = loadRadar.current(draft);
+            if (issue) return issue;
+            setStatus("");
+            setChainContext(undefined);
+            changeView("build");
+          } }} />}
     </div>
-    <div id={`${menusId}-build-panel`} role="tabpanel" aria-labelledby={`${menusId}-build-tab`} hidden={view !== "build"} className="ct-sim-market-layout"><MarketChain feePercent={chainPercent} active={active && view === "build"} toolbar={toolbarHost} input={input} setInput={setInput} onStrikeMarket={setStrikeMarket} onNewStrategy={() => setChartZoom(undefined)}
+    <div id={`${menusId}-build-panel`} role="tabpanel" aria-labelledby={`${menusId}-build-tab`} hidden={view !== "build"} className="ct-sim-market-layout"><MarketChain ref={loadRadar} feePercent={chainPercent} active={active && view === "build"} toolbar={toolbarHost} input={input} setInput={setInput} onStrikeMarket={setStrikeMarket} onNewStrategy={() => setChartZoom(undefined)}
       onIncludePosition={() => setIncludePosition(true)}
       automaticCaucion={useAutomaticCaucion} caucion={caucion} usdRate={usdRate} onMarketContext={setChainContext}
       loadingTicket={loadingTicket} onLoadTicket={loadTicket}

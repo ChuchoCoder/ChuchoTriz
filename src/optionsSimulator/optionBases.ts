@@ -1,6 +1,8 @@
 import { calculateMarketCharges, equityOptionRight, totalMarketCharges } from "../intradayMarketFees";
 import { marketDay, type DailyHistory } from "../ratios/dailyRatioHistory";
 import type { Contract, Quote } from "./market";
+import { formatOptionInput } from "./format";
+import { newLeg, type Leg } from "./model";
 
 export type OptionKind = Contract["kind"];
 export type Bias = "up" | "down";
@@ -124,6 +126,30 @@ export function pairAtBook(kind: OptionKind, bias: Bias, pair: BasePair, contrac
   const equilibrium = price !== undefined && price >= 0 && price <= width
     ? kind === "call" ? pair[0] + price : pair[1] - price : undefined;
   return { ...side, width, buy, sell, compatible, ask, bid, gross, grossPrice, grossFill, fees, charges, cash, size, price, fill, rank, preferred, edge, worst, best, equilibrium };
+}
+
+export type RadarDraft = {
+  underlyingId: string; underlying: string; expiration: string; factor: number; spot?: number;
+  legs: [Leg, Leg]; reference: string;
+};
+
+// Radar shows premiums per nominal. Armado stores the original quoted premium
+// and applies the contract factor and entry fees itself.
+export function radarLegs(pair: ReturnType<typeof pairAtBook>, quotes: Readonly<Record<string, Quote>>,
+  buyPrice?: number, sellPrice?: number): [Leg, Leg] | undefined {
+  const { buy, sell } = pair;
+  if (!pair.compatible || !buy || !sell) return;
+  const scale = premiumScale(buy);
+  if (scale === undefined) return;
+  const priced = positive(buyPrice) && positive(sellPrice);
+  const leg = (contract: Contract, side: Leg["side"], price?: number): Leg => {
+    const vi = quotes[contract.id]?.impliedVolatility;
+    return { ...newLeg(side === "buy" ? 1 : 2), securityId: contract.id, symbol: contract.symbol,
+      kind: contract.kind, side, strike: String(contract.strike), contracts: "1",
+      premium: priced && price !== undefined ? formatOptionInput(price / scale) : "",
+      volatility: positive(vi) ? String(vi) : "" };
+  };
+  return [leg(buy, "buy", buyPrice), leg(sell, "sell", sellPrice)];
 }
 
 export function closedPercentile(current: number | undefined, history: readonly number[]) {
