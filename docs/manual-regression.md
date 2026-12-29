@@ -893,8 +893,10 @@ emula el origen habilitado solo para los casos positivos. Ejecutá
 
 En **Entre bases → Volumen**, el caso `bases-volume` comprueba el detalle
 diario, el cambio de lado, el rango en Mapa, la selección en Espejo y la
-reutilización de históricos. En claro y oscuro pasaron los 17 casos de
-`option-bases` por tema. Se verificaron las tres vistas con datos reales
+reutilización de históricos. Comprueba el contraste en seis intensidades.
+El caso `bases-volume-load-error` interrumpe la descarga del módulo y
+verifica que Radar siga accesible. En claro y oscuro pasaron los 18 casos
+de `option-bases` por tema. Se verificaron las tres vistas con datos reales
 en Matriz de Cocos cambiando el tema local del panel. En 1440 × 650, con
 37 bases, Mapa mostró las 20 ruedas y Espejo las 37 bases en dos tablas.
 Perfil permite plegar el gráfico para dar más espacio al detalle.
