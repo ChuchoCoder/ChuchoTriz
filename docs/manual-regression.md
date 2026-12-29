@@ -853,7 +853,19 @@ nominal y las solicitudes del tipo elegido. Al recargar se verifican el
 centro manual, las bases elegidas, Puts, los gastos, los pares, la métrica,
 las proporciones y la curva de libro en porcentaje. Una serie vencida
 vuelve a ATM. También se prueban el restablecimiento y la recuperación
-tras un error de guardado. Pasaron 14 casos en claro y 14 en oscuro.
+tras un error de guardado. Pasaron 15 casos en claro y 15 en oscuro.
+En **Fuente** se verifica que Automático use el libro por sentido y, al
+perder una punta, pase a ambas operaciones de hoy o al último cierre común.
+Al recuperar la punta vuelve al libro. Probá también las tres fuentes
+manuales, los horarios por pata y la persistencia de la elección. Solo el
+libro debe generar señales. El reloj simulado queda limitado a la página
+de prueba para conservar la hora real en las demás pestañas.
+En Matriz de Cocos, en claro y oscuro, se probaron las cuatro fuentes con
+ocho Puts de GGAL. Se comprobó la diferencia entre un par sin BID, las
+dos operaciones del día y el último cierre común. En Automático se vieron
+18 cruces de libro y 38 de últimas operaciones con ocho Calls. La barra
+ocupó una fila de 27 px en ambos temas, sin recortes en los 56 cruces.
+La verificación se hizo fuera de rueda con los datos disponibles en Matriz.
 En ambos temas se comprueban el signo y el color de los importes del Radar
 y del detalle para Calls y Puts. También se verifican los gastos que llevan
 un crédito a cero y los que lo convierten en un débito.
@@ -1104,6 +1116,16 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 `tool-loading` en claro y oscuro, con 282 comprobaciones en el fixture.
 
 ## Rendimiento
+
+Para el selector de fuente se compararon la versión instalada y el módulo
+de prueba en Matriz de Cocos, en claro, con ocho Puts y 56 cruces.
+En una corrida por versión, la mediana de 14 cambios de par desde el clic
+hasta el segundo cuadro pasó de 36 a 33,5 ms. En 3,25 s sin interacción
+hubo cuatro y seis lecturas por lotes respectivamente y cero mutaciones
+en la grilla en ambos casos. La ventana incluye dos o tres ciclos de
+1,5 s según el momento de inicio. Se conserva la carga diferida, los
+instrumentos y la frecuencia de lectura. Cambiar de fuente reutiliza los
+cierres y la última operación de cada pata ya incluida en la lectura.
 
 Con los importes firmados se repitió una corrida en claro con CPU a 4×,
 10 bases y 90 celdas. Antes y después hubo cuatro lecturas de puntas
