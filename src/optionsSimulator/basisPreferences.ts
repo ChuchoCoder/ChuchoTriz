@@ -8,7 +8,7 @@ type Chain = { underlyingId?: string; expiration?: string };
 export type BasisPreferences = Chain & {
   view: "radar" | "history" | "curve"; kind: OptionKind; bias: Bias;
   radarSource: "auto" | "book" | "last" | "close";
-  size: number | "all"; anchor?: number; custom?: number[]; fees: string;
+  size: number | "all"; anchor?: number; custom?: number[]; fees: string; fixedFees?: true;
   selection?: string; comparison?: string[]; featured?: number; filter?: number;
   metric: DailyMetric; period: "24" | "all"; ratio: number; inverse: number;
   source: "book" | "close"; curveDay: "today" | number; comparisonDay?: number | "off"; changes: boolean;
@@ -37,6 +37,7 @@ export function parsePreferences(raw: unknown): BasisPreferences {
     radarSource: s.radarSource === "book" || s.radarSource === "last" || s.radarSource === "close" ? s.radarSource : "auto",
     kind: s.kind === "put" ? "put" : "call", bias: s.bias === "down" ? "down" : "up",
     size: s.size === "all" || typeof s.size === "number" && radarSizes.includes(s.size) ? s.size : defaults.size,
+    ...(s.fixedFees === true && { fixedFees: true }),
     fees: typeof s.fees === "string" && Number.isFinite(Number(s.fees)) && Number(s.fees) >= 0 ? String(Number(s.fees)) : "0",
     metric: metric === "relative" || metric === "price" || metric === "ratio" || metric === "inverse" ? metric : "fill",
     period: s.period === "all" ? "all" : "24", ratio: ratio(s.ratio), inverse: ratio(s.inverse),

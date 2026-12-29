@@ -46,7 +46,7 @@ beforeEach(() => {
   const quote: Quote = { bid: { price: 4, size: 100 }, ask: { price: 5, size: 200 }, impliedVolatility: 40,
     delta: .5, nominalVolume: 1000, changePercent: 0, lastTradeAt: Date.now(), seq: 1 };
   marketState.current = {
-    catalog: { contracts, underlyings: [{ id: "GGAL", symbol: "GGAL", currency: "ARS" }], contextRevision: 1, catalogRevision: 1, version: "4.24.4", excluded: 0 },
+    catalog: { contracts, underlyings: [{ id: "GGAL", symbol: "GGAL", currency: "ARS", cfi: "ESXXXX" }], contextRevision: 1, catalogRevision: 1, version: "4.24.4", excluded: 0 },
     data: { contextRevision: 1, catalogRevision: 1, underlyingId: "GGAL", capturedAt: Date.now(), instruments: {
       GGAL: { ...quote, last: 100, changePercent: 1.25 }, ...Object.fromEntries(contracts.map(contract => [contract.id, { ...quote }])),
     } },
@@ -82,6 +82,19 @@ async function fill(label: string, value: string) {
 async function mount(marketReference = false) { await act(async () => root.render(<OptionsSimulator marketReference={marketReference} />)); }
 async function showAnalysis() { await act(async () => button("Análisis").click()); }
 async function showBuild() { await act(async () => button("Armado").click()); }
+
+it("quotes the selected bond chain even when the current draft is manual", async () => {
+  marketState.current.catalog!.underlyings[0].cfi = "DBXXXX";
+  await mount();
+  await act(async () => button("+ Pata manual").click());
+  expect(container.querySelector(".ct-sim-entry-fees")?.textContent).toContain("0,242%");
+  await act(async () => byLabel<HTMLButtonElement>("Elegir estrategia").click());
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-family-name="option"]')!.click());
+  expect(byLabel("Vista previa de la estrategia").textContent).toContain("500,3 ARS");
+  await act(async () => byLabel<HTMLButtonElement>("Armar Option · Long Call").click());
+  expect(byLabel("Crédito o débito de la estrategia").textContent).toBe("Débito 500,3 ARS");
+  expect(container.querySelector(".ct-sim-entry-fees")?.textContent).toContain("0,06%");
+});
 
 it("keeps manual valuation before caución support is confirmed and enables it without the options catalogue", async () => {
   marketState.current = {};
@@ -660,9 +673,9 @@ it("keeps expiry available when a native VI is missing", async () => {
   expect(table.tBodies[0].rows).toHaveLength(25);
   expect(table.querySelectorAll("tbody [data-band]")).toHaveLength(1);
   const reference = table.querySelector<HTMLTableRowElement>('tr[data-band="spot"]')!;
-  expect(Array.from(reference.cells, cell => cell.textContent)).toEqual(["0%", "100,00", "-500", "—"]);
+  expect(Array.from(reference.cells, cell => cell.textContent)).toEqual(["0%", "100,00", "-501,21", "—"]);
   const upTen = Array.from(table.tBodies[0].rows).find(row => row.cells[0].textContent === "+10%")!;
-  expect(Array.from(upTen.cells, cell => cell.textContent)).toEqual(["+10%", "110,00", "500", "—"]);
+  expect(Array.from(upTen.cells, cell => cell.textContent)).toEqual(["+10%", "110,00", "498,79", "—"]);
   expect(container.textContent).toContain("Teórico no disponible");
   expect(container.querySelector(".ct-sim-expiry-line")).not.toBeNull();
   expect(container.querySelector(".ct-sim-theory-line")).toBeNull();
@@ -744,7 +757,7 @@ it("rolls a sold call from Posición actual into both simulated quote cells and 
   expect(destinationRows[2].querySelector("button")).toBeNull();
   expect(button("Cargar en Cotizaciones →").disabled).toBe(true);
   await act(async () => byLabel<HTMLButtonElement>("Rolar a 110").click());
-  expect(byLabel<HTMLInputElement>("Gastos del rolado (%)").value).toBe("0,2");
+  expect(byLabel<HTMLInputElement>("Gastos del rolado (%)").value).toBe("0,242");
   await fill("Gastos del rolado (%)", "1,5");
   await act(async () => button("Usar mínimo sin débito").click());
   expect(byLabel<HTMLInputElement>("Contratos a vender en rolado").value).toBe("3");
@@ -760,15 +773,15 @@ it("rolls a sold call from Posición actual into both simulated quote cells and 
   expect(container.querySelector(".ct-sim-analysis-chart .ct-sim-theory-line")).not.toBeNull();
   expect(button("−5 pp").disabled).toBe(false);
   expect(byLabel("Gastos estimados de rolado").textContent).toContain("33 ARS");
-  expect(byLabel<HTMLInputElement>("Gastos de entrada de los ajustes").value).toBe("0");
-  await fill("Gastos de entrada de los ajustes", "7");
+  expect(byLabel<HTMLInputElement>("Otros gastos de los ajustes").value).toBe("0");
+  await fill("Otros gastos de los ajustes", "7");
   await showBuild();
   await act(async () => byLabel<HTMLButtonElement>("Comprar PUT 90 en simulación").click());
   await act(async () => byLabel<HTMLButtonElement>("Quitar pata 1").click());
   await act(async () => byLabel<HTMLButtonElement>("Quitar pata 1").click());
   await showAnalysis();
   expect(container.querySelector('[aria-label="Gastos estimados de rolado"]')).toBeNull();
-  expect(byLabel<HTMLInputElement>("Gastos de entrada de los ajustes").value).toBe("7");
+  expect(byLabel<HTMLInputElement>("Otros gastos de los ajustes").value).toBe("7");
 });
 
 it("shows Calls and Puts actions on opposite edges and rolls a bought put into Análisis", async () => {
@@ -1018,7 +1031,7 @@ it("edits position in the chain and toggles its effect without discarding the si
   await mount();
   await act(async () => byLabel<HTMLButtonElement>("Comprar CALL 100 en simulación").click());
   await showAnalysis();
-  await fill("Gastos de entrada totales", "15");
+  await fill("Otros gastos de entrada", "15");
   await showBuild();
   const chain = byLabel("Cadena de opciones");
   await act(async () => button("Posición actual").click());
@@ -1027,7 +1040,7 @@ it("edits position in the chain and toggles its effect without discarding the si
   expect(quantity.value).toBe("+2");
   const include = positionCheckbox();
   expect(include.checked).toBe(false);
-  expect(container.querySelector(".ct-sim-inspect output")?.textContent).toBe("-515 ARS");
+  expect(container.querySelector(".ct-sim-inspect output")?.textContent).toBe("-516,21 ARS");
   await act(async () => button("Cotizaciones").click());
   await showAnalysis();
   await act(async () => include.click());
@@ -1047,17 +1060,17 @@ it("edits position in the chain and toggles its effect without discarding the si
   await showAnalysis();
   await act(async () => include.click());
   expect(include.checked).toBe(false);
-  expect(container.querySelector(".ct-sim-inspect output")?.textContent).toBe("-515 ARS");
+  expect(container.querySelector(".ct-sim-inspect output")?.textContent).toBe("-516,21 ARS");
   expect(byLabel("Patas analizadas").textContent).not.toContain("PUT 90");
   await act(async () => include.click());
-  expect(container.querySelector(".ct-sim-inspect output")?.textContent).toBe("-1.205 ARS");
+  expect(container.querySelector(".ct-sim-inspect output")?.textContent).toBe("-1.206 ARS");
   expect(byLabel("Patas analizadas").textContent).toContain("Venta 3× PUT 90");
   await act(async () => button("Editar posición en la cadena").click());
   await act(async () => button("Limpiar posición").click());
   expect(byLabel<HTMLInputElement>("Cantidad posición CALL 100").value).toBe("");
   expect(byLabel<HTMLInputElement>("Cantidad posición PUT 90").value).toBe("");
   expect(byLabel<HTMLInputElement>("Gastos de la posición").value).toBe("0");
-  expect(container.querySelector(".ct-sim-inspect output")?.textContent).toBe("-515 ARS");
+  expect(container.querySelector(".ct-sim-inspect output")?.textContent).toBe("-516,21 ARS");
   await act(async () => button("Recargar tenencia").click());
   expect(byLabel<HTMLInputElement>("Cantidad posición CALL 100").value).toBe("+2");
   expect(byLabel<HTMLInputElement>("Prima histórica CALL 100").value).toBe("8");
@@ -1198,7 +1211,7 @@ it("uses each leg's total contracts without a global multiplier in either view",
   await showAnalysis();
   expect(container.textContent?.toLowerCase()).not.toContain("combo");
   expect(byLabel("Patas analizadas").textContent).toContain("Compra 3× CALL 100");
-  expect(container.querySelector('.ct-sim-metrics')!.textContent).toContain("1.500 ARS");
+  expect(container.querySelector('.ct-sim-metrics')!.textContent).toContain("1.504 ARS");
 
 });
 
@@ -1213,7 +1226,7 @@ it("edits compact cells on click, accepts on Enter or blur, and restores the ori
   await fill("Precio pata 1", "6,25");
   await act(async () => byLabel<HTMLInputElement>("Precio pata 1").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
   expect(byLabel("Editar Precio pata 1").textContent).toBe("6,25");
-  expect(container.textContent).toContain("625 ARS");
+  expect(container.textContent).toContain("626,51 ARS");
   await showAnalysis();
   expect(byLabel("Editar Prima pata 1").textContent).toBe("6,25");
   await fill("Prima pata 1", "7,5");
@@ -1222,7 +1235,7 @@ it("edits compact cells on click, accepts on Enter or blur, and restores the ori
   await act(async () => premium.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
   expect(byLabel<HTMLButtonElement>("Editar Prima pata 1").textContent).toBe("7,5");
   expect(document.activeElement).toBe(byLabel("Editar Prima pata 1"));
-  expect(container.textContent).toContain("750 ARS");
+  expect(container.textContent).toContain("751,82 ARS");
   await fill("Prima pata 1", "60");
   await act(async () => byLabel<HTMLInputElement>("Prima pata 1").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   expect(byLabel<HTMLButtonElement>("Editar Prima pata 1").textContent).toBe("7,5");
@@ -1230,7 +1243,7 @@ it("edits compact cells on click, accepts on Enter or blur, and restores the ori
   await fill("Contratos pata 1", "3");
   await act(async () => byLabel("Limpiar patas").focus());
   expect(byLabel<HTMLButtonElement>("Editar Contratos pata 1").textContent).toBe("+3");
-  expect(container.textContent).toContain("2.250 ARS");
+  expect(container.textContent).toContain("2.255 ARS");
 });
 
 
@@ -1307,9 +1320,9 @@ it("shows a live chart below the legs and shares its scenario with the full anal
   expect(quick.querySelector('.ct-sim-chart')).not.toBeNull();
   expect(container.querySelectorAll('.ct-sim-chart')).toHaveLength(1);
   const outputs = () => Array.from(container.querySelectorAll('.ct-sim-inspect output')).map(output => output.textContent);
-  expect(outputs()[0]).toBe("-500 ARS");
+  expect(outputs()[0]).toBe("-501,21 ARS");
   await fill("Prima pata 1", "7,5");
-  expect(outputs()[0]).toBe("-750 ARS");
+  expect(outputs()[0]).toBe("-751,82 ARS");
   const buildResults = outputs();
   await act(async () => button("Análisis →").click());
   expect(container.querySelectorAll('.ct-sim-chart')).toHaveLength(1);
@@ -1326,12 +1339,12 @@ it("shows a live chart below the legs and shares its scenario with the full anal
   expect(outputs()).toEqual(scenarioResults);
   expect(byLabel("Resultado rápido del armado").querySelector('button')!.title).toContain("VI 5,00 pp");
   await fill("Contratos pata 1", "2");
-  expect(outputs()).toEqual(["500 ARS", "500 ARS"]);
+  expect(outputs()).toEqual(["496,37 ARS", "496,37 ARS"]);
   await clickChartAt(.6);
-  expect(outputs()).toEqual(["-500 ARS", "-500 ARS"]);
+  expect(outputs()).toEqual(["-503,63 ARS", "-503,63 ARS"]);
   await showAnalysis();
   expect(byLabel<HTMLInputElement>("Precio del escenario").value).toBe("105");
-  expect(outputs()).toEqual(["-500 ARS", "-500 ARS"]);
+  expect(outputs()).toEqual(["-503,63 ARS", "-503,63 ARS"]);
   await showBuild(); await fill("Contratos pata 1", "0");
   expect(container.querySelector('.ct-sim-chart')).toBeNull();
   expect(byLabel("Resultado rápido del armado").textContent).toContain("Revisá los datos");
@@ -1346,7 +1359,7 @@ it("scenario toggles change only the hypothetical price, VI and date, and coinci
   await act(async () => byLabel<HTMLButtonElement>("VI +5 pp").click());
   expect(outputs()[0]).toBe(initial[0]); expect(outputs()[1]).not.toBe(initial[1]);
   await act(async () => byLabel<HTMLButtonElement>("Precio +10%").click());
-  expect(outputs()[0]).toBe("500 ARS");
+  expect(outputs()[0]).toBe("498,79 ARS");
   expect(container.querySelector('[aria-label="Precio de referencia"]')).toBeNull();
   expect(container.querySelector('.ct-sim-scenario [aria-label="Vencimiento"]')).toBeNull();
   expect(container.querySelector('[aria-label="Factor monetario por contrato"]')).toBeNull();
@@ -1399,7 +1412,7 @@ it("synchronizes scenario sliders with the chart, exact fields and presets", asy
 it("validates a custom scenario price and never clamps its reported profit to the plotted range", async () => {
   await mount(); await act(async () => byLabel<HTMLButtonElement>("Comprar CALL 100 en simulación").click());
   await showAnalysis(); await fill("Precio del escenario", "1000");
-  expect(container.querySelector('.ct-sim-inspect output')!.textContent).toBe("89.500 ARS");
+  expect(container.querySelector('.ct-sim-inspect output')!.textContent).toBe("89.499 ARS");
   expect(container.querySelector('.ct-sim-cursor')).toBeNull();
   expect(container.textContent).toContain("fuera del rango visible");
   await fill("Precio del escenario", "");
@@ -1409,8 +1422,8 @@ it("validates a custom scenario price and never clamps its reported profit to th
 });
 
 it.each([
-  ["ARS", "5.374 ARS", "4.457 ARS", "5.329 ARS"],
-  ["USD", "5.373,75 USD", "4.456,64 USD", "5.329,18 USD"],
+  ["ARS", "5.374 ARS", "4.377 ARS", "5.330 ARS"],
+  ["USD", "5.373,75 USD", "4.376,98 USD", "5.329,98 USD"],
 ] as const)("formats large %s chart amounts without changing the scenario calculation", async (currency, price, result, equilibrium) => {
   const { catalog, data } = marketState.current;
   catalog!.underlyings[0].currency = currency;
@@ -1462,7 +1475,7 @@ it("keeps small preset and chart prices as editable decimals rather than rejecte
   expect(byLabel<HTMLInputElement>("Precio del escenario").value).toBe("0.0000009");
   expect(container.querySelector('.ct-sim-chart')).not.toBeNull();
   await clickChartAt(.5);
-  expect(byLabel<HTMLInputElement>("Precio del escenario").value).toBe("0.0000014");
+  expect(byLabel<HTMLInputElement>("Precio del escenario").value).toBe("0.00000140121");
   expect(container.querySelector('.ct-sim-cursor')).not.toBeNull();
 });
 
@@ -1802,7 +1815,7 @@ it("fits distant expiry equilibria and shares the horizontal zoom without changi
   const fitted = curvePath();
   await showAnalysis();
   expect(container.textContent).not.toContain("Hay strikes o equilibrios fuera del rango visible");
-  expect(container.querySelector(".ct-sim-equilibria")?.textContent).toContain("180 ARS");
+  expect(container.querySelector(".ct-sim-equilibria")?.textContent).toContain("180,19 ARS");
   await fill("Precio del escenario", "230");
   expect(container.querySelector(".ct-sim-cursor")).toBeNull();
   const pnl = container.querySelector(".ct-sim-inspect output")!.textContent;
@@ -1826,7 +1839,7 @@ it("edits quantity signs as buy/sell, preserves partial drafts and restores both
   await act(async () => byLabel<HTMLInputElement>("Contratos pata 1").dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
   expect(byLabel("Editar Contratos pata 1").textContent).toBe("−3");
   expect(byLabel("Vender CALL 100 en simulación").getAttribute('aria-pressed')).toBe('true');
-  expect(byLabel("Crédito o débito de la estrategia").textContent).toBe("Crédito 1.500 ARS");
+  expect(byLabel("Crédito o débito de la estrategia").textContent).toBe("Crédito 1.496 ARS");
   await fill("Contratos pata 1", "+2");
   await act(async () => byLabel<HTMLInputElement>("Contratos pata 1").dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
   expect(byLabel("Editar Contratos pata 1").textContent).toBe("−3");
@@ -1849,23 +1862,23 @@ it("replaces per-leg prices with a total-price slider showing Natural, Mid and O
   await act(async () => byLabel<HTMLButtonElement>("Vender CALL 110 en simulación").click());
   const panel = container.querySelector('.ct-sim-legs-card')!;
   expect(panel.querySelector('[aria-label^="Editar Prima"]')).toBeNull();
-  expect(byLabel("Crédito o débito de la estrategia").textContent).toBe("Débito 100 ARS");
-  expect(byLabel("Tomar precio Mid de la estrategia").textContent).toContain("0 neutro");
-  expect(byLabel("Tomar precio Opuesto de la estrategia").textContent).toContain("100 cr");
+  expect(byLabel("Crédito o débito de la estrategia").textContent).toBe("Débito 102,18 ARS");
+  expect(byLabel("Tomar precio Mid de la estrategia").textContent).toContain("2,18 db");
+  expect(byLabel("Tomar precio Opuesto de la estrategia").textContent).toContain("97,82 cr");
   await act(async () => byLabel<HTMLButtonElement>("Tomar precio Mid de la estrategia").click());
-  expect(byLabel("Crédito o débito de la estrategia").textContent).toBe("Neutra 0 ARS");
+  expect(byLabel("Crédito o débito de la estrategia").textContent).toBe("Débito 2,18 ARS");
   expect(byLabel<HTMLInputElement>("Precio de entrada de la estrategia").value).toBe("50");
   await fill("Precio de entrada de la estrategia", "25");
-  expect(byLabel("Crédito o débito de la estrategia").textContent).toBe("Débito 50 ARS");
+  expect(byLabel("Crédito o débito de la estrategia").textContent).toBe("Débito 52,18 ARS");
   await act(async () => byLabel<HTMLButtonElement>("Tomar precio Opuesto de la estrategia").click());
-  expect(byLabel("Crédito o débito de la estrategia").textContent).toBe("Crédito 100 ARS");
+  expect(byLabel("Crédito o débito de la estrategia").textContent).toBe("Crédito 97,82 ARS");
   expect(byLabel("Editar Prima pata 1").textContent).toBe("4");
   expect(byLabel("Editar Prima pata 2").textContent).toBe("5");
   expect(byLabel("Editar VI pata 1").textContent).toBe("40,00");
   marketState.current.data = { ...marketState.current.data!, instruments: { ...marketState.current.data!.instruments,
     "call-100": { bid: { price: 10, size: 100 }, ask: { price: 11, size: 100 } } } };
   await act(async () => root.render(<OptionsSimulator />));
-  expect(byLabel("Crédito o débito de la estrategia").textContent).toBe("Crédito 100 ARS");
+  expect(byLabel("Crédito o débito de la estrategia").textContent).toBe("Crédito 97,82 ARS");
   expect(panel.textContent).toContain("fuera de las referencias actuales");
 });
 
@@ -1916,12 +1929,12 @@ it("removes the library and entry menus without reading or overwriting saved str
 
 it("shows exact bounded maximum loss in the build and infinity for an uncovered short call", async () => {
   await mount(); await act(async () => byLabel<HTMLButtonElement>("Comprar CALL 100 en simulación").click());
-  expect(byLabel("Pérdida máxima del armado al vencimiento").textContent).toContain("500 ARS");
+  expect(byLabel("Pérdida máxima del armado al vencimiento").textContent).toContain("501,21 ARS");
   expect(byLabel("Ganancia máxima del armado al vencimiento").textContent).toBe("Ganancia máx.∞");
   await fill("Contratos pata 1", "-1");
   await act(async () => byLabel<HTMLInputElement>("Contratos pata 1").dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
   expect(byLabel("Pérdida máxima del armado al vencimiento").textContent).toBe("Pérdida máx.∞");
-  expect(byLabel("Ganancia máxima del armado al vencimiento").textContent).toContain("500 ARS");
+  expect(byLabel("Ganancia máxima del armado al vencimiento").textContent).toContain("498,79 ARS");
   await showAnalysis();
   expect(container.querySelector('.ct-sim-metrics .ct-sim-loss')!.textContent).toBe('∞');
 });
@@ -2008,14 +2021,14 @@ it("shows both profit and loss around zero in the priced Iron Condor selector pr
   await mount(); await act(async () => byLabel<HTMLButtonElement>("Elegir estrategia").click());
   await act(async () => container.querySelector<HTMLButtonElement>('[data-family-name="iron-condor"]')!.click());
   const preview = byLabel("Vista previa de la estrategia");
-  expect(preview.textContent).toContain("Crédito por estructura: 3.600 ARS");
+  expect(preview.textContent).toContain("Crédito neto por estructura: 3.552 ARS");
   const svg = preview.querySelector('svg')!;
   const axis = Number(svg.querySelector('line')!.getAttribute('y1'));
   const ordinates = [...svg.querySelector('path')!.getAttribute('d')!.matchAll(/[ML][\d.]+,([\d.-]+)/g)].map(match => Number(match[1]));
   expect(Math.min(...ordinates), 'Credit Condor must show a profitable central plateau above zero').toBeLessThan(axis);
   expect(Math.max(...ordinates), 'Condor wings must show loss below zero').toBeGreaterThan(axis);
-  expect(preview.textContent).toContain("Ganancia máx. 3.600 ARS");
-  expect(preview.textContent).toContain("Pérdida máx. 6.400 ARS");
+  expect(preview.textContent).toContain("Ganancia máx. 3.552 ARS");
+  expect(preview.textContent).toContain("Pérdida máx. 6.448 ARS");
   const gradient = svg.querySelector('linearGradient')!, stops = [...gradient.querySelectorAll('stop')];
   expect(gradient.getAttribute('gradientUnits')).toBe('userSpaceOnUse');
   expect(stops.map(stop => stop.getAttribute('stop-color'))).toEqual(['var(--sim-profit)', 'var(--sim-profit)', 'var(--sim-loss)', 'var(--sim-loss)']);
@@ -2025,14 +2038,14 @@ it("shows both profit and loss around zero in the priced Iron Condor selector pr
   expect(svg.querySelector<SVGPathElement>('path')!.style.stroke.replaceAll('"', '')).toBe(`url(#${gradient.id})`);
 });
 
-it("confirms the same credit Iron Condor has a 360 profit plateau and 640 maximum loss in the result graph", async () => {
+it("confirms the same credit Iron Condor has a net 355.16 profit plateau and 644.84 maximum loss in the result graph", async () => {
   for (const [id, bid, ask] of [["put-80", 3.9, 4.1], ["put-90", 5.9, 6.1], ["call-110", 5.9, 6.1], ["call-120", 3.9, 4.1]] as const)
     marketState.current.data!.instruments[id] = { ...marketState.current.data!.instruments[id], bid: { price: bid, size: 100 }, ask: { price: ask, size: 100 } };
   await mount(); await act(async () => byLabel<HTMLButtonElement>("Elegir estrategia").click());
   await act(async () => byLabel<HTMLButtonElement>("Armar Iron Condor · Normal").click());
-  expect(container.querySelector('.ct-sim-inspect output')!.textContent).toBe("360 ARS");
-  expect(byLabel("Pérdida máxima del armado al vencimiento").textContent).toContain("640 ARS");
-  expect(byLabel("Ganancia máxima del armado al vencimiento").textContent).toContain("360 ARS");
+  expect(container.querySelector('.ct-sim-inspect output')!.textContent).toBe("355,16 ARS");
+  expect(byLabel("Pérdida máxima del armado al vencimiento").textContent).toContain("644,84 ARS");
+  expect(byLabel("Ganancia máxima del armado al vencimiento").textContent).toContain("355,16 ARS");
   const svg = container.querySelector('.ct-sim-chart')!, axis = Number(svg.querySelector('.ct-sim-zero')!.getAttribute('y1'));
   const ordinates = [...svg.querySelector('.ct-sim-expiry-line')!.getAttribute('d')!.matchAll(/[ML][\d.]+,([\d.-]+)/g)].map(match => Number(match[1]));
   expect(Math.min(...ordinates)).toBeLessThan(axis); expect(Math.max(...ordinates)).toBeGreaterThan(axis);

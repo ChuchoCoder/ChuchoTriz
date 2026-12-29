@@ -1,7 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { addDays, chartPriceRange, curve, dateDay, daysToExpiry, expirySummary, initialSimulation, Leg, MAX_LEGS,
-  newLeg, numeric, openRollContracts, parseSignedQuantity, parseSimulation, resultAt, rollFees, simulationLegs, Simulation,
+  newLeg, numeric, openRollContracts, parseSignedQuantity, parseSimulation, resultAt, entryFees, rollFees, simulationLegs, Simulation,
   standardDeviationLevels, Strategy, underlyingExposure, validOptionTicketValues } from "./model";
+import { useBrokerFees } from "../brokerFees";
+import { equityOptionRight, optionRight, optionPercent, rightsPercent } from "../intradayMarketFees";
 import simulatorStyles from "./OptionsSimulator.css?inline";
 import metricsStyles from "./OptionsMetrics.css?inline";
 import chainStyles from "./MarketChain.css?inline";
@@ -104,8 +106,8 @@ function StrategyPriceControl({ input, market, entry, maxProfit, maxLoss, onChan
   const tone = total === undefined || total === 0 ? "var(--sim-muted)" : total < 0 ? "var(--sim-profit)" : "var(--sim-loss)";
   const costs = numeric(pricingInput.costs);
   const factor = numeric(input.multiplier);
-  const naturalGross = references.ok ? references.natural.total - costs - rollFees(input.legs, factor, references.natural.premiums) : 0;
-  const oppositeGross = references.ok ? references.opposite.total - costs - rollFees(input.legs, factor, references.opposite.premiums) : 0;
+  const naturalGross = references.ok ? references.natural.total - costs - entryFees(input.legs, factor, input.entryFeePercent, references.natural.premiums) : 0;
+  const oppositeGross = references.ok ? references.opposite.total - costs - entryFees(input.legs, factor, input.entryFeePercent, references.opposite.premiums) : 0;
   const credit = naturalGross < 0 && oppositeGross < 0;
   const debit = naturalGross > 0 && oppositeGross > 0;
   return <section className="ct-sim-strategy-price" aria-label="Precio total de entrada de la estrategia">
@@ -387,7 +389,7 @@ export default function OptionsSimulator({ active = true, marketReference = fals
     ...initialSimulation(), underlying: "", spot: "", rangeMin: undefined, rangeMax: undefined, legs: [],
   }));
   const [automaticCaucion, setAutomaticCaucion] = useState(true);
-  const [chainContext, setChainContext] = useState<{ currency?: Simulation["currency"]; version: string; ticketCatalog?: Contract[];
+  const [chainContext, setChainContext] = useState<{ underlyingCfi?: string; currency?: Simulation["currency"]; version: string; ticketCatalog?: Contract[];
     underlyingId?: string; expiration?: string }>();
   const [ticketNotice, setTicketNotice] = useState("");
   const [loadingTicket, setLoadingTicket] = useState(false);
@@ -397,11 +399,19 @@ export default function OptionsSimulator({ active = true, marketReference = fals
   const [positionMode, setPositionMode] = useState(false);
   const [includePosition, setIncludePosition] = useState(false);
   useEffect(() => { setTicketNotice(""); }, [active, input.legs, positionMode, view]);
+  const broker = useBrokerFees();
+  const [manualFees, setManualFees] = useState(false);
+  // Templates quote the selected chain even when they would replace a manual draft.
+  const chainRight = optionRight(chainContext?.underlyingCfi);
+  const chainPercent = manualFees || !chainRight ? 0 : optionPercent(broker.rates.options, chainRight);
+  const right = input.underlying === "Manual" ? equityOptionRight : chainRight;
+  const feePercent = manualFees || !right ? 0 : optionPercent(broker.rates.options, right);
+  const pricedInput = useMemo(() => ({ ...input, entryFeePercent: feePercent }), [input, feePercent]);
   const valuationInput = useMemo(() => {
-    const base = input.currency === "USD" ? { ...input, rate: usdRate } : input;
+    const base = pricedInput.currency === "USD" ? { ...pricedInput, rate: usdRate } : pricedInput;
     return base.position && (!includePosition || (!base.position.legs.length && !underlyingExposure(base.position)?.quantity && !base.position.underlyingUnavailable))
       ? { ...base, position: undefined, costs: base.adjustmentCosts ?? "0", realized: undefined } : base;
-  }, [input, includePosition, usdRate]);
+  }, [pricedInput, includePosition, usdRate]);
   const allLegs = useMemo(() => simulationLegs(valuationInput), [valuationInput]);
   const holding = underlyingExposure(valuationInput.position);
   const hasExposure = !!(allLegs.length || holding?.quantity || valuationInput.position?.underlyingUnavailable);
@@ -547,7 +557,7 @@ export default function OptionsSimulator({ active = true, marketReference = fals
   function changeEntryPrice(position: number) {
     setStatus("");
     setInput(current => {
-      const result = setStrategyPrice(current.position ? { ...current, costs: current.adjustmentCosts ?? "0" } : current, position, strikeMarket);
+      const result = setStrategyPrice({ ...current, entryFeePercent: feePercent, costs: current.position ? current.adjustmentCosts ?? "0" : current.costs }, position, strikeMarket);
       return result.ok ? { ...current, legs: result.legs } : current;
     });
   }
@@ -591,6 +601,16 @@ export default function OptionsSimulator({ active = true, marketReference = fals
   const fmt = (amount: number) => formatOptionAmount(amount, input.currency);
   const money = (value: number) => `${fmt(value)} ${input.currency}`;
   const rollCost = rollFees(input.legs, numeric(input.multiplier));
+  const estimated = entryFees(input.legs, numeric(input.multiplier), feePercent);
+  const feeSummary = <div className="ct-sim-entry-fees"><span className="ct-sim-hint" title="DDMM con IVA y comisión efectiva sobre cada prima nueva. Los rolados mantienen su propia tarifa y la posición histórica conserva sus gastos.">
+    {broker.error || (!right ? "Sin tarifa · cargá gastos manuales" : manualFees ? "Gastos manuales" :
+      "DDMM " + formatOptionNumber(rightsPercent(right), 4) + "% · ALyC " + formatOptionNumber(broker.rates.options, 6) + "%")}
+    {Number.isFinite(estimated) && estimated > 0 && " · " + money(estimated)}
+  </span>
+    {right && <label title="Usar solo importes ingresados en Análisis y tarifas propias de los rolados">
+      <input aria-label="Gastos manuales" type="checkbox" checked={manualFees} onChange={event => setManualFees(event.target.checked)} /> Manual
+    </label>}
+  </div>;
   const reviewPremium = (id: number) => setInput(current => current.position ? { ...current, position: { ...current.position,
     legs: current.position.legs.map(leg => leg.id === id && validHistoricalPremium(leg.premium)
       ? { ...leg, premiumQuantity: signedPositionQuantity(leg), premiumReviewPending: false } : leg) } } : current);
@@ -663,7 +683,7 @@ export default function OptionsSimulator({ active = true, marketReference = fals
       {canOpenBases && <DeferredTool active={basesActive} keepMounted load={loadOptionsBases}
         toolProps={{ active: basesActive, initial: chainContext }} />}
     </div>
-    <div id={`${menusId}-build-panel`} role="tabpanel" aria-labelledby={`${menusId}-build-tab`} hidden={view !== "build"} className="ct-sim-market-layout"><MarketChain active={active && view === "build"} toolbar={toolbarHost} input={input} setInput={setInput} onStrikeMarket={setStrikeMarket} onNewStrategy={() => setChartZoom(undefined)}
+    <div id={`${menusId}-build-panel`} role="tabpanel" aria-labelledby={`${menusId}-build-tab`} hidden={view !== "build"} className="ct-sim-market-layout"><MarketChain feePercent={chainPercent} active={active && view === "build"} toolbar={toolbarHost} input={input} setInput={setInput} onStrikeMarket={setStrikeMarket} onNewStrategy={() => setChartZoom(undefined)}
       onIncludePosition={() => setIncludePosition(true)}
       automaticCaucion={useAutomaticCaucion} caucion={caucion} usdRate={usdRate} onMarketContext={setChainContext}
       loadingTicket={loadingTicket} onLoadTicket={loadTicket}
@@ -740,8 +760,9 @@ export default function OptionsSimulator({ active = true, marketReference = fals
           return { ...current, underlying: "Manual", spot: manualSpot, currency, multiplier, valuationDate, expiry, scenarioDate,
             marketSpotMissing: false, legs: [newLeg(id, numeric(manualSpot))] };
         }); setStatus("");
-      }}>+ Pata manual</button><small>+ compra · − venta</small></div>
-      {!!input.legs.length && <StrategyPriceControl input={input} market={strikeMarket} entry={input.position ? undefined : summary?.entry} maxProfit={summary?.maxProfit} maxLoss={summary?.maxLoss} onChange={changeEntryPrice} />}
+      }}>+ Pata manual</button>
+        {view === "build" && input.legs.length ? feeSummary : <small>+ compra · − venta</small>}</div>
+      {!!input.legs.length && <StrategyPriceControl input={pricedInput} market={strikeMarket} entry={input.position ? undefined : summary?.entry} maxProfit={summary?.maxProfit} maxLoss={summary?.maxLoss} onChange={changeEntryPrice} />}
     </section>
     {view === "build" && <section className="ct-sim-card ct-sim-quick-results" aria-label="Resultado rápido del armado">
       <div className="ct-sim-section-heading"><h3>Resultado rápido</h3>
@@ -808,8 +829,9 @@ export default function OptionsSimulator({ active = true, marketReference = fals
         }} />
         <Field label="Factor monetario por contrato" value={input.multiplier} onChange={value => update("multiplier", value)} />
       </>}
-      {input.position ? <Field label="Gastos de entrada de los ajustes" value={input.adjustmentCosts ?? "0"} onChange={value => update("adjustmentCosts", value)} />
-        : <Field label="Gastos de entrada totales" value={input.costs} onChange={value => update("costs", value)} />}
+      {view === "analysis" && feeSummary}
+      {input.position ? <Field label="Otros gastos de los ajustes" value={input.adjustmentCosts ?? "0"} onChange={value => update("adjustmentCosts", value)} />
+        : <Field label="Otros gastos de entrada" value={input.costs} onChange={value => update("costs", value)} />}
       {input.legs.some(leg => leg.rollFeePercent) && <p className="ct-sim-hint" aria-label="Gastos estimados de rolado">
         Gastos estimados de rolado · {Number.isFinite(rollCost) ? money(rollCost) : "—"}
       </p>}
@@ -848,7 +870,7 @@ export default function OptionsSimulator({ active = true, marketReference = fals
     </section></div>
     <details className="ct-sim-card ct-sim-assumptions"><summary>Cómo se calcula y qué supuestos usa</summary>
       <p>Máximos y equilibrios calculados para todo precio del subyacente desde 0 hasta ∞, independientemente del rango visible.</p>
-      <p>Resultado total = suma de (valor de cada opción − prima de entrada) × contratos × unidades por contrato, más (precio del escenario − costo promedio) × nominales del subyacente. Las cantidades llevan signo, se restan los gastos de entrada y se suma el resultado realizado neto informado.</p>
+      <p>Resultado total = suma de (valor de cada opción − prima de entrada) × contratos × unidades por contrato, más (precio del escenario − costo promedio) × nominales del subyacente. Las cantidades llevan signo, se restan los gastos sobre cada prima nueva y los importes adicionales. El modo manual mantiene los gastos propios de cada rolado. Se suma el resultado realizado neto informado.</p>
       <p>Al vencimiento se usa valor intrínseco. El teórico usa Black–Scholes–Merton europeo, días calendario / 365, tasa y dividendos continuos, y VI constante por pata más el cambio de escenario. Es una estimación: no modela ejercicio anticipado, dividendos en efectivo, garantías, financiación de primas ni gastos de salida o ejercicio.</p>
       <p>La cadena muestra cotizaciones y métricas nativas de Matriz; la hora de lectura local no certifica frescura bursátil. El Theta teórico es una estimación BSM por unidad y día calendario. Extrínseco es Mid menos intrínseco. Las tasas manuales y los dividendos empiezan en 0%. La tasa automática en ARS usa caución reciente cuando Matriz dispone de esa referencia. Si falta esa referencia o la VI, el resultado al vencimiento sigue disponible. Cambiar la VI no cambia las primas de entrada.</p>
     </details></div>

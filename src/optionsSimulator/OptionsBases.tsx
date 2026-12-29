@@ -1,6 +1,9 @@
 import { memo, useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import ToolbarIcon from "../ToolbarIcon";
 import { installToolStyles } from "../toolStyles";
+import { formatOptionNumber as feeText } from "./format";
+import { useBrokerFees } from "../brokerFees";
+import { equityOptionRight, rightsPercent } from "../intradayMarketFees";
 import { marketDay } from "../ratios/dailyRatioHistory";
 import { useOptionMarket, type Catalog, type Contract, type Quote } from "./market";
 import { useBasisHistory } from "./useBasisHistory";
@@ -35,7 +38,7 @@ type SelectedWheel = number | "today";
 function bookMetric(metric: DailyMetric, vertical: ReturnType<typeof pairAtBook>,
   quotes: Readonly<Record<string, Quote>>, ratio: number, inverse: number) {
   if (metric === "fill" || metric === "price") {
-    return { label: vertical.name + " · Libro neto", value: vertical[metric] };
+    return { label: vertical.name + " · Libro bruto", value: metric === "fill" ? vertical.grossFill : vertical.grossPrice };
   }
   if (!vertical.buy || !vertical.sell || !vertical.compatible) return;
   const low = vertical.buy.strike < vertical.sell.strike ? vertical.buy : vertical.sell;
@@ -61,7 +64,8 @@ function TradeCell({ trade }: { trade?: BasisTrade }) {
 function radarValue(mode: RadarSource, book: ReturnType<typeof pairAtBook>,
   trades: ReadonlyMap<number, BasisTrade | undefined>, close: ReturnType<typeof dailyPair>) {
   if ((mode === "auto" || mode === "book") && book.cash !== undefined) {
-    return { source: "book", cash: book.cash, price: book.price, fill: book.fill } as const;
+    // Cash and fill include charges, but Δ and rank compare gross prices to gross closes.
+    return { source: "book", cash: book.cash, price: book.grossPrice, fill: book.fill } as const;
   }
   if ((mode === "auto" || mode === "last") && book.buy && book.sell) {
     const buy = trades.get(book.buy.strike), sell = trades.get(book.sell.strike);
@@ -206,8 +210,11 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
     ? pairs.map(item => <option key={pairKey(item)} value={pairKey(item)}>{pairKey(item)}</option>) : [], [pairs, view]);
   const extraOptions = useMemo(() => pairOptions.filter(option => !watched.some(item => pairKey(item) === option.key)),
     [pairOptions, watched]);
-  const parsedFees = Number(fees);
-  const safeFees = Number.isFinite(parsedFees) ? Math.max(0, parsedFees) : 0;
+  const broker = useBrokerFees();
+  // Preserve legacy nonzero ARS/u settings without reinterpreting them as a percentage.
+  const manualFees = saved.fixedFees || Number(fees) > 0;
+  const safeFees = useMemo(() => manualFees ? Math.max(0, Number(fees) || 0) :
+    { commission: broker.rates.options }, [manualFees, fees, broker.rates.options]);
   const getClose = useCallback((strike: number, day?: number) =>
     day === undefined ? undefined : closes.get(contractMap.get(strike)?.id ?? "")?.get(day), [closes, contractMap]);
   const closeOf = useCallback((item: BasePair, day: number) =>
@@ -341,8 +348,15 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
         onChange={event => update({ radarSource: event.target.value as RadarSource })}>
         {Object.entries(radarSources).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select></label>}
-      {view === "radar" && <label>Gastos ARS/u <input aria-label="Gastos del vertical" disabled={!useBook} type="number" min="0" step="0.01"
-        value={fees} onChange={event => update({ fees: event.target.value })} /></label>}
+      {view === "radar" && <div className="ct-bases-segment">
+        {manualFees && <label>Manual ARS/u <input disabled={!useBook} aria-label="Gastos del vertical" type="number" min="0" step="0.01"
+          value={fees} onChange={event => update({ fees: event.target.value })} /></label>}
+        <button type="button" disabled={!useBook} aria-label={manualFees ? "Usar gastos automáticos" : "Personalizar gastos del vertical"}
+          title={manualFees ? "Volver a las tarifas de General" : "Derechos con IVA sobre cada prima. Comisión en General. Clic para usar un importe fijo por unidad."}
+          onClick={() => update({ fees: "0", fixedFees: manualFees ? undefined : true })}>
+          {manualFees ? "Usar General" : "DDMM c/IVA " + feeText(rightsPercent(equityOptionRight), 4) + "% · ALyC " + feeText(broker.rates.options, 6) + "%"}
+        </button>
+      </div>}
       {view === "history" && <label className="ct-bases-right">Métrica <select aria-label="Métrica histórica" value={metric}
         onChange={event => update({ metric: event.target.value as DailyMetric })}>{Object.entries(metrics).map(([value, label]) =>
           <option key={value} value={value}>{label}</option>)}</select></label>}
@@ -355,6 +369,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
           setPickedDay(undefined); save();
         }}><ToolbarIcon name="undo" size={13} /></button>
     </div>
+    {broker.error && !manualFees && <div role="alert">{broker.error}</div>}
     {storageIssue && <div className="ct-bases-status" role="status">{storageIssue}</div>}
     {!!status && <div className="ct-bases-status" role="status">{status}</div>}
     {catalog && !underlyings.length && <p className="ct-bases-note">Matriz no ofrece subyacentes en pesos a 24 h con bases comparables.</p>}
@@ -409,14 +424,14 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
             })}</tr>)}</tbody>
           </table></div>}
         <footer><span><b data-flow="debit">− Débito</b> · <b data-flow="credit">+ Crédito</b>
-          {radarSource !== "close" && " · Δ vs. cierre común"}
+          {radarSource !== "close" && " · Δ bruto vs. cierre común"}
           {useBook && " · Libro neto de gastos · Ámbar: compra hasta P20 o venta desde P80 · Rojo: fuera de rango"}
           {radarSource !== "book" && " · Últ. y cierre son referencias brutas"}</span></footer>
       </section>
       {pair && selectedBook && <BookDetails item={pair} result={selectedBook} other={otherMap.has(pair[0]) && otherMap.has(pair[1])
         ? pairAtBook(otherKind, bias, pair, otherMap, useBook ? quotes : emptyQuotes, safeFees, []) : undefined} contracts={contractMap} quotes={quotes}
         mode={radarSource} value={activeKey ? radarRows.get(activeKey)?.value : undefined} trades={todayTrades}
-        close={getClose} day={latestCommon(pair)} fees={safeFees}
+        close={getClose} day={latestCommon(pair)} fees={selectedBook.fees}
         onCurve={strike => update({ featured: strike, view: "curve" })}
         onHistory={() => showHistory(pair)} onOther={() => {
           const target = visibleBases(otherBases, center, size);
@@ -487,8 +502,8 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
     <details className="ct-bases-guide"><summary>Fuentes y criterios</summary>
       <p>Matriz en pesos a 24 h, bases vigentes. Hasta 60 días calendario de cierres con volumen operado.
         Los percentiles requieren ocho cierres comunes. Radar usa todos y el gráfico usa el período elegido. * indica un cierre anterior a la última rueda.
-        Hoy compara operaciones que pueden tener horarios distintos. El vertical del libro incluye gastos, los cierres y ratios son brutos.</p>
-      <p>Las puntas provienen del primer nivel confirmado del libro. Los resultados suponen un vertical 1:1, gastos de apertura ingresados por unidad
+        Hoy compara operaciones que pueden tener horarios distintos. Con libro confirmado, el Radar muestra el flujo y el porcentaje del ancho netos. Δ, percentiles e Histórico comparan valores brutos con cierres brutos.</p>
+      <p>Las puntas provienen del primer nivel confirmado del libro. Los resultados suponen un vertical 1:1, gastos de apertura sobre ambas primas o un cargo fijo manual por unidad
         y liquidación al vencimiento. El límite y el tamaño son indicativos según la lectura, sujetos a vigencia, ejecución por separado y asignación.</p>
       <p>Automático usa las puntas de compra y venta de cada vertical. Si falta alguna, usa las dos últimas operaciones de hoy y, en su defecto,
         el último cierre común. Solo el libro genera señales. Las demás fuentes muestran referencias sin gastos.</p>
@@ -621,7 +636,8 @@ function BookDetails({ item, result, mode, value, trades, other, contracts, quot
         return <tr key={strike}><th scope="row">{show(strike)}</th><td>{level("bid")}</td><td>{level("ask")}</td><td>{show(close(strike, day))}</td></tr>;
       })}</tbody>
     </table></div>
-    <p className="ct-bases-note">{book && "Gastos: " + show(fees) + " ARS/u · "}{common} cierres comunes{result.rank !== undefined && " · P" + result.rank}</p>
+    <p className="ct-bases-note" title={result.charges && "DDMM $" + feeText(result.charges.rights, 4) + " · IVA $" + feeText(result.charges.vat ?? 0, 4) + " · ALyC $" + feeText(result.charges.commission, 4)}>
+      {result.gross !== undefined && <>Bruto {signed(result.gross)} · Gastos {show(fees)} ARS/u · </>}{common} cierres comunes{result.rank !== undefined && " · P" + result.rank}</p>
     {(result.edge ?? 0) > 0 && <p className="ct-bases-note" data-signal="edge">Fuera del rango teórico por {show(result.edge)} ARS/u a puntas observadas.</p>}
     {other?.compatible && <div className="ct-bases-alternative"><span>Mismo sesgo · <b>{other.name}</b>
       {(mode === "auto" || mode === "book") && <> · Libro <b data-flow={cashFlow(other.cash)}>{cashText(other.cash)}</b></>}

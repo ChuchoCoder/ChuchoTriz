@@ -196,7 +196,8 @@ function PositionPremium({ label, leg, disabled, onChange, onReview }: {
 
 export default function MarketChain({ active, toolbar, input, setInput, onStrikeMarket, onNewStrategy, deviationReference,
   positionMode, setPositionMode, positionAccounting, onPremiumChange, onPremiumReview, onIncludePosition,
-  automaticCaucion, caucion, usdRate, onMarketContext, loadingTicket, onLoadTicket }: {
+  automaticCaucion, caucion, usdRate, onMarketContext, loadingTicket, onLoadTicket, feePercent }: {
+  feePercent: number;
   active: boolean; toolbar: HTMLDivElement | null; input: Simulation; setInput: Dispatch<SetStateAction<Simulation>>;
   onStrikeMarket(market: StrikeMarket | undefined): void;
   onNewStrategy(): void;
@@ -205,7 +206,7 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
   onPremiumChange(id: number, value: string): void; onPremiumReview(id: number): void;
   onIncludePosition(): void;
   automaticCaucion: boolean; caucion?: CaucionReference; usdRate: string;
-  onMarketContext(context: { currency?: Simulation["currency"]; version: string; ticketCatalog?: Contract[];
+  onMarketContext(context: { underlyingCfi?: string; currency?: Simulation["currency"]; version: string; ticketCatalog?: Contract[];
     underlyingId?: string; expiration?: string }): void;
   loadingTicket: boolean;
   onLoadTicket(contract: Contract, side: Leg["side"], price: number, quantity: number): void;
@@ -358,9 +359,9 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
   const hasMarketCatalog = !!catalog;
   const ticketCatalog = reading.issue ? undefined : catalog?.contracts;
   useEffect(() => {
-    if (active && hasMarketCatalog) onMarketContext({ version: marketVersion ?? "", ticketCatalog,
+    if (active && hasMarketCatalog) onMarketContext({ underlyingCfi: underlying?.cfi, version: marketVersion ?? "", ticketCatalog,
       currency: underlyingCurrency === "ARS" || underlyingCurrency === "USD" ? underlyingCurrency : undefined, underlyingId, expiration });
-  }, [active, hasMarketCatalog, underlyingCurrency, marketVersion, onMarketContext, ticketCatalog, underlyingId, expiration]);
+  }, [active, hasMarketCatalog, underlying?.cfi, underlyingCurrency, marketVersion, onMarketContext, ticketCatalog, underlyingId, expiration]);
   const spot = positive(spotQuote?.last) ? spotQuote.last : undefined;
   const changePercent = spotQuote?.changePercent;
   const spotChange = changePercent !== undefined && Number.isFinite(changePercent)
@@ -773,7 +774,7 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
       : <dialog {...configAttributes} ref={configDialog}>{chainConfigPanel}</dialog>}
   </>;
   return <section className="ct-sim-card ct-options ct-sim-market">
-    {rolling && <RollPicker key={rolling.id} input={input} source={rolling} market={draftMarket} onClose={() => setRollSource(undefined)}
+    {rolling && <RollPicker key={rolling.id} input={{ ...input, entryFeePercent: feePercent }} source={rolling} market={draftMarket} onClose={() => setRollSource(undefined)}
       onApply={draft => {
         setInput(current => ({ ...current, legs: [...current.legs, ...draft.legs] }));
         onIncludePosition();
@@ -790,7 +791,7 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
       <span className="ct-sim-expiry-days" aria-label="Días al vencimiento de la cadena" title={`Días calendario desde hoy · Vencimiento ${expiryDate(expiration)}`}>{formatExpiryDays(chainDays)}</span></label>
     <div className="ct-sim-strategy-slot" inert={editingPosition}>
       <StrategyPicker active={!editingPosition} contracts={selected} quotes={strategyQuotes} spot={spot} currency={underlying?.currency}
-        costs={numeric(input.position ? input.adjustmentCosts ?? "0" : input.costs)}
+        feePercent={feePercent} costs={numeric(input.position ? input.adjustmentCosts ?? "0" : input.costs)}
         context={`${underlying?.symbol ?? "Sin selección"} · ${formatOptionExpiry(expiryDate(expiration), "short")}${input.position ? " · Ajustes" : ""}`} onApply={chooseStrategy} />
     </div>
     <div className="ct-sim-position-tabs" role="group" aria-label="Modo de la cadena">

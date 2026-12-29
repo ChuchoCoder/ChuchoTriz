@@ -25,6 +25,7 @@ import { observeTradingRegister, registerQuantityClose, updateReviewedClose, upd
 import { applyDefaultWatch, bestBookPrice, closeOperation, needsCloseReference, partialCloseQuantities, validateIndependentClose, closedQuantity, correctOperation, counterpart, createWatchGroup, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, invertWatchPair, isMonitorOnly, isRateInstrument, resolveDefaultWatch, resolveOperationFactor, resolveReferenceFactor,
   canEstimateSecuritiesLoan, canTradeReference, closeMetrics, currentSpread, DEFAULT_SECURITIES_LOAN_RATE, defaultSecuritiesLoan, dollarFuturePesoLeg, earliestSecuritiesLoanDate, effectiveSecuritiesLoan, formatGoalInput, goalComparison, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, removeWatchGroup, sameCurrency,
   MAX_WATCH_GROUP_NAME, parseSpreadGoal, recordedCloses, reviseRecordedClose, securitiesLoanDays, spreadAt, spreadGoalInput, spreadGoalReached, suggestedReferenceQuantity, tradingLegNames, validateOperation, type CloseCorrection, type OperationReference, type SecuritiesLoan, type TradingLegIndex, type RatioOperation, type TradingBook, type TradingInstrument, type TradingLeg, type TradingPair, type TradingQuote } from "./trading";
+import { brokerPercent, useBrokerFees } from "../brokerFees";
 import styles from "./RatioOperations.css?inline";
 import { installToolStyles } from "../toolStyles";
 
@@ -83,7 +84,7 @@ type BookSide = "bid" | "ask";
 type Source = "last" | BookSide | "manual" | "saved" | `pending-${BookSide}`;
 interface Draft {
   a?: TradingInstrument; b?: TradingInstrument; pa: string; pb: string; qa: string; qb?: string; fa: string; fb: string; sa: string; sb: string;
-  ddmma: string; ddmmb: string; commission: string; preservedB?: number; target?: string; at: string; direction: 1 | -1; sourceA: Source; sourceB: Source;
+  ddmma: string; ddmmb: string; commission: string; customCommission?: boolean; preservedB?: number; target?: string; at: string; direction: 1 | -1; sourceA: Source; sourceB: Source;
   reference?: ReferenceDraft;
   explicitDate?: boolean;
 }
@@ -212,6 +213,7 @@ const dailyLabel = (n: number) => n.toLocaleString("es-AR", { minimumFractionDig
 export default function RatioOperations({ active }: { active: boolean }) {
   const [session, setSession] = useState<TradingRegisterSnapshot & { scope: string }>();
   const observation = useRef<ReturnType<typeof observeTradingRegister> | undefined>(undefined);
+  const broker = useBrokerFees();
   const [view, setView] = useState<View>("monitor"), [draft, setDraft] = useState<Draft>(emptyDraft);
   const [monthlyGoal, setMonthlyGoal] = useState<{ key: string; mean?: number; incomplete?: boolean }>();
   const goalInputRef = useRef<HTMLInputElement>(null);
@@ -731,6 +733,14 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const factorFromCatalog = !!referenceInstrument?.amountFactor && Number(referenceFactor) === referenceInstrument.amountFactor;
   const lotFromCatalog = !!referenceInstrument?.quantityStep && Number(referenceStep) === referenceInstrument.quantityStep;
   const sideC = ref?.positionSide;
+  const legCommission = (instrument?: TradingInstrument) => {
+    if (draft.customCommission) return numeric(draft.commission);
+    if (edited) return edited.legs.find(leg => leg.instrument.id === instrument?.id)?.commission ?? edited.commission;
+    return brokerPercent(broker.rates, instrument?.cfi);
+  };
+  const baseCommission = legCommission(draft.a);
+  const commissions = [draft.a, draft.b, ...(sideC ? [ref?.instrument] : [])].map(legCommission);
+  const mixedFees = !draft.customCommission && commissions.some(value => value !== baseCommission);
   const suggestedC = sideC !== undefined ? suggestedReferenceQuantity(
     { instrument: draft.a, quantity: qa, entry: pa, factor: fa },
     { instrument: draft.b, quantity: qb, entry: pb, factor: fb }, referenceInstrument, Number(referenceStep),
@@ -919,7 +929,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
       const openedAt = edited && draft.at === dateInput(edited.openedAt) ? edited.openedAt : new Date(draft.at + ":00-03:00").toISOString();
       const makeLeg = (instrument: TradingInstrument, i: number): TradingLeg => ({ instrument, side: i === 0 ? draft.direction : sideB,
         quantity: i === 0 ? qa : qb, entry: i === 0 ? pa : pb, factor: i === 0 ? fa : fb, step: i === 0 ? sa : sb, ddmm: numeric(i === 0 ? draft.ddmma : draft.ddmmb), exits: [] });
-      let next: RatioOperation = { id: edit?.id ?? crypto.randomUUID(), openedAt, direction: draft.direction, commission: numeric(draft.commission), fx: edited?.fx ?? 1,
+      let next: RatioOperation = { id: edit?.id ?? crypto.randomUUID(), openedAt, direction: draft.direction, commission: baseCommission, fx: edited?.fx ?? 1,
         targetRatio, legs: [makeLeg(a, 0), makeLeg(b, 1)] };
       if (ref) {
         if (!positiveInput(ref.price)) throw Error("Ingresá el precio de C al momento de la apertura.");
@@ -932,6 +942,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
             factor: Number(referenceFactor), step: Number(referenceStep), ddmm: Number(ref.ddmm), exits: [],
           }];
         }
+      }
+      if (!draft.customCommission && (!broker.ready || broker.error) && !edited) throw Error(broker.error || "Esperando las comisiones de General.");
+      for (const leg of next.legs) {
+        const commission = legCommission(leg.instrument);
+        if (commission !== baseCommission) leg.commission = commission;
       }
       validateOperation(next);
       const wasEdit = !!edit;
@@ -1278,7 +1293,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
     const defaultDdmm = instrument ? defaultMarketRights(instrument) : undefined;
     return <div className="ro-sizing-leg" aria-label={`Gastos y monto de ${key.toUpperCase()}`}>
       <label>DDMM {key.toUpperCase()} %<input aria-label={`DDMM ${key.toUpperCase()} %`} type="number" min="0" max="100" step="0.0001" value={draft[ddmmKey]} disabled={!available} onChange={e => setDraft(p => ({ ...p, [ddmmKey]: e.target.value }))} required />
-        <small>{instrument && defaultDdmm !== undefined ? `Default Premium: ${input(defaultDdmm)}%${["Acción", "CEDEAR"].includes(instrumentKind(instrument.cfi)) ? " · IVA incluido" : ""}` : "Tipo sin default: completá la tasa"}</small></label>
+        <small>{instrument && defaultDdmm !== undefined ? `BYMA ${input(defaultDdmm)}%${["Acción", "CEDEAR", "Opción"].includes(instrumentKind(instrument.cfi)) ? " · IVA incluido" : ""}` : "Sin tarifa automática. Completá la tasa"}</small></label>
       <span>Monto {key.toUpperCase()}<strong>{money(first ? qa * pa * fa : qb * pb * fb, instrument?.currency || "")}</strong></span>
     </div>;
   }
@@ -1539,7 +1554,12 @@ export default function RatioOperations({ active }: { active: boolean }) {
         {entrySizing}
         <aside className="ro-entry-costs" aria-labelledby={ref ? "ro-entry-data-title" : undefined}>
           {ref && <h2 id="ro-entry-data-title">Datos de la operación</h2>}
-          <label>Comisión % · compra y venta<input aria-label="Comisión %" type="number" min="0" max="100" step="any" value={draft.commission} disabled={!available} required onChange={e => setDraft(p => ({ ...p, commission: e.target.value }))} /></label><small>Un único porcentaje en cada compra y venta, al abrir y cerrar.</small>
+          <label>Comisión % · compra y venta<input aria-label="Comisión %" type="number" min="0" max="100" step="any" value={draft.customCommission ? draft.commission : mixedFees ? "" : input(baseCommission)}
+            placeholder={mixedFees ? "Por pata" : undefined} disabled={!available} required={!mixedFees}
+            onChange={e => setDraft(p => ({ ...p, customCommission: true, commission: e.target.value }))} /></label>
+          <small>{draft.customCommission ? <button type="button" onClick={() => setDraft(p => ({ ...p, customCommission: false }))}>
+            {edit ? "Usar guardadas" : "Usar General"}</button> :
+            (edit ? "Guardada" : "General") + " · " + commissions.map((rate, i) => "ABC"[i] + " " + input(rate) + "%").join(" · ")} · Al editar se aplica a todas las patas.</small>
           <label>Fecha/hora de apertura · Argentina<input type="datetime-local" value={draft.at} max={dateInput()} disabled={!available} required onChange={e => changeEntryDate(e.target.value)} /></label>
           {!ref && <>
             <label>Ratio objetivo {draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(%)" : "(número)"} · opcional<input ref={goalInputRef} aria-label="Ratio objetivo" aria-describedby="ro-ratio-goal-condition" type="number" step="any" value={entryGoal} disabled={!available} onChange={e => setDraft(p => ({ ...p, target: e.target.value }))} /></label>
@@ -1596,7 +1616,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
             const loanAction = loan ? "Editar préstamo" : "Estimar préstamo";
             const loanDays = loan && securitiesLoanDays(leg, loan, pnlNow);
             return <tr key={leg.instrument.id}>
-              <td>{sideLabel(leg.side)} {leg.instrument.symbol}<small>DDMM {input(leg.ddmm)}%</small>
+              <td>{sideLabel(leg.side)} {leg.instrument.symbol}<small>DDMM {input(leg.ddmm)}% · ALyC {input(leg.commission ?? op.commission)}%</small>
                 {loan && <small>Préstamo · {numberLabel(loan.annualRate)}% TNA · {loanDays} {loanDays === 1 ? "día" : "días"}</small>}
                 {!isClosed(op) && canEstimateSecuritiesLoan(leg) && <button type="button" className="ro-loan-edit"
                   aria-label={`${loanAction} · ${leg.instrument.symbol}`} aria-expanded={loanInput?.leg === index}

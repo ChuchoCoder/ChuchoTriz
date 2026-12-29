@@ -32,6 +32,19 @@ it("compares with the selected close and leaves missing data and short samples u
   expect(pairAtBook("call", "up", pair, calls, quotes, 1, []).price).toBe(6);
 });
 
+it("charges both premiums and keeps percentile comparisons gross across different broker rates", () => {
+  const history = [1, 2, 3, 10, 30, 40, 50, 50.01];
+  const buy = pairAtBook("call", "up", pair, calls, quotes, { commission: .1 }, history);
+  const sell = pairAtBook("call", "down", pair, calls, quotes, { commission: .1 }, history);
+  expect(buy.cash).toBeCloseTo(-5 - 11 * .00342, 9);
+  expect(buy.charges?.commission).toBeCloseTo(.011);
+  expect(buy.rank).toBe(88);
+  expect(sell.cash).toBeCloseTo(3 - 11 * .00342, 9);
+  expect(sell.rank).toBe(63);
+  expect(sell.best).toBe(sell.cash);
+  expect(pairAtBook("put", "up", pair, puts, {}, { commission: .1 }, history).cash).toBeUndefined();
+});
+
 it("prices the mirror from the opposite quotes with its own size, costs and missing sides", () => {
   const book = {
     low: { bestBid: { price: 520, size: 8 }, bestAsk: { price: 527, size: 5 } },

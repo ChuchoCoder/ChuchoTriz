@@ -1,6 +1,6 @@
 import type { IntradayInstrument } from "./intradayTradePnl";
 
-type Right = { basis: "amount" | "usdPerContract"; rate: number; vat?: number; factor?: number; pesified?: boolean };
+export type Right = { basis: "amount" | "usdPerContract"; rate: number; vat?: number; factor?: number; pesified?: boolean };
 export type MarketCharges = { rights: number; vat?: number; commission: number; rightsArs?: number };
 
 const a3Future = /^([A-Z0-9.]+)\/(?:ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|OCT|NOV|DIC)\d{2}$/;
@@ -12,15 +12,26 @@ const livestock = new Set(["NOV.P", "NOV.D", "TER.P", "TER.D"]);
 const financial = new Set(["ORO", "WTI", "RFX20", "BTC", "CER", "GGAL", "PAMP", "TXAR", "YPFD"]);
 const equityCfi = /^(ES|EM)[A-Z]{4}$/;
 
+// BYMA, cuadro del 01/12/2026. Tarifas base por lado, antes de bonificaciones.
+export const equityOptionRight = { basis: "amount", rate: .002, vat: .21 } as const;
+export const bondOptionRight = { basis: "amount", rate: .0006, vat: 0 } as const;
+export function optionRight(underlyingCfi?: string) {
+  if (equityCfi.test(underlyingCfi ?? "")) return equityOptionRight;
+  if (underlyingCfi === "DBXXXX" || underlyingCfi === "DYXTXR") return bondOptionRight;
+}
+
+export function rightsPercent(right: Right) {
+  return Number((right.rate * (1 + (right.vat ?? 0)) * 100).toFixed(10));
+}
+export function optionPercent(commission: number, right: Right = equityOptionRight) {
+  return Number((rightsPercent(right) + commission).toFixed(12));
+}
+
 /** Standard electronic trading rates per side, before discounts. */
 export function marketRight(instrument: IntradayInstrument): Right | undefined {
   const { market, cfi, currency, label, underlyingCfi } = instrument;
   if (market === "bm") {
-    if (/^O[CP][A-Z]{4}$/.test(cfi ?? "")) {
-      if (equityCfi.test(underlyingCfi ?? "")) return { basis: "amount", rate: .002, vat: .21 };
-      if (underlyingCfi === "DBXXXX" || underlyingCfi === "DYXTXR") return { basis: "amount", rate: .0006, vat: 0 };
-      return;
-    }
+    if (/^O[CP][A-Z]{4}$/.test(cfi ?? "")) return optionRight(underlyingCfi);
     if (equityCfi.test(cfi ?? "")) return { basis: "amount", rate: .0005, vat: .21 };
     if (cfi === "DBXXXX" || cfi === "DBXXFR") return { basis: "amount", rate: .0001, vat: 0 };
     if (cfi === "DYXTXR") return { basis: "amount", rate: .00001, vat: 0 };

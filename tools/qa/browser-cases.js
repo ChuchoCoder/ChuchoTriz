@@ -1340,11 +1340,11 @@ async (page, group) => {
     await page.getByRole('tab', { name: 'Análisis', exact: true }).click();
     await page.getByText('Supuestos de valuación', { exact: true }).click();
     await field('Precio de referencia', '100'); await field('Factor monetario por contrato', '100');
-    await field('Gastos de entrada totales', '0'); await b('Fecha Vencimiento').click();
-    for (const [price, expected] of [['90', -800], ['100', -800], ['110', 200]]) { await field('Precio del escenario', price); equal(await pnl(), expected, `Long call at ${price}`); }
+    await field('Otros gastos de entrada', '0'); await b('Fecha Vencimiento').click();
+    for (const [price, expected] of [['90', -801.94], ['100', -801.94], ['110', 198.06]]) { await field('Precio del escenario', price); equal(await pnl(), expected, `Long call at ${price}`); }
     await page.getByRole('tab', { name: 'Armado', exact: true }).click(); await edit('Contratos pata 1', '-1');
     await page.getByRole('tab', { name: 'Análisis', exact: true }).click();
-    for (const [price, expected] of [['90', 800], ['100', 800], ['110', -200]]) { await field('Precio del escenario', price); equal(await pnl(), expected, `Short call at ${price}`); }
+    for (const [price, expected] of [['90', 798.06], ['100', 798.06], ['110', -201.94]]) { await field('Precio del escenario', price); equal(await pnl(), expected, `Short call at ${price}`); }
     pass('RG-04', 'Independent manual call payoff oracle at 90/100/110, long and short');
   } else if (group === 'editing') {
     await openSimulator(); await selectCall();
@@ -1369,12 +1369,12 @@ async (page, group) => {
     await field('Nominales del subyacente', '200'); equal(await pnl(), 1160, 'Edited nominal quantity adds 1000 at spot');
     await reloadPosition(); await value('Nominales del subyacente', '100'); equal(await pnl(), 160, 'Reload restores broker quantity and saved cost');
     await b('Cotizaciones').click(); await selectCall();
-    await label('Incluir posición actual en Análisis').uncheck(); equal(await pnl(), -810, 'Adjustment alone excludes historical costs');
-    await label('Incluir posición actual en Análisis').check(); equal(await pnl(), -650, 'Position plus adjustment without duplicate costs');
+    await label('Incluir posición actual en Análisis').uncheck(); equal(await pnl(), -811.96, 'Adjustment alone excludes historical costs');
+    await label('Incluir posición actual en Análisis').check(); equal(await pnl(), -651.96, 'Position plus adjustment without duplicate costs');
     await page.reload(); await openSimulator(); await loadPosition();
     await value('Prima histórica CALL 100', '8'); await value('Prima histórica CALL 110', '6');
     await value('Costo promedio por nominal', '90'); await value('Gastos de la posición', '40'); await value('Resultado realizado neto', '200');
-    pass('RG-05', 'Independent total 160, edited nominals 1160, isolated adjustment -810, combined -650, saved accounting survives reload');
+    pass('RG-05', 'Independent total 160, edited nominals 1160, isolated adjustment -811.96, combined -651.96, saved accounting survives reload');
   } else if (group === 'scope') {
     await openSimulator(); await loadPosition(); await field('Prima histórica CALL 100', '8');
     await page.evaluate(() => { window.mainStore.portfolioStore.detailedPositionReport.types[0].securitiesDetailed[0].detailedPositions[0].totalCurrentSize = 3; });
@@ -1417,7 +1417,7 @@ async (page, group) => {
     await openSimulator(); await loadPosition();
     await b('Rolar posición CALL 110').click(); await b('Rolar a 120').click(); await b('Usar mínimo sin débito').click();
     let dialog = page.getByRole('dialog');
-    assert((await dialog.innerText()).includes('167,22 ARS'), 'Short roll net 167.22 with 0.2% fees');
+    assert((await dialog.innerText()).includes('166,64 ARS'), 'Short roll net 166.64 with 0.242% fees');
     await field('Gastos del rolado (%)', '1'); assert((await dialog.innerText()).includes('156,1 ARS'), 'Short roll net 156.10 with 1% fees');
     await b('Cargar en Cotizaciones →').click();
     equal(await page.locator('.ct-sim-quantity-stepper .ct-sim-cell-value').allTextContents(), ['+1', '−2'], 'Short roll closing and opening quantities');
@@ -1426,7 +1426,7 @@ async (page, group) => {
     assert(await label('Incluir posición actual en Análisis').isChecked(), 'Roll includes current position');
     await b('Limpiar ajustes').click(); await b('Posición actual').click();
     await b('Rolar posición CALL 100').click(); await b('Rolar a 110').click(); await b('Usar máximo sin débito').click();
-    assert((await dialog.innerText()).includes('354,4 ARS'), 'Long roll net 354.40');
+    assert((await dialog.innerText()).includes('353,22 ARS'), 'Long roll net 353.22');
     await b('Cargar en Cotizaciones →').click();
     equal(await page.locator('.ct-sim-quantity-stepper .ct-sim-cell-value').allTextContents(), ['−2', '+2'], 'Long roll closing and opening quantities');
     await b('Limpiar ajustes').click(); await b('Posición actual').click();
@@ -1435,7 +1435,7 @@ async (page, group) => {
     await page.waitForFunction(() => document.querySelector('[aria-label="Rolar a 120"]')?.disabled);
     assert(await b('Cargar en Cotizaciones →').isDisabled(), 'Missing liquidity blocks loading');
     await page.keyboard.press('Escape'); equal(await page.getByRole('dialog').count(), 0, 'Roll dialog Escape');
-    pass('RG-07', 'Bought/sold rolls, min/max financing, fees 0.2/1%, two legs, unavailable liquidity and Escape');
+    pass('RG-07', 'Bought/sold rolls, min/max financing, fees 0.242/1%, two legs, unavailable liquidity and Escape');
   } else if (group === 'limits') {
     await openSimulator(); await b('Elegir estrategia').click();
     await page.locator('[data-family-name="butterfly"]').click();
@@ -1592,8 +1592,8 @@ async (page, group) => {
       const [r, g, b] = color.match(/\d+/g).map(Number);
       assert(debit ? r > Math.max(g, b) : g > Math.max(r, b), 'Cash color follows net sign in the current theme ' + color);
     };
-    equal(await bull.locator('b').innerText(), '−$ 2,2', 'Bull Call buys the low ASK and sells the high BID');
-    equal(await bear.locator('b').innerText(), '+$ 1,8', 'Bear Call uses the other sides of the book');
+    equal(await bull.locator('b').innerText(), '−$ 2,23', 'Bull Call buys the low ASK and sells the high BID');
+    equal(await bear.locator('b').innerText(), '+$ 1,77', 'Bear Call uses the other sides of the book');
     await checkFlow(bull.locator('b'), true);
     await checkFlow(bear.locator('b'), false);
     await bull.hover();
@@ -1601,14 +1601,15 @@ async (page, group) => {
     await bear.click();
     await panel.getByRole('heading', { name: 'Bear Call 100/110' }).waitFor();
     equal(await radar.locator('[aria-pressed=true]').count(), 1, 'Only one direction is selected');
-    equal(await panel.locator('.ct-bases-ticket strong').innerText(), '+$ 1,8', 'Ticket follows the lower triangle');
+    equal(await panel.locator('.ct-bases-ticket strong').innerText(), '+$ 1,77', 'Ticket follows the lower triangle');
     await checkFlow(panel.locator('.ct-bases-ticket strong'), false);
+    await panel.getByLabel('Personalizar gastos del vertical').click();
     await panel.getByLabel('Gastos del vertical').fill('1.8');
     equal(await bear.locator('b').innerText(), '$ 0', 'Zero net cash is unsigned');
     equal(await bear.locator('b').getAttribute('data-flow'), null, 'Zero has no debit or credit color');
     await panel.getByLabel('Gastos del vertical').fill('2');
     await checkFlow(bear.locator('b'), true);
-    await panel.getByLabel('Gastos del vertical').fill('0');
+    await panel.getByLabel('Usar gastos automáticos').click();
     await bull.click();
     pass('bases-inverse', 'Ambos sentidos, puntas de la diagonal, resaltado del inverso y detalle del Bear Call.');
     const views = panel.getByRole('group', { name: 'Vistas entre bases' });
@@ -1684,17 +1685,26 @@ async (page, group) => {
     };
     equal(await bear.getAttribute('data-source'), 'book', 'Confirmed book takes priority over trades');
     await checkQuantities(true);
+    const grossDelta = await bear.locator('.ct-bases-delta').innerText();
+    const automaticCash = await bear.locator('b').innerText();
+    await panel.getByLabel('Personalizar gastos del vertical').click();
+    await panel.getByLabel('Gastos del vertical').fill('1.25');
+    assert(await bear.locator('b').innerText() !== automaticCash, 'Book cash includes manual charges');
+    equal(await bear.locator('.ct-bases-delta').innerText(), grossDelta, 'Book delta remains gross when charges change');
     await radarSource.selectOption('last');
+    assert(await panel.getByLabel('Gastos del vertical').isDisabled(), 'Manual charges are inactive for last trades');
     await bear.locator('.ct-bases-source').filter({ hasText: 'Últ.' }).waitFor();
     const ticket = panel.locator('.ct-bases-ticket');
     equal(await ticket.locator('time').allTextContents(), ['11:42:13', '10:41:12'], 'Last trades follow the direction of the legs');
     equal(await ticket.locator('strong').innerText(), await bear.locator('b').innerText(), 'Last price matches the selected cell');
+    const lastCash = await bear.locator('b').innerText();
     await checkQuantities(false);
     equal(await radar.locator('[data-signal]').count(), 0, 'Last trades do not generate executable signals');
     const missingToday = radar.getByRole('button', { name: 'Par 80/100', exact: true });
     equal(await missingToday.getAttribute('data-source'), null, 'A prior-day trade cannot complete a vertical');
     await radarSource.selectOption('close');
     equal(await bear.getAttribute('data-source'), 'close', 'Manual close ignores available quotes and trades');
+    assert(await panel.getByLabel('Usar gastos automáticos').isDisabled(), 'Close ignores broker charges');
     await checkQuantities(false);
     for (const cell of [bull, bear]) {
       const flow = await cell.locator('b').innerText();
@@ -1712,6 +1722,8 @@ async (page, group) => {
     await radarSource.selectOption('auto');
     equal(await bear.getAttribute('data-source'), 'last', 'A missing bid falls back to both trades');
     await checkQuantities(false);
+    await panel.getByLabel('Usar gastos automáticos').click();
+    equal(await bear.locator('b').innerText(), lastCash, 'Automatic fallback stays gross under either fee setting');
     equal(await bull.getAttribute('data-source'), 'book', 'Auto chooses a source per direction');
     equal(await missingToday.getAttribute('data-source'), 'close', 'Incomplete trades fall back to the last common close');
     equal(await bear.getAttribute('data-signal'), null, 'Fallback prices do not trigger alerts');
@@ -1722,6 +1734,7 @@ async (page, group) => {
     });
     await bear.locator('.ct-bases-source').filter({ hasText: 'Libro' }).waitFor();
     await checkQuantities(true);
+    equal(await bear.locator('b').innerText(), automaticCash, 'Restored book uses broker fees again');
     equal(await page.evaluate(() => window.basesHistoryReads), sourceReads, 'Changing sources reuses the same closes');
     pass('bases-radar-source', 'Fuentes manuales, prioridad por sentido, horarios por pata y recuperación del libro.');
     await page.evaluate(() => {
@@ -1739,7 +1752,7 @@ async (page, group) => {
     await checkViews('Histórico');
     const selectedPair = panel.locator('.ct-bases-comparison button[aria-current="true"]');
     const summary = panel.getByRole('group', { name: 'Resumen del par' });
-    await summary.locator('.ct-bases-now').filter({ hasText: 'Bear Put · Libro neto' }).waitFor();
+    await summary.locator('.ct-bases-now').filter({ hasText: 'Bear Put · Libro bruto' }).waitFor();
     await panel.locator('.ct-bases-level').waitFor({ state: 'attached' });
     await panel.getByLabel('Métrica histórica', { exact: true }).selectOption('relative');
     await summary.locator('.ct-bases-now').filter({ hasText: 'Medias BID/ASK' }).waitFor();
@@ -1766,7 +1779,8 @@ async (page, group) => {
     await page.evaluate(() => {
       const underlying = window.mainStore.securityStore.underlyingsForMatrix[0];
       underlying.md.refp = underlying.md.lst / 1.05;
-      underlying.md.refdStr = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+      // Anchor the previous close to the simulated Buenos Aires session, even after 21:00.
+      underlying.md.refdStr = new Date(Date.parse(underlying.md.lstdStr) - 86400000).toISOString().slice(0, 10);
       underlying.md.seq++;
     });
     await todayRow.getByText('5%', { exact: true }).waitFor();
@@ -1976,6 +1990,7 @@ async (page, group) => {
     await basesButton('Puts').click();
     await panel.getByLabel('Cantidad de bases').selectOption('6');
     await center.selectOption('110');
+    await panel.getByLabel('Personalizar gastos del vertical').click();
     await panel.getByLabel('Gastos del vertical').fill('1.25');
     await radarSource.selectOption('last');
     await panel.locator('.ct-bases-picker summary').click();

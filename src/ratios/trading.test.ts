@@ -81,8 +81,8 @@ it("allows TNA pairs in the monitor but never accepts a rate as an operation ent
   const o = operation(); o.legs[0].instrument = rate; expect(() => validateOperation(o)).toThrow(/TNA/);
   expect(() => validateBook({ ...emptyBook(), watchDefaults: 2 })).toThrow();
 });
-it("uses Premium DDMM defaults by CFI, equity VAT included and no broker commission", () => {
-  for (const [cfi, fee] of [["ESXXXX", .0847], ["EMXXXX", .0847], ["DBXXXX", .01], ["DBXXFR", .01], ["DYXTXR", .001], ["OCASPS", .01], ["FXXXSX", .01]] as const)
+it("uses BYMA DDMM defaults by CFI, equity VAT included and no broker commission", () => {
+  for (const [cfi, fee] of [["ESXXXX", .0605], ["EMXXXX", .0605], ["DBXXXX", .01], ["DBXXFR", .01], ["DYXTXR", .001], ["OCASPS", .242], ["FXXXSX", undefined]] as const)
     expect(defaultMarketRights({ cfi, market: "bm" })).toBe(fee);
   expect(defaultMarketRights({ cfi: "ESXXXX", market: "rx" })).toBeUndefined();
   expect(defaultMarketRights({ cfi: "UNKNOWN", market: "bm" })).toBeUndefined();
@@ -142,6 +142,17 @@ it("copies mixed-currency nominal quantities without FX, prices or silent lot ro
   expect(counterpart(100.5, 80000, 50, .01, .01, 1, a, b)).toBeNaN();
   const o = operation(); o.legs[0].quantity = 103; o.legs[1].instrument = b; o.legs[1].quantity = 103; o.legs[1].step = 10;
   expect(() => validateOperation(o)).toThrow(/lotes/);
+});
+it("preserves distinct broker rates per leg through serialization and validates them", () => {
+  const o = operation();
+  o.legs[1].commission = 0;
+  const saved = JSON.parse(JSON.stringify(o));
+  validateOperation(saved);
+  const [p] = operationPnl(saved, { A: { last: 110 }, B: { last: 45 } }, Date.parse(exitAt));
+  expect(p.commission).toBe(210);
+  expect(p.net).toBe(1731);
+  o.legs[1].commission = -1;
+  expect(() => validateOperation(o)).toThrow();
 });
 it("charges entry and estimated exit fees on both long and short", () => {
   const o = operation(), quotes = { A: { last: 110 }, B: { last: 45 } };

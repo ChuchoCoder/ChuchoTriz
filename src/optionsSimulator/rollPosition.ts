@@ -1,6 +1,6 @@
 import type { Contract, Quote } from "./market";
 import { formatOptionInput } from "./format";
-import { MAX_CONTRACTS, MAX_LEGS, numeric, rollFees, type Leg, type Simulation } from "./model";
+import { MAX_CONTRACTS, MAX_LEGS, numeric, entryFees, type Leg, type Simulation } from "./model";
 import type { StrikeMarket } from "./strategyAdjustments";
 import { quotePrice } from "./strategyTemplates";
 
@@ -76,7 +76,7 @@ export function rollCandidates(input: Simulation, sourceId: string, feePercent: 
   if (!Number.isFinite(feePercent) || feePercent < 0 || feePercent >= 100)
     return fail("Ingresá un porcentaje de gastos desde 0 y menor que 100.");
   const manualCosts = numeric(input.adjustmentCosts ?? "0");
-  const previousCosts = manualCosts + rollFees(input.legs, factor);
+  const previousCosts = manualCosts + entryFees(input.legs, factor, input.entryFeePercent);
   if (!Number.isFinite(previousCosts) || manualCosts < 0 || previousCosts > 1e12)
     return fail("Revisá los gastos y las patas de los ajustes existentes.");
   if ((close * (1 + feePercent / 100) + previousCosts) * 100 > Number.MAX_SAFE_INTEGER)
