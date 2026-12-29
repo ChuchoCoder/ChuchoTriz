@@ -13,7 +13,7 @@ Entre bases está disponible para usuarios de **Cocos Pro** desde
 
 En Matriz, abrí **Simulador de opciones → Entre bases**. Seleccioná el subyacente, vencimiento y **Calls** o **Puts** en pesos a 24 h. El Radar muestra hasta diez bases alrededor del strike más cercano al precio del subyacente (ATM). Usá las flechas o elegí un strike para fijar el centro. Podés elegir 6, 8, 10, 12, todas o una selección propia en **Elegir bases**.
 
-Al volver a **Entre bases**, recuperás la última vista y sus preferencias en el mismo perfil de Chrome. Cada cambio se guarda automáticamente en el dispositivo. Los precios se vuelven a consultar en Matriz. La flecha **Restablecer Entre bases** junto a la actualización de cierres borra solamente estas preferencias.
+Al volver a **Entre bases**, recuperás la última vista en el mismo perfil de Chrome. Los filtros internos de Volumen duran mientras la vista está abierta. Los precios se vuelven a consultar en Matriz. La flecha **Restablecer Entre bases** junto a la actualización de cierres del Radar borra solamente las preferencias de Entre bases.
 
 Si vence la serie, el Radar vuelve a ATM y busca el próximo vencimiento con un par compatible del tipo elegido. Si solo quedan bases aisladas, se puede consultar la curva. Se conservan la cantidad de bases, el tipo, el sesgo, los gastos y las preferencias de visualización. La selección manual de bases y pares pertenece a la serie anterior.
 
@@ -30,7 +30,17 @@ La curva incluye todas las bases del tipo y vencimiento elegidos. **Rueda** perm
 
 La consulta de cierres abarca hasta 60 días calendario para contratos vigentes y termina en el día anterior. Los percentiles requieren ocho cierres comunes de ruedas cerradas. Radar usa todos los disponibles e Histórico usa el período seleccionado. El límite del vertical se evalúa a puntas observadas después de los gastos ingresados. El ícono de actualización permite volver a consultar el catálogo y los cierres.
 
-Las puntas de opciones y los cierres se expresan en ARS por nominal en las tres vistas. Entre bases convierte cada prima de Matriz con el factor monetario dividido por los nominales por contrato. La cantidad del libro se muestra en la unidad que informa Matriz.
+Las puntas de opciones y los cierres se expresan en ARS por nominal. Entre bases convierte cada prima de Matriz con el factor monetario dividido por los nominales por contrato. La cantidad del libro se muestra en la unidad que informa Matriz.
+
+### Volumen por base
+
+En **Entre bases → Volumen** elegí subyacente, vencimiento, Ambos, Calls o Puts y la cantidad de ruedas hasta la fecha indicada. Al abrir se muestran las últimas 20 ruedas cerradas disponibles. **Todas** abarca el histórico disponible dentro de los 60 días calendario. La actualización vuelve a consultar el catálogo y las series del vencimiento.
+
+- **Perfil** compara Calls y Puts a la misma escala. La línea punteada marca el cierre del subyacente si está entre las bases. Elegí una base para ver las primas y el volumen por rueda. **Ocultar** amplía la tabla. Pasá el puntero por **Rango %** para consultar mínimo y máximo. El porcentaje es la posición del cierre dentro de ese intervalo. **s/r** indica que ambos extremos fueron iguales.
+- **Mapa** muestra fechas por filas y bases por columnas. El borde dorado sigue la base más cercana al cierre del subyacente. El color usa escala logarítmica para el volumen y lineal para el cierre y el rango. **Valores** muestra las cifras. Cierre y rango corresponden a un solo tipo de opción. Desde Ambos se abren con Calls. Elegí una celda para consultar el detalle de ese día en Perfil.
+- **Espejo** enfrenta los dos lados de cada base. Ordená por volumen, base o cantidad de ruedas observadas. Una rueda con datos de ambos lados cuenta una sola vez para ordenar. Las dos tablas continúan el mismo listado. Usá **Una tabla** para ver el desglose completo en una ventana estrecha. Elegí una fila para volver a Perfil.
+
+Los acumulados suman el volumen de las barras diarias de Matriz sin multiplicar por el tamaño del contrato. El volumen operado no indica interés abierto ni profundidad actual. Las ruedas se forman con las fechas de las series del vencimiento y del subyacente. Un guion o punto indica ausencia de datos. Las series fallidas o ambiguas generan una advertencia de cobertura parcial. Las participaciones usan los datos disponibles.
 
 El simulador se abre desde el icono de ChuchoTriz en Matriz, pestaña **Simulador de
 opciones**. La cadena conserva el diseño de Premium: calls a la izquierda, strike

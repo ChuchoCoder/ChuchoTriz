@@ -9,6 +9,7 @@
 .ct-sim .ct-sim-entry-fees input[type=checkbox] { width: auto; min-height: 0; height: auto; margin: 0; }
 .ct-sim-topbar { position: relative; display: flex; flex-shrink: 0; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 28px; margin-bottom: 6px; }
 .ct-sim-strategy-chevron { flex: none; }
+.ct-bases-toolbar-host:empty { display: none; }
 .ct-sim-market-controls { flex: 1 1 auto; min-width: 0; }
 .ct-sim-operation-controls { flex: 1 1 32rem; min-width: 0; font-size: 13px; }
 .ct-sim label.ct-sim-include-position { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; cursor: pointer; }

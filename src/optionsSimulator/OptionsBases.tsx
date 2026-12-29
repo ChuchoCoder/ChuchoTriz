@@ -1,5 +1,6 @@
 import { memo, useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import ToolbarIcon from "../ToolbarIcon";
+import DeferredTool from "../DeferredTool";
 import { installToolStyles } from "../toolStyles";
 import { formatOptionNumber as feeText } from "./format";
 import { useBrokerFees } from "../brokerFees";
@@ -14,7 +15,8 @@ import BasesPlot, { isoDate, maturityLabel, percent, shortDate, show, signed, us
 import styles from "./OptionsBases.css?inline";
 installToolStyles(styles);
 
-const views = [["radar", "Radar"], ["history", "Histórico"], ["curve", "Curva de primas"]] as const;
+const loadVolume = () => import("./BasisVolume");
+const views = [["radar", "Radar"], ["history", "Histórico"], ["curve", "Curva de primas"], ["volume", "Volumen"]] as const;
 const radarSources = { auto: "Automático", book: "Libro", last: "Último operado", close: "Cierre" };
 type RadarSource = BasisPreferences["radarSource"];
 const missingPrice = { auto: "Sin datos", book: "Sin puntas", last: "Sin oper. hoy", close: "Sin cierre común" };
@@ -81,7 +83,9 @@ function radarValue(mode: RadarSource, book: ReturnType<typeof pairAtBook>,
 }
 type RadarValue = ReturnType<typeof radarValue>;
 
-export default function OptionsBases({ active, initial }: { active: boolean; initial?: { underlyingId?: string; expiration?: string } }) {
+export default function OptionsBases({ active, initial, toolbar }: {
+  active: boolean; initial?: { underlyingId?: string; expiration?: string }; toolbar?: HTMLElement | null;
+}) {
   const { saved, ready, save, issue: storageIssue } = useBasisPreferences();
   const { view, kind, bias, fees, source, radarSource, metric, period, ratio, inverse } = saved;
   const useBook = radarSource === "auto" || radarSource === "book";
@@ -128,7 +132,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const contractMap = useMemo(() => new Map(bases.map(item => [item.strike, item])), [bases]);
   const otherMap = useMemo(() => new Map(otherBases.map(item => [item.strike, item])), [otherBases]);
   const filteredStrike = filter !== undefined && contractMap.has(filter) ? filter : undefined;
-  const pairs = useMemo(() => view === "curve" ? [] : pairsOf(bases), [bases, view]);
+  const pairs = useMemo(() => view === "curve" || view === "volume" ? [] : pairsOf(bases), [bases, view]);
   const allowedPairs = useMemo(() => view === "radar" && filteredStrike !== undefined
     ? pairs.filter(item => inPair(item, filteredStrike)) : pairs, [view, filteredStrike, pairs]);
   const middle = Math.max(0, nearestIndex(bases, center) - 1);
@@ -150,11 +154,12 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   const pendingSpot = view === "radar" && anchor === undefined && !custom && allBases.length > size && reference?.id !== underlyingId;
   const required = useMemo(() => {
     if (pendingSpot) return [];
+    if (view === "volume") return [...allBases, ...otherBases];
     if (view !== "history") return bases;
     const strikes = new Set(watched.flat());
     if (pair) pair.forEach(strike => strikes.add(strike));
     return bases.filter(item => strikes.has(item.strike));
-  }, [bases, pair, pendingSpot, view, watched]);
+  }, [allBases, bases, otherBases, pair, pendingSpot, view, watched]);
   const ids = useMemo(() => required.map(item => item.id), [required]);
   const contractTerms = useMemo(() => JSON.stringify(required.map(item => [item.strike, item.factor, item.nominalsPerContract])), [required]);
   const quoteIds = useMemo(() => {
@@ -174,7 +179,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   useEffect(() => {
     if (reading.catalog) setCatalog(reading.catalog);
   }, [reading.catalog]);
-  const history = useBasisHistory(underlyingId, expiration, ids, active ? catalog?.contextRevision : undefined, contractTerms);
+  const history = useBasisHistory(underlyingId, expiration, ids, active ? catalog?.contextRevision : undefined, contractTerms, view === "volume");
   useEffect(() => {
     if (!active || !catalog || catalog !== reading.catalog ||
       catalogRefresh !== reading.catalogRefresh || catalogRefresh <= retriedCatalog.current) return;
@@ -188,7 +193,7 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
   [required, liveWheel, quotes, todayDay, capturedAt]);
   const spotQuote = quotes[underlyingId];
   const todaySpot = liveWheel ? tradeOnMarketDay(spotQuote, todayDay, capturedAt) : undefined;
-  const closes = useMemo(() => closeMaps(history.data, bases), [history.data, bases]);
+  const closes = useMemo(() => closeMaps(view === "volume" ? undefined : history.data, bases), [history.data, bases, view]);
   const sessions = useMemo(() => [...new Set([...closes.values()].flatMap(series => [...series.keys()]))].sort((a,b) => a-b), [closes]);
   const displayedSessions = useMemo(() => sessions.slice(period === "24" ? -24 : 0), [period, sessions]);
   const spotCloses = closes.get(underlyingId);
@@ -324,18 +329,28 @@ export default function OptionsBases({ active, initial }: { active: boolean; ini
     displayedSessions.filter(day => closeOf(item, day)).length) : [], [closeOf, displayedSessions, view, watched]);
 
   if (!ready) return <div className="ct-bases-status" role="status">Leyendo preferencias…</div>;
-  return <section className="ct-bases" aria-label="Histórico entre bases">
-    <div className="ct-bases-toolbar">
-      <div className="ct-bases-segment" role="group" aria-label="Vistas entre bases">{views.map(([key, label]) =>
+  const navigation = <div className="ct-bases-segment" role="group" aria-label="Vistas entre bases">{views.map(([key, label]) =>
         <button key={key} type="button" aria-pressed={view === key} onClick={() => {
           if (key === "history" && pair && !watched.includes(pair)) showHistory(pair);
           else update({ view: key });
-        }}><ToolbarIcon name={key} size={15} />{label}</button>)}</div>
-      <label>Subyacente <select aria-label="Subyacente de bases" value={underlyingId} onChange={event => {
+        }}><ToolbarIcon name={key} size={15} />{label}</button>)}</div>;
+  const selectors = <>
+      <label>{view !== "volume" && "Subyacente "}<select aria-label="Subyacente de bases" value={underlyingId} onChange={event => {
         changeChain(event.target.value);
       }}>{underlyings.map(item => <option key={item.id} value={item.id}>{item.symbol}</option>)}</select></label>
       <label>Vence <select aria-label="Vencimiento de bases" value={expiration} onChange={event => changeChain(underlyingId, event.target.value)}>
         {expirations.map(item => <option key={item} value={item}>{maturityLabel(item)}</option>)}</select></label>
+  </>;
+  if (view === "volume") return <DeferredTool active={active} keepMounted load={loadVolume} toolProps={{
+    toolbar, navigation, selectors, underlyingId, symbol: underlying?.symbol ?? "", expiration,
+    contracts: required, ambiguous: listed.length !== required.length, history,
+    issue: catalogIssue ? reading.issue : !catalog ? "Leyendo el catálogo de Matriz…" : storageIssue,
+    refresh: () => setCatalogRefresh(previous => previous + 1),
+  }} />;
+  return <section className="ct-bases" aria-label="Histórico entre bases">
+    <div className="ct-bases-toolbar">
+      {navigation}
+      {selectors}
       <div className="ct-bases-segment" role="group" aria-label="Tipo de opción">{(["call", "put"] as const).map(value =>
         <button key={value} type="button" aria-pressed={kind === value} onClick={() => {
           if (kind !== value) update({ kind: value, filter: undefined, comparison: undefined, custom: undefined, anchor: undefined });

@@ -385,6 +385,7 @@ export default function OptionsSimulator({ active = true, marketReference = fals
   const viewport = useRef<HTMLDivElement>(null);
   const volatilityDetails = useRef<HTMLDetailsElement>(null);
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
+  const [basesToolbar, setBasesToolbar] = useState<HTMLDivElement | null>(null);
   const [input, setInput] = useState<Simulation>(() => ({
     ...initialSimulation(), underlying: "", spot: "", rangeMin: undefined, rangeMax: undefined, legs: [],
   }));
@@ -657,6 +658,7 @@ export default function OptionsSimulator({ active = true, marketReference = fals
   return <div ref={viewport} className="ct-sim" aria-label="Simulador de opciones">
     <div className="ct-sim-topbar" data-compact={view === "bases" ? "" : undefined}><div ref={setToolbarHost} hidden={view === "bases"}
       className={showOperations ? "ct-sim-operation-controls" : "ct-sim-market-controls"} />
+    {view === "bases" && <div className="ct-bases-toolbar-host" ref={setBasesToolbar} />}
     {!showOperations && view !== "bases" && <label className="ct-sim-include-position"><input type="checkbox" checked={includePosition}
       onChange={event => setIncludePosition(event.target.checked)} /> Incluir posición actual en Análisis</label>}
     <div className="ct-sim-view-tabs" role="tablist" aria-label="Vistas del simulador" onKeyDown={event => {
@@ -681,7 +683,7 @@ export default function OptionsSimulator({ active = true, marketReference = fals
         </div>
       </div>}
       {canOpenBases && <DeferredTool active={basesActive} keepMounted load={loadOptionsBases}
-        toolProps={{ active: basesActive, initial: chainContext }} />}
+        toolProps={{ active: basesActive, initial: chainContext, toolbar: basesToolbar }} />}
     </div>
     <div id={`${menusId}-build-panel`} role="tabpanel" aria-labelledby={`${menusId}-build-tab`} hidden={view !== "build"} className="ct-sim-market-layout"><MarketChain feePercent={chainPercent} active={active && view === "build"} toolbar={toolbarHost} input={input} setInput={setInput} onStrikeMarket={setStrikeMarket} onNewStrategy={() => setChartZoom(undefined)}
       onIncludePosition={() => setIncludePosition(true)}

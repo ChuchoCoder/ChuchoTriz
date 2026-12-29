@@ -6,7 +6,7 @@ export const proportions = [1, 1.5, 2, 2.5, 3, 4];
 export const radarSizes = [6, 8, 10, 12];
 type Chain = { underlyingId?: string; expiration?: string };
 export type BasisPreferences = Chain & {
-  view: "radar" | "history" | "curve"; kind: OptionKind; bias: Bias;
+  view: "radar" | "history" | "curve" | "volume"; kind: OptionKind; bias: Bias;
   radarSource: "auto" | "book" | "last" | "close";
   size: number | "all"; anchor?: number; custom?: number[]; fees: string; fixedFees?: true;
   selection?: string; comparison?: string[]; featured?: number; filter?: number;
@@ -33,7 +33,7 @@ export function parsePreferences(raw: unknown): BasisPreferences {
   const ratio = (n?: number) => n !== undefined && proportions.includes(n) ? n : defaults.ratio;
   const metric = s.metric;
   return {
-    view: s.view === "history" || s.view === "curve" ? s.view : "radar",
+    view: s.view === "history" || s.view === "curve" || s.view === "volume" ? s.view : "radar",
     radarSource: s.radarSource === "book" || s.radarSource === "last" || s.radarSource === "close" ? s.radarSource : "auto",
     kind: s.kind === "put" ? "put" : "call", bias: s.bias === "down" ? "down" : "up",
     size: s.size === "all" || typeof s.size === "number" && radarSizes.includes(s.size) ? s.size : defaults.size,

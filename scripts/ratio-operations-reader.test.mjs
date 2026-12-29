@@ -19,7 +19,8 @@ test('option closes are bounded to the listed expiry and exclude the current whe
     reads.push([id, from, to]);
     return { nextTime: day - 365 * duration, series: [
       { date: day, close: 900, volume: 20 },
-      { date: day - duration, close: 100, volume: 10 },
+      { date: day - duration, close: 100, volume: 10, low: 91, high: 111 },
+      { date: day - duration, close: 999, volume: 10000 },
       { date: day - 2 * duration, close: 200, volume: 0 },
       { date: day - 365 * duration, close: 300, volume: 20 },
     ] };
@@ -28,6 +29,11 @@ test('option closes are bounded to the listed expiry and exclude the current whe
   const params = { contextId, underlyingId: 'GGAL', expiration: '20270219', ids: ['a', 'b'] };
   const { result } = await f.request('optionDailyHistory', params);
   assert.deepEqual(structuredClone(result.a.points), [{ day: day - duration, value: 100 }]);
+  const detailed = await f.request('optionDailyHistory', { ...params, bars: true });
+  for (const id of ['a','b','GGAL']) {
+    assert.deepEqual(structuredClone(detailed.result[id].points),
+      [{ day: day - duration, value: 100, volume: 10, low: 91, high: 111 }]);
+  }
   assert.deepEqual(reads.map(read => read[0]), ['GGAL', 'a', 'b']);
   assert.ok(reads.every(([, from, to]) => from === (day - 60 * duration) / 1000 && to === day / 1000 - 1));
   ss.options[1].refData.maturityDateStr = '20270416';

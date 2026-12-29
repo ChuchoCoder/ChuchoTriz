@@ -20,7 +20,7 @@ function premiumScale(contract?: Contract) {
   if (positive(scale)) return scale;
 }
 
-function premiumPerNominal(contract: Contract | undefined, price: number) {
+export function premiumPerNominal(contract: Contract | undefined, price: number) {
   const scale = premiumScale(contract);
   const premium = scale === undefined ? undefined : price * scale;
   return positive(premium) ? premium : undefined;
@@ -47,7 +47,7 @@ export function uniqueBases(contracts: readonly Contract[], kind: OptionKind) {
   return [...byStrike.values()].filter((item): item is Contract => !!item).sort((a, b) => a.strike - b.strike);
 }
 
-export function nearestIndex(bases: readonly Contract[], anchor?: number) {
+export function nearestIndex(bases: readonly Pick<Contract, "strike">[], anchor?: number) {
   return anchor === undefined ? Math.floor(bases.length / 2) : bases.reduce((best, contract, i) =>
     Math.abs(contract.strike - anchor) < Math.abs(bases[best].strike - anchor) ? i : best, 0);
 }

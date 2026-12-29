@@ -1553,6 +1553,7 @@ async (page, group) => {
         const base = store.securities.find(row => row.id === id);
         return { series: Array.from({ length: 28 }, (_, i) => ({ date: today - (27 - i) * 86_400_000,
           close: i === 27 ? 999999 : base.md.lst + (i - 15) / 10,
+          low: base.md.lst + (i - 15) / 10 - 1, high: base.md.lst + (i - 15) / 10 + 1,
           volume: (id === 'put-70' && i !== 24) || (id === 'put-100' && i === 19) || (id === underlying.id && i === 26) ? 0 : 10 })) };
       } };
     });
@@ -1623,7 +1624,7 @@ async (page, group) => {
           fits: glyph && glyph.width > 0 && glyph.height > 0 && glyph.left >= bounds.left && glyph.right <= bounds.right
             && glyph.top >= bounds.top && glyph.bottom <= bounds.bottom && button.scrollWidth <= button.clientWidth + 1 };
       }));
-      equal(buttons.map(item => item.name), ['Radar', 'Histórico', 'Curva de primas'], 'View labels');
+      equal(buttons.map(item => item.name), ['Radar', 'Histórico', 'Curva de primas', 'Volumen'], 'View labels');
       assert(buttons.every(item => item.fits && item.top === buttons[0].top && item.height <= 26),
         `View icons and text fit one compact row in ${active}: ${JSON.stringify(buttons)}`);
     };
@@ -2058,6 +2059,38 @@ async (page, group) => {
     equal(await center.inputValue(), '110', 'Restored manual center');
     equal(await panel.getByLabel('Cantidad de bases').inputValue(), '8', 'A successful retry includes previous edits');
     pass('bases-save-error', 'Un error local avisa en pantalla y la siguiente edición recupera la configuración completa.');
+    await basesButton('Volumen').click();
+    const volume = page.getByRole('region', { name: 'Volumen por base' });
+    const volumeButton = name => page.getByRole('button', { name, exact: true });
+    const detail = volume.getByRole('table', { name: 'Volumen por rueda' });
+    await detail.waitFor();
+    const readCount = await page.evaluate(() => window.basesHistoryReads);
+    equal(await detail.locator('tbody tr').count(), 20, 'Twenty closed wheels');
+    await volume.getByLabel('Base', { exact: true }).selectOption('100');
+    equal(await detail.locator('tbody tr:first-child td').nth(4).innerText(), '10', 'Daily volume is not the contract multiplier');
+    await volumeButton('Ocultar').click();
+    equal(await volume.locator('.bv-profile').count(), 0, 'Chart collapses');
+    await volumeButton('Ver perfil').click();
+    await volumeButton('Mapa').click();
+    const volumeMap = volume.getByRole('table', { name: 'Mapa de volumen por base' });
+    await volumeMap.waitFor();
+    await volume.getByRole('button', { name: 'Valores', exact: true }).click();
+    await volume.getByRole('button', { name: 'Rango %', exact: true }).click();
+    await volumeMap.locator('tbody tr').first().getByRole('button', { name: / · 100 · 50,0%/ }).click();
+    await detail.locator('tbody tr[data-focus=true]').waitFor();
+    await volume.getByRole('button', { name: 'Ambos', exact: true }).click();
+    await volumeButton('Espejo').click();
+    equal(await volume.locator('.bv-mirror table').count(), 2, 'Compact ranking');
+    await volumeButton('Una tabla').click();
+    await volume.getByLabel('Ordenar por').selectOption('strike');
+    await volume.locator('.bv-middle button').filter({ hasText: '110' }).click();
+    equal(await volume.getByLabel('Base', { exact: true }).inputValue(), '110', 'Mirror opens the chosen strike');
+    await volume.getByLabel('Ruedas', { exact: true }).selectOption('5');
+    equal(await detail.locator('tbody tr').count(), 5, 'Five wheels');
+    equal(await page.evaluate(() => window.basesHistoryReads), readCount, 'No new native reads on local interactions');
+    await volumeButton('Radar').click();
+    await radar.waitFor();
+    pass('bases-volume', 'Perfil, mapa, rango, detalle y espejo reutilizan los datos sin pedir libros nuevos.');
     await reset();
     await seedBases();
     await page.evaluate(() => {

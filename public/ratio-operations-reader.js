@@ -93,8 +93,8 @@
     }
     return { store, today, scope: dailyScope };
   }
-  function readDailySeries({ store, scope }, id, from, to, refresh, op, tradedOnly = false) {
-    const key = JSON.stringify([id, from, to, tradedOnly]);
+  function readDailySeries({ store, scope }, id, from, to, refresh, op, tradedOnly = false, optionExpiry) {
+    const key = JSON.stringify([id, from, to, tradedOnly, optionExpiry]);
     const cached = dailyHistory.get(key);
     if (cached?.readers.size) {
       cached.readers.add(op);
@@ -122,7 +122,17 @@
           const day = dailyDate(point?.date);
           if (day === undefined || day < from || day > end) continue;
           earliest = Math.min(day, earliest ?? day);
-          if ((tradedOnly ? positive(point.close) && positive(point.volume) : finite(point.close)) && !found.has(day)) found.set(day, point.close);
+          if (found.has(day) || !finite(point.close) || (tradedOnly && !(positive(point.close) && positive(point.volume)))) continue;
+          const bar = { day, value: point.close };
+          // Share the native read between all bases views, even when Radar warms the cache.
+          if (optionExpiry) {
+            bar.volume = point.volume;
+            if (positive(point.low) && positive(point.high) && point.low <= point.high) {
+              bar.low = point.low;
+              bar.high = point.high;
+            }
+          }
+          found.set(day, bar);
         }
         const next = dailyDate(response.nextTime);
         const nextEnd = next !== undefined && next >= from && next <= end ? Math.min(next, (earliest ?? end) - DAY) : from - DAY;
@@ -139,7 +149,7 @@
       const status = error?.response?.status ?? error?.status;
       return Number.isInteger(status) ? `Histórico diario no disponible (HTTP ${status})` : "No se pudo cargar el histórico diario";
     }).then(issue => {
-      const points = [...found].sort((a, b) => a[0] - b[0]).map(([day, value]) => ({ day, value }));
+      const points = [...found.values()].sort((a, b) => a.day - b.day);
       entry.until = paused ? 0 : Date.now() + (issue || !points.length ? 30000 : 300000);
       if (!issue) entry.coverage = { id, tradedOnly, points, pages };
       return { points, ...(issue ? { issue } : {}) };
@@ -227,7 +237,7 @@
       return [id, { points }];
     }));
   }
-  async function optionDailyHistory(c, { underlyingId, expiration, ids, refresh, omitUnderlying }, op) {
+  async function optionDailyHistory(c, { underlyingId, expiration, ids, refresh, omitUnderlying, bars }, op) {
     const { today, scope, store } = dailyMarket(c);
     const expiry = typeof expiration === "string" && /^\d{8}$/.test(expiration)
       ? Date.parse(expiration.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3")) : NaN;
@@ -253,8 +263,10 @@
     const from = Math.max(today - 60 * DAY, expiry - 300 * DAY), to = today - DAY;
     const instruments = omitUnderlying === true ? ids : [underlyingId, ...ids];
     if (from > to) return Object.fromEntries(instruments.map(id => [id, { points: [] }]));
-    const entries = await Promise.all(instruments.map(async id =>
-      [id, await readDailySeries({ scope, store }, id, from, to, refresh === true, op, true)]));
+    const entries = await Promise.all(instruments.map(async id => {
+      const result = await readDailySeries({ scope, store }, id, from, to, refresh === true, op, true, expiration);
+      return [id, bars === true ? result : { ...result, points: result.points.map(({ day, value }) => ({ day, value })) }];
+    }));
     current(op);
     check(dailyMarket(context()).scope === scope, "Cambió el contexto durante la lectura de bases.");
     validate();

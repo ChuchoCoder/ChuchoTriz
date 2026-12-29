@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import { indexVolume, metricAt, spotPosition, volumePeriod } from "./basisVolumeModel";
+import type { Contract } from "./market";
+import type { BasisHistory } from "./useBasisHistory";
+
+const base: Contract = { id: "C", symbol: "C", underlyingId: "U", strike: 100, expiration: "20270219",
+  currency: "ARS", strikeCurrency: "ARS", settlement: "2", factor: 100, nominalsPerContract: 100, kind: "call" };
+const chain: Contract[] = [base, { ...base, id: "P", kind: "put", factor: 50 }, { ...base, strike: 120, id: "C2" }];
+const history: BasisHistory = {
+  U: { points: [{ day: 3, value: 108, volume: 9000 }, { day: 1, value: 103, volume: 10000 }] },
+  C: { points: [{ day: 2, value: 527.996, low: 452, high: 625, volume: 23443 }, { day: 1, value: 20, low: 20, high: 20, volume: 8 }] },
+  P: { points: [{ day: 2, value: 30, low: 20, high: 40, volume: 40 }, { day: 3, value: 50, volume: 10 }] },
+  C2: { points: [] },
+};
+describe("volume by strike", () => {
+  it("keeps an option-only wheel, never counts the underlying and counts simultaneous trades once per wheel", () => {
+    const index = indexVolume(chain, "U", history);
+    const p = volumePeriod(index, "both", 2);
+    expect(p.sessions.map(s => s.day)).toEqual([3, 2]);
+    expect(p.sessions[0].change).toBeUndefined();
+    expect(p.sessions[1].atm).toBeUndefined();
+    expect(p.totals).toEqual({ call: 23443, put: 50 });
+    expect(p.total).toBe(23493);
+    expect(p.rows[0].wheels).toBe(2);
+    expect(p.rows[1].total).toBeUndefined();
+    expect(metricAt(p.rows[0], 2, "both", "volume")).toBe(23483);
+    expect(metricAt(p.rows[1], 2, "both", "volume")).toBeUndefined();
+    expect(spotPosition(p.rows, 108)).toBe(45);
+    expect(spotPosition(p.rows, 99)).toBeUndefined();
+  });
+  it("scales premiums but not volume and never divides by a zero daily range", () => {
+    const index = indexVolume(chain, "U", history);
+    const p = volumePeriod(index, "put", 1, 2);
+    expect(p.total).toBe(40);
+    expect(metricAt(p.rows[0], 2, "put", "close")).toBe(15);
+    expect(metricAt(p.rows[0], 2, "put", "range")).toBe(50);
+    expect(metricAt(p.rows[0], 2, "call", "range")).toBeCloseTo(43.93, 1);
+    expect(metricAt(p.rows[0], 1, "call", "range")).toBeUndefined();
+    expect(volumePeriod(index, "call", 2, 2).total).toBe(23451);
+  });
+  it("flags missing volume and failed reads without inventing zero volume or a closing range", () => {
+    const index = indexVolume(chain, "U", { ...history,
+      P: { issue: "timeout", points: [] }, C: { points: [{ day: 2, value: 23 }] } });
+    expect(index.incomplete).toBe(true);
+    expect(index.missingVolume).toBe(true);
+    expect(volumePeriod(index, "both", 20).total).toBeUndefined();
+    expect(index.sessions[0].underlying?.range).toBeUndefined();
+  });
+});
