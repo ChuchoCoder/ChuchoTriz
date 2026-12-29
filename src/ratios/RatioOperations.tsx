@@ -173,6 +173,7 @@ const OperationIntradayButton = memo(function OperationIntradayButton({ a, b }: 
 const monitorChartPair = (pair: TradingPair) => dollarFuturePesoLeg(pair.a, pair.b, pair.c) === 1
   ? { ...pair, a: pair.b, b: pair.a }
   : pair;
+const canReadBand = ({ c }: TradingPair) => !c || c.id === spotId || c.priceFactor !== undefined;
 function monitorAlertPair(pair: TradingPair): AlertPair {
   const { a, b, c } = monitorChartPair(pair);
   return { id: pair.id, a: a.id, b: b.id, c: c?.id, factor: c?.priceFactor };
@@ -377,11 +378,13 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const official = useOfficialDollar(!!(historyChartPair && historyChartPair.c?.id === spotId ||
     showCloseBands && watch.some(pair => pair.c?.id === spotId)));
   const closeBands = useMonitorCloseBands(bandPairs.length ? marketContextId : undefined, today, bandRange,
-    bandPairs.flatMap(p => p.c && p.c.id !== spotId && p.c.priceFactor === undefined ? [] : [{
+    bandPairs.flatMap(p => !canReadBand(p) ? [] : [{
       id: p.id, a: p.a.id, b: p.b.id, c: p.c?.id, priceFactor: p.c?.priceFactor, reverse: monitorChartPair(p) !== p,
     }]), market.readHistory, official, bandPairs.length ? datedSpotReference(quotes[spotId]) : undefined);
   // A row can open before its closes arrive or before both legs have traded today.
   const pendingBand = pendingPair && closeBands.get(pendingPair.id);
+  const waitingForBand = !!pendingPair && canReadBand(pendingPair) &&
+    (!!pendingBand || !closeBands.has(pendingPair.id));
   useEffect(() => {
     if (!pendingPair || !pendingBand || !scope) return;
     setHistorySelection(current => current && current.sample === selectedSample
@@ -1498,7 +1501,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
         pair={{ ...historyChartPair, format: historyChartPair.c ? "percent" : defaultRatioFormat(historyChartPair.a, historyChartPair.b) }}
         reverse={monitorChartPair(historyChartPair) !== historyChartPair}
         label={pairLabel(historyChartPair)} contextId={marketContextId} quotes={historyQuotes}
-        read={market.readHistory} official={official} closeWindow={historySample?.band} reuseMonitorCloses={historySelection?.reuseMonitorCloses}
+        read={market.readHistory} official={official} closeWindow={historySample?.band} waitingForBand={waitingForBand}
+        reuseMonitorCloses={historySelection?.reuseMonitorCloses}
         onLeaveCloseWindow={() => setHistorySelection(selection => selection?.sample ? { ...selection, sample: undefined } : selection)} onClose={() => {
           const trigger = historySelection?.trigger;
           (trigger?.isConnected ? trigger : historyButton.current ?? watchTable.current?.querySelector<HTMLButtonElement>(".ro-deviation-filter button[aria-pressed=true]"))?.focus();

@@ -59,7 +59,7 @@ function useA3500Sync(current: string[], previous: string[], visible: boolean) {
 const rangePresets = [["1", "1 mes"], ["3", "3 meses"], ["6", "6 meses"], ["12", "12 meses"]] as const;
 type PlotPoints = ReturnType<typeof historicalBands>;
 type ChartPoint = PlotPoints[number] & { inProgress?: true; breakBefore?: boolean };
-type HistoryReply = { key: string; history?: DailyHistory; error?: string; signalSample?: RatioHistoryCloseWindow };
+type HistoryReply = { key: string; history?: DailyHistory; error?: string; signalSample?: DailyPoint[] };
 const limits = [-2, -1, 1, 2] as const;
 const descendingLevels = [2, 1, 0, -1, -2] as const;
 const recentLookback = 90 * dayMilliseconds;
@@ -287,10 +287,10 @@ function ImportOfficialDollar({ from, to, onImported }: DailyRange & { onImporte
 
 export type RatioHistoryCloseWindow = CloseBand & MonitorBandPreferences;
 
-export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read, official, closeWindow, opening, reuseMonitorCloses, onLeaveCloseWindow, onClose }: {
+export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read, official, closeWindow, opening, waitingForBand, reuseMonitorCloses, onLeaveCloseWindow, onClose }: {
   id: string; pair: RatioPair; reverse: boolean; label: string; contextId: string; quotes?: Record<string, RatioQuote>;
   read: ReadDailyHistory; official?: OfficialDollar; closeWindow?: RatioHistoryCloseWindow; reuseMonitorCloses?: boolean;
-  opening?: number; onLeaveCloseWindow?(): void; onClose(): void;
+  opening?: number; waitingForBand?: boolean; onLeaveCloseWindow?(): void; onClose(): void;
 }) {
   const titleId = useId(), dateFormId = useId();
   const datesButton = useRef<HTMLButtonElement>(null);
@@ -345,20 +345,21 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   const key = JSON.stringify([contextId, pairId, ids, readFrom, readTo, exact]);
   const attempt = retry?.key === key ? retry.attempt : 0;
   const requestKey = key + ":" + attempt;
-  const currentResponse = needsHistory && response?.key === requestKey && response.signalSample === movingSignal ? response : undefined;
+  const signalSample = closeWindow?.closes;
+  const currentResponse = needsHistory && !waitingForBand && response?.key === requestKey && response.signalSample === signalSample ? response : undefined;
   const history = currentResponse?.history;
   const error = currentResponse?.error;
   useEffect(() => {
-    if (!needsHistory || !visible || document.hidden || currentResponse) return;
+    if (waitingForBand || !needsHistory || !visible || document.hidden || currentResponse) return;
     const controller = new AbortController(), { signal } = controller;
     const refresh = attempt > usedRetry.current;
     if (refresh) usedRetry.current = attempt;
     void read({ contextId, ids, from: readFrom, to: readTo, refresh, exact }, signal).then(
-      history => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, history, signalSample: movingSignal }); },
-      error => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, error: error instanceof Error ? error.message : "No se pudo cargar el histórico diario.", signalSample: movingSignal }); },
+      history => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, history, signalSample }); },
+      error => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, error: error instanceof Error ? error.message : "No se pudo cargar el histórico diario.", signalSample }); },
     );
     return () => controller.abort();
-  }, [needsHistory, visible, contextId, ids, readFrom, readTo, currentResponse, requestKey, attempt, read, exact, movingSignal]);
+  }, [waitingForBand, needsHistory, visible, contextId, ids, readFrom, readTo, currentResponse, requestKey, attempt, read, exact, signalSample]);
   const historyPair = useMemo(() => ({ a, b, c, priceFactor, format, reverse }), [a, b, c, priceFactor, format, reverse]);
   const spotReference = useMemo(() => spotDay !== undefined && spotValue !== undefined ? { day: spotDay, value: spotValue } : undefined,
     [spotDay, spotValue]);

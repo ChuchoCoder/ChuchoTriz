@@ -115,6 +115,9 @@ it.each([
     const render = () => act(async () => root.render(<RatioOperations active />));
     await render();
     await click(".ro-ratio");
+    if (connected) {
+      expect(readHistory.mock.calls.map(([request]) => request.exact)).toEqual([undefined, true]);
+    }
     if (!connected) {
       await click('[aria-label="Rango histórico"] button:last-of-type');
       const from = host.querySelector<HTMLInputElement>('input[name="from"]')!;
@@ -148,6 +151,17 @@ it.each([
     expect(host.querySelector(".ro-deviation-chip")).toBeNull();
     expect(levels()).toEqual(row);
     expect(readHistory).toHaveBeenCalledTimes(reads);
+    // Reopening the same pair after Matriz corrects both the sample and the latest close.
+    data.BMA = series([166, 170, 166, 170, 163]);
+    vi.spyOn(Date, "now").mockReturnValue(tradedAt + 310_000);
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await click(".ro-ratio");
+    expect(levels()[2]).toBe("Media 68%");
+    await act(async () => {
+      host.querySelector(".ct-ratio-history-plot svg")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    });
+    expect(host.querySelector(".ct-ratio-history-point")?.textContent).toContain("63%");
+    expect(readHistory.mock.calls.at(-1)?.[0].exact).toBe(true);
     await click(".ct-ratio-history-close");
     market.context.connected = false;
     await render();

@@ -4,7 +4,10 @@ import { spotId, type OfficialDollar } from "./officialDollar";
 
 interface MonitorPair extends HistoryPair { id: string }
 interface Snapshot { key: string; from: number; history: DailyHistory; readAt: Map<string, number> }
-interface MonitorBands { key: string; from: number; to: number; selection: MonitorPair[]; bands: Map<string, CloseBand> }
+// Missing key = still reading. An explicit undefined lets the chart fall back
+// to independent history if the first read cannot produce a band.
+type PairBands = Map<string, CloseBand | undefined>;
+interface MonitorBands { key: string; from: number; to: number; selection: MonitorPair[]; bands: PairBands }
 
 const noBands = new Map<string, CloseBand>();
 const recentCacheMs = 5 * 60_000;
@@ -14,7 +17,6 @@ const pairIds = ({ a, b, c }: HistoryPair) => c === undefined ? [a, b] : [a, b, 
 const hasSeries = (history: DailyHistory, id: string) => Object.hasOwn(history, id);
 
 function closeBand(pair: HistoryPair, history: DailyHistory, range: DailyRange, today: number, official?: OfficialDollar, spotQuote?: DailyClose) {
-  if (!pairIds(pair).every(id => hasSeries(history, id))) return;
   return monitorCloseBand(dailyRatioPoints(pair, history, official, spotQuote), range, today, pair.c === spotId);
 }
 
@@ -67,11 +69,10 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
         history: Object.fromEntries(fresh.map(id => [id, history[id]])),
         readAt: new Map(ids.map(id => [id, previous?.readAt.get(id) ?? 0])),
       };
-      const bands = new Map<string, CloseBand>();
+      const bands: PairBands = new Map();
       const updateBand = (pair: MonitorPair) => {
-        const band = closeBand(pair, data.history, { from, to }, today, official, reference);
-        if (band) bands.set(pair.id, band);
-        else bands.delete(pair.id);
+        if (!pairIds(pair).every(id => hasSeries(data.history, id))) return;
+        bands.set(pair.id, closeBand(pair, data.history, { from, to }, today, official, reference));
       };
       const publish = () => {
         cache.current = data;
@@ -99,6 +100,10 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
           } catch { needsRetry = true; }
         }
         if (signal.aborted) return;
+        if (bands.size < selection.length) {
+          for (const pair of selection) if (!bands.has(pair.id)) bands.set(pair.id, undefined);
+          publish();
+        }
         if (!retry && needsRetry) retryTimer = setTimeout(() => void readSelection(true), retryDelayMs);
         else if (controller === run) controller = undefined;
       };

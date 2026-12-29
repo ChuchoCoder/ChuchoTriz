@@ -1138,6 +1138,14 @@ después. Una corrida por versión no permite afirmar una mejora de velocidad.
 Si todavía no hay precios fechados de hoy, al abrir la fila se puede consultar
 la muestra sólo para ese par. No se agregó sondeo periódico.
 
+Para la primera apertura sin caché se quitaron las horas de las cotizaciones
+del fixture y se abrió BMA/GGAL en **Móviles · 1 mes**. En oscuro a 1440 × 1000,
+antes de abrir no hubo lecturas del par. Al abrir se pasó de cuatro llamadas
+nativas en a699b16 a dos, una por instrumento, al esperar la muestra antes de
+pedir el histórico. En ambas corridas hubo 20 cierres visibles, con media
+−0,68 % y σ de 1,88 p.p. La prueba de reconexión también verifica que, si se
+corrige un cierre, al reabrir se actualicen tanto la media como el último precio.
+
 Para el selector de fuente se compararon la versión instalada y el módulo
 de prueba en Matriz de Cocos, en claro, con ocho Puts y 56 cruces.
 En una corrida por versión, la mediana de 14 cambios de par desde el clic
