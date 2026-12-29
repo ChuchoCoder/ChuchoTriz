@@ -1674,17 +1674,32 @@ async (page, group) => {
     await panel.locator('.ct-bases-matrix [aria-pressed=true] .ct-bases-delta').filter({ hasText: /Δ [+-]?\d/ }).waitFor();
     pass('bases-radar', 'Calls y puts, dirección y tamaño confirmado en el libro.');
     const sourceReads = await page.evaluate(() => window.basesHistoryReads);
+    const bookTable = panel.getByRole('table', { name: 'Detalle de puntas' });
+    const checkQuantities = async visible => {
+      const headers = await bookTable.locator('thead th').allTextContents();
+      const levels = await bookTable.locator('tbody td:nth-child(2), tbody td:nth-child(3)').allTextContents();
+      equal(headers.filter(text => text.includes('cant.')).length, visible ? 2 : 0, 'Only book headers mention sizes');
+      assert(levels.some(text => text !== '—'), 'Available leg prices remain visible');
+      equal(levels.some(text => text.includes(' · ')), visible, 'Only confirmed book pairs show quantities');
+    };
     equal(await bear.getAttribute('data-source'), 'book', 'Confirmed book takes priority over trades');
+    await checkQuantities(true);
     await radarSource.selectOption('last');
     await bear.locator('.ct-bases-source').filter({ hasText: 'Últ.' }).waitFor();
     const ticket = panel.locator('.ct-bases-ticket');
     equal(await ticket.locator('time').allTextContents(), ['11:42:13', '10:41:12'], 'Last trades follow the direction of the legs');
     equal(await ticket.locator('strong').innerText(), await bear.locator('b').innerText(), 'Last price matches the selected cell');
+    await checkQuantities(false);
     equal(await radar.locator('[data-signal]').count(), 0, 'Last trades do not generate executable signals');
     const missingToday = radar.getByRole('button', { name: 'Par 80/100', exact: true });
     equal(await missingToday.getAttribute('data-source'), null, 'A prior-day trade cannot complete a vertical');
     await radarSource.selectOption('close');
     equal(await bear.getAttribute('data-source'), 'close', 'Manual close ignores available quotes and trades');
+    await checkQuantities(false);
+    for (const cell of [bull, bear]) {
+      const flow = await cell.locator('b').innerText();
+      assert((await cell.getAttribute('title')).endsWith(' · ' + flow), 'Close tooltip matches the signed flow ' + flow);
+    }
     equal(await radar.locator('[data-signal]').count(), 0, 'Closes do not generate executable signals');
     await page.evaluate(() => {
       const quote = window.mainStore.securityStore.options.find(base => base.id === 'put-100').md;
@@ -1696,6 +1711,7 @@ async (page, group) => {
     equal(await bull.getAttribute('data-source'), 'book', 'The opposite direction still has both quotes');
     await radarSource.selectOption('auto');
     equal(await bear.getAttribute('data-source'), 'last', 'A missing bid falls back to both trades');
+    await checkQuantities(false);
     equal(await bull.getAttribute('data-source'), 'book', 'Auto chooses a source per direction');
     equal(await missingToday.getAttribute('data-source'), 'close', 'Incomplete trades fall back to the last common close');
     equal(await bear.getAttribute('data-signal'), null, 'Fallback prices do not trigger alerts');
@@ -1705,6 +1721,7 @@ async (page, group) => {
       quote.seq++;
     });
     await bear.locator('.ct-bases-source').filter({ hasText: 'Libro' }).waitFor();
+    await checkQuantities(true);
     equal(await page.evaluate(() => window.basesHistoryReads), sourceReads, 'Changing sources reuses the same closes');
     pass('bases-radar-source', 'Fuentes manuales, prioridad por sentido, horarios por pata y recuperación del libro.');
     await page.evaluate(() => {

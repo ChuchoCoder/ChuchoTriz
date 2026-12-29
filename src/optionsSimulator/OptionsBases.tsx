@@ -508,7 +508,8 @@ const RadarCell = memo(function RadarCell({ buy, sell, selected, name, source, c
   const legs = "Comprás " + show(buy) + " · Vendés " + show(sell);
   const label = source === "last" ? "Últ." : source === "close" ? "Cierre" : "Libro";
   const title = (name ? name + " · " : "") + legs + (source === "close" ? "" : " · " + (source ? radarSources[source] : disabled ?? missing)) +
-    (close && day !== undefined ? " · Cierre " + shortDate(day) + " · $ " + show(close.price) : "");
+    (close && day !== undefined ? " · Cierre " + shortDate(day) + " · " +
+      (source === "close" ? cashText(cash) : "$ " + show(close.price)) : "");
   return <td data-side={buy < sell ? "up" : "down"}
     onPointerEnter={e => markInverse(e.currentTarget, "data-mirror", true)}
     onPointerLeave={e => markInverse(e.currentTarget, "data-mirror", false)}
@@ -608,13 +609,14 @@ function BookDetails({ item, result, mode, value, trades, other, contracts, quot
       <div><dt>Equilibrio</dt><dd>{show(result.equilibrium)}</dd></div>
     </dl>}
     <div className="ct-bases-scroll"><table aria-label="Detalle de puntas">
-      <thead><tr><th scope="col">Base</th><th scope="col">BID · cant.</th><th scope="col">ASK · cant.</th><th scope="col">Cierre {day !== undefined && shortDate(day)}</th></tr></thead>
+      <thead><tr><th scope="col">Base</th><th scope="col">BID{book && " · cant."}</th>
+        <th scope="col">ASK{book && " · cant."}</th><th scope="col">Cierre {day !== undefined && shortDate(day)}</th></tr></thead>
       <tbody>{item.map(strike => {
         const contract = contracts.get(strike);
         const quote = quotes[contract?.id ?? ""];
         const level = (side: "bid" | "ask") => {
           const entry = confirmedLevel(contract, quote, side);
-          return entry ? show(entry.price) + " · " + show(entry.size,0) : "—";
+          return entry ? show(entry.price) + (book ? " · " + show(entry.size,0) : "") : "—";
         };
         return <tr key={strike}><th scope="row">{show(strike)}</th><td>{level("bid")}</td><td>{level("ask")}</td><td>{show(close(strike, day))}</td></tr>;
       })}</tbody>
