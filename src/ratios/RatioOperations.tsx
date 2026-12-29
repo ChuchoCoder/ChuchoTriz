@@ -41,8 +41,9 @@ const views = [
 type GridKind = "watch" | "operations";
 interface HistorySelection {
   pairId: string;
+  opening: number;
   reuseMonitorCloses: boolean;
-  sample?: { band: RatioHistoryCloseWindow; scope: string; pair: TradingPair };
+  sample?: { band?: RatioHistoryCloseWindow; scope: string; pair: TradingPair };
   trigger?: HTMLButtonElement;
 }
 
@@ -172,6 +173,7 @@ const OperationIntradayButton = memo(function OperationIntradayButton({ a, b }: 
 const monitorChartPair = (pair: TradingPair) => dollarFuturePesoLeg(pair.a, pair.b, pair.c) === 1
   ? { ...pair, a: pair.b, b: pair.a }
   : pair;
+const canReadBand = ({ c }: TradingPair) => !c || c.id === spotId || c.priceFactor !== undefined;
 function monitorAlertPair(pair: TradingPair): AlertPair {
   const { a, b, c } = monitorChartPair(pair);
   return { id: pair.id, a: a.id, b: b.id, c: c?.id, factor: c?.priceFactor };
@@ -320,7 +322,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const historyPair = ready && view === "monitor" && visibleWatch.find(pair => pair.id === historySelection?.pairId);
   const marketContextId = market.context?.contextId;
   const selectedSample = historySelection?.sample;
-  const historySample = historyPair && selectedSample && selectedSample.scope === scope &&
+  const historySample = historyPair && selectedSample?.band && selectedSample.scope === scope &&
     pairKey(historyPair) === pairKey(selectedSample.pair) ? selectedSample : undefined;
   const historyChartPair = historySample?.pair ?? historyPair;
   const historyQuotes = market.context?.connected && (!historySample ||
@@ -362,23 +364,38 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const monitorPreferences = useGridColumns(ready ? scope : undefined, "monitor", monitorColumns);
   const monitorOrdering = useMonitorSort(ready ? scope : undefined);
   const indicator = useMonitorBandPreferences(ready ? scope : undefined);
-  function openRowHistory(pairId: string) {
-    setHistorySelection(current => ({ pairId, reuseMonitorCloses: current?.pairId === pairId
-      ? current.reuseMonitorCloses : indicator.value.mode === "static" }));
-  }
   const threshold = deviationFilter?.scope === scope ? deviationFilter?.threshold ?? 0 : 0;
   const operationPreferences = useGridColumns(ready ? scope : undefined, "operations", operationColumns);
   const showMonitor = monitorPreferences.has, showOperation = operationPreferences.has;
-  const monitorRatios = indicator.ready && ready && view === "monitor" && market.context?.connected && (showMonitor("ratio") || threshold > 0);
+  const indicatorEnabled = showMonitor("ratio") || threshold > 0;
+  const monitorRatios = indicatorEnabled && indicator.ready && ready && view === "monitor" && market.context?.connected;
   const today = monitorRatios ? marketDay(Date.now()) : 0;
   const showCloseBands = monitorRatios && Object.values(quotes).some(quote => quote.tradedAt !== undefined && marketDay(quote.tradedAt) === today);
+  const pendingPair = monitorRatios && historyPair && selectedSample && !selectedSample.band && selectedSample.scope === scope &&
+    pairKey(historyPair) === pairKey(selectedSample.pair) ? historyPair : undefined;
+  const bandPairs = showCloseBands ? watch : pendingPair ? [pendingPair] : [];
   const bandRange = useMemo(() => monitorBandRange(today, indicator.value), [today, indicator.value]);
   const official = useOfficialDollar(!!(historyChartPair && historyChartPair.c?.id === spotId ||
     showCloseBands && watch.some(pair => pair.c?.id === spotId)));
-  const closeBands = useMonitorCloseBands(showCloseBands ? marketContextId : undefined, today, bandRange,
-    showCloseBands ? watch.flatMap(p => p.c && p.c.id !== spotId && p.c.priceFactor === undefined ? [] : [{
+  const closeBands = useMonitorCloseBands(bandPairs.length ? marketContextId : undefined, today, bandRange,
+    bandPairs.flatMap(p => !canReadBand(p) ? [] : [{
       id: p.id, a: p.a.id, b: p.b.id, c: p.c?.id, priceFactor: p.c?.priceFactor, reverse: monitorChartPair(p) !== p,
-    }]) : [], market.readHistory, official, showCloseBands ? datedSpotReference(quotes[spotId]) : undefined);
+    }]), market.readHistory, official, bandPairs.length ? datedSpotReference(quotes[spotId]) : undefined, pendingPair?.id);
+  // A row can open before its closes arrive or before both legs have traded today.
+  const pendingBand = pendingPair && closeBands.get(pendingPair.id);
+  const waitingForBand = !!pendingPair && canReadBand(pendingPair) &&
+    (!!pendingBand || !closeBands.has(pendingPair.id));
+  useEffect(() => {
+    if (!pendingPair || !pendingBand || !scope) return;
+    setHistorySelection(current => current && current.sample === selectedSample
+      ? { ...current, sample: { scope, pair: pendingPair, band: { ...pendingBand, ...indicator.value } } } : current);
+  }, [pendingPair, pendingBand, scope, selectedSample, indicator.value]);
+  function openMonitorHistory(pair: TradingPair, trigger?: HTMLButtonElement) {
+    const band = closeBands.get(pair.id);
+    const sample = scope && indicatorEnabled ? { scope, pair, band: band && { ...band, ...indicator.value } } : undefined;
+    setHistorySelection(current => ({ pairId: pair.id, opening: (current?.opening ?? 0) + 1,
+      trigger, sample, reuseMonitorCloses: indicator.value.mode === "static" }));
+  }
   const hasReference = book.watch.some(p => p.c);
   const selectedMonitorSort = monitorOrdering.sort;
   const monitorSort = selectedMonitorSort && (monitorOrdering.isDefault || selectedMonitorSort.column === "pair" ||
@@ -1437,7 +1454,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
         const selectedHistory = historyPair === p;
         const alert = monitorAlerts.markers.get(p.id);
         return <tr key={p.id} ref={restoreMonitorFocus} data-row-id={p.id} {...rowDrop("watch", p.id)} onClick={event => {
-          if (!(event.target as Element).closest("button,input,select,a")) openRowHistory(p.id);
+          if (!(event.target as Element).closest("button,input,select,a")) openMonitorHistory(p);
         }} className={dropTarget === `watch:${p.id}` ? "ro-drop-target" : gridDrag?.from === p.id ? "ro-dragging" : selectedHistory ? "ro-selected" : undefined}><td><div className="ro-pair-cell">
           <input type="checkbox" className="ro-watch-check" aria-label={`Seleccionar ${label}`} disabled={!available}
             checked={visibleWatchSelection.has(p.id)} onChange={event => {
@@ -1457,8 +1474,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
               {deviation && band && scope && <button type="button" className="ro-deviation-chip" data-level={deviation.level} ref={restoreMonitorFocus}
                 title={deviationLabel} aria-label={`Ver histórico de ${label} · ${deviationLabel}`}
                 aria-controls={selectedHistory && historySample ? historyPanelId : undefined}
-                onClick={event => setHistorySelection({ pairId: p.id, trigger: event.currentTarget, reuseMonitorCloses: indicator.value.mode === "static",
-                  sample: { band: { ...band, ...indicator.value }, scope, pair: p } })}>{deviation.arrow}{deviation.level}σ</button>}
+                onClick={event => openMonitorHistory(p, event.currentTarget)}>{deviation.arrow}{deviation.level}σ</button>}
             </span>
           </td>}
           {showMonitor("daily") && <td className={`ro-daily ${signed(result.change)}`} title={result.referenceIssue || result.issue || "(Ratio actual / ratio de referencia diaria − 1) × 100"}>{result.change === undefined ? "—" : dailyLabel(result.change)}</td>}
@@ -1469,7 +1485,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
             <IntradayChartButton pair={{ ...chartPair, format: defaultRatioFormat(chartPair.a, chartPair.b) }} />
             <button type="button" className="ro-history-button" ref={selectedHistory ? historyButton : undefined} aria-pressed={selectedHistory}
               aria-controls={selectedHistory ? historyPanelId : undefined}
-              aria-label={`Histórico diario de ${label}`} onClick={() => selectedHistory ? setHistorySelection(undefined) : openRowHistory(p.id)}>Histórico</button>
+              aria-label={`Histórico diario de ${label}`} onClick={() => selectedHistory ? setHistorySelection(undefined) : openMonitorHistory(p)}>Histórico</button>
             <button type="button" className="ro-monitor-operation" disabled={!available || monitorOnly} title={monitorOnly ? "A y B deben admitir el registro de una posición." : undefined} onClick={() => begin(p)}>{monitorOnly ? "Sólo monitor" : "Abrir operación"}</button>
             <button type="button" aria-label={`Editar ${label}`} title="Editar ratio" aria-haspopup="dialog" disabled={!available}
               onClick={event => openWatchEditor({ kind: "pair", pairId: p.id }, event.currentTarget)}><GridActionIcon action="edit" /></button>
@@ -1481,12 +1497,13 @@ export default function RatioOperations({ active }: { active: boolean }) {
         `No hay ratios fuera de ±${threshold}σ con los datos disponibles.` : monitorFilter === undefined ?
         "Agregá un par al Monitor. Cuando decidas entrar, pulsá Abrir operación." : "Todavía no hay ratios en este grupo."}</p>}
       </div>
-      {historyChartPair && marketContextId && <RatioHistory id={historyPanelId}
+      {historyChartPair && marketContextId && <RatioHistory id={historyPanelId} opening={historySelection?.opening}
         pair={{ ...historyChartPair, format: historyChartPair.c ? "percent" : defaultRatioFormat(historyChartPair.a, historyChartPair.b) }}
         reverse={monitorChartPair(historyChartPair) !== historyChartPair}
         label={pairLabel(historyChartPair)} contextId={marketContextId} quotes={historyQuotes}
-        read={market.readHistory} official={official} closeWindow={historySample?.band} reuseMonitorCloses={historySelection?.reuseMonitorCloses}
-        onLeaveCloseWindow={() => setHistorySelection(selection => selection && { ...selection, sample: undefined })} onClose={() => {
+        read={market.readHistory} official={official} closeWindow={historySample?.band} waitingForBand={waitingForBand}
+        reuseMonitorCloses={historySelection?.reuseMonitorCloses}
+        onLeaveCloseWindow={() => setHistorySelection(selection => selection?.sample ? { ...selection, sample: undefined } : selection)} onClose={() => {
           const trigger = historySelection?.trigger;
           (trigger?.isConnected ? trigger : historyButton.current ?? watchTable.current?.querySelector<HTMLButtonElement>(".ro-deviation-filter button[aria-pressed=true]"))?.focus();
           setHistorySelection(undefined);

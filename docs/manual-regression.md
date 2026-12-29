@@ -789,6 +789,17 @@ usa su propio grupo de concurrencia. También podés ejecutarla localmente con
 
 ## Temas claro y oscuro
 
+El 29/12/2026 se ejecutaron los validadores del Monitor en el perfil compartido
+por Playwright MCP, con el paquete local y series simuladas. En claro pasaron
+40 comprobaciones de `ratio-deviation` y 81 de `ratio-history`. En oscuro pasaron
+40 y 81 respectivamente. Se compararon los niveles, las fechas de la muestra,
+la media y σ al abrir desde la fila y la señal, incluso después de cambiar el
+período. También se verificó **Histórico** por teclado y el histórico independiente
+con la columna de ratio oculta. En ambos temas, `RatioOperations.test.tsx` cubre
+una fila abierta antes de recibir los horarios de mercado, la reconexión con
+una fecha en edición y la llegada de una cotización dentro de la banda sin
+cambios de los niveles. Una muestra pendiente respeta el rango manual.
+
 En Armado, `layout` verifica que el aviso de contratos incompletos siga visible,
 que los cuatro desvíos se puedan leer al desplazar la grilla y que la fuente,
 la VI y los días estén disponibles en **Config.** con teclado y mouse. En
@@ -1116,6 +1127,31 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 `tool-loading` en claro y oscuro, con 282 comprobaciones en el fixture.
 
 ## Rendimiento
+
+En el Monitor de Ratios se comparó la apertura desde la fila en 489e636 y
+la corrección de las bandas. En el fixture oscuro de 1440 × 1000, con dos
+series de tres meses estáticos y caché del Monitor, hubo dos lecturas nativas
+del par al inicio, cero durante 1,3 s en reposo y cero adicionales durante
+11 aperturas en ambas versiones. La mediana desde el clic hasta observar
+los cinco niveles, comprobando cada dos cuadros, fue 42,1 ms antes y 40,1 ms
+después. Una corrida por versión no permite afirmar una mejora de velocidad.
+Si todavía no hay precios fechados de hoy, al abrir la fila se puede consultar
+la muestra sólo para ese par. No se agregó sondeo periódico.
+
+Para la primera apertura sin caché se quitaron las horas de las cotizaciones
+del fixture y se abrió BMA/GGAL en **Móviles · 1 mes**. En oscuro a 1440 × 1000,
+antes de abrir no hubo lecturas del par. Al abrir se pasó de cuatro llamadas
+nativas en a699b16 a dos, una por instrumento, al esperar la muestra antes de
+pedir el histórico. En ambas corridas hubo 20 cierres visibles, con media
+−0,68 % y σ de 1,88 p.p. La prueba de reconexión también verifica que, si se
+corrige un cierre, al reabrir se actualicen tanto la media como el último precio.
+
+Con 100 pares simulados y 200 instrumentos se seleccionó el último par durante
+el primer lote. Antes quedaba al final de la cola (lote 67). Ahora entran
+ambas patas en el segundo lote sin cancelar el primero. Si falla ese segundo
+lote, el gráfico puede pedir el histórico aunque el tercero siga pendiente.
+Se midió el orden de las lecturas con promesas controladas, sin estimar tiempos
+de red. Al cambiar de estáticas a móviles sólo se consultan cierres previos.
 
 Para el selector de fuente se compararon la versión instalada y el módulo
 de prueba en Matriz de Cocos, en claro, con ocho Puts y 56 cruces.
