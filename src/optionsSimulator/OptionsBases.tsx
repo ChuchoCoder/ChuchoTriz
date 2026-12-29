@@ -209,6 +209,13 @@ export default function OptionsBases({ active, initial, toolbar, hasDraft, onBui
   const radarLast = radarSource !== "close" && positive(spotQuote?.last) ? spotQuote.last : undefined;
   const radarPrice = radarLast ?? (positive(spotClose) ? spotClose : undefined);
   const axis = view === "radar" ? radarAxis(bases, kind, radarPrice) : [];
+  function axisLabel(index: number, direction: "row" | "col") {
+    const { zone, divider } = axis[index];
+    if (!zone) return null;
+    if (zone !== "ITM" || !(divider || axis[index + 1]?.divider)) return <span>{zone}</span>;
+    const arrow = direction === "row" ? (divider ? "↓" : "↑") : (divider ? "→" : "←");
+    return <span className="ct-radar-itm">{arrow} ITM</span>;
+  }
   const spotLabel = radarLast !== undefined ? "Último" : lastSpotDay !== undefined ? "Cierre " + shortDate(lastSpotDay) : "Sin precio";
   const spot = reading.data?.instruments[underlyingId]?.last ?? spotClose;
   useEffect(() => {
@@ -425,7 +432,7 @@ export default function OptionsBases({ active, initial, toolbar, hasDraft, onBui
               title={`${spotLabel} · ${underlying?.symbol} ${show(radarPrice)} · Comprás la fila y vendés la columna`}>
               {radarPrice === undefined ? "Compra / Venta" : <b>{radarLast === undefined ? "Cierre " : "$ "}{show(radarPrice)}</b>}
             </th>{bases.map((item, i) => <th key={item.id} scope="col" data-zone={axis[i].zone} data-divider={axis[i].divider || undefined}>
-              {show(item.strike)}{axis[i].zone && <span>{axis[i].zone}</span>}
+              {show(item.strike)}{axisLabel(i, "col")}
             </th>)}</tr></thead>
             <tbody onClick={event => {
               if (!(event.target instanceof Element)) return;
@@ -433,7 +440,7 @@ export default function OptionsBases({ active, initial, toolbar, hasDraft, onBui
               const cell = button && radarRows.get(button.value);
               if (cell?.result.compatible) selectPair(cell.item, cell.direction);
             }}>{bases.map((buy, i) => <tr key={buy.id} data-divider={axis[i].divider || undefined}>
-              <th scope="row" data-zone={axis[i].zone}>{show(buy.strike)}{axis[i].zone && <span>{axis[i].zone}</span>}</th>
+              <th scope="row" data-zone={axis[i].zone}>{show(buy.strike)}{axisLabel(i, "row")}</th>
               {bases.map((sell, j) => {
               if (j === i) {
                 if (!useBook) {

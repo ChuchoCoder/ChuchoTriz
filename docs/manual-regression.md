@@ -915,7 +915,9 @@ Perfil permite plegar el gráfico para dar más espacio al detalle.
 
 En **Entre bases → Radar**, `bases-price-axis` verifica en claro y oscuro
 el último precio y el cierre, el cambio de ITM a OTM al alternar Calls y
-Puts, y ambas líneas alrededor de una base ATM exacta. Revisar que la
+Puts, y ambas líneas alrededor de una base ATM exacta. Los cortes deben
+ser discontinuos de 1 px. Junto al corte, las flechas amarillas apuntan
+hacia las bases ITM (↑ y ← en Calls, ↓ y → en Puts). Revisar que la
 referencia siga visible al desplazarse a la derecha y que el corte siga
 alineado con filas y columnas. Si todas las bases elegidas quedan del
 mismo lado del precio, no debe aparecer un corte en el borde.

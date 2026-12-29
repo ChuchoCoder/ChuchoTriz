@@ -1585,11 +1585,24 @@ async (page, group) => {
         const rows = [...table.tBodies[0].rows];
         const marks = headers => headers.map(h => h.dataset.zone);
         const cuts = els => els.flatMap((el, i) => el.hasAttribute('data-divider') ? [i] : []);
-        return { strikes: columns.map(h => Number(h.firstChild.textContent)), cols: marks(columns),
+        const arrows = headers => headers.flatMap((h, i) => {
+          const marker = h.querySelector('.ct-radar-itm');
+          return marker ? [[i, marker.textContent]] : [];
+        });
+        const vertical = getComputedStyle(columns.find(c => c.hasAttribute('data-divider')), '::after');
+        const horizontal = getComputedStyle(rows.find(r => r.hasAttribute('data-divider')).cells[0], '::before');
+        // Chrome snaps a 1px CSS border to physical pixels at fractional display scales.
+        const probe = document.createElement('div');
+        probe.style.cssText = 'position:absolute;visibility:hidden;border:1px dashed';
+        document.body.append(probe);
+        const thin = getComputedStyle(probe).borderLeftWidth;
+        probe.remove();
+        return { thin, strikes: columns.map(h => Number(h.firstChild.textContent)), cols: marks(columns),
           rows: marks(rows.map(row => row.cells[0])), xs: cuts(columns), ys: cuts(rows),
           aligned: rows.every(row => cuts([...row.cells].slice(1)).join() === cuts(columns).join()),
-          vertical: getComputedStyle(columns.find(c => c.hasAttribute('data-divider')), '::after').width,
-          horizontal: getComputedStyle(rows.find(r => r.hasAttribute('data-divider')).cells[0], '::before').height };
+          colArrows: arrows(columns), rowArrows: arrows(rows.map(row => row.cells[0])),
+          vertical: [vertical.borderLeftWidth, vertical.borderLeftStyle],
+          horizontal: [horizontal.borderTopWidth, horizontal.borderTopStyle] };
       });
       const expected = result.strikes.map(k => exact && k === 100 ? 'ATM' : (k < (exact ? 100 : 101)) === (kind === 'call') ? 'ITM' : 'OTM');
       const cuts = expected.flatMap((zone, i) => i && expected[i - 1] !== zone ? [i] : []);
@@ -1597,7 +1610,12 @@ async (page, group) => {
       equal(result.rows, expected, 'Purchase axis follows the underlying');
       equal(result.xs, cuts, 'Vertical dividers');
       equal(result.ys, cuts, 'Horizontal dividers');
-      assert(result.aligned && result.vertical === '2px' && result.horizontal === '2px', 'Lines use the existing gaps');
+      const edge = kind === 'call' ? expected.lastIndexOf('ITM') : expected.indexOf('ITM');
+      equal(result.colArrows, [[edge, kind === 'call' ? '← ITM' : '→ ITM']], 'Column arrow points into ITM');
+      equal(result.rowArrows, [[edge, kind === 'call' ? '↑ ITM' : '↓ ITM']], 'Row arrow points into ITM');
+      equal(result.vertical, [result.thin, 'dashed'], 'Thin vertical divider');
+      equal(result.horizontal, [result.thin, 'dashed'], 'Thin horizontal divider');
+      assert(result.aligned, 'Lines use the existing gaps');
     };
     await radar.locator('.ct-radar-corner[data-reference=last]').waitFor();
     await checkAxes('call', true);
