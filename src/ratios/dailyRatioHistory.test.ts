@@ -245,6 +245,19 @@ describe("histórico diario de Ratios", () => {
     expect(ratioDeviation(1.400000001, band)?.level).toBe(2);
   });
 
+  it("respeta los límites estrictos con 60 cierres aunque cambie el orden de acumulación", () => {
+    for (const direction of [1, -1]) {
+      const sample = Array.from({ length: 60 }, (_, i) => row(i + 1, 15 + direction * (i < 12 ? 4 : -4)));
+      for (const points of [sample, sample.slice().reverse()]) {
+        const band = monitorCloseBand(points, { from: date(1), to: date(60) }, date(61))!;
+        expect(band.mean).toBeCloseTo(15 - direction * 2.4, 12);
+        expect(band.sigma).toBeCloseTo(3.2, 12);
+        expect(ratioDeviation(15 + direction * 4, band)?.level).toBe(1);
+        expect(ratioDeviation(15 + direction * 4.000000001, band)?.level).toBe(2);
+      }
+    }
+  });
+
   it("muestra si el ratio cruzó el umbral aunque la diferencia sea menor a un millonésimo", () => {
     expect(formatRatioDeviation(2.0000001)).toBe("+2,0000001σ");
     expect(formatRatioDeviation(-1.0000001)).toBe("-1,0000001σ");

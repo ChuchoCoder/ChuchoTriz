@@ -41,6 +41,7 @@ const views = [
 type GridKind = "watch" | "operations";
 interface HistorySelection {
   pairId: string;
+  opening: number;
   reuseMonitorCloses: boolean;
   sample?: { band?: RatioHistoryCloseWindow; scope: string; pair: TradingPair };
   trigger?: HTMLButtonElement;
@@ -365,7 +366,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const threshold = deviationFilter?.scope === scope ? deviationFilter?.threshold ?? 0 : 0;
   const operationPreferences = useGridColumns(ready ? scope : undefined, "operations", operationColumns);
   const showMonitor = monitorPreferences.has, showOperation = operationPreferences.has;
-  const monitorRatios = indicator.ready && ready && view === "monitor" && market.context?.connected && (showMonitor("ratio") || threshold > 0);
+  const indicatorEnabled = showMonitor("ratio") || threshold > 0;
+  const monitorRatios = indicatorEnabled && indicator.ready && ready && view === "monitor" && market.context?.connected;
   const today = monitorRatios ? marketDay(Date.now()) : 0;
   const showCloseBands = monitorRatios && Object.values(quotes).some(quote => quote.tradedAt !== undefined && marketDay(quote.tradedAt) === today);
   const pendingPair = monitorRatios && historyPair && selectedSample && !selectedSample.band && selectedSample.scope === scope &&
@@ -387,8 +389,9 @@ export default function RatioOperations({ active }: { active: boolean }) {
   }, [pendingPair, pendingBand, scope, selectedSample, indicator.value]);
   function openMonitorHistory(pair: TradingPair, trigger?: HTMLButtonElement) {
     const band = closeBands.get(pair.id);
-    setHistorySelection({ pairId: pair.id, trigger, reuseMonitorCloses: indicator.value.mode === "static",
-      sample: scope && monitorRatios ? { scope, pair, band: band && { ...band, ...indicator.value } } : undefined });
+    const sample = scope && indicatorEnabled ? { scope, pair, band: band && { ...band, ...indicator.value } } : undefined;
+    setHistorySelection(current => ({ pairId: pair.id, opening: (current?.opening ?? 0) + 1,
+      trigger, sample, reuseMonitorCloses: indicator.value.mode === "static" }));
   }
   const hasReference = book.watch.some(p => p.c);
   const selectedMonitorSort = monitorOrdering.sort;
@@ -1491,7 +1494,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
         `No hay ratios fuera de ±${threshold}σ con los datos disponibles.` : monitorFilter === undefined ?
         "Agregá un par al Monitor. Cuando decidas entrar, pulsá Abrir operación." : "Todavía no hay ratios en este grupo."}</p>}
       </div>
-      {historyChartPair && marketContextId && <RatioHistory id={historyPanelId}
+      {historyChartPair && marketContextId && <RatioHistory id={historyPanelId} opening={historySelection?.opening}
         pair={{ ...historyChartPair, format: historyChartPair.c ? "percent" : defaultRatioFormat(historyChartPair.a, historyChartPair.b) }}
         reverse={monitorChartPair(historyChartPair) !== historyChartPair}
         label={pairLabel(historyChartPair)} contextId={marketContextId} quotes={historyQuotes}

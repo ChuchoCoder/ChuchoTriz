@@ -796,8 +796,9 @@ por Playwright MCP, con el paquete local y series simuladas. En claro pasaron
 la media y σ al abrir desde la fila y la señal, incluso después de cambiar el
 período. También se verificó **Histórico** por teclado y el histórico independiente
 con la columna de ratio oculta. En ambos temas, `RatioOperations.test.tsx` cubre
-una fila abierta antes de recibir los horarios de mercado y la llegada de una
-cotización dentro de la banda sin cambios de los niveles.
+una fila abierta antes de recibir los horarios de mercado, la reconexión con
+una fecha en edición y la llegada de una cotización dentro de la banda sin
+cambios de los niveles. Una muestra pendiente respeta el rango manual.
 
 En Armado, `layout` verifica que el aviso de contratos incompletos siga visible,
 que los cuatro desvíos se puedan leer al desplazar la grilla y que la fuente,

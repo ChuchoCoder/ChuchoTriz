@@ -83,6 +83,19 @@ it("reuses recent series across short interruptions and looks for new closes on 
   expect(container.textContent).toBe("11.95");
 });
 
+it("no publica una muestra vencida mientras espera los cierres corregidos", async () => {
+  const read = vi.fn<ReadDailyHistory>().mockResolvedValueOnce(history);
+  await render(read);
+  await render(read, false);
+  await advance(300_000);
+  let complete!: (value: typeof history) => void;
+  read.mockImplementationOnce(() => new Promise<typeof history>(resolve => { complete = resolve; }));
+  await render(read);
+  expect(container.textContent).toBe("");
+  await act(async () => complete({ ...history, a: { points: points.map(p => ({ ...p, value: p.value + 2 })) } }));
+  expect(container.textContent).toBe("12.50");
+});
+
 it("solo amplía la lectura si el período excede los datos en caché y reutiliza el rango al volver", async () => {
   const read = vi.fn<ReadDailyHistory>().mockResolvedValue(history);
   await render(read);

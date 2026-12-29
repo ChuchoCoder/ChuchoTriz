@@ -57,10 +57,14 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
       const readFrom = Math.min(lastClose, from + recentLookback);
       const previous = cache.current?.key === key && cache.current.from <= readFrom ? cache.current : undefined;
       const history = previous?.history ?? {};
+      // A chart can freeze the first band we publish. Never build it from
+      // expired legs while their replacement is still in flight.
+      const now = Date.now();
+      const fresh = ids.filter(id => hasSeries(history, id) && now - (previous?.readAt.get(id) ?? 0) < recentCacheMs);
       // Keep one copy per instrument. A wider cached range also serves narrower settings.
       const data: Snapshot = {
         key, from: previous?.from ?? readFrom,
-        history: Object.fromEntries(ids.filter(id => hasSeries(history, id)).map(id => [id, history[id]])),
+        history: Object.fromEntries(fresh.map(id => [id, history[id]])),
         readAt: new Map(ids.map(id => [id, previous?.readAt.get(id) ?? 0])),
       };
       const bands = new Map<string, CloseBand>();

@@ -81,7 +81,9 @@ it.each([
   }
 });
 
-it.each(["light", "dark"])("usa las mismas bandas desde la fila, Histórico y el indicador en %s", async theme => {
+it.each([
+  ["light", true], ["dark", true], ["light", false], ["dark", false],
+] as const)("usa las mismas bandas desde la fila, Histórico y el indicador en %s (conexión inicial: %s)", async (theme, connected) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(document, "hidden", "get").mockReturnValue(false);
   const tradedAt = Date.parse("2026-12-29T15:00:00Z");
@@ -92,7 +94,7 @@ it.each(["light", "dark"])("usa las mismas bandas desde la fila, Histórico y el
   const readHistory = vi.fn<ReadDailyHistory>(async ({ from, to, exact }) => Object.fromEntries(
     Object.entries(data).map(([id, { points }]) => [id, { points: points.filter(p => (!exact || p.day >= from) && p.day <= to) }])));
   const originalMarket = { ...market };
-  Object.assign(market, { context: { storageScope: scope, connected: true, contextId: "market" }, readHistory,
+  Object.assign(market, { context: { storageScope: scope, connected, contextId: "market" }, readHistory,
     quotes: { BMA: { last: 161 }, GGAL: { last: 100 } } });
   const stored: Record<string, unknown> = {
     [tradingStorageKey(scope)]: { ...emptyBook(), schema: 2, revision: "test", watchDefaults: 1, watch: [{ id: "pair", a, b }] },
@@ -113,6 +115,17 @@ it.each(["light", "dark"])("usa las mismas bandas desde la fila, Histórico y el
     const render = () => act(async () => root.render(<RatioOperations active />));
     await render();
     await click(".ro-ratio");
+    if (!connected) {
+      await click('[aria-label="Rango histórico"] button:last-of-type');
+      const from = host.querySelector<HTMLInputElement>('input[name="from"]')!;
+      from.focus();
+      from.value = "2026-10-07";
+      Object.assign(market.context, { connected: true, contextId: "reconnected" });
+      await render();
+      expect(document.activeElement === from).toBe(true);
+      expect(from.value).toBe("2026-10-07");
+      await click('[aria-label="Rango histórico"] button:last-of-type');
+    }
     const row = levels();
     // Four September–November closes at 65% and 69%. December is visible only.
     expect(row).toEqual(["+2σ 71%", "+1σ 69%", "Media 67%", "−1σ 65%", "−2σ 63%"]);
@@ -135,6 +148,15 @@ it.each(["light", "dark"])("usa las mismas bandas desde la fila, Histórico y el
     expect(host.querySelector(".ro-deviation-chip")).toBeNull();
     expect(levels()).toEqual(row);
     expect(readHistory).toHaveBeenCalledTimes(reads);
+    await click(".ct-ratio-history-close");
+    market.context.connected = false;
+    await render();
+    await click(".ro-ratio");
+    await click('[aria-label="Rango histórico"] button:first-of-type');
+    market.context.connected = true;
+    await render();
+    expect(host.querySelector('[aria-label="Rango histórico"] button[aria-pressed=true]')?.textContent).toBe("1 mes");
+    expect(host.querySelector(".ct-ratio-history")?.textContent).not.toContain("Muestra de la señal");
   } finally {
     await act(async () => root.unmount());
     host.remove();

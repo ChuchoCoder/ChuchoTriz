@@ -287,16 +287,16 @@ function ImportOfficialDollar({ from, to, onImported }: DailyRange & { onImporte
 
 export type RatioHistoryCloseWindow = CloseBand & MonitorBandPreferences;
 
-export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read, official, closeWindow, reuseMonitorCloses, onLeaveCloseWindow, onClose }: {
+export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read, official, closeWindow, opening, reuseMonitorCloses, onLeaveCloseWindow, onClose }: {
   id: string; pair: RatioPair; reverse: boolean; label: string; contextId: string; quotes?: Record<string, RatioQuote>;
   read: ReadDailyHistory; official?: OfficialDollar; closeWindow?: RatioHistoryCloseWindow; reuseMonitorCloses?: boolean;
-  onLeaveCloseWindow?(): void; onClose(): void;
+  opening?: number; onLeaveCloseWindow?(): void; onClose(): void;
 }) {
   const titleId = useId(), dateFormId = useId();
   const datesButton = useRef<HTMLButtonElement>(null);
   const [preset, setPreset] = useState("3");
   const [custom, setCustom] = useState<DailyRange>();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<DailyRange>();
   const [dateIssue, setDateIssue] = useState("");
   const [bandMode, setBandMode] = useState<BandMode>("static");
   const [response, setResponse] = useState<HistoryReply>();
@@ -333,12 +333,12 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   const { value: todayValue, priceA, priceB, priceC, source } =
     (includesToday && quotes ? currentDailyPoint(pair, end, quotes, reverse) : undefined) ?? {};
   const hasToday = todayValue !== undefined;
-  useEffect(() => { title.current?.focus(); }, [pairId]);
+  // Only an explicit opening should interrupt date entry, never a late sample.
   useEffect(() => {
-    setEditing(false);
+    setEditing(undefined);
     setDateIssue("");
-    if (closeWindow) title.current?.focus();
-  }, [closeWindow]);
+    title.current?.focus();
+  }, [pairId, opening]);
   const priceFactor = pair.c?.priceFactor, format = pair.format, percent = format === "percent";
   const { day: spotDay, value: spotValue } = (spot ? datedSpotReference(quotes?.[spotId], priceFactor) : undefined) ?? {};
   const ids = useMemo(() => [...new Set(c ? [a, b, c] : [a, b])], [a, b, c]);
@@ -462,7 +462,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   const status = error || (issues.length ? [...new Set(issues)].join(" · ")
     : history && incompleteSignal ? "Matriz no devolvió cierres coincidentes para el rango." : olderIssue || "");
   function closeDates() {
-    setEditing(false);
+    setEditing(undefined);
     setDateIssue("");
     datesButton.current?.focus();
   }
@@ -473,8 +473,10 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   function changeBandMode(nextMode: BandMode) {
     if (nextMode === mode) return;
     if (closeWindow) {
-      setCustom(range); setPreset("custom"); leaveSignal(nextMode);
-    } else leaveSignal(nextMode);
+      setCustom(range); setPreset("custom");
+      setEditing(undefined); setDateIssue("");
+    }
+    leaveSignal(nextMode);
   }
   function applyDates(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -497,14 +499,14 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       <div className="ct-ratio-history-toggles" role="group" aria-label="Rango histórico">
         <span>Rango</span>
         {rangePresets.map(([value, caption]) => <button key={value} type="button" aria-pressed={activePreset === value} onClick={() => {
-          setEditing(false); setDateIssue("");
+          setEditing(undefined); setDateIssue("");
           if (closeWindow && activePreset === value) return;
           setPreset(value);
           leaveSignal(mode);
         }}>{caption}</button>)}
-        <button ref={datesButton} type="button" aria-pressed={activePreset === "custom"} aria-expanded={editing}
+        <button ref={datesButton} type="button" aria-pressed={activePreset === "custom"} aria-expanded={!!editing}
           aria-controls={editing ? dateFormId : undefined}
-          onClick={() => { setEditing(open => !open); setDateIssue(""); }}>Fechas</button>
+          onClick={() => { setEditing(open => open ? undefined : range); setDateIssue(""); }}>Fechas</button>
       </div>
       <div className="ct-ratio-history-toggles" role="group" aria-label="Tipo de bandas">
         <span>Bandas</span>
@@ -513,8 +515,8 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       </div>
     </div>
     {editing && <form id={dateFormId} className="ct-ratio-history-controls" onSubmit={applyDates}>
-      <label>Desde <input type="date" name="from" required min="1971-01-01" max={fieldDate(end)} defaultValue={fieldDate(from)} /></label>
-      <label>Hasta <input type="date" name="to" required min="1971-01-01" max={fieldDate(end)} defaultValue={fieldDate(to)} /></label>
+      <label>Desde <input type="date" name="from" required min="1971-01-01" max={fieldDate(end)} defaultValue={fieldDate(editing.from)} /></label>
+      <label>Hasta <input type="date" name="to" required min="1971-01-01" max={fieldDate(end)} defaultValue={fieldDate(editing.to)} /></label>
       <button type="submit">Aplicar</button>
       <button type="button" onClick={closeDates}>Cancelar</button>
       {dateIssue && <span role="alert">{dateIssue}</span>}

@@ -131,13 +131,23 @@ export async function readMovingLookback(
   };
 }
 
+// Kahan summation keeps long runs of equal closes from moving a strict threshold.
+function compensatedAverage(values: number[], term: (value: number) => number) {
+  let sum = 0, correction = 0;
+  for (const value of values) {
+    const adjusted = term(value) / values.length - correction;
+    const next = sum + adjusted;
+    correction = (next - sum) - adjusted;
+    sum = next;
+  }
+  return sum;
+}
+
 function deviation(values: number[]): Deviation | undefined {
   if (values.length < 2) return;
   if (values.every(value => value === values[0])) return { mean: values[0], sigma: 0 };
-  // Sum differences so a long series of near-equal ratios keeps its small changes.
-  const origin = values[0];
-  const mean = origin + values.reduce((sum, value) => sum + (value - origin) / values.length, 0);
-  const sigma = Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2 / values.length, 0));
+  const mean = compensatedAverage(values, value => value);
+  const sigma = Math.sqrt(compensatedAverage(values, value => (value - mean) ** 2));
   if (Number.isFinite(mean) && Number.isFinite(sigma) && Number.isFinite(mean + 2 * sigma) && Number.isFinite(mean - 2 * sigma)) return { mean, sigma };
 }
 
