@@ -6,6 +6,7 @@ import { officialDollarApi, readDollarRate, readOfficialDollarDay } from "./rati
 import { classifyIntradayTrades, effectiveOpeningQuantity, pnlPercent, readIntradayReport, readOpeningQuantity, summarizeIntraday,
   valueIntradayTrades, type IntradayGroup, type IntradayInstrument, type IntradayMark, type IntradayPosition, type IntradayReport, type IntradayTrade,
   type OpeningBalanceAdjustment } from "./intradayTradePnl";
+import { brokerPercent, useBrokerFees } from "./brokerFees";
 import styles from "./IntradayPnl.css?inline";
 import argentinaFlag from "./assets/flag-argentina.png?inline";
 import usaFlag from "./assets/flag-united-states.png?inline";
@@ -397,6 +398,7 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
   const [marks, setMarks] = useState(() => new Map<string, IntradayMark>());
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
+  const broker = useBrokerFees();
   const [feeText, setFeeText] = useState("");
   const [rateText, setRateText] = useState("");
   const [officialRate, setOfficialRate] = useState<{ day: string; rate: number }>();
@@ -520,8 +522,8 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
   }, [report, markIds]);
 
   const results = useMemo(() => classified.map(({ group, classification, availableCi, adjustmentBase }) => ({
-    group, availableCi, adjustmentBase, ...valueIntradayTrades(classification, validFee ? fee / 100 : 0, a3500, marks.get(group.instrument.id)),
-  })), [classified, fee, validFee, a3500, marks]);
+    group, availableCi, adjustmentBase, ...valueIntradayTrades(classification, feeText.trim() ? (validFee ? fee / 100 : 0) : brokerPercent(broker.rates, group.instrument.cfi) / 100, a3500, marks.get(group.instrument.id)),
+  })), [classified, feeText, broker.rates, fee, validFee, a3500, marks]);
   const positionOnlyRows = useMemo(() => {
     const rows = new Map<string, { instrument: IntradayInstrument; position: IntradayPosition }>();
     for (const { instrument, opening } of report?.groups ?? []) {
@@ -651,7 +653,7 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
             {a3500Day && (publishedRate !== undefined ? <small>A 3500 BCRA {numbers.format(publishedRate)}</small> :
               <label>A 3500 (ARS/USD) <input inputMode="decimal" value={rateText} placeholder="Sin dato" maxLength={16}
                 aria-invalid={(rateText.trim() !== "" && a3500 === undefined) || undefined} onChange={event => setRateText(event.target.value)} /></label>)}
-            <label>Comisión ALyC % por lado <input inputMode="decimal" value={feeText} placeholder="Opcional" maxLength={12}
+            <label>Comisión ALyC % por lado <input inputMode="decimal" value={feeText} placeholder="General" title="Vacío usa la comisión por instrumento de General. Ingresá un porcentaje para simular una tarifa común." maxLength={12}
               aria-invalid={!validFee || undefined} onChange={event => setFeeText(event.target.value)} /></label>
           </div>
         </header>
@@ -660,6 +662,7 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
           hidden={section !== "operations"} tabIndex={operations.length === 0 ? 0 : undefined}>
           {operations.length > 0 ? <>
             {(incomplete.length > 0 || report.unmatched > 0) && trades.length > 0 && <small>Subtotal de aperturas confirmadas</small>}
+            {!feeText.trim() && broker.error && <p role="alert">{broker.error}</p>}
             {!validFee && <p role="alert" className="ct-pnl-warning">Ingresá una comisión entre 0 y 100% para mostrar el P/L.</p>}
             {a3500Day && a3500 === undefined && <p className="ct-pnl-note">Para calcular los derechos en pesos, cargá
               el <a href={`${officialDollarApi}?desde=${a3500Day}&hasta=${a3500Day}`} target="_blank" rel="noreferrer">A 3500 del BCRA de la rueda</a>.</p>}
@@ -709,7 +712,7 @@ export default function IntradayPnl({ embedded }: { embedded: boolean }) {
           La etiqueta Long indica que el trade empieza con una compra y Short que empieza con una venta.</p>
         <p>P/L % = (realizado + pendiente) ÷ base bruta de entrada.
           Los DDMM usan las tarifas base de BYMA y A3 sin bonificaciones y suponen rueda precio-tiempo (PPT).
-          La comisión ingresada debe incluir los impuestos que te cobra la ALyC.</p>
+          Se usan las comisiones de General salvo que indiques un porcentaje para toda la tabla. La comisión ingresada debe incluir los impuestos que te cobra la ALyC.</p>
         <p>En opciones BYMA, los derechos se calculan sobre la prima negociada. El ejercicio tiene su propio arancel.</p>
         <p>Los gastos de salida de posiciones pendientes se estiman al precio de valuación. A3 usa los importes publicados en su tarifario, antes de impuestos.
           Cuando faltan DDMM, el trade y el total correspondiente se muestran en bruto. Revisá en Matriz los cierres entre plazos o monedas.</p>

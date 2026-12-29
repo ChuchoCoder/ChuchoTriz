@@ -37,6 +37,8 @@ export interface Simulation {
   dividendYield: string;
   multiplier: string;
   costs: string;
+  /** Effective percent on new option legs only. A roll carries its own agreed rate. */
+  entryFeePercent?: number;
   realized?: string;
   adjustmentCosts?: string;
   position?: { legs: Leg[]; underlying?: UnderlyingHolding; nominalOverride?: Pick<UnderlyingHolding, "quantity" | "averageCost">; underlyingUnavailable?: boolean;
@@ -94,10 +96,17 @@ export function validOptionTicketValues(price: number, quantity: number): boolea
 export function numeric(value: string): number {
   return /^-?\d+(?:[.,]\d+)?$/.test(value.trim()) ? Number(value.trim().replace(",", ".")) : NaN;
 }
-/** Prospective roll fees follow the current premium and quantity of each remaining adjustment. */
+/** Fees follow the premium of each simulated leg, independently of the buy/sell direction. */
+export function entryFees(legs: readonly Leg[], multiplier: number, percent = 0, premiums?: readonly number[]) {
+  return legs.reduce((sum, leg, index) => {
+    const rate = leg.rollFeePercent ?? percent;
+    return rate ? sum + numeric(leg.contracts) * multiplier *
+      (premiums?.[index] ?? numeric(leg.premium)) * (rate / 100) : sum;
+  }, 0);
+}
+
 export function rollFees(legs: readonly Leg[], multiplier: number, premiums?: readonly number[]) {
-  return legs.reduce((sum, leg, index) => leg.rollFeePercent ? sum + numeric(leg.contracts) * multiplier *
-    (premiums?.[index] ?? numeric(leg.premium)) * (leg.rollFeePercent / 100) : sum, 0);
+  return entryFees(legs, multiplier, 0, premiums);
 }
 export function parseSignedQuantity(value: string): number | undefined {
   const raw = value.trim().replace(/^−/, "-");
@@ -167,7 +176,7 @@ export function parseSimulation(input: Simulation, automaticRate?: number): { ok
   const entryCosts = read(input.costs, input.position ? "Gastos de la posición" : "Gastos de entrada", 0, 1e12, { correction: accounting });
   const adjustmentCosts = input.position && input.legs.length && input.adjustmentCosts !== undefined
     ? read(input.adjustmentCosts, "Gastos de los ajustes", 0, 1e12) : 0;
-  const automaticCosts = rollFees(input.legs, multiplier);
+  const automaticCosts = entryFees(input.legs, multiplier, input.entryFeePercent);
   if (adjustmentCosts + automaticCosts > 1e12) report("Los gastos de los ajustes superan el máximo admitido.");
   const costs = entryCosts + adjustmentCosts + automaticCosts;
   const realized = !input.realized?.trim() ? 0 : read(input.realized, "Resultado realizado neto", -1e12, 1e12, { correction: accounting });

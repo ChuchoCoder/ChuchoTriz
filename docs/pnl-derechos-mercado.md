@@ -1,12 +1,12 @@
 # Derechos de mercado para P/L de hoy
 
-Consulta al 8 de diciembre de 2026. Las tasas de mercado son estimaciones por lado. P/L de hoy aplica las tarifas base sin bonificaciones y ofrece la comisión de la ALyC como ajuste separado.
+Cuadro revisado el 28 de diciembre de 2026. Las tasas de mercado son estimaciones por lado. P/L de hoy usa las tarifas base sin bonificaciones y la comisión por instrumento de General. Si ingresás una comisión en P/L, se aplica a toda la tabla mientras dure la simulación. El campo vacío vuelve a usar General.
 
 ## BYMA · contado secundario PPT
 
 El cuadro enlazado por BYMA está rotulado «Septiembre 2026» y el archivo publicado tiene fecha 01/12/2026. La tasa se aplica al importe efectivo de cada compra o venta. En renta variable, los 5 puntos básicos se componen de 3 de negociación y 2 de post-trade. La excepción de IVA para títulos públicos y ON figura en el cuadro. La alícuota general usada para calcular renta variable es 21%. [Publicación oficial de BYMA](https://www.byma.com.ar/mercado/regulacion/derechos-membresias) · [Cuadro BYMA, pp. 1 y 3](https://cdn.prod.website-files.com/6697a441a50c6b926e1972e0/6b0f323b1bdd72ff36cc5e6e_BYMA-Derechos-Mercado-sobre-Operaciones-upload-2026-12-01.pdf) · [Ley de IVA, art. 28](https://www.argentina.gob.ar/normativa/nacional/decreto-280-1997-42701/actualizacion)
 
-| Instrumento | Ratios hoy | Base de BYMA | DDMM estimados para P/L por lado | Tratamiento especial |
+| Instrumento | Ratios anterior | Base de BYMA | DDMM estimados para P/L por lado | Tratamiento especial |
 | --- | ---: | ---: | ---: | --- |
 | Acciones | 0,0847% | 0,0500% | **0,0605%** con IVA | **0,05203%** si corresponde el descuento de 35% sobre post-trade |
 | CEDEARs | 0,0847% | 0,0500% | **0,0605%** con IVA | **0,05324%** si corresponde el descuento de 30% sobre post-trade |
@@ -16,7 +16,7 @@ El cuadro enlazado por BYMA está rotulado «Septiembre 2026» y el archivo publ
 | Opciones sobre acciones y CEDEARs | 0,0100% | 0,2000% sobre prima | **0,2420%** con IVA | El ejercicio usa la tarifa de 0,0500% antes de IVA |
 | Opciones sobre títulos públicos | 0,0100% | 0,0600% sobre prima | **0,0600%** | El ejercicio usa la tarifa de 0,0100% |
 
-Ratios toma 0,0847% de una base histórica de 0,07% más IVA y conserva un 0,01% genérico para opciones y futuros BYMA. BYMA redujo la renta variable a 0,05% antes de IVA desde octubre de 2025. El descuento intradiario del cuadro se limita a compras y ventas del mismo agente, cuenta, rueda, especie, fecha de liquidación y moneda. Aplicar la tasa con descuento únicamente a la porción con coincidencia comprobada y validar el tratamiento con la liquidación del agente. [Implementación actual](../src/ratios/trading.ts#L131) · [Documentación de Ratios](ratios.md#L404) · [Comunicado BYMA](https://www.byma.com.ar/newsroom/aranceles-de-rv) · [Cuadro BYMA, ref. 01](https://cdn.prod.website-files.com/6697a441a50c6b926e1972e0/6b0f323b1bdd72ff36cc5e6e_BYMA-Derechos-Mercado-sobre-Operaciones-upload-2026-12-01.pdf#page=3)
+La versión anterior de Ratios tomaba 0,0847% de una base histórica de 0,07% más IVA y conservaba un 0,01% genérico para opciones y futuros BYMA. BYMA redujo la renta variable a 0,05% antes de IVA desde octubre de 2025. El descuento intradiario del cuadro se limita a compras y ventas del mismo agente, cuenta, rueda, especie, fecha de liquidación y moneda. Aplicar la tasa con descuento únicamente a la porción con coincidencia comprobada y validar el tratamiento con la liquidación del agente. [Implementación actual](../src/ratios/trading.ts#L131) · [Documentación de Ratios](ratios.md#L404) · [Comunicado BYMA](https://www.byma.com.ar/newsroom/aranceles-de-rv) · [Cuadro BYMA, ref. 01](https://cdn.prod.website-files.com/6697a441a50c6b926e1972e0/6b0f323b1bdd72ff36cc5e6e_BYMA-Derechos-Mercado-sobre-Operaciones-upload-2026-12-01.pdf#page=3)
 
 Para operaciones en dólares, BYMA describe conversión a ARS al cierre vendedor BNA del día anterior al facturar derechos. Cocos indica que traslada los derechos a la cuenta en la moneda operada. El P/L de una cuenta Cocos puede estimar el porcentaje en la moneda del trade, manteniendo ARS, USD y USD C separados y cotejando la imputación con boletos del broker. Un importe en una moneda distinta requiere la referencia cambiaria correspondiente. [Cuadro BYMA, consid. a](https://cdn.prod.website-files.com/6697a441a50c6b926e1972e0/6b0f323b1bdd72ff36cc5e6e_BYMA-Derechos-Mercado-sobre-Operaciones-upload-2026-12-01.pdf#page=3) · [Derechos de mercado según Cocos](https://intercom.help/cocoscapital/es/articles/10508153-que-son-los-derechos-de-mercado)
 

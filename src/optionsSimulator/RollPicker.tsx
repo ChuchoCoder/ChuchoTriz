@@ -15,7 +15,8 @@ export default function RollPicker({ input, source, market, onClose, onApply }: 
   const title = useId();
   const [targetId, setTargetId] = useState("");
   const [quantity, setQuantity] = useState(source.contracts);
-  const [feePercent, setFeePercent] = useState("0,2");
+  const [manualFee, setFeePercent] = useState<string>();
+  const feePercent = manualFee ?? String(input.entryFeePercent ?? 0).replace(".", ",");
   useLayoutEffect(() => {
     const panel = dialog.current;
     if (panel?.showModal) panel.showModal();
@@ -102,7 +103,7 @@ export default function RollPicker({ input, source, market, onClose, onApply }: 
       <section className="ct-roll-details" aria-labelledby={`${title}-operations`}>
         <h4 id={`${title}-operations`}>Operaciones</h4>
         <label className="ct-roll-field">Gastos del rolado (%)
-          <input aria-label="Gastos del rolado (%)" title="Porcentaje sobre el importe bruto de cada pata"
+          <input aria-label="Gastos del rolado (%)" title="Total por cada pata, incluidos DDMM, IVA y ALyC. Al editar reemplazás la tarifa automática."
             type="text" inputMode="decimal" value={feePercent} onChange={event => setFeePercent(event.target.value)} />
         </label>
         {roll.ok && <div className="ct-roll-operations" aria-label="Operaciones del rolado">

@@ -48,6 +48,7 @@
   function catalogOf(source) {
     const underlyings = source.underlyings.filter(s => s && typeof s.id === "string" && typeof s.symbolStr === "string")
       .map(s => ({ id: s.id, symbol: s.symbolStr, currency: s.currency,
+        ...(s.marketId === "bm" && typeof s.cfiCode === "string" && { cfi: s.cfiCode }),
         ...(s.currency === "ARS" && s.marketId === "bm" && /^ES/.test(s.cfiCode) && s.settlementType === "2" && { basisHistoryEligible: true }) }));
     const byId = new Map(source.underlyings.map(s => [s?.id, s])), seen = new Set(), contracts = [];
     for (const sec of source.options) {

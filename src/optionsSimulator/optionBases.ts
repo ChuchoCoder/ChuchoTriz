@@ -1,3 +1,4 @@
+import { calculateMarketCharges, equityOptionRight, totalMarketCharges } from "../intradayMarketFees";
 import { marketDay, type DailyHistory } from "../ratios/dailyRatioHistory";
 import type { Contract, Quote } from "./market";
 
@@ -90,14 +91,20 @@ export function confirmedLevel(contract: Contract | undefined, quote: Quote | un
   if (price !== undefined) return { price, size: level.size };
 }
 
+export type VerticalFees = number | { commission: number };
 export function pairAtBook(kind: OptionKind, bias: Bias, pair: BasePair, contracts: ReadonlyMap<number, Contract>,
-  quotes: Readonly<Record<string, Quote>>, fees: number, history: readonly number[]) {
+  quotes: Readonly<Record<string, Quote>>, tariff: VerticalFees, history: readonly number[]) {
   const side = verticalDirection(kind, bias, pair);
   const width = pair[1] - pair[0];
   const buy = contracts.get(side.buy), sell = contracts.get(side.sell);
   const compatible = buy?.kind === kind && comparablePair(contracts.get(pair[0]), contracts.get(pair[1]));
   const ask = confirmedLevel(buy, buy && quotes[buy.id], "ask"), bid = confirmedLevel(sell, sell && quotes[sell.id], "bid");
   const gross = compatible && ask && bid ? bid.price - ask.price : undefined;
+  const charges = typeof tariff === "object" && compatible && ask && bid
+    ? calculateMarketCharges(equityOptionRight, 1, ask.price + bid.price, tariff.commission / 100) : undefined;
+  const fees = typeof tariff === "number" ? tariff : charges ? totalMarketCharges(charges) : 0;
+  const grossPrice = gross === undefined ? undefined : side.longVertical ? -gross : gross;
+  const grossFill = grossPrice === undefined ? undefined : 100 * grossPrice / width;
   let cash = gross === undefined ? undefined : gross - fees;
   if (cash !== undefined && ask && bid) {
     const boundary = side.longVertical ? -width : width;
@@ -109,14 +116,14 @@ export function pairAtBook(kind: OptionKind, bias: Bias, pair: BasePair, contrac
   const size = cash !== undefined && ask && bid ? Math.min(ask.size, bid.size) : undefined;
   const price = cash === undefined ? undefined : side.longVertical ? -cash : cash;
   const fill = price === undefined ? undefined : 100 * price / width;
-  const rank = closedPercentile(fill, history);
+  const rank = closedPercentile(grossFill, history);
   const preferred = rank !== undefined && (side.longVertical ? rank <= 20 : rank >= 80);
   const edge = cash === undefined ? undefined : side.longVertical ? cash : cash - width;
   const worst = cash === undefined ? undefined : side.longVertical ? cash : cash - width;
   const best = cash === undefined ? undefined : side.longVertical ? width + cash : cash;
   const equilibrium = price !== undefined && price >= 0 && price <= width
     ? kind === "call" ? pair[0] + price : pair[1] - price : undefined;
-  return { ...side, width, buy, sell, compatible, ask, bid, gross, cash, size, price, fill, rank, preferred, edge, worst, best, equilibrium };
+  return { ...side, width, buy, sell, compatible, ask, bid, gross, grossPrice, grossFill, fees, charges, cash, size, price, fill, rank, preferred, edge, worst, best, equilibrium };
 }
 
 export function closedPercentile(current: number | undefined, history: readonly number[]) {
