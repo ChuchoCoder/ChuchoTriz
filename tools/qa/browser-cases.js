@@ -2257,6 +2257,10 @@ async (page, group) => {
     await simulatorTab('Entre bases').click();
     await waitForSource(bear, 'last');
     await openBuild.click();
+    const appendPair = basesButton('Sumar al armado');
+    await appendPair.click();
+    await panel.getByRole('alert').filter({ hasText: 'moneda y factor' }).waitFor();
+    equal(await page.locator('.ct-sim-leg-strike').allTextContents(), ['100', '110'], 'Incompatible factor leaves the draft intact');
     await basesButton('Reemplazar').click();
     await checkSpread('110', '100', 'P');
     equal(await b('Editar Precio pata 2').innerText(), '14', 'Put uses native last trade, not scaled premium');
@@ -2270,6 +2274,28 @@ async (page, group) => {
     equal(await b('Editar Precio pata 2').innerText(), '15,1', 'Native common close for sell');
     await page.getByRole('status').filter({ hasText: 'Radar · Cierre común' }).waitFor();
     pass('bases-build', 'Desde Radar se simula el par en Armado con sus primas, sentido y vencimiento. Cancelar conserva el borrador.');
+    await edit('Precio pata 1', '18');
+    await edit('Contratos pata 2', '-3');
+    await simulatorTab('Entre bases').click();
+    await waitForSource(bear, 'close');
+    await openBuild.click();
+    await appendPair.click();
+    await simulatorTab('Armado').and(page.locator('[aria-selected=true]')).waitFor();
+    equal(await page.locator('.ct-sim-leg-strike').allTextContents(), ['110', '100', '110', '100'], 'Append keeps all four legs');
+    const legValues = name => Promise.all([1,2,3,4].map(i => b('Editar ' + name + ' pata ' + i).innerText()));
+    equal(await legValues('Contratos'), ['+1', '−3', '+1', '−1'], 'Existing quantities are preserved');
+    equal(await legValues('Precio'), ['18', '15,1', '17,1', '15,1'], 'Repeated strikes retain separate premiums');
+    const repeatedBuy = b('Comprar DEMO PUT 110 en simulación');
+    await repeatedBuy.locator('.ct-opt-marker').filter({ hasText: '2 patas' }).waitFor();
+    await repeatedBuy.click();
+    equal(await legValues('Precio'), ['18', '15,1', '17,1', '15,1'], 'Chain click never clears multiple legs');
+    await simulatorTab('Análisis').click();
+    equal(await page.locator('.ct-sim-strategy-summary > span').count(), 4, 'Analysis includes both pairs');
+    await simulatorTab('Armado').click();
+    await b('Quitar pata 3').click();
+    equal(await page.locator('.ct-sim-leg-strike').allTextContents(), ['110', '100', '100'], 'Only one repeated leg is removed');
+    equal(await b('Editar Precio pata 1').innerText(), '18', 'Original leg is unchanged');
+    pass('bases-append', 'Sumar conserva precios y cantidades, bloquea series incompatibles y permite editar patas repetidas por separado.');
   } else if (group === 'layout') {
     await page.evaluate(() => {
       const options = window.mainStore.securityStore.options;

@@ -131,6 +131,7 @@ export function pairAtBook(kind: OptionKind, bias: Bias, pair: BasePair, contrac
 export type RadarDraft = {
   underlyingId: string; underlying: string; expiration: string; factor: number; spot?: number;
   legs: [Leg, Leg]; reference: string;
+  mode: "append" | "replace"; chain: readonly Contract[];
 };
 
 // Radar shows premiums per nominal. Armado stores the original quoted premium

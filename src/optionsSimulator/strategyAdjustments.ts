@@ -1,6 +1,7 @@
 import type { Contract, Quote } from "./market";
 import { formatOptionInput } from "./format";
-import { MAX_CONTRACTS, numeric, entryFees, type Leg, type Simulation } from "./model";
+import { MAX_CONTRACTS, MAX_LEGS, numeric, entryFees, type Leg, type Simulation } from "./model";
+import type { RadarDraft } from "./optionBases";
 import { recipePrices } from "./strategyTemplates";
 
 export type Adjustment = { ok: true; legs: Leg[] } | { ok: false; reason: string };
@@ -9,6 +10,23 @@ export interface StrikeMarket {
 }
 const fail = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });
 const validStrike = (strike: number) => Number.isFinite(strike) && strike >= .000001 && strike <= 1e9;
+
+export function appendRadarPair(input: Simulation, draft: RadarDraft): Adjustment {
+  if (input.legs.length + draft.legs.length > MAX_LEGS)
+    return fail(`El par necesita dos lugares. El armado admite hasta ${MAX_LEGS} patas.`);
+  if (input.underlying !== draft.underlying || input.expiry.replaceAll("-", "") !== draft.expiration ||
+      input.currency !== "ARS" || numeric(input.multiplier) !== draft.factor)
+    return fail("Para sumar, elegí el mismo subyacente, vencimiento, moneda y factor del armado.");
+  // Matriz can reuse identifiers. Check the existing series against the full
+  // expiry, including strikes outside the current Radar window and both kinds.
+  if (input.legs.some(leg => leg.securityId && !draft.chain.some(contract =>
+    contract.id === leg.securityId && contract.underlyingId === draft.underlyingId && contract.expiration === draft.expiration &&
+    contract.kind === leg.kind && contract.strike === numeric(leg.strike) && contract.factor === draft.factor &&
+    contract.currency === input.currency && contract.settlement === "2" && contract.symbol === leg.symbol)))
+    return fail("Una pata del armado ya no coincide con la cadena de Radar. Revisá el armado antes de sumar.");
+  const lastId = Math.max(0, ...input.legs.map(leg => leg.id));
+  return { ok: true, legs: [...input.legs, ...draft.legs.map((leg, index) => ({ ...leg, id: lastId + index + 1 }))] };
+}
 
 function legAtStrike(leg: Leg, contract: Contract, premium: number, quote?: Quote): Leg {
   const iv = quote?.impliedVolatility;

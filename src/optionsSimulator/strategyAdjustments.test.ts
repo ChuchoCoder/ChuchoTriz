@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { exampleLegs, initialSimulation, MAX_CONTRACTS } from "./model";
-import { adjustStrategyQuantity, adjustStrategyWidth, setStrategyPrice, shiftStrategyStrikes, strategyPriceReferences, type StrikeMarket } from "./strategyAdjustments";
+import { appendRadarPair, adjustStrategyQuantity, adjustStrategyWidth, setStrategyPrice, shiftStrategyStrikes, strategyPriceReferences, type StrikeMarket } from "./strategyAdjustments";
+import type { RadarDraft } from "./optionBases";
 import { buildRoll, rollCandidates } from "./rollPosition";
 
 const input = () => ({ ...initialSimulation("2026-11-03"), underlying: "GGAL", legs: exampleLegs("butterfly").map(leg => ({
@@ -13,6 +14,37 @@ const market = (): StrikeMarket => {
     bid: { price: contract.strike / 10, size: 100 }, ask: { price: contract.strike / 10 + 1, size: 100 }, impliedVolatility: contract.strike / 2,
   }])) };
 };
+
+describe("adding a vertical from Radar", () => {
+  const pair = (): RadarDraft => ({
+    mode: "append", chain: market().contracts, underlyingId: "GGAL", underlying: "GGAL",
+    expiration: "20261203", factor: 100, reference: "Libro",
+    legs: [{ ...input().legs[0], id: 1, side: "sell", premium: "6" }, { ...input().legs[1], id: 2, side: "buy" }],
+  });
+  it("keeps opposite trades separate and allocates ids above the largest remaining id", () => {
+    const current = input();
+    current.legs[0].id = 9;
+    const result = appendRadarPair(current, pair());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.legs.map(l => l.id)).toEqual([9, 2, 3, 10, 11]);
+    expect(result.legs[0]).toBe(current.legs[0]);
+    expect(result.legs[3]).toMatchObject({ side: "sell", premium: "6", securityId: current.legs[0].securityId });
+    expect(current.legs).toHaveLength(3);
+  });
+  it("accepts the last two slots and never truncates a pair", () => {
+    const current = input();
+    const legs = Array.from({ length: 15 }, (_, id) => ({ ...current.legs[0], id: id + 1 }));
+    expect(appendRadarPair({ ...current, legs: legs.slice(0, 14) }, pair()).ok).toBe(true);
+    expect(appendRadarPair({ ...current, legs }, pair()).ok).toBe(false);
+  });
+  it("rejects mismatched terms and stale contract ids", () => {
+    for (const change of [{ factor: 50 }, { underlying: "OTHER" }, { expiration: "20270101" },
+      { underlyingId: "other" }, { chain: market().contracts.filter(c => c.strike !== 100) }]) {
+      expect(appendRadarPair(input(), { ...pair(), ...change }).ok).toBe(false);
+    }
+  });
+});
 
 describe("adjusting strategy width", () => {
   it("reprices only moved wings, keeping the middle leg and its edited inputs", () => {

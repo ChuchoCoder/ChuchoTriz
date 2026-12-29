@@ -454,7 +454,7 @@ export default function OptionsBases({ active, initial, toolbar, hasDraft, onBui
           {radarSource !== "book" && " · Últ. y cierre son referencias brutas"}</span></footer>
       </section>
       {pair && selectedBook && underlying && <BookDetails key={JSON.stringify([underlyingId, expiration, kind, activeKey, radarSource, active])}
-        hasDraft={hasDraft} onBuild={onBuild} underlying={underlying.symbol} spot={spot}
+        hasDraft={hasDraft} onBuild={onBuild} underlying={underlying.symbol} spot={spot} chain={listed}
         item={pair} result={selectedBook} other={otherMap.has(pair[0]) && otherMap.has(pair[1])
         ? pairAtBook(otherKind, bias, pair, otherMap, useBook ? quotes : emptyQuotes, safeFees, []) : undefined} contracts={contractMap} quotes={quotes}
         mode={radarSource} value={activeKey ? radarRows.get(activeKey)?.value : undefined} trades={todayTrades}
@@ -616,8 +616,8 @@ function RadarRange({ all, bases, anchor, atm, size, custom, shift, onSize, onCu
 }
 
 function BookDetails({ item, result, mode, value, trades, other, contracts, quotes, close, day, fees, onCurve, onHistory, onOther, common,
-  hasDraft, onBuild, underlying, spot }: BuildProps & {
-  underlying: string; spot?: number;
+  hasDraft, onBuild, underlying, spot, chain }: BuildProps & {
+  underlying: string; spot?: number; chain: readonly Contract[];
   mode: RadarSource; value: RadarValue; trades: ReadonlyMap<number, BasisTrade | undefined>;
   item: BasePair; result: ReturnType<typeof pairAtBook>; other?: ReturnType<typeof pairAtBook>;
   contracts: ReadonlyMap<number, Contract>; quotes: Parameters<typeof pairAtBook>[4];
@@ -629,10 +629,11 @@ function BookDetails({ item, result, mode, value, trades, other, contracts, quot
   const closing = value?.source === "close" || mode === "close";
   const [confirm, setConfirm] = useState(false);
   const [buildIssue, setBuildIssue] = useState<string>();
-  function openBuild() {
+  function openBuild(action: RadarDraft["mode"]) {
     const { buy, sell } = result;
     if (!buy || !sell || !positive(buy.factor)) return;
     if (hasDraft && !confirm) {
+      setBuildIssue(undefined);
       setConfirm(true);
       return;
     }
@@ -643,9 +644,10 @@ function BookDetails({ item, result, mode, value, trades, other, contracts, quot
     const reference = !legs[0].premium ? "Sin referencia común. Completá ambas primas."
       : book ? "Libro · compra al ASK y venta al BID" : last ? "Últimas operaciones de hoy"
       : day !== undefined ? "Cierre común " + shortDate(day) : "Cierre común";
-    setConfirm(false);
-    setBuildIssue(onBuild({ underlyingId: buy.underlyingId, underlying, expiration: buy.expiration, factor: buy.factor,
-      spot: positive(spot) ? spot : undefined, legs, reference }));
+    const issue = onBuild({ underlyingId: buy.underlyingId, underlying, expiration: buy.expiration, factor: buy.factor,
+      spot: positive(spot) ? spot : undefined, legs, reference, mode: action, chain });
+    setBuildIssue(issue);
+    if (!issue) setConfirm(false);
   }
   const leg = (contract: Contract | undefined, side: "ask" | "bid") => {
     if (!contract) return;
@@ -657,12 +659,15 @@ function BookDetails({ item, result, mode, value, trades, other, contracts, quot
   return <aside className="ct-bases-card ct-bases-detail">
     <header><div><h3>{result.name} {pairKey(item)}</h3>
       <small>{result.longVertical ? "Comprar" : "Vender"} el vertical · {show(result.width)} de ancho</small></div>
-      <button type="button" className="ct-bases-build" disabled={!result.compatible || confirm} onClick={openBuild}
+      <button type="button" className="ct-bases-build" disabled={!result.compatible || confirm} onClick={() => openBuild("replace")}
         title="Simular un contrato por pata con los precios del Radar"><ToolbarIcon name="build" size={14} />Ir a Armado</button></header>
-    {confirm && <div className="ct-bases-ticket" role="group" aria-label="Reemplazar patas simuladas">
-      <p>¿Reemplazar las patas simuladas por este par?</p>
-      <button type="button" onClick={openBuild}>Reemplazar</button>{" "}
-      <button type="button" onClick={() => setConfirm(false)}>Cancelar</button>
+    {confirm && <div className="ct-bases-ticket" role="group" aria-label="Agregar o reemplazar patas simuladas">
+      <p>¿Qué querés hacer con las dos patas del par?</p>
+      <div className="ct-bases-build-actions">
+        <button type="button" className="ct-bases-build" onClick={() => openBuild("append")}>Sumar al armado</button>
+        <button type="button" onClick={() => openBuild("replace")}>Reemplazar</button>
+        <button type="button" onClick={() => { setConfirm(false); setBuildIssue(undefined); }}>Cancelar</button>
+      </div>
     </div>}
     {buildIssue && <p className="ct-bases-note" role="alert">{buildIssue}</p>}
     <div className="ct-bases-ticket">

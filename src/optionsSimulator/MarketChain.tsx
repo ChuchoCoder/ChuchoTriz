@@ -14,7 +14,7 @@ import StrategyPicker from "./StrategyPicker";
 import ToolbarIcon from "../ToolbarIcon";
 import { useBooleanPreference } from "../GeneralPreferences";
 import { preferredOptionMarket, quotePrice, recipeDraftPrices, strategyRecipe, type StrategyChoice } from "./strategyTemplates";
-import { moveQuoteLeg, type StrikeMarket } from "./strategyAdjustments";
+import { appendRadarPair, moveQuoteLeg, type StrikeMarket } from "./strategyAdjustments";
 import RollPicker from "./RollPicker";
 
 const positive = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
@@ -564,12 +564,19 @@ export default function MarketChain({ ref, active, toolbar, input, setInput, onS
         input.expiry !== expiry || input.currency !== "ARS" || numeric(input.multiplier) !== draft.factor)) {
       return "La posición cargada en Armado no es compatible con este par. Elegí la misma serie o iniciá una nueva simulación.";
     }
-    const today = localDate();
+    const addition = draft.mode === "append" ? appendRadarPair(input, draft) : undefined;
+    if (addition && !addition.ok) return addition.reason;
     setUnderlying(draft.underlyingId);
     setExpiration(draft.expiration);
     setMarket("ARS|2");
     setOpenQuote(undefined);
     setPositionMode(false);
+    if (addition) {
+      setNotice({ legs: addition.legs, source: "Dos patas agregadas · " + draft.reference });
+      setInput(current => ({ ...current, legs: addition.legs }));
+      return;
+    }
+    const today = localDate();
     setNotice({ legs: draft.legs, source: draft.reference });
     onNewStrategy();
     setInput(current => ({ ...current, underlying: draft.underlying, currency: "ARS", expiry,
@@ -623,18 +630,31 @@ export default function MarketChain({ ref, active, toolbar, input, setInput, onS
       }) : field === "action" ? null : "—"}
     </td>;
   };
+  const bySeries = useMemo(() => {
+    const map = new Map<string, Leg[]>();
+    for (const leg of input.legs) {
+      if (!leg.securityId) continue;
+      const group = map.get(leg.securityId);
+      if (group) group.push(leg);
+      else map.set(leg.securityId, [leg]);
+    }
+    return map;
+  }, [input.legs]);
   const quoteCell = (contract: Contract | undefined, side: "buy" | "sell", highlighted: boolean) => {
     const quote = contract && data?.instruments[contract.id], level = quote?.[side === "buy" ? "ask" : "bid"];
     const price = quotePrice(quote, side);
-    const marked = contract && input.legs.find(leg => leg.securityId === contract.id && leg.side === side);
+    const series = contract && bySeries.get(contract.id);
+    const repeated = !!series && series.length > 1;
+    const marked = series?.find(leg => leg.side === side);
+    const sideCount = repeated && marked ? series.filter(leg => leg.side === side).length : 0;
     const held = contract && input.position?.legs.find(leg => leg.securityId === contract.id && leg.side === side);
     const selectable = !!quote && !reading.issue && (price.ok || price.kind === "missing");
     const last = lastTradedPremium(quote);
     const fallback = last === undefined ? "Ingresá el precio en Armado." : `Usar último precio operado ($ ${fmt(last)}) como referencia.`;
     const title = price.ok ? contract?.symbol : `${contract?.symbol ?? "Contrato"}: ${price.reason}${selectable ? ` ${fallback}` : ""}`;
     const moneyness = contract && itmSpot !== undefined && contract.strike !== itmSpot ? (contract.kind === "call" ? contract.strike < itmSpot : contract.strike > itmSpot) ? "itm" : "otm" : undefined;
-    const key = marked && legKey(marked);
-    const draggable = active && !loadingPosition && !!draftMarket && !!marked && !marked.rollSeriesId && marked.rollFeePercent === undefined;
+    const key = !repeated && marked ? legKey(marked) : undefined;
+    const draggable = !repeated && active && !loadingPosition && !!draftMarket && !!marked && !marked.rollSeriesId && marked.rollFeePercent === undefined;
     const visible = key !== undefined && key === shownQuote;
     const quantity = marked ? numeric(marked.contracts) : NaN;
     const ticketRestriction = visible && contract && catalog ? optionTicketRestriction(contract, catalog.contracts) : undefined;
@@ -653,7 +673,8 @@ export default function MarketChain({ ref, active, toolbar, input, setInput, onS
         }
       }}>
       <button type="button" disabled={!selectable && !(marked && draftMarket)} aria-label={`${side === "buy" ? "Comprar" : "Vender"} ${contract?.symbol ?? "contrato no disponible"} en simulación`}
-        aria-pressed={!!marked} draggable={draggable} title={draggable ? `${title} · Arrastrá a otra fila para cambiar el strike` : title}
+        aria-pressed={!!marked} draggable={draggable} title={repeated ? "Editá cada pata de esta serie en la tabla de Armado."
+          : draggable ? `${title} · Arrastrá a otra fila para cambiar el strike` : title}
         onDragStart={event => {
           if (!draggable || !marked) return;
           event.dataTransfer.setData("application/x-chuchotriz-strike", "move");
@@ -663,9 +684,10 @@ export default function MarketChain({ ref, active, toolbar, input, setInput, onS
         }}
         onDragEnd={() => setStrikeDrag(undefined)}
         onClick={() => {
-          if (contract && (marked || selectable)) selectQuote(contract, side, quote, price.ok ? price.price : last);
+          if (repeated) setNotice({ legs: input.legs, source: "Esta serie tiene varias patas. Editá o quitá cada una desde la tabla de Armado." });
+          else if (contract && (marked || selectable)) selectQuote(contract, side, quote, price.ok ? price.price : last);
         }}>
-        <span className="ct-opt-marker">{marked ? `${side === "buy" ? "Compra" : "Venta"} · ${marked.contracts}` : held ? `Pos. ${held.side === "buy" ? "+" : "−"}${held.contracts}` : ""}</span>
+        <span className="ct-opt-marker">{marked ? `${side === "buy" ? "Compra" : "Venta"} · ${sideCount > 1 ? sideCount + " patas" : marked.contracts}` : held ? `Pos. ${held.side === "buy" ? "+" : "−"}${held.contracts}` : ""}</span>
         <Fragment key={contract?.id}>
           <OptionQuoteValue quantity value={selectable && price.ok ? level?.size : undefined} />
           <OptionQuoteValue value={selectable && price.ok ? price.price : undefined} />
