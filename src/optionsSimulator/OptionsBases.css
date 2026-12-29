@@ -69,6 +69,9 @@
 .ct-bases-matrix td > button { width: 100%; min-height: 34px; padding: 2px 4px; display: grid; align-content: center; gap: 0; line-height: 1.2; }
 .ct-bases-matrix b { font-size: 12px; }
 .ct-bases-matrix small { font-size: 10px; }
+.ct-bases-source { font-weight: 600; font-size: 11px; }
+.ct-bases-matrix [data-source="last"] .ct-bases-source { color: var(--sim-theory); }
+.ct-bases-matrix [data-source="close"] :is(.ct-bases-source, b) { color: var(--sim-muted); }
 .ct-bases-directions { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 10px; }
 .ct-bases-directions span { font-size: 12px; font-weight: 600; color: var(--sim-theory); }
 .ct-bases-directions span:last-child { color: var(--sim-accent); }

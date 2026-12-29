@@ -10,7 +10,13 @@ const bases: Contract[] = [100, 110, 120, 130].map(strike => ({
 const saved = parsePreferences({ ...defaults, underlyingId, expiration, kind: "put", bias: "down", size: "all",
   view: "curve", anchor: 110, custom: [100, 110], selection: "100/110", comparison: ["100/110", "110/120"],
   featured: 110, filter: 100, fees: "3.25", metric: "ratio", ratio: 3, inverse: 4, period: "all",
-  source: "book", changes: true, comparisonDay: Date.UTC(2026, 11, 22), curveDay: Date.UTC(2026, 11, 23) });
+  source: "book", radarSource: "last", changes: true, comparisonDay: Date.UTC(2026, 11, 22), curveDay: Date.UTC(2026, 11, 23) });
+
+it("defaults old or unrecognized radar sources to automatic independently of the curve", () => {
+  expect(parsePreferences({ source: "book" }).radarSource).toBe("auto");
+  expect(parsePreferences({ radarSource: "stale" }).radarSource).toBe("auto");
+  expect(saved.radarSource).toBe("last");
+});
 
 it("round trips all display settings without a market snapshot", () => {
   const restored = parsePreferences(JSON.parse(JSON.stringify({ ...saved, quotes: {}, lastPrice: 5 })));

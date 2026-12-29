@@ -7,6 +7,7 @@ export const radarSizes = [6, 8, 10, 12];
 type Chain = { underlyingId?: string; expiration?: string };
 export type BasisPreferences = Chain & {
   view: "radar" | "history" | "curve"; kind: OptionKind; bias: Bias;
+  radarSource: "auto" | "book" | "last" | "close";
   size: number | "all"; anchor?: number; custom?: number[]; fees: string;
   selection?: string; comparison?: string[]; featured?: number; filter?: number;
   metric: DailyMetric; period: "24" | "all"; ratio: number; inverse: number;
@@ -14,7 +15,7 @@ export type BasisPreferences = Chain & {
 };
 
 export const defaults: BasisPreferences = {
-  view: "radar", kind: "call", bias: "up", size: DEFAULT_RADAR_SIZE, fees: "0",
+  view: "radar", radarSource: "auto", kind: "call", bias: "up", size: DEFAULT_RADAR_SIZE, fees: "0",
   metric: "fill", period: "24", ratio: 1.5, inverse: 1.5,
   source: "close", curveDay: "today", changes: false,
 };
@@ -33,6 +34,7 @@ export function parsePreferences(raw: unknown): BasisPreferences {
   const metric = s.metric;
   return {
     view: s.view === "history" || s.view === "curve" ? s.view : "radar",
+    radarSource: s.radarSource === "book" || s.radarSource === "last" || s.radarSource === "close" ? s.radarSource : "auto",
     kind: s.kind === "put" ? "put" : "call", bias: s.bias === "down" ? "down" : "up",
     size: s.size === "all" || typeof s.size === "number" && radarSizes.includes(s.size) ? s.size : defaults.size,
     fees: typeof s.fees === "string" && Number.isFinite(Number(s.fees)) && Number(s.fees) >= 0 ? String(Number(s.fees)) : "0",

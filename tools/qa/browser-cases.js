@@ -1504,10 +1504,11 @@ async (page, group) => {
       await route.fulfill({ response, body });
     });
     await reset();
-    const marketDay = await page.evaluate(() =>
-      new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()));
-    await page.clock.setFixedTime(new Date(marketDay + 'T20:00:00Z'));
     const seedBases = () => page.evaluate(() => {
+      // Playwright's page.clock affects every tab in the shared context.
+      // Fix the snapshot time only inside this fixture, including after reload.
+      const today = Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()));
+      Date.now = () => today + 20 * 3600 * 1000;
       const market = window.mainStore, store = market.securityStore;
       const underlying = store.underlyingsForMatrix[0];
       underlying.settlementType = '2';
@@ -1528,7 +1529,6 @@ async (page, group) => {
         if (base.id === 'put-100') Object.assign(base.md, { lst: 14, bid: 13.75, ask: 14.25 });
         if (base.id === 'put-90') base.refData.roundLot = 50;
       }
-      const today = Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()));
       const at = (hour, minute, second = 0) => new Date(today + (hour * 3600 + minute * 60 + second) * 1000).toISOString();
       underlying.md.lstdStr = at(15, 44, 14);
       for (const base of store.options) base.md.lstdStr = at(-10, 0);
@@ -1577,6 +1577,8 @@ async (page, group) => {
     await panel.getByRole('heading', { name: 'Bull Call 100/110' }).waitFor();
     await panel.getByText('15 disponibles en el libro', { exact: false }).waitFor();
     const radar = panel.getByRole('table', { name: 'Radar de pares' });
+    const radarSource = panel.getByLabel('Fuente del Radar', { exact: true });
+    equal(await radarSource.inputValue(), 'auto', 'Radar defaults to automatic pricing');
     const bull = radar.getByRole('button', { name: 'Par 100/110', exact: true });
     const bear = radar.getByRole('button', { name: 'Par 110/100', exact: true });
     equal(await panel.getByRole('button', { name: /Alcista|Bajista/ }).count(), 0, 'Direction comes from the selected triangle');
@@ -1671,6 +1673,40 @@ async (page, group) => {
     equal(await radar.locator('button[aria-label="Par 100/90"]:disabled').count(), 1, 'Inverse respects incompatible lots');
     await panel.locator('.ct-bases-matrix [aria-pressed=true] .ct-bases-delta').filter({ hasText: /Δ [+-]?\d/ }).waitFor();
     pass('bases-radar', 'Calls y puts, dirección y tamaño confirmado en el libro.');
+    const sourceReads = await page.evaluate(() => window.basesHistoryReads);
+    equal(await bear.getAttribute('data-source'), 'book', 'Confirmed book takes priority over trades');
+    await radarSource.selectOption('last');
+    await bear.locator('.ct-bases-source').filter({ hasText: 'Últ.' }).waitFor();
+    const ticket = panel.locator('.ct-bases-ticket');
+    equal(await ticket.locator('time').allTextContents(), ['11:42:13', '10:41:12'], 'Last trades follow the direction of the legs');
+    equal(await ticket.locator('strong').innerText(), await bear.locator('b').innerText(), 'Last price matches the selected cell');
+    equal(await radar.locator('[data-signal]').count(), 0, 'Last trades do not generate executable signals');
+    const missingToday = radar.getByRole('button', { name: 'Par 80/100', exact: true });
+    equal(await missingToday.getAttribute('data-source'), null, 'A prior-day trade cannot complete a vertical');
+    await radarSource.selectOption('close');
+    equal(await bear.getAttribute('data-source'), 'close', 'Manual close ignores available quotes and trades');
+    equal(await radar.locator('[data-signal]').count(), 0, 'Closes do not generate executable signals');
+    await page.evaluate(() => {
+      const quote = window.mainStore.securityStore.options.find(base => base.id === 'put-100').md;
+      quote.bsz = 0;
+      quote.seq++;
+    });
+    await radarSource.selectOption('book');
+    await bear.getByText('Sin puntas', { exact: true }).waitFor();
+    equal(await bull.getAttribute('data-source'), 'book', 'The opposite direction still has both quotes');
+    await radarSource.selectOption('auto');
+    equal(await bear.getAttribute('data-source'), 'last', 'A missing bid falls back to both trades');
+    equal(await bull.getAttribute('data-source'), 'book', 'Auto chooses a source per direction');
+    equal(await missingToday.getAttribute('data-source'), 'close', 'Incomplete trades fall back to the last common close');
+    equal(await bear.getAttribute('data-signal'), null, 'Fallback prices do not trigger alerts');
+    await page.evaluate(() => {
+      const quote = window.mainStore.securityStore.options.find(base => base.id === 'put-100').md;
+      quote.bsz = 25;
+      quote.seq++;
+    });
+    await bear.locator('.ct-bases-source').filter({ hasText: 'Libro' }).waitFor();
+    equal(await page.evaluate(() => window.basesHistoryReads), sourceReads, 'Changing sources reuses the same closes');
+    pass('bases-radar-source', 'Fuentes manuales, prioridad por sentido, horarios por pata y recuperación del libro.');
     await page.evaluate(() => {
       window.basesTodaySnapshots = [];
       window.addEventListener('message', event => {
@@ -1924,6 +1960,7 @@ async (page, group) => {
     await panel.getByLabel('Cantidad de bases').selectOption('6');
     await center.selectOption('110');
     await panel.getByLabel('Gastos del vertical').fill('1.25');
+    await radarSource.selectOption('last');
     await panel.locator('.ct-bases-picker summary').click();
     await basesButton('Limpiar').click();
     for (const name of ['100', '110']) await panel.locator('.ct-bases-picker').getByRole('button', { name, exact: true }).click();
@@ -1945,6 +1982,7 @@ async (page, group) => {
     equal(await basesButton('Puts').getAttribute('aria-pressed'), 'true', 'Restored option type');
     equal(await bear.getAttribute('aria-pressed'), 'true', 'Restored lower triangle selection');
     equal(await panel.getByLabel('Gastos del vertical').inputValue(), '1.25', 'Restored fees');
+    equal(await radarSource.inputValue(), 'last', 'Restored radar source');
     await basesButton('Curva de primas').click();
     await wheel.selectOption('book');
     await basesButton('Var. %').click();
