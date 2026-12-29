@@ -4,7 +4,10 @@ import { spotId, type OfficialDollar } from "./officialDollar";
 
 interface MonitorPair extends HistoryPair { id: string }
 interface Snapshot { key: string; from: number; history: DailyHistory; readAt: Map<string, number> }
-interface MonitorBands { key: string; from: number; to: number; selection: MonitorPair[]; bands: Map<string, CloseBand> }
+// Missing key = still reading. An explicit undefined lets the chart fall back
+// to independent history if the first read cannot produce a band.
+type PairBands = Map<string, CloseBand | undefined>;
+interface MonitorBands { key: string; from: number; to: number; selection: MonitorPair[]; bands: PairBands }
 
 const noBands = new Map<string, CloseBand>();
 const recentCacheMs = 5 * 60_000;
@@ -14,15 +17,17 @@ const pairIds = ({ a, b, c }: HistoryPair) => c === undefined ? [a, b] : [a, b, 
 const hasSeries = (history: DailyHistory, id: string) => Object.hasOwn(history, id);
 
 function closeBand(pair: HistoryPair, history: DailyHistory, range: DailyRange, today: number, official?: OfficialDollar, spotQuote?: DailyClose) {
-  if (!pairIds(pair).every(id => hasSeries(history, id))) return;
   return monitorCloseBand(dailyRatioPoints(pair, history, official, spotQuote), range, today, pair.c === spotId);
 }
 
 export function useMonitorCloseBands(contextId: string | undefined, today: number, { from, to }: DailyRange, pairs: MonitorPair[], read: ReadDailyHistory,
-  official?: OfficialDollar, spotQuote?: DailyClose) {
+  official?: OfficialDollar, spotQuote?: DailyClose, selectedId?: string) {
   // Live quotes recreate the watch rows. Only changes to the historical formula change this selection.
   const pairKey = JSON.stringify(pairs);
   const selection = useMemo<MonitorPair[]>(() => JSON.parse(pairKey), [pairKey]);
+  // A click can reprioritize the next batch without restarting a read in progress.
+  const priority = useRef(selectedId);
+  priority.current = selectedId;
   const key = contextId && `${contextId}:${today}`;
   const cache = useRef<Snapshot>(undefined);
   const [result, setResult] = useState<MonitorBands>();
@@ -57,17 +62,20 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
       const readFrom = Math.min(lastClose, from + recentLookback);
       const previous = cache.current?.key === key && cache.current.from <= readFrom ? cache.current : undefined;
       const history = previous?.history ?? {};
+      // A chart can freeze the first band we publish. Never build it from
+      // expired legs while their replacement is still in flight.
+      const now = Date.now();
+      const fresh = ids.filter(id => hasSeries(history, id) && now - (previous?.readAt.get(id) ?? 0) < recentCacheMs);
       // Keep one copy per instrument. A wider cached range also serves narrower settings.
       const data: Snapshot = {
         key, from: previous?.from ?? readFrom,
-        history: Object.fromEntries(ids.filter(id => hasSeries(history, id)).map(id => [id, history[id]])),
+        history: Object.fromEntries(fresh.map(id => [id, history[id]])),
         readAt: new Map(ids.map(id => [id, previous?.readAt.get(id) ?? 0])),
       };
-      const bands = new Map<string, CloseBand>();
+      const bands: PairBands = new Map();
       const updateBand = (pair: MonitorPair) => {
-        const band = closeBand(pair, data.history, { from, to }, today, official, reference);
-        if (band) bands.set(pair.id, band);
-        else bands.delete(pair.id);
+        if (!pairIds(pair).every(id => hasSeries(data.history, id))) return;
+        bands.set(pair.id, closeBand(pair, data.history, { from, to }, today, official, reference));
       };
       const publish = () => {
         cache.current = data;
@@ -76,23 +84,38 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
       const readSelection = async (retry: boolean) => {
         // Recheck recent closes after a long pause, since Matriz may have since finalized a close.
         const now = Date.now();
-        const missing = ids.filter(id => !hasSeries(data.history, id) || id !== spotId && !data.history[id].points.length ||
-          now - (data.readAt.get(id) ?? 0) >= recentCacheMs);
+        const missing = new Set(ids.filter(id => !hasSeries(data.history, id) || id !== spotId && !data.history[id].points.length ||
+          now - (data.readAt.get(id) ?? 0) >= recentCacheMs));
         let needsRetry = false;
         // The historical reader accepts at most three legs. Finish each batch before starting the next.
-        for (let index = 0; index < missing.length && !signal.aborted; index += 3) {
-          const batch = missing.slice(index, index + 3);
+        while (missing.size && !signal.aborted) {
+          const selected = priority.current && selection.find(pair => pair.id === priority.current);
+          const batch: string[] = [];
+          if (selected) {
+            for (const id of pairIds(selected)) if (missing.delete(id)) batch.push(id);
+          }
+          for (const id of missing) {
+            if (batch.length === 3) break;
+            batch.push(id);
+            missing.delete(id);
+          }
+          let response: DailyHistory;
           try {
-            const response = await read({ contextId, ids: batch, from: data.from, to: lastClose, refresh: false }, signal);
-            if (signal.aborted) return;
-            const fetched = batch.filter(id => hasSeries(response, id) && !response[id].issue);
-            needsRetry ||= fetched.length < batch.length || fetched.some(id => id !== spotId && !response[id].points.length);
-            if (fetched.length) {
-              fetched.forEach(id => { data.history[id] = response[id]; data.readAt.set(id, Date.now()); });
-              new Set(fetched.flatMap(id => byInstrument.get(id) ?? [])).forEach(updateBand);
-              publish();
+            response = await read({ contextId, ids: batch, from: data.from, to: lastClose, refresh: false }, signal);
+          } catch { response = {}; }
+          if (signal.aborted) return;
+          for (const id of batch) {
+            if (!hasSeries(response, id) || response[id].issue) {
+              needsRetry = true;
+              for (const pair of byInstrument.get(id) ?? []) bands.set(pair.id, undefined);
+              continue;
             }
-          } catch { needsRetry = true; }
+            data.history[id] = response[id];
+            data.readAt.set(id, Date.now());
+            if (id !== spotId && !response[id].points.length) needsRetry = true;
+          }
+          new Set(batch.flatMap(id => byInstrument.get(id) ?? [])).forEach(updateBand);
+          publish();
         }
         if (signal.aborted) return;
         if (!retry && needsRetry) retryTimer = setTimeout(() => void readSelection(true), retryDelayMs);

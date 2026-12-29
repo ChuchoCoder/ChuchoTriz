@@ -59,7 +59,7 @@ function useA3500Sync(current: string[], previous: string[], visible: boolean) {
 const rangePresets = [["1", "1 mes"], ["3", "3 meses"], ["6", "6 meses"], ["12", "12 meses"]] as const;
 type PlotPoints = ReturnType<typeof historicalBands>;
 type ChartPoint = PlotPoints[number] & { inProgress?: true; breakBefore?: boolean };
-type HistoryReply = { key: string; history?: DailyHistory; error?: string; signalSample?: RatioHistoryCloseWindow };
+type HistoryReply = { key: string; history?: DailyHistory; error?: string; signalSample?: DailyPoint[] };
 const limits = [-2, -1, 1, 2] as const;
 const descendingLevels = [2, 1, 0, -1, -2] as const;
 const recentLookback = 90 * dayMilliseconds;
@@ -287,16 +287,16 @@ function ImportOfficialDollar({ from, to, onImported }: DailyRange & { onImporte
 
 export type RatioHistoryCloseWindow = CloseBand & MonitorBandPreferences;
 
-export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read, official, closeWindow, reuseMonitorCloses, onLeaveCloseWindow, onClose }: {
+export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read, official, closeWindow, opening, waitingForBand, reuseMonitorCloses, onLeaveCloseWindow, onClose }: {
   id: string; pair: RatioPair; reverse: boolean; label: string; contextId: string; quotes?: Record<string, RatioQuote>;
   read: ReadDailyHistory; official?: OfficialDollar; closeWindow?: RatioHistoryCloseWindow; reuseMonitorCloses?: boolean;
-  onLeaveCloseWindow?(): void; onClose(): void;
+  opening?: number; waitingForBand?: boolean; onLeaveCloseWindow?(): void; onClose(): void;
 }) {
   const titleId = useId(), dateFormId = useId();
   const datesButton = useRef<HTMLButtonElement>(null);
   const [preset, setPreset] = useState("3");
   const [custom, setCustom] = useState<DailyRange>();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<DailyRange>();
   const [dateIssue, setDateIssue] = useState("");
   const [bandMode, setBandMode] = useState<BandMode>("static");
   const [response, setResponse] = useState<HistoryReply>();
@@ -333,32 +333,36 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   const { value: todayValue, priceA, priceB, priceC, source } =
     (includesToday && quotes ? currentDailyPoint(pair, end, quotes, reverse) : undefined) ?? {};
   const hasToday = todayValue !== undefined;
-  useEffect(() => { title.current?.focus(); }, [pairId]);
+  // Only an explicit opening should interrupt date entry, never a late sample.
   useEffect(() => {
-    setEditing(false);
+    setEditing(undefined);
     setDateIssue("");
-    if (closeWindow) title.current?.focus();
-  }, [closeWindow]);
+    title.current?.focus();
+  }, [pairId, opening]);
   const priceFactor = pair.c?.priceFactor, format = pair.format, percent = format === "percent";
   const { day: spotDay, value: spotValue } = (spot ? datedSpotReference(quotes?.[spotId], priceFactor) : undefined) ?? {};
   const ids = useMemo(() => [...new Set(c ? [a, b, c] : [a, b])], [a, b, c]);
   const key = JSON.stringify([contextId, pairId, ids, readFrom, readTo, exact]);
   const attempt = retry?.key === key ? retry.attempt : 0;
   const requestKey = key + ":" + attempt;
-  const currentResponse = needsHistory && response?.key === requestKey && response.signalSample === movingSignal ? response : undefined;
+  const signalSample = closeWindow?.closes;
+  // Manual bands can reuse the same visible closes. A new Monitor sample must
+  // pick up any corrections even when the requested dates are unchanged.
+  const currentResponse = needsHistory && !waitingForBand && response?.key === requestKey &&
+    (!signalSample || response.signalSample === signalSample) ? response : undefined;
   const history = currentResponse?.history;
   const error = currentResponse?.error;
   useEffect(() => {
-    if (!needsHistory || !visible || document.hidden || currentResponse) return;
+    if (waitingForBand || !needsHistory || !visible || document.hidden || currentResponse) return;
     const controller = new AbortController(), { signal } = controller;
     const refresh = attempt > usedRetry.current;
     if (refresh) usedRetry.current = attempt;
     void read({ contextId, ids, from: readFrom, to: readTo, refresh, exact }, signal).then(
-      history => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, history, signalSample: movingSignal }); },
-      error => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, error: error instanceof Error ? error.message : "No se pudo cargar el histórico diario.", signalSample: movingSignal }); },
+      history => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, history, signalSample }); },
+      error => { if (!signal.aborted && !document.hidden) setResponse({ key: requestKey, error: error instanceof Error ? error.message : "No se pudo cargar el histórico diario.", signalSample }); },
     );
     return () => controller.abort();
-  }, [needsHistory, visible, contextId, ids, readFrom, readTo, currentResponse, requestKey, attempt, read, exact, movingSignal]);
+  }, [waitingForBand, needsHistory, visible, contextId, ids, readFrom, readTo, currentResponse, requestKey, attempt, read, exact, signalSample]);
   const historyPair = useMemo(() => ({ a, b, c, priceFactor, format, reverse }), [a, b, c, priceFactor, format, reverse]);
   const spotReference = useMemo(() => spotDay !== undefined && spotValue !== undefined ? { day: spotDay, value: spotValue } : undefined,
     [spotDay, spotValue]);
@@ -462,7 +466,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   const status = error || (issues.length ? [...new Set(issues)].join(" · ")
     : history && incompleteSignal ? "Matriz no devolvió cierres coincidentes para el rango." : olderIssue || "");
   function closeDates() {
-    setEditing(false);
+    setEditing(undefined);
     setDateIssue("");
     datesButton.current?.focus();
   }
@@ -473,8 +477,10 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   function changeBandMode(nextMode: BandMode) {
     if (nextMode === mode) return;
     if (closeWindow) {
-      setCustom(range); setPreset("custom"); leaveSignal(nextMode);
-    } else setBandMode(nextMode);
+      setCustom(range); setPreset("custom");
+      setEditing(undefined); setDateIssue("");
+    }
+    leaveSignal(nextMode);
   }
   function applyDates(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -485,7 +491,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       return;
     }
     setCustom({ from, to }); setPreset("custom");
-    if (closeWindow) leaveSignal(mode);
+    leaveSignal(mode);
     closeDates();
   }
   return <section id={id} className="ct-ratio-history" aria-labelledby={titleId}>
@@ -497,14 +503,14 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       <div className="ct-ratio-history-toggles" role="group" aria-label="Rango histórico">
         <span>Rango</span>
         {rangePresets.map(([value, caption]) => <button key={value} type="button" aria-pressed={activePreset === value} onClick={() => {
-          setEditing(false); setDateIssue("");
+          setEditing(undefined); setDateIssue("");
           if (closeWindow && activePreset === value) return;
           setPreset(value);
-          if (closeWindow) leaveSignal(mode);
+          leaveSignal(mode);
         }}>{caption}</button>)}
-        <button ref={datesButton} type="button" aria-pressed={activePreset === "custom"} aria-expanded={editing}
+        <button ref={datesButton} type="button" aria-pressed={activePreset === "custom"} aria-expanded={!!editing}
           aria-controls={editing ? dateFormId : undefined}
-          onClick={() => { setEditing(open => !open); setDateIssue(""); }}>Fechas</button>
+          onClick={() => { setEditing(open => open ? undefined : range); setDateIssue(""); }}>Fechas</button>
       </div>
       <div className="ct-ratio-history-toggles" role="group" aria-label="Tipo de bandas">
         <span>Bandas</span>
@@ -513,8 +519,8 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       </div>
     </div>
     {editing && <form id={dateFormId} className="ct-ratio-history-controls" onSubmit={applyDates}>
-      <label>Desde <input type="date" name="from" required min="1971-01-01" max={fieldDate(end)} defaultValue={fieldDate(from)} /></label>
-      <label>Hasta <input type="date" name="to" required min="1971-01-01" max={fieldDate(end)} defaultValue={fieldDate(to)} /></label>
+      <label>Desde <input type="date" name="from" required min="1971-01-01" max={fieldDate(end)} defaultValue={fieldDate(editing.from)} /></label>
+      <label>Hasta <input type="date" name="to" required min="1971-01-01" max={fieldDate(end)} defaultValue={fieldDate(editing.to)} /></label>
       <button type="submit">Aplicar</button>
       <button type="button" onClick={closeDates}>Cancelar</button>
       {dateIssue && <span role="alert">{dateIssue}</span>}
@@ -537,6 +543,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
         {incompleteSignal && "Histórico parcial · "}
         {hasClosedDays && `${count} ${count === 1 ? "cierre coincidente" : "cierres coincidentes"}`}
         {count < observed && ` de ${observed}`}
+        {onLeaveCloseWindow && !closeWindow && mode === "static" && lastBand && " · Bandas del rango visible"}
         {lastBand && !staticSignal && `${hasClosedDays ? " · " : ""}Media ${formatBandAmount(lastBand.mean)}${percent ? "%" : ""} · σ ${formatBandSigma(lastBand.sigma)}${percent ? " p.p." : ""}`}
       </p>}
       {staticSignal && staticSampleRange && <p className="ct-ratio-history-summary">
