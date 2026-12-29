@@ -136,6 +136,42 @@ it("reads a large chain in small sequential groups and publishes the whole resul
   expect(groups.length).toBe(8); expect(groups.every((call: unknown[]) => (call[1] as { ids: string[] }).ids.length <= 24)).toBe(true);
   expect(Object.keys(state.data!.instruments)).toHaveLength(171);
 });
+it("warms the volume feed once, then reads only once a minute in a visible panel", async () => {
+  function Volume({ active }: { active: boolean }) {
+    state = useOptionMarket(active, "GGAL", ["option"], false, "volume");
+    return null;
+  }
+  const original = read.getMockImplementation()!;
+  let count = 0;
+  read.mockImplementation(async (method: string, params: unknown) => {
+    const result = await original(method, params);
+    if (method === "snapshot") {
+      expect(params).toMatchObject({ bestOnly: true, dailyStats: true });
+      count++;
+      if (count === 3) result.instruments.option.lastTradeAt = result.capturedAt + 200;
+      return { ...result, warming: count === 1 };
+    }
+    return result;
+  });
+  const minute = () => act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+  await act(async () => root.render(createElement(Volume, { active: true })));
+  expect(state.data).toBeUndefined();
+  await tick();
+  expect(state.data?.instruments.option.last).toBe(100);
+  expect(count).toBe(2);
+  await minute();
+  expect(count).toBe(3);
+  await tick();
+  expect(count).toBe(4);
+  await setHidden(true);
+  await minute();
+  expect(count).toBe(4);
+  await setHidden(false);
+  expect(count).toBe(5);
+  await act(async () => root.render(createElement(Volume, { active: false })));
+  await minute();
+  expect(count).toBe(5);
+});
 it("publishes all 37 strikes using only top-of-book batches of up to 13 instruments including the underlying", async () => {
   function Curve() {
     const ids = Array.from({ length: 37 }, (_, index) => "option-" + index);

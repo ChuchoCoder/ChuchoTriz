@@ -203,6 +203,11 @@
       assertCurrent(operation);
       if (!sec || sec.id !== id) throw Error("Instrumento no disponible en Matriz.");
       const md = sec.md || {}, top = nativeTopOf(md);
+      if (bestOnly && params.dailyStats === true) {
+        top.nominalVolume = finite(md.von);
+        top.low = finite(md.low);
+        top.high = finite(md.hgh);
+      }
       if (bestOnly && id === underlying.id) {
         top.referencePrice = finite(md.refp);
         top.referenceDay = referenceDay(md.refdStr);
@@ -229,7 +234,8 @@
         observeQuote(id, depth, depthQuotes);
       }
     }
-    return { instruments, underlyingId: underlying.id, capturedAt: Date.now(), contextRevision: operation.revision, catalogRevision: catalog.catalogRevision };
+    return { instruments, underlyingId: underlying.id, capturedAt: Date.now(), contextRevision: operation.revision, catalogRevision: catalog.catalogRevision,
+      ...(bestOnly && params.dailyStats === true && marketIds.length && { warming: true }) };
   }
   function retire(channel, id) {
     if (!active || active.channel !== channel || (id !== undefined && active.id !== id)) return;

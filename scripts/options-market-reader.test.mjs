@@ -58,6 +58,20 @@ test('lets historical views read the local catalog while the live socket is unav
   assert.ok((await f.call('snapshot', { underlyingId: 'GGAL', ids: ['option-0'], bestOnly: true })).error);
   assert.equal(f.subscriptions.length, 0);
 });
+test('volume reads native intraday fields without accessing depth or resubscribing', async () => {
+  const f = fixture();
+  const option = f.contracts[0];
+  Object.assign(option.md, { low: 4, hgh: 6, voe: 9999 });
+  Object.defineProperty(option, 'book', { get() { throw Error('Unexpected depth read'); } });
+  const params = { underlyingId: 'GGAL', ids: ['GGAL', option.id], bestOnly: true, dailyStats: true };
+  assert.equal((await f.call('snapshot', params)).result.warming, true);
+  const result = (await f.call('snapshot', params)).result;
+  assert.equal(result.warming, undefined);
+  const q = result.instruments[option.id];
+  assert.deepEqual([q.nominalVolume, q.low, q.high], [1000, 4, 6]);
+  assert.equal((await f.call('snapshot', { ...params, dailyStats: false })).result.instruments[option.id].nominalVolume, undefined);
+  assert.deepEqual(f.subscriptions.map(s => s.topic), ['md']);
+});
 test('native top uses only market topics and preserves the full Armado depth budget', async () => {
   const f = fixture();
   const makeOptions = (prefix, count) => Array.from({ length: count }, (_, index) => {

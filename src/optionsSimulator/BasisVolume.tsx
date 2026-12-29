@@ -4,7 +4,7 @@ import ToolbarIcon from "../ToolbarIcon";
 import { installToolStyles } from "../toolStyles";
 import { shortDate, signed } from "./BasesPlot";
 import { indexVolume, metricAt, spotPosition, volumePeriod, type Bar, type Metric, type Period, type Side, type VolumeRow } from "./basisVolumeModel";
-import type { Contract } from "./market";
+import type { Contract, Snapshot } from "./market";
 import type { useBasisHistory } from "./useBasisHistory";
 import styles from "./BasisVolume.css?inline";
 installToolStyles(styles);
@@ -12,11 +12,13 @@ installToolStyles(styles);
 const format = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 3, useGrouping: "always" });
 const decimal = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const number = (value?: number) => value === undefined ? "—" : format.format(value);
+const clock = new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hourCycle: "h23", hour: "2-digit", minute: "2-digit" });
+const dateLabel = (session: Period["sessions"][number]) => session.live ? "Hoy" : shortDate(session.day);
 const percent = (value?: number) => value === undefined ? "—" : decimal.format(value) + "%";
 const share = (value?: number, total?: number) => percent(value && total ? 100 * value / total : undefined);
 const range = (bar?: Bar) => bar && bar.low !== undefined && bar.low === bar.high ? "s/r" : percent(bar?.range);
 const describe = (bar?: Bar) => !bar ? "Sin datos" :
-  "Cierre " + number(bar.close) + " · Mín. " + number(bar.low) + " · Máx. " + number(bar.high) +
+  (bar.live ? "Último " : "Cierre ") + number(bar.close) + " · Mín. " + number(bar.low) + " · Máx. " + number(bar.high) +
   " · Rango " + range(bar) + " · Vol. " + number(bar.volume);
 const labels = { call: "Calls", put: "Puts", both: "Ambos" };
 const views = [["profile", "Perfil", "volume"], ["map", "Mapa", "heatmap"], ["mirror", "Espejo", "mirror"]] as const;
@@ -25,6 +27,7 @@ type SelectDetail = (strike: number, day?: number) => void;
 const sizes = [1, 5, 10, 20, 24, 60];
 
 type Props = {
+  includeToday: boolean; setIncludeToday: (value: boolean) => void; snapshot?: Snapshot;
   toolbar?: HTMLElement | null; selectors: ReactNode;
   underlyingId: string; symbol: string; expiration: string; contracts: readonly Contract[]; ambiguous: boolean;
   history: ReturnType<typeof useBasisHistory>; issue?: string; refresh: () => void;
@@ -55,26 +58,44 @@ export default function BasisVolume(props: Props) {
   </section>;
 }
 
-function ChainVolume({ underlyingId, symbol, contracts, ambiguous, history, issue, refresh, selectors,
+function ChainVolume({ underlyingId, symbol, contracts, ambiguous, history, issue, refresh, selectors, includeToday, setIncludeToday, snapshot,
   mode, setMode, side, chooseSide, metric, chooseMetric, size, setSize, numbers, setNumbers }: Props & {
     mode: Mode; setMode: (mode: Mode) => void; side: Side; chooseSide: (side: Side) => void;
     metric: Metric; chooseMetric: (metric: Metric) => void; size: number; setSize: (size: number) => void;
     numbers: boolean; setNumbers: (show: boolean) => void;
   }) {
   const [until, setUntil] = useState<number>();
-  const [selection, setSelection] = useState<{ strike: number; day?: number }>();
+  const [strike, setStrike] = useState<number>();
+  const [pickedDay, setPickedDay] = useState<number>();
+  const [single, setSingle] = useState(false);
   const [folded, setFolded] = useState(false);
   const [dual, setDual] = useState(true);
   const [sort, setSort] = useState<Sort>("strike");
-  const index = useMemo(() => indexVolume(contracts, underlyingId, history.data), [contracts, underlyingId, history.data]);
+  const index = useMemo(() => indexVolume(contracts, underlyingId, history.data, snapshot), [contracts, underlyingId, history.data, snapshot]);
   const period = useMemo(() => volumePeriod(index, side, size, until), [index, side, size, until]);
-  const { rows, totals, total, sessions, kinds } = period;
+  const { rows, sessions, kinds } = period;
   const last = sessions[0];
-  const focus = rows.find(row => row.strike === (selection?.strike ?? last?.atm)) ?? rows[Math.floor(rows.length / 2)];
+  const selected = sessions.find(s => s.day === pickedDay);
+  const day = selected ?? last;
+  const byDay = mode === "profile" && single && !!selected;
+  const summary = useMemo(() => byDay ? volumePeriod(index, side, 1, day.day) : period, [byDay, index, side, day, period]);
+  const { totals, total } = summary;
+  const reference = summary.sessions[0];
+  const focus = rows.find(row => row.strike === (strike ?? reference?.atm)) ?? rows[Math.floor(rows.length / 2)];
+  const showDay = useCallback((day: number) => {
+    setPickedDay(day);
+    setSingle(true);
+    setFolded(false);
+  }, []);
   const select = useCallback<SelectDetail>((strike, day) => {
-    setSelection({ strike, day });
+    setStrike(strike);
+    if (day !== undefined) showDay(day);
+    else {
+      setSingle(false);
+      setPickedDay(undefined);
+    }
     setMode("profile");
-  }, [setMode]);
+  }, [setMode, showDay]);
   const message = issue || history.issue || (history.loading ? `Leyendo volumen de Matriz… ${history.loaded}/${contracts.length} series`
     : !contracts.length ? "Sin bases comparables para este vencimiento."
     : index.missingVolume ? "Faltan datos de volumen. Solo se suman las ruedas con volumen informado."
@@ -85,7 +106,7 @@ function ChainVolume({ underlyingId, symbol, contracts, ambiguous, history, issu
   return <>
     <div className="bv-controls">
       {selectors}
-      {last && <b className="bv-spot" title={"Cierre de " + symbol + " al " + shortDate(last.day)}>{number(last.underlying?.close)}</b>}
+      {reference && <b className="bv-spot" title={(reference.live ? "Último de " : "Cierre de ") + symbol + " al " + shortDate(reference.day)}>{number(reference.underlying?.close)}</b>}
       <div className="ct-bases-segment" role="group" aria-label="Tipo de opción">
         {(["both","call","put"] as const).map(kind => <button type="button" key={kind}
           aria-pressed={side === kind} onClick={() => chooseSide(kind)}>{labels[kind]}</button>)}
@@ -93,16 +114,25 @@ function ChainVolume({ underlyingId, symbol, contracts, ambiguous, history, issu
       <label>Ruedas<select aria-label="Ruedas" value={size} onChange={event => setSize(Number(event.target.value))}>
         {sizes.map(n => <option key={n} value={n}>{n === 60 ? "Todas" : n}</option>)}
       </select></label>
-      <label>Hasta<select aria-label="Hasta" value={last?.day ?? ""} disabled={!index.sessions.length} onChange={event => setUntil(Number(event.target.value))}>
+      <button type="button" aria-pressed={includeToday} title="Sumar la rueda parcial de hoy. Se actualiza cada minuto mientras Volumen está visible."
+        onClick={() => { setUntil(undefined); setIncludeToday(!includeToday); }}>Incluir hoy</button>
+      {includeToday && <small className="bv-live" title="Hora de lectura de Matriz · Argentina">
+        {snapshot ? (last?.live ? "Hoy parcial · " : "Hoy sin datos · ") + clock.format(snapshot.capturedAt) : issue ? "Hoy no disponible" : "Leyendo hoy…"}
+      </small>}
+      <label>Hasta<select aria-label="Hasta" value={last?.day ?? ""} disabled={!index.sessions.length} onChange={event => {
+        const value = Number(event.target.value);
+        const live = index.sessions.some(s => s.live && s.day === value);
+        setIncludeToday(live);
+        setUntil(live ? undefined : value);
+      }}>
         {!last && <option value="" disabled>{until === undefined ? "—" : shortDate(until)}</option>}
-        {index.sessions.map(({ day }) => <option value={day} key={day}>{shortDate(day)}/{new Date(day).getUTCFullYear() % 100}</option>)}
+        {index.sessions.map(s => <option value={s.day} key={s.day}>{s.live ? "Hoy" : shortDate(s.day) + "/" + new Date(s.day).getUTCFullYear() % 100}</option>)}
       </select></label>
-      {last && <div className="bv-summary" title={"Ruedas cerradas del " + shortDate(sessions[sessions.length-1].day) +
-        " al " + shortDate(last.day) + ". Volumen informado por Matriz, sin multiplicar por el tamaño de contrato. — sin datos."}>
-        <span>Vol. {ambiguous || index.incomplete || index.missingVolume ? "parcial" : "total"} <b>{number(total)}</b></span>
+      {reference && <div className="bv-summary" title={"Volumen informado por Matriz, sin multiplicar por el tamaño de contrato. — sin datos."}>
+        <span>Vol. {reference.live || ambiguous || index.incomplete || index.missingVolume ? "parcial" : "total"} <b>{number(total)}</b></span>
         {kinds.map(kind => <span className={kind} key={kind}>{labels[kind]} <b>{number(totals[kind])}</b>
           {side === "both" && <small> {share(totals[kind], total)}</small>}</span>)}
-        <span className="bv-extra">{shortDate(sessions[sessions.length-1].day)} – {shortDate(last.day)} · {rows.length} bases</span>
+        <span className="bv-extra">{!byDay && shortDate(sessions[sessions.length-1].day) + " – "}{dateLabel(reference)} · {rows.length} bases</span>
       </div>}
       <button type="button" disabled={history.loading} aria-label="Actualizar volumen" title="Actualizar catálogo y volumen"
         onClick={refresh}><ToolbarIcon name="refresh" size={14} /></button>
@@ -110,8 +140,9 @@ function ChainVolume({ underlyingId, symbol, contracts, ambiguous, history, issu
     {message && <div className="ct-bases-status" role="status">{message}</div>}
     {last && focus && <div className="bv-content">
       <Pane active={mode === "profile"}>
-        {!folded && <Profile period={period} strike={focus.strike} select={select} />}
-        <DailyTable {...{ period, focus, symbol, select, folded, setFolded }} day={selection?.day} />
+        {!folded && <Profile period={summary} strike={focus.strike} select={setStrike} />}
+        <DailyTable {...{ period, summary, focus, symbol, folded, setFolded, showDay, byDay, setSingle }}
+          select={setStrike} day={day} highlight={byDay || !!selected} />
       </Pane>
       <Pane active={mode === "map"}>
         <VolumeMap {...{ period, side, metric, chooseMetric, numbers, setNumbers, symbol, select }} strike={focus.strike} />
@@ -150,7 +181,7 @@ const Profile = memo(function Profile({ period, strike, select }: { period: Peri
     const box = ref.current, selected = box?.querySelector<HTMLElement>('[aria-pressed="true"]');
     if (box && selected && box.scrollWidth > box.clientWidth)
       box.scrollLeft = selected.offsetLeft - (box.clientWidth - selected.clientWidth) / 2;
-  }, [strike, rows]);
+  }, [strike, rows.length]);
   if (!max) return <div className="ct-bases-status">Sin volumen informado para esta selección.</div>;
   return <div className="bv-profile" ref={ref}>
     <div className="bv-plot" style={{ minWidth: rows.length * 15 }}>
@@ -178,11 +209,13 @@ function RangeCell({ bar, kind }: { bar?: Bar; kind?: "call" | "put" }) {
   </td>;
 }
 
-const DailyTable = memo(function DailyTable({ period, focus, symbol, select, folded, setFolded, day }: {
-  period: Period; focus: VolumeRow; symbol: string; select: SelectDetail; folded: boolean; setFolded: (folded: boolean) => void; day?: number;
+const DailyTable = memo(function DailyTable({ period, summary, focus, symbol, select, folded, setFolded, day, showDay, byDay, setSingle, highlight }: {
+  period: Period; summary: Period; focus: VolumeRow; symbol: string; select: SelectDetail; folded: boolean; setFolded: (folded: boolean) => void;
+  day: Period["sessions"][number]; showDay: (day: number) => void; byDay: boolean; setSingle: (single: boolean) => void; highlight: boolean;
 }) {
   const { rows, sessions, kinds } = period;
   const i = rows.indexOf(focus);
+  const amount = summary.rows[i];
   const peak = kinds.map(kind => Math.max(1, ...sessions.map(s => focus[kind]?.bars.get(s.day)?.volume ?? 0)));
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -190,11 +223,16 @@ const DailyTable = memo(function DailyTable({ period, focus, symbol, select, fol
     if (!box) return;
     const target = box.querySelector<HTMLElement>("tr[data-focus=true]");
     box.scrollTop = target ? target.offsetTop - box.clientHeight / 2 : 0;
-  }, [focus, day]);
+  }, [focus.strike, day.day, highlight]);
   return <div className="bv-card bv-daily">
     <div className="bv-head">
       <button type="button" onClick={() => setFolded(!folded)} title="Mostrar u ocultar el gráfico">
         <ToolbarIcon name="volume" size={14} />{folded ? "Ver perfil" : "Ocultar"}</button>
+      <div className="ct-bases-segment" role="group" aria-label="Período del perfil">
+        <button type="button" aria-pressed={!byDay} onClick={() => setSingle(false)}>Acumulado</button>
+        <button type="button" aria-pressed={byDay} onClick={() => showDay(day.day)}
+          title="Elegí otra fecha en la tabla">Rueda · {dateLabel(day)}</button>
+      </div>
       <div className="ct-bases-segment">
         <button type="button" aria-label="Base anterior" disabled={!i} onClick={() => select(rows[i-1].strike)}>‹</button>
         <label>Base<select aria-label="Base" value={focus.strike} onChange={event => select(Number(event.target.value))}>
@@ -202,17 +240,18 @@ const DailyTable = memo(function DailyTable({ period, focus, symbol, select, fol
         </select></label>
         <button type="button" aria-label="Base siguiente" disabled={i === rows.length-1} onClick={() => select(rows[i+1].strike)}>›</button>
       </div>
-      {kinds.map(kind => <span className={kind} key={kind}>{focus[kind]?.symbol ?? labels[kind]} <b>{number(focus.amounts[kind])}</b>
-        <small> · {focus.counts[kind]}/{sessions.length} ruedas</small></span>)}
-      <span className="bv-right">Total <b>{number(focus.total)}</b> <small>{share(focus.total, period.total)} del período</small></span>
+      {kinds.map(kind => <span className={kind} key={kind}>{focus[kind]?.symbol ?? labels[kind]} <b>{number(amount.amounts[kind])}</b>
+        {!byDay && <small> · {focus.counts[kind]}/{sessions.length} ruedas</small>}</span>)}
+      <span className="bv-right">Total <b>{number(amount.total)}</b> <small>{share(amount.total, summary.total)} {byDay ? "de la rueda" : "del período"}</small></span>
     </div>
     <div ref={ref} className="bv-scroll">
       <table aria-label="Volumen por rueda" style={{ "--bv-count": sessions.length+1 } as CSSProperties}>
         <thead><tr><th>Fecha</th><th>{symbol}</th><th>Var. %</th><th>Rango %</th>
-          {kinds.map(kind => <SideHeader kind={kind} key={kind} />)}
+          {kinds.map(kind => <SideHeader kind={kind} key={kind} live={sessions[0]?.live} />)}
         </tr></thead>
-        <tbody>{sessions.map(s => <tr key={s.day} data-focus={s.day === day}>
-          <th>{shortDate(s.day)}</th><td>{number(s.underlying?.close)}</td>
+        <tbody>{sessions.map(s => <tr key={s.day} data-focus={highlight && s.day === day.day} data-live={s.live}>
+          <th><button type="button" className="bv-date" title="Ver la distribución de esta rueda" onClick={() => showDay(s.day)}
+            aria-pressed={byDay && s.day === day.day}>{dateLabel(s)}</button></th><td>{number(s.underlying?.close)}</td>
           <td className={s.change === undefined ? "" : s.change < 0 ? "bv-down" : "bv-up"}>{signed(s.change)}{s.change !== undefined && "%"}</td>
           <RangeCell bar={s.underlying} />
           {kinds.map((kind,j) => {
@@ -225,8 +264,8 @@ const DailyTable = memo(function DailyTable({ period, focus, symbol, select, fol
   </div>;
 });
 
-function SideHeader({ kind }: { kind: "call" | "put" }) {
-  return <><th className={kind}>{kind === "call" ? "Call" : "Put"} · Cierre</th><th>Volumen</th><th>Rango %</th></>;
+function SideHeader({ kind, live }: { kind: "call" | "put"; live: boolean }) {
+  return <><th className={kind}>{kind === "call" ? "Call" : "Put"} · {live ? "Últ. / Cierre" : "Cierre"}</th><th>Volumen</th><th>Rango %</th></>;
 }
 
 function SideCells({ bar, kind, peak }: { bar?: Bar; kind: "call" | "put"; peak: number }) {
@@ -264,10 +303,12 @@ const VolumeMap = memo(function VolumeMap({ period, side, metric, chooseMetric, 
   return <div className="bv-card" data-map={side}>
     <div className="bv-head"><strong>Por rueda</strong>
       <div className="ct-bases-segment">{(Object.keys(metrics) as Metric[]).map(key =>
-        <button type="button" key={key} aria-pressed={metric === key} onClick={() => chooseMetric(key)}>{metrics[key]}</button>)}</div>
+        <button type="button" key={key} aria-pressed={metric === key} onClick={() => chooseMetric(key)}>
+          {key === "close" && sessions[0]?.live ? "Últ. / Cierre" : metrics[key]}
+        </button>)}</div>
       <button type="button" aria-pressed={numbers} onClick={() => setNumbers(!numbers)} aria-label="Valores">123 · Valores</button>
       <small>{side === "both" ? "Calls + Puts" : labels[side]}</small>
-      <span className="bv-right bv-spot" title="Base más cercana al cierre del subyacente">□ ATM</span>
+      <span className="bv-right bv-spot" title="Base más cercana al precio del subyacente en cada rueda">□ ATM</span>
       <small>Escala {log ? "logarítmica" : "lineal"}</small>
       <span>0 <i className="bv-gradient" /> {number(cells.max)}{metric === "range" && "%"}</span>
     </div>
@@ -281,8 +322,8 @@ const VolumeMap = memo(function VolumeMap({ period, side, metric, chooseMetric, 
           <tr><th colSpan={4}>Volumen total por base</th>{rows.map(row => <th key={row.strike}>
             <button type="button" title={baseTip(row,period)} onClick={() => select(row.strike)}>{number(row.total)}</button></th>)}</tr>
         </thead>
-        <tbody>{sessions.map(({ day, underlying, change, atm },i) => <tr key={day}>
-          <th>{shortDate(day)}</th><td title={describe(underlying)}>{number(underlying?.close)}</td>
+        <tbody>{sessions.map(({ day, underlying, change, atm, live },i) => <tr key={day} data-live={live}>
+          <th>{live ? "Hoy" : shortDate(day)}</th><td title={describe(underlying)}>{number(underlying?.close)}</td>
           <td className={change === undefined ? "" : change < 0 ? "bv-down" : "bv-up"}>{signed(change)}{change !== undefined && "%"}</td>
           <td title={describe(underlying)}>{range(underlying)}</td>
           {rows.map((row,j) => {
@@ -333,7 +374,7 @@ const Mirror = memo(function Mirror({ period, strike, select, sort, setSort, dua
   }
   return <div className="bv-card">
     <div className="bv-head"><strong>Participación por base</strong>
-      <span className="bv-spot" title="Base más cercana al cierre del subyacente">◆ ATM</span>
+      <span className="bv-spot" title="Base más cercana al último precio del período">◆ ATM</span>
       <small>Ruedas con datos / ruedas seleccionadas</small>
       <div className="ct-bases-segment bv-right">{[true,false].map(split =>
         <button key={String(split)} type="button" aria-pressed={dual === split} onClick={() => setDual(split)}>

@@ -906,8 +906,13 @@ diario, el cambio de lado, el rango en Mapa, la selección en Espejo y la
 reutilización de históricos. Comprueba el contraste en seis intensidades.
 En Espejo verifica el orden inicial por base ascendente, la continuidad entre
 las dos tablas y la recuperación del orden al volver desde Volumen.
+En `bases-volume-today` se verifica la rueda parcial, el volumen nominal
+sin multiplicador, el rango intradiario y la exclusión de operaciones
+anteriores. En `bases-volume-day` la celda del Mapa abre la distribución de
+esa rueda. Cambiar de base conserva la fecha y **Acumulado** recupera
+los totales del período. Probar también la selección desde la tabla.
 El caso `bases-volume-load-error` interrumpe la descarga del módulo y
-verifica que Radar siga accesible. En claro y oscuro pasaron los 21 casos
+verifica que Radar siga accesible. En claro y oscuro pasaron los 23 casos
 de `option-bases` por tema. Se verificaron las tres vistas con datos reales
 en Matriz de Cocos cambiando el tema local del panel. En 1440 × 650, con
 37 bases, Mapa mostró las 20 ruedas y Espejo las 37 bases en dos tablas.

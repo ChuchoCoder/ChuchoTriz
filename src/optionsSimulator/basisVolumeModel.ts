@@ -1,5 +1,6 @@
-import type { Contract } from "./market";
-import { nearestIndex, positive, premiumPerNominal, type OptionKind } from "./optionBases";
+import type { Contract, Snapshot } from "./market";
+import { nearestIndex, positive, premiumPerNominal, tradeOnMarketDay, type OptionKind } from "./optionBases";
+import { marketDay } from "../ratios/dailyRatioHistory";
 import type { BasisBar, BasisHistory } from "./useBasisHistory";
 
 export type Side = OptionKind | "both";
@@ -7,7 +8,7 @@ export type Metric = "volume" | "close" | "range";
 export const sides = ["call", "put"] as const;
 export const visibleSides = (side: Side) => side === "both" ? sides : [side];
 export interface Bar {
-  close: number; low?: number; high?: number; range?: number; volume?: number;
+  close: number; low?: number; high?: number; range?: number; volume?: number; live?: boolean;
 }
 type Series = { symbol: string; bars: Map<number, Bar> };
 type Strike = { strike: number } & Partial<Record<OptionKind, Series>>;
@@ -22,15 +23,17 @@ function bar(point: BasisBar, contract?: Contract): Bar | undefined {
 }
 
 // Use the union of traded days. A missing underlying candle must not erase option volume.
-export function indexVolume(contracts: readonly Contract[], underlyingId: string, history?: BasisHistory) {
+export function indexVolume(contracts: readonly Contract[], underlyingId: string, history?: BasisHistory, snapshot?: Snapshot) {
   const dates = new Set<number>(), byStrike = new Map<number, Strike>();
   let incomplete = false, missingVolume = false;
+  const today = snapshot?.underlyingId === underlyingId ? marketDay(snapshot.capturedAt) : undefined;
   function read(id: string, contract?: Contract) {
     const series = history?.[id];
     const bars = new Map<number, Bar>();
     if (!series || series.issue) incomplete = true;
     if (series?.missingVolume) missingVolume = true;
     for (const point of series?.points ?? []) {
+      if (today !== undefined && point.day >= today) continue;
       const value = bar(point, contract);
       if (!value || value.volume === undefined) {
         missingVolume = true;
@@ -38,6 +41,21 @@ export function indexVolume(contracts: readonly Contract[], underlyingId: string
       }
       dates.add(point.day);
       bars.set(point.day, value);
+    }
+    // von is cumulative for the session. Never add it to a previous snapshot or a daily candle.
+    if (today !== undefined && snapshot) {
+      const quote = snapshot.instruments[id];
+      const trade = tradeOnMarketDay(quote, today, snapshot.capturedAt);
+      if (trade && (!contract || positive(quote.nominalVolume))) {
+        const current = bar({ day: today, value: trade.price, low: quote.low, high: quote.high, volume: quote.nominalVolume }, contract);
+        if (current) {
+          bars.set(today, { ...current, live: true });
+          if (contract) dates.add(today);
+        }
+      } else if (contract && (trade || (positive(quote?.nominalVolume) &&
+          (!positive(quote.lastTradeAt) || quote.lastTradeAt > snapshot.capturedAt)))) {
+        missingVolume = true;
+      }
     }
     return bars;
   }
@@ -51,7 +69,7 @@ export function indexVolume(contracts: readonly Contract[], underlyingId: string
   const days = [...dates].sort((a,b) => b - a);
   const sessions = days.map((day,i) => {
     const underlying = spot.get(day), previous = spot.get(days[i+1])?.close;
-    return { day, underlying, change: underlying && previous ? (underlying.close / previous - 1) * 100 : undefined,
+    return { day, live: day === today, underlying, change: underlying && previous ? (underlying.close / previous - 1) * 100 : undefined,
       atm: underlying ? rows[nearestIndex(rows, underlying.close)]?.strike : undefined };
   });
   return { sessions, rows, incomplete, missingVolume };

@@ -91,6 +91,7 @@ export default function OptionsBases({ active, initial, toolbar, hasDraft, onBui
 }) {
   const { saved, ready, save, issue: storageIssue } = useBasisPreferences();
   const [volumeToolbar, setVolumeToolbar] = useState<HTMLDivElement | null>(null);
+  const [includeToday, setIncludeToday] = useState(true);
   const { view, kind, bias, fees, source, radarSource, metric, period, ratio, inverse } = saved;
   const useBook = radarSource === "auto" || radarSource === "book";
   const size = saved.size === "all" ? Infinity : saved.size;
@@ -178,8 +179,9 @@ export default function OptionsBases({ active, initial, toolbar, hasDraft, onBui
   const todayCurve = view === "curve" && source === "close" && curveDay === "today";
   const liveWheel = view === "history" || todayCurve || (view === "radar" && (radarSource === "auto" || radarSource === "last"));
   const liveMode = bookMode || liveWheel;
-  const reading = useOptionMarket(active && ready, liveMode ? underlyingId : "", liveMode ? quoteIds : [], false,
-    liveMode ? "top" : "catalog", catalogRefresh);
+  const liveVolume = view === "volume" && includeToday;
+  const reading = useOptionMarket(active && ready, liveMode || liveVolume ? underlyingId : "", liveMode || liveVolume ? quoteIds : [], false,
+    liveVolume ? "volume" : liveMode ? "top" : "catalog", catalogRefresh);
   useEffect(() => {
     if (reading.catalog) setCatalog(reading.catalog);
   }, [reading.catalog]);
@@ -363,6 +365,7 @@ export default function OptionsBases({ active, initial, toolbar, hasDraft, onBui
       <DeferredTool active={active} keepMounted load={loadVolume} toolProps={{
         toolbar: volumeToolbar, selectors, underlyingId, symbol: underlying?.symbol ?? "", expiration,
         contracts: required, ambiguous: listed.length !== required.length, history,
+        includeToday, setIncludeToday, snapshot: liveVolume && !reading.issue ? reading.data : undefined,
         issue: catalogIssue ? reading.issue : !catalog ? "Leyendo el catálogo de Matriz…" : storageIssue,
         refresh: () => setCatalogRefresh(previous => previous + 1),
       }} />

@@ -51,6 +51,12 @@
 .ct-volume .bv-scroll :is(td,th) { padding: 0 6px; height: clamp(16px,calc((var(--ct-bv-height) - 2px)/var(--bv-count)),26px); }
 .ct-volume .bv-scroll thead { position: sticky; top: 0; z-index: 3; background: var(--sim-field); }
 .ct-volume .bv-scroll tbody tr[data-focus=true] { background: var(--focus); }
+.ct-volume .bv-scroll button.bv-date {
+  min-height: 0; height: auto; padding: 0 3px; border: 0; background: transparent; color: var(--sim-theory); font-size: 11px;
+}
+.ct-volume .bv-scroll button.bv-date:is(:hover,[aria-pressed=true]) { text-decoration: underline; }
+.ct-volume .bv-scroll tr[data-live=true] > th:first-child, .ct-volume .bv-scroll tr[data-live=true] .bv-date,
+.ct-volume small.bv-live { color: var(--bases-warm); font-weight: 600; }
 .ct-volume .bv-scroll th { font-weight: 600; }
 .ct-volume .bv-scroll tr:hover { background: var(--line); }
 .ct-volume .bv-rail {

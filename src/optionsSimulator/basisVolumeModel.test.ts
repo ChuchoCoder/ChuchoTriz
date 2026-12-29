@@ -13,6 +13,23 @@ const history: BasisHistory = {
   C2: { points: [] },
 };
 describe("volume by strike", () => {
+  it("counts today's cumulative volume once, only for dated trades, even when no underlying volume is available", () => {
+    const day = Date.parse("2026-12-29"), capturedAt = day + 16 * 3600000;
+    const current = { lastTradeAt: capturedAt, last: 16, high: 20, low: 10, nominalVolume: 35 };
+    const live = { capturedAt, underlyingId: "U", contextRevision: 1, catalogRevision: 1, instruments: {
+      U: { lastTradeAt: capturedAt, last: 109 }, P: current, C: { ...current, lastTradeAt: capturedAt - 86400000 },
+      C2: { ...current, lastTradeAt: capturedAt + 1 },
+    } };
+    const index = indexVolume(chain, "U", { ...history, P: { points: [...history.P.points, { day, value: 45, volume: 999 }] } }, live);
+    const one = volumePeriod(index, "both", 1);
+    expect(one.sessions[0]).toMatchObject({ day, live: true, atm: 100, underlying: { close: 109 } });
+    expect(one.rows[0].put?.bars.get(day)).toMatchObject({ close: 8, high: 10, low: 5, volume: 35, range: 60 });
+    expect(one.totals).toEqual({ call: undefined, put: 35 });
+    expect(volumePeriod(index, "both", 2).total).toBe(45);
+    expect(volumePeriod(index, "both", 1, day - 86400000).total).toBe(10);
+    current.nominalVolume = 0;
+    expect(indexVolume(chain, "U", history, live).sessions[0].live).toBe(false);
+  });
   it("keeps a missing cutoff bounded after a refresh and reports partial cached data", () => {
     const index = indexVolume(chain, "U", { ...history, C: { points: [], missingVolume: true },
       P: { points: [history.P.points[1]] } });
