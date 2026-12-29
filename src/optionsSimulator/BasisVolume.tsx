@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import ToolbarIcon from "../ToolbarIcon";
 import { installToolStyles } from "../toolStyles";
 import { shortDate, signed } from "./BasesPlot";
-import { indexVolume, metricAt, spotPosition, volumePeriod, type Bar, type Metric, type Period, type Side, type VolumeRow } from "./basisVolumeModel";
+import { indexVolume, metricAt, spotPosition, visibleSides, volumePeriod, withToday, type Bar, type Metric, type Period, type Side, type VolumeRow } from "./basisVolumeModel";
+import { marketDay } from "../ratios/dailyRatioHistory";
 import type { Contract, Snapshot } from "./market";
 import type { useBasisHistory } from "./useBasisHistory";
 import styles from "./BasisVolume.css?inline";
@@ -77,7 +78,9 @@ function ChainVolume({ underlyingId, symbol, contracts, ambiguous, history, issu
   const [folded, setFolded] = useState(false);
   const [dual, setDual] = useState(true);
   const [sort, setSort] = useState<Sort>("strike");
-  const index = useMemo(() => indexVolume(contracts, underlyingId, history.data, snapshot), [contracts, underlyingId, history.data, snapshot]);
+  const today = snapshot && marketDay(snapshot.capturedAt);
+  const closed = useMemo(() => indexVolume(contracts, underlyingId, history.data, today), [contracts, underlyingId, history.data, today]);
+  const index = useMemo(() => withToday(closed, snapshot), [closed, snapshot]);
   const period = useMemo(() => volumePeriod(index, side, size, until), [index, side, size, until]);
   const { rows, sessions, kinds } = period;
   const last = sessions[0];
@@ -151,7 +154,7 @@ function ChainVolume({ underlyingId, symbol, contracts, ambiguous, history, issu
           select={setStrike} day={day} highlight={byDay || !!selected} />
       </Pane>
       <Pane active={mode === "map"}>
-        <VolumeMap {...{ period, side, metric, chooseMetric, numbers, setNumbers, symbol, select }} strike={focus.strike} />
+        <VolumeMap {...{ period, side, metric, chooseMetric, numbers, setNumbers, symbol, select }} closedRows={closed.rows} strike={focus.strike} />
       </Pane>
       <Pane active={mode === "mirror"}>
         <Mirror {...{ period, select, sort, setSort, dual, setDual }} strike={focus.strike} />
@@ -281,19 +284,44 @@ function SideCells({ bar, kind, peak }: { bar?: Bar; kind: "call" | "put"; peak:
 }
 
 const metrics = { volume: "Volumen", close: "Cierre", range: "Rango %" };
-const VolumeMap = memo(function VolumeMap({ period, side, metric, chooseMetric, numbers, setNumbers, symbol, strike, select }: {
-  period: Period; side: Side; metric: Metric; chooseMetric: (metric: Metric) => void;
+type MapRows = ReturnType<typeof indexVolume>["rows"];
+// Stable closed sessions skip rendering on a live tick unless the shared
+// color scale changes. The current row always gets the new snapshot.
+const VolumeMapRow = memo(function VolumeMapRow({ session, rows, side, metric, numbers, scale, select }: {
+  session: Period["sessions"][number]; rows: MapRows; side: Side; metric: Metric;
+  numbers: boolean; scale: number; select: SelectDetail;
+}) {
+  const { day, underlying, change, atm, live } = session;
+  return <tr data-live={live}>
+    <th>{live ? "Hoy" : shortDate(day)}</th><td title={describe(underlying)}>{number(underlying?.close)}</td>
+    <td className={change === undefined ? "" : change < 0 ? "bv-down" : "bv-up"}>{signed(change)}{change !== undefined && "%"}</td>
+    <td title={describe(underlying)}>{range(underlying)}</td>
+    {rows.map(row => {
+      const value = metricAt(row, day, side, metric);
+      const strength = value === undefined ? 0 : (metric === "volume" ? Math.log1p(value) : value) / scale;
+      const label = metric === "range" && side !== "both" ? range(row[side]?.bars.get(day)) : number(value);
+      return <td key={row.strike}><button type="button" aria-label={shortDate(day) + " · " + number(row.strike) + " · " + label}
+        data-atm={row.strike === atm} data-strong={strength > .57} onClick={() => select(row.strike, day)}
+        onMouseEnter={e => { e.currentTarget.title = [shortDate(day) + " · Base " + number(row.strike),
+          ...visibleSides(side).map(kind => (row[kind]?.symbol ?? labels[kind]) + " · " + describe(row[kind]?.bars.get(day)))].join("\n"); }}
+        style={value === undefined ? undefined : { "--heat": (8 + 92 * strength) + "%" } as CSSProperties}>
+        {numbers ? label : value === undefined ? label === "s/r" ? label : "·" : null}
+      </button></td>;
+    })}
+  </tr>;
+});
+
+const VolumeMap = memo(function VolumeMap({ period, closedRows, side, metric, chooseMetric, numbers, setNumbers, symbol, strike, select }: {
+  period: Period; closedRows: MapRows; side: Side; metric: Metric; chooseMetric: (metric: Metric) => void;
   numbers: boolean; setNumbers: (value: boolean) => void; symbol: string; strike: number; select: SelectDetail;
 }) {
-  const { rows, sessions, kinds } = period;
-  const cells = useMemo(() => {
-    let max = 0;
-    const values = sessions.map(({ day }) => rows.map(row => {
-      const value = metricAt(row, day, side, metric);
-      max = Math.max(max, value ?? 0);
-      return value;
-    }));
-    return { values, max: metric === "range" ? 100 : max };
+  const { rows, sessions } = period;
+  const max = useMemo(() => {
+    if (metric === "range") return 100;
+    let peak = 0;
+    for (const { day } of sessions) for (const row of rows)
+      peak = Math.max(peak, metricAt(row, day, side, metric) ?? 0);
+    return peak;
   }, [rows, sessions, side, metric]);
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -305,7 +333,7 @@ const VolumeMap = memo(function VolumeMap({ period, side, metric, chooseMetric, 
     }
   }, [numbers, strike, rows.length]);
   const log = metric === "volume";
-  const scale = (log ? Math.log1p(cells.max) : cells.max) || 1;
+  const scale = (log ? Math.log1p(max) : max) || 1;
   return <div className="bv-card" data-map={side}>
     <div className="bv-head"><strong>Por rueda</strong>
       <div className="ct-bases-segment">{(Object.keys(metrics) as Metric[]).map(key =>
@@ -316,7 +344,7 @@ const VolumeMap = memo(function VolumeMap({ period, side, metric, chooseMetric, 
       <small>{side === "both" ? "Calls + Puts" : labels[side]}</small>
       <span className="bv-right bv-spot" title="Base más cercana al precio del subyacente en cada rueda">□ ATM</span>
       <small>Escala {log ? "logarítmica" : "lineal"}</small>
-      <span>0 <i className="bv-gradient" /> {number(cells.max)}{metric === "range" && "%"}</span>
+      <span>0 <i className="bv-gradient" /> {number(max)}{metric === "range" && "%"}</span>
     </div>
     <div className="bv-scroll" ref={box}>
       <table className="bv-map" data-values={numbers} aria-label="Mapa de volumen por base"
@@ -328,23 +356,8 @@ const VolumeMap = memo(function VolumeMap({ period, side, metric, chooseMetric, 
           <tr><th colSpan={4}>Volumen total por base</th>{rows.map(row => <th key={row.strike}>
             <button type="button" title={baseTip(row,period)} onClick={() => select(row.strike)}>{number(row.total)}</button></th>)}</tr>
         </thead>
-        <tbody>{sessions.map(({ day, underlying, change, atm, live },i) => <tr key={day} data-live={live}>
-          <th>{live ? "Hoy" : shortDate(day)}</th><td title={describe(underlying)}>{number(underlying?.close)}</td>
-          <td className={change === undefined ? "" : change < 0 ? "bv-down" : "bv-up"}>{signed(change)}{change !== undefined && "%"}</td>
-          <td title={describe(underlying)}>{range(underlying)}</td>
-          {rows.map((row,j) => {
-            const value = cells.values[i][j];
-            const strength = value === undefined ? 0 : (log ? Math.log1p(value) : value) / scale;
-            const label = metric === "range" && side !== "both" ? range(row[side]?.bars.get(day)) : number(value);
-            return <td key={row.strike}><button type="button" aria-label={shortDate(day) + " · " + number(row.strike) + " · " + label}
-              data-atm={row.strike === atm} data-strong={strength > .57} onClick={() => select(row.strike, day)}
-              onMouseEnter={e => { e.currentTarget.title = [shortDate(day) + " · Base " + number(row.strike),
-                ...kinds.map(kind => (row[kind]?.symbol ?? labels[kind]) + " · " + describe(row[kind]?.bars.get(day)))].join("\n"); }}
-              style={value === undefined ? undefined : { "--heat": (8 + 92 * strength) + "%" } as CSSProperties}>
-              {numbers ? label : value === undefined ? label === "s/r" ? label : "·" : null}
-            </button></td>;
-          })}
-        </tr>)}</tbody>
+        <tbody>{sessions.map(session => <VolumeMapRow key={session.day} session={session}
+          rows={session.live ? rows : closedRows} {...{ side, metric, numbers, scale, select }} />)}</tbody>
       </table>
     </div>
   </div>;

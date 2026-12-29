@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { indexVolume, metricAt, spotPosition, volumePeriod } from "./basisVolumeModel";
+import { indexVolume, metricAt, spotPosition, volumePeriod, withToday } from "./basisVolumeModel";
 import type { Contract } from "./market";
 import type { BasisHistory } from "./useBasisHistory";
 
@@ -20,15 +20,22 @@ describe("volume by strike", () => {
       U: { lastTradeAt: capturedAt, last: 109 }, P: current, C: { ...current, lastTradeAt: capturedAt - 86400000 },
       C2: { ...current, lastTradeAt: capturedAt + 1 },
     } };
-    const index = indexVolume(chain, "U", { ...history, P: { points: [...history.P.points, { day, value: 45, volume: 999 }] } }, live);
+    const closed = indexVolume(chain, "U", { ...history, P: { points: [...history.P.points, { day, value: 45, volume: 999 }] } }, day);
+    const index = withToday(closed, live);
+    expect(withToday(closed, { ...live, underlyingId: "other" })).toBe(closed);
+    expect(index.sessions[1]).toBe(closed.sessions[0]);
+    expect(closed.rows[0].put?.bars.has(day)).toBe(false);
     const one = volumePeriod(index, "both", 1);
     expect(one.sessions[0]).toMatchObject({ day, live: true, atm: 100, underlying: { close: 109 } });
     expect(one.rows[0].put?.bars.get(day)).toMatchObject({ close: 8, high: 10, low: 5, volume: 35, range: 60 });
     expect(one.totals).toEqual({ call: undefined, put: 35 });
     expect(volumePeriod(index, "both", 2).total).toBe(45);
     expect(volumePeriod(index, "both", 1, day - 86400000).total).toBe(10);
+    current.nominalVolume = 42;
+    expect(volumePeriod(withToday(closed, live), "both", 1).total).toBe(42);
+    expect(volumePeriod(index, "both", 1).total).toBe(35);
     current.nominalVolume = 0;
-    expect(indexVolume(chain, "U", history, live).sessions[0].live).toBe(false);
+    expect(withToday(closed, live).sessions[0].live).toBe(false);
   });
   it("keeps a missing cutoff bounded after a refresh and reports partial cached data", () => {
     const index = indexVolume(chain, "U", { ...history, C: { points: [], missingVolume: true },

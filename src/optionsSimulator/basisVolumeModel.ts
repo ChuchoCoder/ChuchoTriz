@@ -10,7 +10,7 @@ export const visibleSides = (side: Side) => side === "both" ? sides : [side];
 export interface Bar {
   close: number; low?: number; high?: number; range?: number; volume?: number; live?: boolean;
 }
-type Series = { symbol: string; bars: Map<number, Bar> };
+type Series = { contract: Contract; symbol: string; bars: Map<number, Bar> };
 type Strike = { strike: number } & Partial<Record<OptionKind, Series>>;
 
 function bar(point: BasisBar, contract?: Contract): Bar | undefined {
@@ -23,17 +23,16 @@ function bar(point: BasisBar, contract?: Contract): Bar | undefined {
 }
 
 // Use the union of traded days. A missing underlying candle must not erase option volume.
-export function indexVolume(contracts: readonly Contract[], underlyingId: string, history?: BasisHistory, snapshot?: Snapshot) {
+export function indexVolume(contracts: readonly Contract[], underlyingId: string, history?: BasisHistory, before = Infinity) {
   const dates = new Set<number>(), byStrike = new Map<number, Strike>();
   let incomplete = false, missingVolume = false;
-  const today = snapshot?.underlyingId === underlyingId ? marketDay(snapshot.capturedAt) : undefined;
   function read(id: string, contract?: Contract) {
     const series = history?.[id];
     const bars = new Map<number, Bar>();
     if (!series || series.issue) incomplete = true;
     if (series?.missingVolume) missingVolume = true;
     for (const point of series?.points ?? []) {
-      if (today !== undefined && point.day >= today) continue;
+      if (point.day >= before) continue;
       const value = bar(point, contract);
       if (!value || value.volume === undefined) {
         missingVolume = true;
@@ -42,37 +41,61 @@ export function indexVolume(contracts: readonly Contract[], underlyingId: string
       dates.add(point.day);
       bars.set(point.day, value);
     }
-    // von is cumulative for the session. Never add it to a previous snapshot or a daily candle.
-    if (today !== undefined && snapshot) {
-      const quote = snapshot.instruments[id];
-      const trade = tradeOnMarketDay(quote, today, snapshot.capturedAt);
-      if (trade && (!contract || positive(quote.nominalVolume))) {
-        const current = bar({ day: today, value: trade.price, low: quote.low, high: quote.high, volume: quote.nominalVolume }, contract);
-        if (current) {
-          bars.set(today, { ...current, live: true });
-          if (contract) dates.add(today);
-        }
-      } else if (contract && (trade || (positive(quote?.nominalVolume) &&
-          (!positive(quote.lastTradeAt) || quote.lastTradeAt > snapshot.capturedAt || marketDay(quote.lastTradeAt) === today)))) {
-        missingVolume = true;
-      }
-    }
     return bars;
   }
   const spot = read(underlyingId);
   for (const contract of contracts) {
     const row: Strike = byStrike.get(contract.strike) ?? { strike: contract.strike };
-    row[contract.kind] = { symbol: contract.symbol, bars: read(contract.id, contract) };
+    row[contract.kind] = { contract, symbol: contract.symbol, bars: read(contract.id, contract) };
     byStrike.set(contract.strike, row);
   }
   const rows = [...byStrike.values()].sort((a,b) => a.strike - b.strike);
   const days = [...dates].sort((a,b) => b - a);
   const sessions = days.map((day,i) => {
     const underlying = spot.get(day), previous = spot.get(days[i+1])?.close;
-    return { day, live: day === today, underlying, change: underlying && previous ? (underlying.close / previous - 1) * 100 : undefined,
+    return { day, live: false, underlying, change: underlying && previous ? (underlying.close / previous - 1) * 100 : undefined,
       atm: underlying ? rows[nearestIndex(rows, underlying.close)]?.strike : undefined };
   });
-  return { sessions, rows, incomplete, missingVolume };
+  return { underlyingId, sessions, rows, incomplete, missingVolume };
+}
+
+// Reuse closed sessions and their candles. Each snapshot replaces the current
+// wheel, never a prior snapshot's cumulative volume.
+type VolumeIndex = ReturnType<typeof indexVolume>;
+export function withToday(closed: VolumeIndex, snapshot?: Snapshot): VolumeIndex {
+  if (!snapshot || snapshot.underlyingId !== closed.underlyingId) return closed;
+  const { capturedAt, instruments } = snapshot;
+  const day = marketDay(capturedAt);
+  let traded = false, missingVolume = closed.missingVolume;
+  function latest(id: string, contract?: Contract) {
+    const quote = instruments[id];
+    const trade = tradeOnMarketDay(quote, day, capturedAt);
+    if (!trade || (contract && !positive(quote.nominalVolume))) {
+      if (contract && (trade || (positive(quote?.nominalVolume) && (!positive(quote.lastTradeAt) ||
+          quote.lastTradeAt > capturedAt || marketDay(quote.lastTradeAt) === day)))) missingVolume = true;
+      return;
+    }
+    const value = bar({ day, value: trade.price, low: quote.low, high: quote.high, volume: quote.nominalVolume }, contract);
+    return value && { ...value, live: true };
+  }
+  const rows = closed.rows.map(row => {
+    const next = { ...row };
+    for (const kind of sides) {
+      const series = row[kind];
+      if (!series) continue;
+      const current = latest(series.contract.id, series.contract);
+      if (!current) continue;
+      traded = true;
+      next[kind] = { ...series, bars: new Map(series.bars).set(day, current) };
+    }
+    return next;
+  });
+  if (!traded) return missingVolume === closed.missingVolume ? closed : { ...closed, missingVolume };
+  const underlying = latest(closed.underlyingId), previous = closed.sessions[0]?.underlying?.close;
+  const session = { day, live: true, underlying,
+    change: underlying && previous ? (underlying.close / previous - 1) * 100 : undefined,
+    atm: underlying ? rows[nearestIndex(rows, underlying.close)]?.strike : undefined };
+  return { ...closed, missingVolume, rows, sessions: [session, ...closed.sessions] };
 }
 
 export function sumVolume(a?: number, b?: number) {
@@ -111,7 +134,7 @@ export function volumePeriod(index: ReturnType<typeof indexVolume>, side: Side, 
 
 export type Period = ReturnType<typeof volumePeriod>;
 export type VolumeRow = Period["rows"][number];
-export function metricAt(row: VolumeRow, day: number, side: Side, metric: Metric) {
+export function metricAt(row: Strike, day: number, side: Side, metric: Metric) {
   if (side !== "both") return row[side]?.bars.get(day)?.[metric];
   return metric === "volume" ? sumVolume(row.call?.bars.get(day)?.volume, row.put?.bars.get(day)?.volume) : undefined;
 }
