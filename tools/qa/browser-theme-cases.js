@@ -209,6 +209,14 @@ async (page, group) => {
     const general = panel.getByRole('button', { name: 'General', exact: true });
     const chromeCopies = panel.getByRole('region', { name: 'Copias en Chrome' });
     await general.click();
+    const feeSection = panel.getByRole('region', { name: 'Comisiones por broker' });
+    await contrast('TH-44', 'Comisión por opciones', feeSection.getByRole('textbox', { name: /Opciones/ }));
+    const optionFee = feeSection.getByRole('textbox', { name: /Opciones/ });
+    const originalFee = await optionFee.inputValue();
+    await optionFee.fill('-1');
+    await feeSection.getByRole('alert').waitFor();
+    if (await feeSection.getByRole('button', { name: 'Guardar comisiones' }).isEnabled()) throw Error('Comisión negativa aceptada');
+    await optionFee.fill(originalFee);
     const prefsSync = chromeCopies.locator('.ct-sync-snapshot').filter({ hasText: 'Copia de preferencias en Chrome' });
     const monitorSync = chromeCopies.locator('.ct-sync-snapshot').filter({ hasText: 'Copia de pares del Monitor en Chrome' });
     const operationsSync = chromeCopies.locator('.ct-sync-snapshot').filter({ hasText: 'Copia de operaciones abiertas de Ratios en Chrome' });

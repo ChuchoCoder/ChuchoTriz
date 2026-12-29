@@ -8,7 +8,7 @@ export interface Contract {
 }
 export interface Catalog {
   contextRevision: number; catalogRevision: number; version: string; excluded: number;
-  underlyings: { id: string; symbol: string; currency: string; basisHistoryEligible?: true }[]; contracts: Contract[];
+  underlyings: { id: string; symbol: string; currency: string; cfi?: string; basisHistoryEligible?: true }[]; contracts: Contract[];
 }
 export function optionTicketRestriction(contract: Contract, contracts: readonly Contract[]): string | undefined {
   // Matriz lists these option symbols without a settlement suffix.

@@ -127,7 +127,7 @@ export function recipeDraftPrices(recipe: Recipe, quotes: Record<string, Quote> 
 }
 
 /** Priced expiry P&L for one structure; shares the result engine used by the main chart. */
-export function recipePayoff(recipe: Recipe, quotes: Record<string, Quote> | undefined, spot: number | undefined, currency: string | undefined, costs = 0) {
+export function recipePayoff(recipe: Recipe, quotes: Record<string, Quote> | undefined, spot: number | undefined, currency: string | undefined, costs = 0, feePercent = 0) {
   if (!recipe.ok) return recipe;
   const prices = recipeDraftPrices(recipe, quotes, currency);
   if (!prices.ok) return prices;
@@ -138,6 +138,8 @@ export function recipePayoff(recipe: Recipe, quotes: Record<string, Quote> | und
     !Number.isInteger(ratio) || ratio <= 0 || !Number.isFinite(contract.strike) || contract.strike < .000001 || contract.strike > 1e9) ||
     prices.premiums.some(({ value }) => value !== undefined && value > 1e9))
     return { ok: false as const, reason: "Los contratos superan los límites del modelo." };
+  costs += recipe.legs.reduce((total, leg, i) => total + leg.ratio * factor * (prices.premiums[i].value ?? 0) * feePercent / 100, 0);
+  if (!Number.isFinite(costs) || costs > 1e12) return { ok: false as const, reason: "Revisá los gastos de la estrategia." };
   const exposure = (price: number) => recipe.legs.reduce((sum, { contract, ratio }, index) =>
     sum + ratio * factor * Math.max(price, contract.strike, prices.premiums[index].value ?? 0), costs);
   if (exposure(spot!) > Number.MAX_SAFE_INTEGER) return { ok: false as const, reason: "El importe bruto supera la precisión admitida." };

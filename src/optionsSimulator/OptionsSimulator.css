@@ -3,6 +3,10 @@
 .ct-sim { --sim-bg: #151d2b; --sim-card: #202b3d; --sim-field: #131c2b; --sim-text: #e8edf6; --sim-muted: #b1bfd2; --sim-border: #64748b; --sim-accent: #c8a9ff; --sim-theory: #69d9ed; --sim-profit: #81e1b6; --sim-loss: #ffa4af; box-sizing: border-box; padding: 8px 12px; background: var(--sim-bg); color: var(--sim-text); font: 14px/1.45 "Lato", system-ui, sans-serif; overflow-y: auto; overscroll-behavior: contain; min-width: 0; color-scheme: dark; }
 .ct-sim *, .ct-sim *::before, .ct-sim *::after { box-sizing: border-box; }
 .ct-tools-embedded .ct-sim { display: flex; flex: 1; flex-direction: column; min-height: 0; scrollbar-gutter: stable; }
+.ct-sim-entry-fees { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.ct-sim-entry-fees .ct-sim-hint { margin: 0; }
+.ct-sim .ct-sim-entry-fees label { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; cursor: pointer; }
+.ct-sim .ct-sim-entry-fees input[type=checkbox] { width: auto; min-height: 0; height: auto; margin: 0; }
 .ct-sim-topbar { position: relative; display: flex; flex-shrink: 0; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 28px; margin-bottom: 6px; }
 .ct-sim-strategy-chevron { flex: none; }
 .ct-sim-market-controls { flex: 1 1 auto; min-width: 0; }
@@ -157,7 +161,8 @@
 .ct-sim-legs-card .ct-sim-cell-value:hover { background: var(--sim-field); border-color: var(--sim-border); }
 .ct-sim-legs-card .ct-sim-editable input { height: 24px; padding: 1px 3px; font-size: 11px; }
 .ct-sim-legs-card .ct-sim-remove-leg { width: 20px; height: 24px; min-height: 24px; padding: 0; font-size: 18px; line-height: 22px; border-color: transparent; background: transparent; color: var(--sim-muted); }
-.ct-sim-legs-footer { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 5px; }
+.ct-sim-legs-footer .ct-sim-entry-fees :is(label,.ct-sim-hint) { font-size: 11px; }
+.ct-sim-legs-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; margin-top: 5px; }
 .ct-sim-legs-footer button { min-height: 24px; height: 24px; padding: 2px 6px; font-size: 10px; }
 .ct-sim-legs-footer small { font-size: 9px; color: var(--sim-muted); }
 .ct-sim-legs-card .ct-sim-hint { font-size: 10px; }

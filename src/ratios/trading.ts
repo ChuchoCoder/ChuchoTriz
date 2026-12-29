@@ -1,4 +1,5 @@
 import { currentPriceFactor, pairKey, ratioLabel, referencePrice, tickerKey, validPriceFactor, type RatioInstrument, type RatioQuote, type RatioReference } from "./model";
+import { equityOptionRight, marketRight, rightsPercent } from "../intradayMarketFees";
 import { formatOptionInput } from "../optionsSimulator/format";
 import { calendarEnd, calendarStart, dayMilliseconds, marketDay, possibleSettlementDay, validDate } from "../capitalizables/calendar";
 import { sameCurrency, validRatioQuantity as quantity } from "./quantity";
@@ -31,7 +32,7 @@ export interface SecuritiesLoan {
 }
 export interface TradingLeg {
   instrument: TradingInstrument; side: 1 | -1; quantity: number; entry: number;
-  factor: number; step: number; ddmm: number; exits: RatioExit[];
+  factor: number; step: number; ddmm: number; commission?: number; exits: RatioExit[];
   securitiesLoan?: SecuritiesLoan;
   securitiesLoanDisabled?: true;
 }
@@ -224,13 +225,12 @@ export function effectiveSecuritiesLoan(operation: RatioOperation, leg: TradingL
     return defaultSecuritiesLoan(operation);
   }
 }
-/** Premium's defaults, excluding its separate broker commission. Equity rights include 21% VAT. */
+/** Las operaciones guardan el arancel efectivo de apertura por pata. */
 export function defaultMarketRights(i: Pick<TradingInstrument, "cfi" | "market">): number | undefined {
   if (i.market !== "bm") return;
-  const kind = instrumentKind(i.cfi);
-  if (kind === "Acción" || kind === "CEDEAR") return .0847;
-  if (kind === "Letra") return .001;
-  if (kind !== "Desconocido") return .01;
+  const right = /^O[CP]ASPS$/.test(i.cfi) ? equityOptionRight :
+    marketRight({ id: "", label: "", market: i.market, cfi: i.cfi });
+  if (right?.basis === "amount") return rightsPercent(right);
 }
 export const pairRatioLabel = (raw: number | undefined, a: RatioInstrument, b: RatioInstrument) => ratioLabel(raw, sameCurrency(a, b) ? "percent" : "number");
 export const formatGoalInput = (raw: number, a: RatioInstrument, b: RatioInstrument): string =>
@@ -283,7 +283,7 @@ export function validateOperation(o: RatioOperation): void {
   o.legs.forEach((l, index) => {
     if (validInstrument(l?.instrument) && index < 2 && isMonitorOnly(l.instrument)) throw Error("Las tasas TNA y referencias sólo se monitorean en A y B.");
     if (!validInstrument(l?.instrument) || (index === 2 ? ![1, -1].includes(l.side) : l.side !== (index === 0 ? o.direction : -o.direction)) || !quantity(l.quantity) || !quantity(l.step) || l.quantity % l.step !== 0 ||
-      !positive(l.entry) || !positive(l.factor) || !rate(l.ddmm) || l.quantity * l.entry * l.factor > 1e15 || !Array.isArray(l.exits) || l.exits.length > 1000) throw Error("Revisá precios, factores, lotes, cantidades y DDMM de las patas registradas.");
+      !positive(l.entry) || !positive(l.factor) || !rate(l.ddmm) || (l.commission !== undefined && !rate(l.commission)) || l.quantity * l.entry * l.factor > 1e15 || !Array.isArray(l.exits) || l.exits.length > 1000) throw Error("Revisá precios, factores, lotes, cantidades y DDMM de las patas registradas.");
     if (l.securitiesLoanDisabled !== undefined &&
       (l.securitiesLoanDisabled !== true || l.securitiesLoan !== undefined || !canEstimateSecuritiesLoan(l))) {
       throw Error("Revisá la configuración del préstamo.");
@@ -553,7 +553,8 @@ export function operationPnl(o: RatioOperation, quotes: Record<string, TradingQu
     const fee = (q: number, price: number, r: number) => q * price * l.factor * r / 100;
     const closed = closedQuantity(l), rest = remaining(l), quote = quotes[l.instrument.id];
     const realizedGross = l.exits.reduce((n, e) => n + l.side * e.quantity * (e.price - l.entry) * l.factor, 0);
-    const realizedCommission = fee(closed, l.entry, o.commission) + l.exits.reduce((n, e) => n + fee(e.quantity, e.price, o.commission), 0);
+    const ratePerLeg = l.commission ?? o.commission;
+    const realizedCommission = fee(closed, l.entry, ratePerLeg) + l.exits.reduce((n, e) => n + fee(e.quantity, e.price, ratePerLeg), 0);
     const realizedDdmm = fee(closed, l.entry, l.ddmm) + l.exits.reduce((n, e) => n + fee(e.quantity, e.price, l.ddmm), 0);
     let realizedInterest = 0, pendingInterest = 0;
     const loan = effectiveSecuritiesLoan(o, l);
@@ -572,7 +573,7 @@ export function operationPnl(o: RatioOperation, quotes: Record<string, TradingQu
     else if (!p.issue) {
       const current = rest ? quote!.last! : l.entry;
       const gross = realizedGross + l.side * rest * (current - l.entry) * l.factor;
-      const commission = realizedCommission + fee(rest, l.entry, o.commission) + fee(rest, current, o.commission);
+      const commission = realizedCommission + fee(rest, l.entry, ratePerLeg) + fee(rest, current, ratePerLeg);
       const ddmm = realizedDdmm + fee(rest, l.entry, l.ddmm) + fee(rest, current, l.ddmm);
       p.gross! += gross; p.commission! += commission; p.ddmm! += ddmm;
       p.pending! += gross - commission - ddmm - (realizedGross - realizedCommission - realizedDdmm) - pendingInterest;

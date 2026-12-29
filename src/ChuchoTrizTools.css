@@ -45,6 +45,14 @@
 .ct-general-settings { display: grid; align-content: start; gap: 16px; padding: 16px; overflow-y: auto;
   background: var(--settings-header, #212936); color: var(--settings-text, #ededed); --general-error: #ffb1ba; }
 .ct-free-settings-panel[data-color-scheme="light"] .ct-general-settings { --general-error: #a3212d; }
+.ct-general-fees { display: grid; gap: 8px; padding-block: 12px; border-block: 1px solid color-mix(in srgb, currentColor 22%, transparent); }
+.ct-general-fees > div, .ct-general-fees label { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ct-general-fees > div { gap: 10px 18px; }
+.ct-tools .ct-general-fees :is(input,button) { color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 5px; padding: 5px 8px; font: inherit; }
+.ct-tools .ct-general-fees input { width: 72px; text-align: right; }
+.ct-general-fees button:disabled { opacity: .55; }
+.ct-general-fees button:enabled { cursor: pointer; }
+.ct-general-fees [role=alert] { color: var(--general-error); }
 .ct-general-preference { display: grid; gap: 4px; }
 .ct-general-preference label { display: inline-flex; justify-self: start; align-items: center; gap: 8px; cursor: pointer; }
 .ct-general-preference input { flex: none; margin: 0; accent-color: #7149a9; }

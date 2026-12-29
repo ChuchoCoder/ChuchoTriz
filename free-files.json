@@ -189,6 +189,8 @@
   "src/InstrumentPresets.ts",
   "src/GeneralPreferences.ts",
   "src/GeneralSettings.tsx",
+  "src/brokerFees.ts",
+  "src/brokerFees.test.ts",
   "src/InstrumentPresetsOptions.test.tsx",
   "src/InstrumentPresetsOptions.tsx",
   "src/InstrumentPresetsRepository.test.ts",

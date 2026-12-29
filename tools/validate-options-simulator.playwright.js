@@ -51,6 +51,10 @@ async (page) => {
     await click(button('Simulador de opciones'));
     await page.waitForFunction(() => [...document.querySelectorAll('button')].some(el => el.getAttribute('aria-label')?.startsWith('Comprar ') && !el.disabled), null, { polling: 100, timeout: 10000 });
 
+    // Verify net entry first, then isolate the gross payoff identities below.
+    await apply('option', 'Long', 'Call');
+    equal((await outputs())[0], -811.96, 'Automatic option rights on gross premium');
+    await click(label('Gastos manuales'));
     // Independent payoff oracles for all 24 selectable variants in the fixed chain.
     // [family, direction, kind, P&L at spot100, maxProfit, maxLoss]
     const cases = [

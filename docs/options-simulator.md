@@ -1,5 +1,11 @@
 # Simulador de opciones de Free
 
+## Comisiones y derechos
+
+En **General → Comisión ALyC por lado** ingresá el porcentaje efectivo de cada tipo de instrumento, con los impuestos de la comisión incluidos. Guardalo una vez por broker en este perfil de Chrome. El valor inicial es 0 %. [Derechos por instrumento](pnl-derechos-mercado.md).
+
+Para una opción sobre acciones de BYMA, cada compra y cada venta suma el 0,242 % de su prima (derechos con IVA) más la comisión de opciones. En Armado y Análisis se multiplica por contratos y factor. Para patas manuales se supone una opción sobre acciones. Se aplican gastos de entrada a patas nuevas, respetando los importes históricos de la posición. **Otros gastos** suma un importe adicional. Activá **Manual** para reemplazar la tarifa automática por ese importe. Cada rolado conserva su propio porcentaje.
+
 ## Entre bases
 
 Entre bases está disponible para usuarios de **Cocos Pro** desde
@@ -16,7 +22,7 @@ Si vence la serie, el Radar vuelve a ATM y busca el próximo vencimiento con un 
 - **Histórico** compara hasta tres pares con el gráfico y la tabla lado a lado. **Hoy · en curso** agrega un punto separado y una fila con el último operado y la hora argentina de cada pata. Si falta una operación de hoy, el vertical queda vacío. Las horas de ambas patas pueden diferir. La variación del subyacente de hoy usa su referencia fechada de Matriz.
 - **Curva de primas** marca el strike seleccionado y su distancia respecto del subyacente. En el selector de rueda, **Hoy · últimas operaciones** muestra los precios operados y la hora por base. También se pueden consultar un cierre anterior o el libro de Matriz. **Ver pares con** abre el Radar filtrado por esa base.
 
-En Radar, Δ es la diferencia en ARS entre el valor neto del vertical y su último cierre común bruto. Un asterisco indica un cierre más antiguo que la última rueda de la muestra. **Ver histórico del par** destaca el par en el gráfico. Podés seleccionar cualquier par compatible del vencimiento y usar **Agregar par…** para compararlo. La línea horizontal muestra el nivel actual según la métrica y la fuente del resumen. Cuando faltan puntas se identifican las últimas operaciones disponibles de hoy.
+En Radar, Δ es la diferencia en ARS entre el valor bruto del vertical en el libro y su último cierre común bruto. El percentil también compara valores brutos. Los flujos, resultados y alertas de límites incluyen gastos. Al pasar el puntero por los gastos en el detalle se ve el desglose. Si tenías un importe fijo distinto de cero, se conserva hasta que elijas **Usar General**. Un asterisco indica un cierre más antiguo que la última rueda de la muestra. **Ver histórico del par** destaca el par en el gráfico. Podés seleccionar cualquier par compatible del vencimiento y usar **Agregar par…** para compararlo. La línea horizontal muestra el nivel actual según la métrica y la fuente del resumen. Cuando faltan puntas se identifican las últimas operaciones disponibles de hoy.
 
 La curva incluye todas las bases del tipo y vencimiento elegidos. **Rueda** permite ver últimas operaciones, punto medio entre BID y ASK o un cierre. **Comparar con** elige un cierre previo y **Var. %** expresa el cambio sobre ese cierre para cada base. La referencia de vecinas compara strikes dentro de una misma rueda. Las bases sin datos dejan huecos.
 
@@ -99,7 +105,7 @@ ASK de la recompra y el BID de la nueva venta, con un mínimo de contratos sin
 débito. Para una posición comprada usa el BID del cierre y el ASK de la nueva
 compra, con un máximo de contratos que alcanza a financiar el cierre.
 El cálculo aplica el porcentaje de gastos a los importes brutos de ambas patas
-(0,2 % por defecto). El armado exige tamaño para ambas puntas. Si el libro
+(derechos con IVA más la comisión configurada, salvo que edites el porcentaje total). El armado exige tamaño para ambas puntas. Si el libro
 no informa esa punta, se admite el precio y tamaño de market data cuando
 están completos. Una punta incompleta o vacía del libro invalida ese respaldo.
 Al editar o quitar una pata se recalculan sus gastos estimados. Los gastos
@@ -390,7 +396,7 @@ tienen soluciones límite explícitas. Como referencia del tipo de modelo y sus
 entradas, ver [la calculadora de Cboe](https://www.cboe.com/oi/tools/options_calculator/).
 
 No incluye ejercicio anticipado, dividendos en efectivo, garantías, financiación
-de primas, impuestos ni gastos de salida/ejercicio. Tasa y dividendos parten de 0%
+de primas ni gastos de salida o ejercicio. Tasa y dividendos parten de 0%
 y son supuestos editables, no condiciones actuales. Los ejemplos de aprendizaje
 usan subyacente 100 y primas ficticias; cargar uno reemplaza explícitamente los
 datos de la simulación.

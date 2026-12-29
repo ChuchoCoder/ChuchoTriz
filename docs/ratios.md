@@ -378,8 +378,7 @@ movimiento reducido se usa una marca estática breve.
   B sigue automática hasta que se carga desde su book o se edita su cantidad.
   **Volver a automática** restaura el dimensionamiento. El envío sigue siendo
   una acción del usuario en el Mini Order Form.
-- La comisión es un solo porcentaje, inicialmente 0%, para cada compra/venta
-  de entrada y salida. Los DDMM de cada pata son editables y aparecen antes
+- Cada pata usa la comisión de General al abrir y cerrar. Editar el porcentaje aplica una tarifa común. Las operaciones guardadas conservan sus tarifas. Los DDMM de cada pata son editables y aparecen antes
   de su Monto A/B, en la misma fila del resumen debajo de los books.
 - En un ratio simple, el ratio y su objetivo se expresan como `(A/B − 1) × 100`
   si las monedas coinciden y como A/B si son distintas. El objetivo se guarda
@@ -500,18 +499,14 @@ continúa usando su guardado nativo independiente.
 
 ### Procedencia de los DDMM
 
-Defaults tomados de `C:/git/chuchobot-premium`, commit
-`b12dbdaa84f153b06425788bb5475360a4441bff`,
-`Primary.WinFormsApp/Shared/InstrumentExtensions.cs` (`GetDerechosDeMercado`),
-`Properties/Settings.settings` y `App.config`. Se porta sólo el componente DDMM,
-sin la comisión de Premium:
+Se usa la [tabla común de derechos de mercado](pnl-derechos-mercado.md) para nuevas operaciones.
 
 | CFI de Matriz (BYMA) | Tipo | DDMM inicial |
 | --- | --- | --- |
-| ESXXXX / EMXXXX | Acción / CEDEAR | 0,0847% (0,07% + IVA 21%) |
+| ESXXXX / EMXXXX | Acción / CEDEAR | 0,0605% (0,05% + IVA 21%) |
 | DBXXXX / DBXXFR | Bono / ON | 0,01% |
 | DYXTXR | Letra | 0,001% |
-| OCASPS / OPASPS / OCAFXS / OPAFXS / FXXXSX | Opción / futuro | 0,01% (default general de Premium, sólo BYMA) |
+| OCASPS / OPASPS | Opción sobre acciones | 0,242% sobre prima con IVA |
 
 No se infiere el tipo por el ticker. Para tipos o mercados sin regla verificada,
 la tasa queda vacía y debe completarse. Un factor/lote ausente también exige una

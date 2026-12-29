@@ -161,10 +161,10 @@ function cleanOpenOperations(value: unknown): RatioOperation[] {
   }));
 }
 
-function copyLeg({ instrument: asset, side, quantity, entry, factor, step, ddmm, exits, securitiesLoan,
+function copyLeg({ instrument: asset, side, quantity, entry, factor, step, ddmm, commission, exits, securitiesLoan,
   securitiesLoanDisabled }: TradingLeg): TradingLeg {
   return {
-    instrument: instrument(asset), side, quantity, entry, factor, step, ddmm,
+    instrument: instrument(asset), side, quantity, entry, factor, step, ddmm, ...(commission !== undefined && { commission }),
     exits: exits.map(({ quantity, price, at, closeId, referencePrice }) => ({ quantity, price, at, closeId, referencePrice })),
     securitiesLoanDisabled, ...(securitiesLoan && { securitiesLoan: {
       startDate: securitiesLoan.startDate, annualRate: securitiesLoan.annualRate, basePrice: securitiesLoan.basePrice,

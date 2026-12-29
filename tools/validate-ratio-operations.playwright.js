@@ -407,7 +407,7 @@ async page => {
   assert(await page.getByRole('alert').count() === 0 && (await book()).operations.length === 0, 'Direction selection neither registers nor submits');
   checks.push('The ticker buttons and global control swap both sides while keeping A/B in place. Keyboard focus, contrast, best quotes and retries verified');
   await click(button('Usar último de A')); await click(button('Usar último de B'));
-  assert(await label('DDMM A %').inputValue() === '0.0847', 'Equity DDMM A'); assert(await label('DDMM B %').inputValue() === '0.0847', 'Equity DDMM B'); assert(await label('Comisión %').inputValue() === '0', 'Commission default');
+  assert(await label('DDMM A %').inputValue() === '0.0605', 'Equity DDMM A'); assert(await label('DDMM B %').inputValue() === '0.0605', 'Equity DDMM B'); assert(await label('Comisión %').inputValue() === '0', 'Commission default');
   await page.waitForFunction(() => document.querySelector('[aria-label="Cantidad B"]').value === '200', null, { polling: 100 });
   const orderBook = page.getByRole('table', { name: 'Book de A', exact: true });
   assert(await orderBook.locator('tbody tr').count() === 5, 'Five native book levels');

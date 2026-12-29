@@ -33,9 +33,9 @@ function PayoffGraphic({ payoff, compact, currency }: { payoff: ReturnType<typeo
   </svg>;
 }
 
-export default function StrategyPicker({ active, contracts, quotes, spot, currency, context, onApply, costs = 0 }: {
+export default function StrategyPicker({ active, contracts, quotes, spot, currency, context, onApply, costs = 0, feePercent = 0 }: {
   active: boolean; contracts: Contract[]; quotes?: Record<string, Quote>; spot?: number; currency?: string; context: string;
-  costs?: number;
+  costs?: number; feePercent?: number;
   onApply(choice: StrategyChoice): boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -45,10 +45,10 @@ export default function StrategyPicker({ active, contracts, quotes, spot, curren
   const returnFocus = useRef(false), panelId = useId();
   const rows = useMemo(() => strategyFamilies.map(family => {
     const choice = choices[family.id], recipe = strategyRecipe(choice, contracts, spot);
-    const payoff = recipePayoff(recipe, quotes, spot, currency, costs);
+    const payoff = recipePayoff(recipe, quotes, spot, currency, costs, feePercent);
     return { ...family, choice, recipe, prices: recipeDraftPrices(recipe, quotes, currency), payoff,
       canApply: payoff.ok || "missingPremiums" in payoff, glyph: strategyGlyph(choice) };
-  }), [choices, contracts, quotes, spot, currency, costs]);
+  }), [choices, contracts, quotes, spot, currency, costs, feePercent]);
   const current = rows.find(row => row.id === selected)!;
   const close = (focus: boolean) => { returnFocus.current = focus; setOpen(false); };
   useEffect(() => { if (!active) setOpen(false); }, [active]);
@@ -127,9 +127,9 @@ export default function StrategyPicker({ active, contracts, quotes, spot, curren
             {premium && (premium.value === undefined ? " · Precio pendiente" : ` · ${fmt(premium.value)}${premium.fromLast ? " (último operado)" : ""}`)}
           </li>;
         })}</ul>}
-        {cash !== undefined && <strong>{cash < 0 ? "Crédito" : cash > 0 ? "Débito" : "Neutra"}{costs ? " neto" : ""} por estructura: {formatOptionAmount(Math.abs(cash), currency)} {currency}</strong>}
+        {cash !== undefined && <strong>{cash < 0 ? "Crédito" : cash > 0 ? "Débito" : "Neutra"}{costs || feePercent ? " neto" : ""} por estructura: {formatOptionAmount(Math.abs(cash), currency)} {currency}</strong>}
         {!current.payoff.ok && <p className="ct-sim-strategy-unavailable" role="status">{current.payoff.reason}</p>}
-        <small>Resultado al vencimiento por estructura, con primas{costs ? " y gastos" : ""}. Verde: ganancia. Rojo: pérdida. Armar carga las patas.</small>
+        <small>Resultado al vencimiento por estructura, con primas{costs || feePercent ? " y gastos" : ""}. Verde: ganancia. Rojo: pérdida. Armar carga las patas.</small>
       </section>
     </div>}
   </>;
