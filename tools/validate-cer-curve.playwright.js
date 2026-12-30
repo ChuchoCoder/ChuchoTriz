@@ -549,6 +549,20 @@ async (page, _group, peer) => {
   await settlement.fill('2027-01-12');
   await page.waitForFunction(async () => (await chrome.storage.local.get('curveView:manualSettlement'))['curveView:manualSettlement']?.settlement === '2027-01-12');
   check(await page.evaluate(() => window.syncReadFailed), 'Un error síncrono al leer el ajuste anterior permite guardar la nueva liquidación');
+  await page.evaluate(() => {
+    const storage = chrome.storage.local;
+    const { get } = storage;
+    storage.get = keys => {
+      const values = get(keys);
+      if (keys !== 'curveView:manualSettlement' || window.releaseCleanupRead) return values;
+      return new Promise(resolve => { window.releaseCleanupRead = () => resolve(values); });
+    };
+  });
+  await settlement.fill('2027-01-13');
+  await page.waitForFunction(() => typeof window.releaseCleanupRead === 'function');
+  await page.waitForFunction(async () => (await chrome.storage.local.get('curveView:manualSettlement'))['curveView:manualSettlement']?.settlement === '2027-01-13');
+  await page.evaluate(() => window.releaseCleanupRead());
+  check(true, 'La liquidación se guarda incluso si queda pendiente la lectura para limpiar la fijación anterior');
   await lettersTab.click();
   await openOn('2027-01-08');
   await page.evaluate(() => {

@@ -1270,7 +1270,8 @@ consulta CER y los mismos lotes históricos que se usan para las demás ruedas
 confirmadas.
 Las notificaciones de cambios manuales recuperan el valor vigente para las
 pestañas abiertas. Las escrituras de fechas se procesan en orden y leen el
-valor persistido antes de intentar guardarlo.
+valor persistido antes de intentar guardarlo. La liquidación se guarda sin
+esperar el resultado de esa lectura.
 Al editar una fijación CER manual se valida la revisión vigente antes y después
 de escribir. La reapertura conserva sólo la fijación de la liquidación activa,
 sin agregar lecturas al lote de ajustes. La prueba de limpieza pasa de 31

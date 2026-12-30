@@ -263,11 +263,9 @@ export function useCurveViewPreferences() {
       manualWrites = manualWrites.then(async () => {
         if (settlementEdit.current !== edit) return;
         try {
-          const baseline = await baselineRead;
-          if (settlementEdit.current !== edit) return;
-          const baselineKey = manualFixingKey(manualSettlement(baseline?.[settlementKey]));
-          const obsolete = [...new Set([baselineKey, savedFixing.current?.key].filter(key => key !== undefined))];
+          const priorFixingKey = savedFixing.current?.key;
           if (!(await save(settlementKey, edit))) {
+            const baseline = await baselineRead;
             if (settlementEdit.current === edit && baseline) {
               savedSettlement.current = manualSettlement(baseline[settlementKey]);
             }
@@ -275,7 +273,13 @@ export function useCurveViewPreferences() {
           }
           savedSettlement.current = edit;
           savedFixing.current = { key: manualFixingKey(edit), value: "", edit: "" };
-          void discardFixings(obsolete);
+          if (priorFixingKey) void discardFixings([priorFixingKey]);
+          void baselineRead.then(async baseline => {
+            const key = manualFixingKey(manualSettlement(baseline?.[settlementKey]));
+            if (!key || key === priorFixingKey || key === manualFixingKey(edit)) return;
+            const current = await readDateBaseline(settlementKey);
+            if (current && key !== manualFixingKey(manualSettlement(current[settlementKey]))) void discardFixings([key]);
+          });
         } finally {
           if (settlementEdit.current === edit) settlementEdit.current = undefined;
         }
