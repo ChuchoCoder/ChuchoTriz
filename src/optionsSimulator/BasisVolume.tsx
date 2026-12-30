@@ -260,8 +260,9 @@ const DailyTable = memo(function DailyTable({ period, summary, focus, symbol, se
         <thead><tr><th>Fecha</th><th>{symbol}</th><th>Var. %</th><th>Rango %</th>
           {kinds.map(kind => <SideHeader kind={kind} key={kind} live={sessions[0]?.live} />)}
         </tr></thead>
-        <tbody>{sessions.map(s => <tr key={s.day} data-focus={highlight && s.day === day.day} data-live={s.live}>
-          <th><button type="button" className="bv-date" title="Ver la distribución de esta rueda" onClick={() => showDay(s.day)}
+        <tbody>{sessions.map(s => <tr key={s.day} data-focus={highlight && s.day === day.day} data-live={s.live}
+          onClick={() => showDay(s.day)}>
+          <th><button type="button" className="bv-date" title="Ver la distribución de esta rueda"
             aria-pressed={byDay && s.day === day.day}>{dateLabel(s)}</button></th><td>{number(s.underlying?.close)}</td>
           <td className={s.change === undefined ? "" : s.change < 0 ? "bv-down" : "bv-up"}>{signed(s.change)}{s.change !== undefined && "%"}</td>
           <RangeCell bar={s.underlying} />

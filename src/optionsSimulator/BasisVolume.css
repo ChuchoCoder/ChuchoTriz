@@ -60,7 +60,8 @@
 .ct-volume .bv-scroll button.bv-date {
   min-height: 0; height: auto; padding: 0 3px; border: 0; background: transparent; color: var(--sim-theory); font-size: 11px;
 }
-.ct-volume .bv-scroll button.bv-date:is(:hover,[aria-pressed=true]) { text-decoration: underline; }
+.ct-volume .bv-daily tbody tr { cursor: pointer; }
+.ct-volume .bv-daily tbody tr:hover .bv-date, .ct-volume .bv-scroll button.bv-date[aria-pressed=true] { text-decoration: underline; }
 .ct-volume .bv-scroll tr[data-live=true] > th:first-child, .ct-volume .bv-scroll tr[data-live=true] .bv-date,
 .ct-volume small.bv-live { color: var(--bases-warm); font-weight: 600; }
 .ct-volume .bv-scroll th { font-weight: 600; }
