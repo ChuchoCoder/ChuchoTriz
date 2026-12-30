@@ -550,10 +550,10 @@ de Cocos, como en Entre bases.
 - **USD / pata** es el presupuesto por instrumento. Se inicia en 500.000
   para dos títulos de deuda y en 100.000 para los demás. Se guarda localmente
   por cuenta y par. En pesos, **ARS/USD** vacío toma el MEP AL30 del Monitor
-  si ambas patas operaron hoy con hasta 30 segundos de diferencia. Podés
-  ingresar un cambio manual para esta sesión.
-- Para A/B en la misma moneda (ARS o USD), debajo de la media se compra A
-  y se vende B. Por encima se invierten los lados. La entrada pondera hasta
+  si hay factores de precio válidos y ambas patas operaron hoy con hasta
+  30 segundos de diferencia. Podés ingresar un cambio manual para esta sesión.
+- Para A/B en pesos o con ambas especies en dólar local (sufijo D),
+  debajo de la media se compra A y se vende B. Por encima se invierten los lados. La entrada pondera hasta
   cinco niveles del libro por lado y respeta lotes y factores. Si falta
   profundidad, faltan datos o los últimos difieren en más de 30 segundos,
   se muestra el motivo. Las referencias C, monedas mixtas y cauciones

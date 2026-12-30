@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { useScanner } from "./OpportunityPanel";
 import { monitorColumns, nextGridSort, reorderGridRows, sortGridRows, storedGridColumns, storedMonitorSort, useGridColumns, useMonitorSort } from "./RatioGrid";
 
 it("validates optional columns while retaining an intentionally empty selection", () => {
@@ -96,6 +97,23 @@ describe("scoped grid preferences", () => {
     container = document.createElement("div"); root = createRoot(container);
   });
   afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+  it("merges a capital edit with another tab and preserves settings across delayed row moves", async () => {
+    vi.stubGlobal("location", { origin: "https://matriz.cocos.xoms.com.ar" });
+    let scanner!: ReturnType<typeof useScanner>;
+    function ScannerProbe() {
+      scanner = useScanner("a");
+      return null;
+    }
+    await act(async () => root.render(createElement(ScannerProbe)));
+    expect(scanner.ready).toBe(true);
+    const finishMove = scanner.order;
+    values["RatioCapitalV1:a"] = { otherPair: 500000 };
+    await act(async () => scanner.change({ caps: { selectedPair: 50000 }, fx: "1500", enabled: true }));
+    expect(values["RatioCapitalV1:a"]).toEqual({ otherPair: 500000, selectedPair: 50000 });
+    await act(async () => finishMove());
+    expect(scanner.sort).toBeUndefined();
+    expect(scanner.options).toMatchObject({ enabled: true, fx: "1500", caps: { otherPair: 500000, selectedPair: 50000 } });
+  });
   it("persists rapid sort changes in order, including manual, for the active account only", async () => {
     await render("a");
     expect(sorting.sort).toEqual({ column: "deviation", direction: "absolute" });

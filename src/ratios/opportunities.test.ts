@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { zeroFees } from "../brokerFees";
-import { defaults, evaluate, supportsScanner, type Candidate } from "./opportunities";
+import { defaults, evaluate, monitoredFx, scanRows, supportsScanner, type Candidate } from "./opportunities";
+import { marketDay } from "./dailyRatioHistory";
 import { pairKey } from "./model";
 
 const instrument = (id: string) => ({ id, symbol: id, cfi: "ESXXXX", currency: "ARS", settlement: "2", market: "bm",
@@ -11,6 +12,28 @@ const row: Candidate = {
   b: { last: 100, tradedAt: 41000, bid: { price: 100, size: 2000 } },
   band: { mean: 1, sigma: .05, closes: [], range: { from: 1, to: 2 } }, deviation: { z: -2 }
 };
+it("normalizes the MEP reference and rejects missing conversion factors", () => {
+  const watch = [{ id: "mep", a: instrument("AL30"), b: { ...instrument("AL30D"), currency: "USD" } }];
+  const AL30 = { last: 900, priceFactor: 1, tradedAt: 40000 };
+  const AL30D = { last: 60, tradedAt: 41000 };
+  expect(monitoredFx(watch, { AL30, AL30D }, marketDay(40000))).toBeUndefined();
+  expect(monitoredFx(watch, { AL30, AL30D: { ...AL30D, priceFactor: .01 } }, marketDay(40000))).toBe(1500);
+});
+it("does not assume cable and local USD are interchangeable", () => {
+  const usd = (id: string) => ({ ...instrument(id), currency: "USD" });
+  const pair = { ...row.pair, a: usd("AL30D"), b: usd("AL30C") };
+  expect(evaluate({ ...row, pair }, defaults, undefined, zeroFees).trade).toBeUndefined();
+  expect(evaluate({ ...row, pair: { ...pair, b: usd("GD30D") } }, defaults, undefined, zeroFees).trade).toBeDefined();
+});
+it("reuses unchanged estimates but invalidates a change to the second level", () => {
+  const cached = scanRows([row], defaults, 1, zeroFees);
+  const a = structuredClone(row.a)!;
+  const read = () => scanRows([{ ...row, a }], defaults, 1, zeroFees, cached).results.get(row.pair.id);
+  expect(read()).toBe(cached.results.get(row.pair.id));
+  a.depth![1].ask!.size = 1;
+  expect(read()?.status).toBe("Falta volumen");
+});
+
 it("allows only the Cocos Pro Matriz origin", () => {
   expect(supportsScanner("https://matriz.cocos.xoms.com.ar")).toBe(true);
   for (const url of ["https://matriz.cocos.xoms.com.ar.test", "http://matriz.cocos.xoms.com.ar", "https://matriz.other.xoms.com.ar"])

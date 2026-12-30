@@ -1,10 +1,9 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { capitals, defaults, supportsScanner, type Settings, type Opportunity } from "./opportunities";
 import { pairRatioLabel, type TradingPair } from "./trading";
 import { pairLabel } from "./model";
 import type { GridSort } from "./RatioGrid";
 import type { MonitorBandPreferences } from "./dailyRatioHistory";
-
 
 const whole = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 });
 const percent = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -13,37 +12,61 @@ const dollars = (n: number) => (n > 0 ? "+" : "") + whole.format(n);
 const moneySort: GridSort = { column: "usd", direction: "desc" };
 type Change = (patch: Partial<Settings>) => void;
 
+function readCaps(raw: unknown) {
+  return Object.fromEntries(Object.entries(raw ?? {}).filter((entry): entry is [string, number] =>
+    typeof entry[1] === "number" && capitals.includes(entry[1])));
+}
+
 export function useScanner(scope?: string) {
   const allowed = supportsScanner(location.origin);
   const key = allowed && scope ? "RatioCapitalV1:" + scope : undefined;
   const [state, setState] = useState<{ key: string; options: Settings; sort?: GridSort; error?: string }>();
   useEffect(() => {
     if (!key) return;
-    let active = true;
+    let active = true, changed = false;
+    const publish = (raw: unknown) => {
+      const caps = readCaps(raw);
+      setState(prev => prev?.key === key ? { ...prev, options: { ...prev.options, caps } } :
+        { key, options: { ...defaults, caps }, sort: moneySort });
+    };
+    const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === "local" && key in changes) {
+        changed = true;
+        publish(changes[key].newValue);
+      }
+    };
+    chrome.storage.onChanged.addListener(listener);
     void chrome.storage.local.get(key).then(values => {
-      if (!active) return;
-      const caps = Object.fromEntries(Object.entries(values[key] ?? {}).filter((entry): entry is [string, number] => typeof entry[1] === "number" && capitals.includes(entry[1])));
-      setState({ key, options: { ...defaults, caps }, sort: moneySort });
-    }).catch(() => { if (active) setState({ key, options: defaults, sort: moneySort, error: "No se pudo leer el capital por par." }); });
-    return () => { active = false; };
+      if (active && !changed) publish(values[key]);
+    }).catch(() => {
+      if (active && !changed) setState({ key, options: defaults, sort: moneySort, error: "No se pudo leer el capital por par." });
+    });
+    return () => { active = false; chrome.storage.onChanged.removeListener(listener); };
   }, [key]);
   const current = state?.key === key ? state : undefined;
   const options = current?.options ?? defaults;
-  const change: Change = patch => {
-    if (!current || !key) return;
-    setState({ ...current, options: { ...options, ...patch } });
-    if (patch.caps && !current.error) void chrome.storage.local.set({ [key]: patch.caps }).catch(() =>
+  const change: Change = useCallback(patch => {
+    if (!key) return;
+    const update = patch.caps;
+    setState(prev => prev?.key === key ? { ...prev, options: { ...prev.options, ...patch,
+      caps: update ? { ...prev.options.caps, ...update } : prev.options.caps } } : prev);
+    if (!update) return;
+    const save = async () => {
+      const saved = await chrome.storage.local.get(key);
+      await chrome.storage.local.set({ [key]: { ...readCaps(saved[key]), ...update } });
+    };
+    void (navigator.locks ? navigator.locks.request(key, save) : save()).catch(() =>
       setState(prev => prev?.key === key ? { ...prev, error: "Capital sin guardar. Se usa solo en esta sesión." } : prev));
-  };
-  const order = (sort?: GridSort) => { if (current) setState({ ...current, sort }); };
+  }, [key]);
+  const order = (sort?: GridSort) => setState(prev => prev && prev.key === key ? { ...prev, sort } : prev);
   return { allowed, ready: !!current, options, change, order, sort: current?.sort, error: current?.error };
 }
 
-export function ScanControls({ value, change, count, autoFx, signal, period }: {
-  value: Settings; change: Change; count: number; autoFx?: number; signal: MonitorBandPreferences; period: (n: 1 | 3) => void;
+export function ScanControls({ value, change, count, autoFx, signal, period, pending }: {
+  value: Settings; change: Change; count: number; pending: boolean; autoFx?: number; signal: MonitorBandPreferences; period: (n: 1 | 3) => void;
 }) {
   return <div className="ro-scan-controls">
-    <label>{signal.mode === "static" ? "Estáticas" : "Móviles"}<select aria-label="Período de señal" value={signal.months} onChange={e => period(e.target.value === "1" ? 1 : 3)}>
+    <label>{signal.mode === "static" ? "Estáticas" : "Móviles"}<select aria-label="Período de señal" disabled={pending} value={signal.months} onChange={e => period(e.target.value === "1" ? 1 : 3)}>
       <option value="1">1 mes</option><option value="3">3 meses</option></select></label>
     <label>Objetivo<select value={value.band ? "band" : "mean"} onChange={e => change({ band: e.target.value === "band" })}>
       <option value="mean">Media</option><option value="band">Banda ±1σ</option></select></label>
@@ -60,10 +83,11 @@ export function ScanControls({ value, change, count, autoFx, signal, period }: {
 function Sides({ p, direction }: { p: TradingPair; direction: number }) {
   return <><b className="ro-up">C {(direction > 0 ? p.a : p.b).symbol}</b><br/><b className="ro-down">V {(direction > 0 ? p.b : p.a).symbol}</b></>;
 }
-function Capital({ p, result, settings, change }: Props) {
+const capitalOptions = capitals.map(n => <option key={n} value={n}>{whole.format(n)}</option>);
+function Capital({ p, result, change }: Props) {
   return <select aria-label={"USD por pata de " + pairLabel(p)} value={result.capital}
-    onChange={e => change({ caps: { ...settings.caps, [result.key]: +e.target.value } })}>
-    {capitals.map(n => <option key={n} value={n}>{whole.format(n)}</option>)}</select>;
+    onChange={e => change({ caps: { [result.key]: +e.target.value } })}>
+    {capitalOptions}</select>;
 }
 type Props = { p: TradingPair; result: Opportunity; settings: Settings; change: Change };
 export const ScanCells = memo(function ScanCells(props: Props) {
