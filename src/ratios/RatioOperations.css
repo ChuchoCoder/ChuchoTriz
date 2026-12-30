@@ -103,7 +103,7 @@
 .ro-entry-fields>*{min-width:0}
 .ct-ratio-ops .ro-entry-fields label{grid-template-rows:16px 36px auto}
 .ct-ratio-ops .ro-entry-fields label>span,.ct-ratio-ops .ro-entry-fields .ct-ratio-picker label{height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ct-ratio-ops .ro-entry-quantity .ro-auto-b{padding:2px 0;border:0;background:transparent;color:var(--ro-grid-accent);white-space:normal;text-decoration:underline;text-align:left}
+.ct-ratio-ops .ro-entry-quantity input[readonly]{color:var(--ro-grid-accent)}
 .ct-ratio-ops .ro-entry-fields .ct-ratio-picker label{margin-bottom:4px}
 .ro-book-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
 .ct-ratio-ops .ro-book-heading .ro-last{border-color:var(--ro-line);padding:3px 7px}
@@ -156,7 +156,6 @@
 .ro-leg-header-quote{display:flex;align-items:center;justify-content:center;gap:3px;flex-wrap:wrap;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
 .ct-ratio-ops .ro-header-last{font:inherit;color:var(--ro-text);background:transparent;border:0;padding:2px 3px}
 .ro-leg-header-quote .ct-opt-quote-value{display:inline-block;border-radius:2px}
-.ct-ratio-ops .ro-leg-header-note{grid-column:3;grid-row:1;color:var(--ro-text);overflow-wrap:anywhere;text-align:right}
 .ro-entry-fields{align-items:start}
 .ct-ratio-ops .ro-price-source{font-size:9px}
 .ro-direction{
@@ -164,6 +163,10 @@
   background:var(--ro-grid-alt);text-align:center;min-width:0;
 }
 .ro-direction-actions{display:grid;gap:5px}
+.ro-opening-controls,.ro-quantity-mode{display:grid;gap:5px}
+.ro-quantity-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.ro-quantity-fixed{grid-column:1/-1}
+.ct-ratio-ops .ro-quantity-options button[aria-pressed=true]{font-weight:700}
 .ct-ratio-ops .ro-entry-ticket-status{padding-top:6px;border-top:1px solid var(--ro-line);overflow-wrap:anywhere}
 .ct-ratio-ops :is(.ro-direction,.ro-leg>header) button:focus-visible{outline-color:var(--ro-grid-accent)}
 .ct-ratio-ops :is(.ro-direction,.ro-reference-direction) button{white-space:normal;overflow-wrap:anywhere;min-height:32px}
@@ -410,7 +413,10 @@
   .ro-entry-grid-with-reference{grid-template-areas:"direction direction costs" "entry-a entry-b costs" "reference reference costs"}
   .ro-entry-grid-with-reference:has(>.ro-reference-direction){grid-template-areas:"direction direction costs" "entry-a entry-b costs" "ref-side ref-side costs" "reference reference costs"}
   .ro-direction{grid-template-columns:repeat(2,minmax(0,1fr));align-items:center}
-  .ro-direction-actions{grid-column:1/-1;display:flex;justify-content:center}
+  .ro-opening-controls{grid-column:1/-1;display:flex;align-items:end;justify-content:center;flex-wrap:wrap;gap:8px}
+  .ro-quantity-options{grid-template-columns:repeat(2,minmax(32px,1fr)) auto}
+  .ro-quantity-fixed{grid-column:auto}
+  .ro-direction-actions{display:flex;justify-content:center}
   .ro-entry-ticket-status{grid-column:1/-1}
 }
 @container(max-width:780px){

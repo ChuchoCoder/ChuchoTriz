@@ -102,8 +102,9 @@ interface ClosePrice { value: string; fromMarket?: boolean }
 interface ClosePriceDraft { key: string; snapshot: string; prices: (ClosePrice | undefined)[]; reference?: ClosePrice; at?: string; independentQuantities?: string[] }
 type BookSide = "bid" | "ask";
 type Source = "last" | BookSide | "manual" | "saved" | `pending-${BookSide}`;
+type EntryQuantityMode = "a" | "b" | "fixed";
 interface Draft {
-  a?: TradingInstrument; b?: TradingInstrument; pa: string; pb: string; qa: string; qb?: string; fa: string; fb: string; sa: string; sb: string;
+  a?: TradingInstrument; b?: TradingInstrument; pa: string; pb: string; qa: string; qb: string; quantityMode: EntryQuantityMode; fa: string; fb: string; sa: string; sb: string;
   ddmma: string; ddmmb: string; commission: string; customCommission?: boolean; preservedB?: number; target?: string; at: string; direction: 1 | -1; sourceA: Source; sourceB: Source;
   reference?: ReferenceDraft;
   explicitDate?: boolean;
@@ -133,7 +134,7 @@ function referenceDraft(instrument: TradingInstrument, saved?: OperationReferenc
 }
 const dateInput = (iso = new Date().toISOString()) => new Date(iso).toLocaleString("sv-SE", { timeZone: "America/Argentina/Buenos_Aires" }).slice(0, 16).replace(" ", "T");
 const openedAtLabel = (iso: string) => new Date(iso).toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hourCycle: "h23" });
-const emptyDraft = (): Draft => ({ pa: "", pb: "", qa: "100", fa: "", fb: "", sa: "1", sb: "1", ddmma: "", ddmmb: "", commission: "0", at: dateInput(), direction: 1, sourceA: "last", sourceB: "last" });
+const emptyDraft = (): Draft => ({ pa: "", pb: "", qa: "100", qb: "", quantityMode: "a", fa: "", fb: "", sa: "1", sb: "1", ddmma: "", ddmmb: "", commission: "0", at: dateInput(), direction: 1, sourceA: "last", sourceB: "last" });
 const input = (n?: number) => n === undefined ? "" : formatOptionInput(n);
 const comparisonSymbol = (comparison: ReturnType<typeof goalComparison>) => comparison === "above" ? "≥" : "≤";
 const sideLabel = (side: TradingLeg["side"]) => side === 1 ? "Long" : "Short";
@@ -695,8 +696,10 @@ export default function RatioOperations({ active }: { active: boolean }) {
     discardEntryTicket(key);
     setDraft(previous => {
       const first = key === "a";
-      if (!instrument) return { ...previous, [key]: undefined, preservedB: undefined, qb: first ? previous.qb : undefined };
-      return withMarketEntry(previous, { [key]: instrument, preservedB: undefined, qb: first ? previous.qb : undefined, [first ? "pa" : "pb"]: previous.explicitDate ? "" : input(quotes[instrument.id]?.last),
+      const change: Partial<Draft> = { [key]: instrument, preservedB: undefined };
+      if (previous.quantityMode === "fixed" && previous[key]) change[first ? "qa" : "qb"] = "";
+      if (!instrument) return { ...previous, ...change };
+      return withMarketEntry(previous, { ...change, [first ? "pa" : "pb"]: previous.explicitDate ? "" : input(quotes[instrument.id]?.last),
         [first ? "fa" : "fb"]: input(instrument.amountFactor), [first ? "sa" : "sb"]: input(instrument.quantityStep),
         [first ? "ddmma" : "ddmmb"]: input(defaultMarketRights(instrument)), [first ? "sourceA" : "sourceB"]: previous.explicitDate ? "manual" : "last", target: edit ? "" : undefined,
         reference: previous.reference ? { ...previous.reference, goal: "" } : undefined });
@@ -721,7 +724,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
   function beginEdit(o: RatioOperation) {
     setEdit({ id: o.id, snapshot: JSON.stringify(o) }); setSelected(o.id);
     const [a, b] = o.legs;
-    setDraft({ a: a.instrument, b: b.instrument, pa: String(a.entry), pb: String(b.entry), qa: String(a.quantity),
+    setDraft({ a: a.instrument, b: b.instrument, pa: String(a.entry), pb: String(b.entry), qa: String(a.quantity), qb: "", quantityMode: "a",
       fa: input(o.legs[0].factor), fb: input(o.legs[1].factor), sa: input(o.legs[0].step), sb: input(o.legs[1].step), ddmma: input(o.legs[0].ddmm), ddmmb: input(o.legs[1].ddmm),
       commission: input(o.commission), preservedB: b.quantity,
       target: goalInput(o), at: dateInput(o.openedAt), direction: o.direction, sourceA: "saved", sourceB: "saved",
@@ -729,9 +732,22 @@ export default function RatioOperations({ active }: { active: boolean }) {
       explicitDate: !!o.reference || dateInput(o.openedAt) !== dateInput() });
     setPickerSession(n => n + 1); setView("opening"); setIssue(""); setNotice("");
   }
-  const pa = numeric(draft.pa), pb = numeric(draft.pb), qa = numeric(draft.qa), fa = numeric(draft.fa), fb = numeric(draft.fb), sa = numeric(draft.sa), sb = numeric(draft.sb);
+  const { a: entryInstrumentA, b: entryInstrumentB, quantityMode } = draft;
+  const pa = numeric(draft.pa), pb = numeric(draft.pb), fa = numeric(draft.fa), fb = numeric(draft.fb), sa = numeric(draft.sa), sb = numeric(draft.sb);
   const mixed = draft.a && draft.b && !sameCurrency(draft.a, draft.b);
-  const qb = draft.qb !== undefined ? numeric(draft.qb) : draft.preservedB ?? (draft.a && draft.b ? counterpart(qa, pa, pb, fa, fb, sb, draft.a, draft.b) : NaN);
+  const fromB = quantityMode === "b";
+  const baseQuantity = numeric(fromB ? draft.qb : draft.qa), baseLot = fromB ? sb : sa;
+  let calculatedQuantity = NaN;
+  if (quantityMode !== "fixed" && draft.preservedB === undefined && entryInstrumentA && entryInstrumentB &&
+      validRatioQuantity(baseQuantity) && validRatioQuantity(baseLot) && baseQuantity % baseLot === 0) {
+    calculatedQuantity = fromB
+      ? counterpart(baseQuantity, pb, pa, fb, fa, sa, entryInstrumentB, entryInstrumentA)
+      : counterpart(baseQuantity, pa, pb, fa, fb, sb, entryInstrumentA, entryInstrumentB);
+  }
+  const qa = fromB ? calculatedQuantity : baseQuantity;
+  const qb = quantityMode === "a" ? draft.preservedB ?? calculatedQuantity : fromB ? baseQuantity : numeric(draft.qb);
+  const quantityAInput = quantityMode === "b" ? (Number.isFinite(qa) ? String(qa) : "") : draft.qa;
+  const quantityBInput = quantityMode === "a" ? (Number.isFinite(qb) ? String(qb) : "") : draft.qb;
   const draftReference = draft.reference;
   const ref = draftReference && { ...draftReference, instrument: resolveReferenceFactor(
     draftReference.instrument, factors, edited ? undefined : quotes[draftReference.instrument.id],
@@ -883,6 +899,16 @@ export default function RatioOperations({ active }: { active: boolean }) {
     selectDirection(draft.direction === 1 ? -1 : 1);
   }
 
+  function changeEntryQuantityMode(mode: EntryQuantityMode) {
+    if (mode === quantityMode) return;
+    discardEntryTicket();
+    setDraft(previous => ({ ...previous, quantityMode: mode, preservedB: undefined,
+      qa: mode === "b" ? previous.qa : quantityAInput,
+      qb: mode === "a" ? previous.qb : quantityBInput,
+    }));
+    setIssue("");
+  }
+
   function discardEntryTicket(leg?: EntryTicket["leg"]) {
     const ticket = entryTicket.current;
     if (leg && ticket?.leg !== leg) return;
@@ -907,8 +933,12 @@ export default function RatioOperations({ active }: { active: boolean }) {
     }
     discardEntryTicket();
     setIssue("");
-    setDraft(p => withMarketEntry(p, { [priceKey]: String(price), [sourceKey]: side, ...(first
-      ? { qa: String(size), preservedB: undefined } : { qb: String(size) }) }));
+    const fixesBoth = quantityMode !== leg;
+    setDraft(p => withMarketEntry(p, {
+      [priceKey]: String(price), [sourceKey]: side, quantityMode: fixesBoth ? "fixed" : leg, preservedB: undefined,
+      qa: first ? String(size) : quantityAInput,
+      qb: first ? quantityBInput : String(size),
+    }));
     const context = market.context;
     if (!context?.connected) {
       setTicketNotice("Pata cargada. El mini formulario necesita conexión con Matriz.");
@@ -1273,6 +1303,9 @@ export default function RatioOperations({ active }: { active: boolean }) {
     const position = side === 1 ? "Long" : "Short", action = side === 1 ? "Compra" : "Venta";
     const opposite = side === 1 ? "Short" : "Long";
     const ticker = instrument?.symbol || legLabel;
+    const quantityReadOnly = quantityMode !== "fixed" && quantityMode !== key;
+    const quantityStatus = quantityMode === "fixed" ? "Cantidad fijada" : !quantityReadOnly ? "Cantidad base"
+      : draft.preservedB !== undefined ? "Cantidad registrada" : `Calculada desde ${quantityMode.toUpperCase()}`;
     const identity = <div className="ro-leg-header-identity">
       <div><strong className="ro-leg-title">{instrument?.symbol || `Instrumento ${key.toUpperCase()}`}</strong><small className="ro-leg-label">{legLabel}</small></div>
       <button type="button" className="ro-leg-side" disabled={!available || partiallyClosed} onClick={reverseDirection}
@@ -1289,7 +1322,6 @@ export default function RatioOperations({ active }: { active: boolean }) {
     return <section className="ro-leg" data-leg={key} aria-label={legLabel} key={key}>
       <header data-position={side === 1 ? "long" : "short"}>
         {first ? <>{marketSummary}{identity}</> : <>{identity}{marketSummary}</>}
-        {!first && <small className="ro-leg-header-note">{draft.qb !== undefined ? "Cantidad fijada" : draft.preservedB !== undefined ? "Cantidad registrada" : "Cantidad automática"}</small>}
       </header>
       <div className="ro-entry-fields"><div className="ro-leg-instrument"><InstrumentPicker key={`${pickerSession}-${key}`} label={`Instrumento ${key.toUpperCase()}`} value={instrument} onChange={i => selectInstrument(key, i as TradingInstrument | undefined)} search={priceSearch} disabled={!available || partiallyClosed} /></div>
         <label><span title={`Precio de entrada ${key.toUpperCase()}`}>Precio de entrada {key.toUpperCase()}</span><input aria-label={`Precio de entrada ${key.toUpperCase()}`} type="number" min="0" step="any" value={draft[priceKey]} disabled={!available}
@@ -1299,15 +1331,15 @@ export default function RatioOperations({ active }: { active: boolean }) {
         <div className="ro-entry-quantity">
           <label><span title={`${edit ? "Cantidad total" : "Cantidad"} ${key.toUpperCase()} · ${instrument?.quantityUnit || "unidades"}`}>{edit ? "Cantidad total" : "Cantidad"} {key.toUpperCase()} · {instrument?.quantityUnit || "unidades"}</span>
             <input aria-label={`Cantidad ${key.toUpperCase()}`} type="number" min={(first ? sa : sb) || 1} step={(first ? sa : sb) || 1}
-              value={first ? draft.qa : draft.qb ?? (Number.isFinite(qb) ? qb : "")} readOnly={!first && !!edit} disabled={!available}
+              value={first ? quantityAInput : quantityBInput} readOnly={quantityReadOnly} required={!quantityReadOnly} disabled={!available}
+              aria-describedby={`ro-entry-quantity-${key}-status`}
               onChange={e => {
                 discardEntryTicket(key);
                 const quantity = e.target.value;
                 setDraft(p => first ? { ...p, qa: quantity, preservedB: undefined } : { ...p, qb: quantity });
               }} />
+            <small id={`ro-entry-quantity-${key}-status`} className="ro-price-source">{quantityStatus}</small>
           </label>
-          {!first && draft.qb !== undefined && <button type="button" className="ro-auto-b" disabled={!available}
-            onClick={() => { discardEntryTicket("b"); setDraft(p => ({ ...p, qb: undefined })); }}>Volver a automática</button>}
         </div>
       </div>
       <RatioOrderBook leg={first ? "A" : "B"} quote={quote} selectedPrice={selectedPrice} selectedSide={source === "bid" || source === "ask" ? source : undefined} disabled={!available || !!draft.explicitDate}
@@ -1335,9 +1367,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
     </div>;
   }
 
-  const quantityHint = draft.qb !== undefined ? "Cantidad B fijada en la apertura." : draft.preservedB !== undefined ? "Se conserva la cantidad B registrada. Cambiar A sincroniza ambos nominales."
-    : mixed ? "B copia los nominales de A, respetando el lote de ambas patas."
-      : "B se ajusta al lote más cercano para igualar montos.";
+  const sourceLeg = quantityMode === "b" ? "B" : "A", calculatedLeg = sourceLeg === "A" ? "B" : "A";
+  const quantityHint = quantityMode === "fixed" ? "Las dos cantidades quedan fijadas." : draft.preservedB !== undefined
+    ? "Se conserva la cantidad B registrada. Cambiar A sincroniza ambos nominales."
+    : mixed ? `${calculatedLeg} copia los nominales de ${sourceLeg}. Ambas cantidades deben respetar su lote.`
+      : `${calculatedLeg} se ajusta al lote más cercano para igualar montos.`;
   const entrySizing = view === "opening" && !ref && <div className="ro-sizing">{sizing("a")}{sizing("b")}<small>{quantityHint} DDMM y factores quedan guardados en cada pata.</small></div>;
   const entryActions = <div className="ro-entry-footer">
     <button className="ro-primary" type="submit" disabled={!available || goalPending}>{busy ? "Guardando…" : edit ? "Guardar cambios" : "Abrir operación"}</button>
@@ -1546,9 +1580,23 @@ export default function RatioOperations({ active }: { active: boolean }) {
         <div className="ro-opening-ratio">
           <small>{entryLabel}{ref && invertSpread && " · B/A vs C"}</small><output aria-label={entryLabel}>{ref ? ratioLabel(spreadAt(pa, pb, Number(ref.price), ref.instrument.priceFactor, invertSpread), "percent") : draft.a && draft.b ? pairRatioLabel(entryPriceRatio, draft.a, draft.b) : "—"}</output>
         </div>
-        <div className="ro-direction-actions">
-          <button type="button" disabled={!available || partiallyClosed} onClick={reverseDirection}><span aria-hidden="true">⇄ </span>Invertir lados</button>
-          {!draft.explicitDate && <button type="button" disabled={!available || partiallyClosed} onClick={() => selectDirection(draft.direction)}>Actualizar puntas</button>}
+        <div className="ro-opening-controls">
+          {!edit && <div className="ro-quantity-mode">
+            <small id="ro-quantity-mode-label">Calcular desde</small>
+            <div className="ro-quantity-options" role="group" aria-labelledby="ro-quantity-mode-label">
+              {(["a", "b"] as const).map(key => {
+                const label = key.toUpperCase(), symbol = draft[key]?.symbol;
+                return <button key={key} type="button" aria-label={symbol ? `${label} · ${symbol}` : label} aria-pressed={quantityMode === key}
+                  disabled={!available} onClick={() => changeEntryQuantityMode(key)}>{label}</button>;
+              })}
+              <button type="button" className="ro-quantity-fixed" aria-pressed={quantityMode === "fixed"}
+                disabled={!available} onClick={() => changeEntryQuantityMode("fixed")}>Fijar ambas</button>
+            </div>
+          </div>}
+          <div className="ro-direction-actions">
+            <button type="button" disabled={!available || partiallyClosed} onClick={reverseDirection}><span aria-hidden="true">⇄ </span>Invertir lados</button>
+            {!draft.explicitDate && <button type="button" disabled={!available || partiallyClosed} onClick={() => selectDirection(draft.direction)}>Actualizar puntas</button>}
+          </div>
         </div>
         {ticketNotice && <small className="ro-entry-ticket-status" role="status">{ticketNotice}</small>}
       </div>
@@ -1613,7 +1661,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
                 : goalResult ? "Promedio del último mes no disponible. " : ""}</span>
               {draft.a && draft.b && sameCurrency(draft.a, draft.b) ? "(A/B − 1) × 100. Ej.: 1,065 → 6,50%." : "Cociente A/B sin conversiones."} Según el sentido A/B · Ratio {comparisonSymbol(directionComparison)} objetivo</small>
           </>}
-          {mixed && <small>{draft.qb !== undefined ? "Cantidad B fijada en la apertura." : draft.preservedB !== undefined ? "Cantidad B histórica conservada hasta cambiar A." : "Distinta moneda: B copia los nominales de A."} El P&L se mantiene separado por moneda.</small>}
+          {mixed && <small>El P&L se mantiene separado por moneda.</small>}
           {entryActions}
         </aside>
       </div>

@@ -9,6 +9,10 @@ async page => {
   const button = name => page.getByRole('button', { name, exact: true });
   const legSide = leg => page.getByRole('region', { name: 'Pata ' + leg, exact: true }).getByRole('button', { name: /Invertir lados/ });
   const invert = button('Invertir lados'), refreshSides = button('Actualizar puntas');
+  const quantityMode = page.getByRole('group', { name: 'Calcular desde', exact: true });
+  const sizeFrom = leg => quantityMode.getByRole('button', { name: new RegExp('^' + leg + '(?: ·|$)') });
+  const fixBoth = quantityMode.getByRole('button', { name: 'Fijar ambas', exact: true });
+  const quantityA = label('Cantidad A'), quantityB = label('Cantidad B');
   const entryActions = page.locator('.ro-entry-costs > .ro-entry-footer');
   const finishAnimations = () => page.evaluate(() => {
     for (const animation of document.getAnimations()) {
@@ -376,6 +380,36 @@ async page => {
   await click(sideB);
   assert(await label('Precio de entrada A').inputValue() === '100.1' && await label('Precio de entrada B').inputValue() === '49.9', 'Long A selects Ask A / Bid B');
   assert(await label('Cantidad A').inputValue() === '100' && await label('Cantidad B').inputValue() === '201', 'Auto sizing uses entry quotes without copying book sizes');
+  assert(await sizeFrom('A').getAttribute('aria-pressed') === 'true' &&
+    await quantityA.isEditable() && !await quantityB.isEditable(), 'A is the default quantity base');
+  await sizeFrom('B').press('Space');
+  assert(await sizeFrom('B').getAttribute('aria-pressed') === 'true' && await focusIs(sizeFrom('B')) &&
+    !await quantityA.isEditable() && await quantityB.isEditable() && await quantityB.inputValue() === '201',
+    'Switching to B keeps its displayed quantity and makes A calculated');
+  await checkControlColor(sizeFrom('B'));
+  await checkControlColor(quantityA);
+  await label('Precio de entrada A').fill('8365');
+  await label('Precio de entrada B').fill('2832.5');
+  await quantityB.fill('10000');
+  assert(await quantityA.inputValue() === '3386' && (await sideB.getAttribute('aria-label')).startsWith('GGAL Short Venta') &&
+    (await marketRatio.innerText()) === '100,00%', 'Sizing from B changes quantities while keeping the instruments and sides');
+  await quantityB.fill('');
+  assert(await quantityA.inputValue() === '', 'Clearing the base clears the calculated quantity');
+  await quantityB.fill('2.5');
+  assert(await quantityA.inputValue() === '' && await quantityB.evaluate(input => input.validity.stepMismatch),
+    'A fractional base does not show a calculated quantity');
+  await quantityB.fill('10000');
+  await click(fixBoth);
+  assert(await fixBoth.getAttribute('aria-pressed') === 'true' && await quantityA.isEditable() && await quantityB.isEditable() &&
+    await quantityA.inputValue() === '3386' && await quantityB.inputValue() === '10000', 'Manual sizing starts from both displayed quantities');
+  await quantityA.fill('100');
+  await quantityB.fill('150');
+  await click(refreshSides);
+  assert(await quantityA.inputValue() === '100' && await quantityB.inputValue() === '150', 'Refreshing prices preserves both fixed quantities');
+  await click(sizeFrom('A'));
+  assert(await quantityA.inputValue() === '100' && await quantityB.inputValue() === '201' && !await quantityB.isEditable(),
+    'Returning to A restores automatic B using the existing A quantity');
+  checks.push('Opening calculates from A or B, supports independent quantities and keeps accessible focus and contrast');
   await click(invert);
   assert((await sideA.getAttribute('aria-label')).startsWith('BMA Short Venta'), 'The global control also inverts both legs');
   await click(invert);
@@ -424,7 +458,8 @@ async page => {
     const compact = await page.evaluate(() => {
       const direction = document.querySelector('.ro-direction'), panel = direction.getBoundingClientRect(),
         ratios = [...direction.querySelectorAll('.ro-opening-ratio')].map(ratio => ratio.getBoundingClientRect()),
-        actions = direction.querySelector('.ro-direction-actions').getBoundingClientRect(),
+        controls = direction.querySelector('.ro-opening-controls').getBoundingClientRect(),
+        sizingControls = [...direction.querySelectorAll('.ro-quantity-options button')],
         [a, b] = [...document.querySelectorAll('.ro-leg')].map(leg => leg.getBoundingClientRect());
       const fitsHeader = [...document.querySelectorAll('.ro-leg > header')].every(header => {
         const bounds = header.getBoundingClientRect(), side = header.querySelector('.ro-leg-side').getBoundingClientRect(),
@@ -436,7 +471,8 @@ async page => {
       });
       const desktopPanel = document.querySelector('.ct-free-settings-panel').clientWidth > 1024;
       const placed = desktopPanel ? a.right <= panel.left && panel.right <= b.left : panel.bottom <= a.top;
-      return fitsHeader && placed && ratios.every(ratio => ratio.bottom <= actions.top) &&
+      return fitsHeader && placed && ratios.every(ratio => ratio.bottom <= controls.top) &&
+        sizingControls.every(control => { const box = control.getBoundingClientRect(); return box.left >= panel.left && box.right <= panel.right && control.scrollWidth <= control.clientWidth; }) &&
         [...document.querySelectorAll('.ro-sizing-leg')].every(group => { const input = group.querySelector('input').getBoundingClientRect(), amount = group.querySelector('span').getBoundingClientRect(); return input.right <= amount.left && group.querySelector('input').getAttribute('aria-label').includes(group.textContent.includes('Monto A') ? 'A' : 'B'); });
     }); assert(compact, 'Ratio, direction controls and DDMM fit at ' + width);
   }
@@ -472,7 +508,8 @@ async page => {
   await page.locator('.ro-entry-ticket-status').filter({ hasText: 'Vender' }).waitFor();
   assert(await label('Precio de entrada B').inputValue() === '49.9' && await label('Cantidad B').inputValue() === '120' &&
     await label('Cantidad A').inputValue() === '2001', 'The B level fixes its own nominal without changing A');
-  await click(button('Volver a automática'));
+  assert(await fixBoth.getAttribute('aria-pressed') === 'true', 'Copying the calculated leg from its book fixes both quantities');
+  await click(sizeFrom('A'));
   assert(await label('Cantidad B').inputValue() !== '120' && await page.locator('#MiniOrderForm #cantidad').inputValue() === '', 'Restoring automatic B discards its unedited native draft');
   const ticket = page.locator('#MiniOrderForm');
   const status = page.locator('.ro-entry-ticket-status');
@@ -535,7 +572,7 @@ async page => {
   await wait(() => !document.querySelector('#MiniOrderForm #precio')?.value && !document.querySelector('#MiniOrderForm #cantidad')?.value);
   await click(button('Usar volumen de Compra nivel 1 de B'));
   await nativeTicket('GGAL', 49.9, 120);
-  await click(button('Volver a automática'));
+  await click(sizeFrom('A'));
   await click(button('Usar último de B'));
   await click(button('Usar Venta nivel 2 de A'));
   await nativeTicket('BMA', 100.2, 2001);
@@ -546,6 +583,7 @@ async page => {
   checks.push('Price and volume fill the exact level without sending. Native identity, rejected quantities, overlapping selections and manual ownership are verified');
   await label('Cantidad A').fill('100');
   await label('Precio de entrada A').fill('100'); await label('Ratio objetivo').fill('105');
+  await click(fixBoth);
   await label('Cantidad B').fill('200');
   await page.evaluate(() => { const s = mainStore.securityStore.securities.find(i => i.id === 'BMA'); s.md.lst = 110; s.md.seq++; });
   await page.waitForFunction(() => document.querySelector('[aria-label="Usar último de A"]')?.textContent.includes('110,00'), null, { polling: 100 });
@@ -554,7 +592,8 @@ async page => {
   checks.push('Default DDMM, auto sizing, depth, ask selection and frozen entry');
   await click(button('Abrir operación')); await button('Editar').waitFor();
   let saved = await book(); assert(saved.operations.length === 1 && saved.watch.length === 11, 'Record and watched pairs'); const id = saved.operations[0].id;
-  assert(saved.operations[0].targetRatio === 2.05, 'Canonical goal');
+  assert(saved.operations[0].targetRatio === 2.05 && saved.operations[0].legs.every((leg, index) => leg.quantity === [100, 200][index]),
+    'Canonical goal and both fixed quantities are saved');
   await click(button('2 · Abrir operación de ratio'));
   await monthlyHint.waitFor();
   assert(await goalMatches(125),
@@ -698,7 +737,10 @@ async page => {
   await wait(() => ['A', 'B'].every(leg => document.querySelector(`[aria-label="Usar último de ${leg}"]`)?.disabled === false));
   await click(button('Usar último de A'));
   await click(button('Usar último de B')); assert(await label('Cantidad B').inputValue() === '250', 'Quote selection retains copied nominals');
-  await label('Cantidad A').fill('100');
+  await click(sizeFrom('B'));
+  await quantityB.fill('137');
+  assert(await quantityA.inputValue() === '137', 'Mixed currencies also copy the nominal quantity from B to A');
+  await quantityB.fill('100');
   assert((await marketRatio.innerText()).includes('1.600,00'), 'Raw mixed currency market ratio');
   await monthlyHint.waitFor();
   assert(await goalMatches(1500), 'A mixed-currency pair shows the monthly mean as a raw ratio');
@@ -749,12 +791,21 @@ async page => {
   assert(await label('Cantidad A').inputValue() === '100' && await page.evaluate(() => window.ctTicketFixture.started.length) === searchesBefore,
     'A level outside the published lot leaves the leg and ticket untouched');
   assert(await label('Cantidad A').evaluate(e=>!e.validity.stepMismatch&&e.checkValidity()), 'Default 100 is valid for a native lot of ten');
-  await label('Cantidad A').fill('105'); assert(await label('Cantidad A').evaluate(e=>e.validity.stepMismatch), 'Nonmultiple quantity remains invalid');
+  await quantityA.fill('105');
+  assert(await quantityA.evaluate(input => input.validity.stepMismatch) && await quantityB.inputValue() === '',
+    'A base outside its native lot does not show a calculated quantity');
   await label('Cantidad A').fill('110'); await click(refreshSides);
   assert(await label('Cantidad A').evaluate(e=>e.checkValidity()), 'Another multiple of ten is valid');
+  await click(sizeFrom('B'));
+  await label('Factor monetario por unidad').fill('0.5');
+  await label('Precio de entrada A').fill('100');
+  await label('Precio de entrada B').fill('50');
+  await quantityB.fill('227');
+  assert(await quantityA.inputValue() === '230', 'Sizing from B uses A’s monetary factor and rounds A to its native lot');
   await click(button('Abrir operación'));
   const lotRow = page.locator('.ro-operations-table tr').filter({ has:page.getByLabel('Par LOT10/GGAL',{exact:true}) }); await lotRow.waitFor();
-  assert((await book()).operations.find(o=>o.legs[0].instrument.symbol==='LOT10')?.legs[0].quantity === 110, 'Native lot multiple submits and persists');
+  assert(JSON.stringify((await book()).operations.find(o=>o.legs[0].instrument.symbol==='LOT10')?.legs.map(l => l.quantity)) === '[230,227]',
+    'Both the rounded A quantity and the exact B quantity persist on opening');
   await click(lotRow.getByRole('button',{name:'Eliminar',exact:true}));
   await click(confirmRemove);
   await lotRow.waitFor({ state: 'hidden' });
@@ -1123,7 +1174,9 @@ async page => {
     await click(button('1 · Monitor'));
     await click(page.locator('.ro-monitor-table tr').filter({has:button('Invertir '+pair)}).getByRole('button',{name:'Abrir operación',exact:true}));
     await label('Cantidad A').fill('100');await label('Precio de entrada A').fill(pa);await label('Precio de entrada B').fill(pb);
-    await click(button('Abrir operación'));await button('Registrar cierre').waitFor();
+    await finishAnimations();
+    await button('Abrir operación').click();
+    await button('Registrar cierre').waitFor();
     return (await book()).operations.at(-1).id;
   };
   const reviewRecord=async id=>(await book()).operations.find(o=>o.id===id);
