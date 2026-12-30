@@ -427,12 +427,42 @@ async (page, _group, peer) => {
     'La fijación de la liquidación corregida se sincroniza y se conserva al recargar');
   await page.waitForFunction(async () => (await chrome.storage.local.getKeys()).filter(key => key.startsWith('curveView:cerFixing:')).length === 1);
   check(true, 'La reapertura limpia 30 fijaciones obsoletas y conserva la revisión activa');
+  await page.evaluate(() => {
+    const storage = chrome.storage.local;
+    const { set } = storage;
+    storage.set = async values => {
+      const fixing = Object.entries(values).find(([key]) => key.startsWith('curveView:cerFixing:'))?.[1];
+      if (fixing?.value === '') await new Promise(resolve => { window.releaseFixingClear = resolve; });
+      if (fixing?.value === '2026-12-21' || values['curveView:manualSettlement']?.settlement === '2027-01-07') {
+        if (values['curveView:manualSettlement']) window.failedRemountSettlement = true;
+        throw Error('Escritura local simulada al volver a las curvas');
+      }
+      return set(values);
+    };
+  });
   await fixing.fill('');
+  await page.waitForFunction(() => typeof window.releaseFixingClear === 'function');
+  await page.getByRole('button', { name: 'Cantidades rápidas', exact: true }).click();
+  await page.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
+  await fixing.fill('2026-12-21');
+  await page.evaluate(() => window.releaseFixingClear());
+  const storageWarning = section.getByRole('alert').filter({ hasText: 'No se pudo guardar un ajuste de las curvas.' });
+  await storageWarning.waitFor();
   await page.waitForFunction(async () => {
     const records = Object.entries(await chrome.storage.local.get(null)).filter(([key]) => key.startsWith('curveView:cerFixing:'));
     return records.length === 1 && records[0][1]?.value === '';
   });
-  check(true, 'Borrar la fijación conserva el orden de la edición con un solo registro activo');
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  check(await fixing.inputValue() === '2026-12-21', 'Un borrado demorado conserva la fijación local más nueva al reabrir y avisa si falla el guardado');
+  await settlement.fill('2027-01-07');
+  await page.waitForFunction(() => window.failedRemountSettlement);
+  await settlement.fill('2027-01-08');
+  await page.waitForFunction(async () => {
+    const values = await chrome.storage.local.get(null);
+    return values['curveView:manualSettlement']?.settlement === '2027-01-08' &&
+      !Object.keys(values).some(key => key.startsWith('curveView:cerFixing:'));
+  });
+  check(true, 'Un reintento exitoso retira la marca de borrado de la última liquidación guardada');
   await openOn('2027-01-05', { holdFixingNotice: true });
   await settlement.waitFor();
   check(await settlement.inputValue() === '', 'Una rueda nueva requiere su propia liquidación');
@@ -452,7 +482,6 @@ async (page, _group, peer) => {
   });
   await settlement.fill('2027-01-06');
   await fixing.fill('2026-12-21');
-  const storageWarning = section.getByRole('alert').filter({ hasText: 'No se pudo guardar un ajuste de las curvas.' });
   await storageWarning.waitFor();
   await section.getByRole('link', { name: 'CER BCRA 21/12/2026', exact: true }).waitFor();
   await coverage.filter({ hasText: /^1\/\d+ con TIR$/ }).waitFor();
