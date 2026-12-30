@@ -18,8 +18,12 @@ const selection = (fallback = "") => (value: unknown) => typeof value === "strin
 const comparisonMode = choice(["average", "session"], "average");
 
 function manualSettlement(value: unknown) {
-  const saved = value as Partial<Record<"session" | "settlement" | "fixing", unknown>> | null | undefined;
-  return { session: date(saved?.session), settlement: date(saved?.settlement), fixing: date(saved?.fixing) };
+  const saved = value as Partial<Record<"session" | "settlement" | "revision", unknown>> | null | undefined;
+  return { session: date(saved?.session), settlement: date(saved?.settlement), revision: typeof saved?.revision === "string" ? saved.revision : "" };
+}
+
+export function enterManualSettlement(session: string, settlement: string) {
+  return { session, settlement, revision: crypto.randomUUID() };
 }
 
 function bondSort(value: unknown) {
@@ -49,7 +53,9 @@ const readers = {
 };
 type Key = keyof typeof readers;
 type VisibilityKey = "cerHiddenGroups" | "usdHiddenGroups" | "usdHiddenBonds";
-type Settings = { [K in Key]: ReturnType<typeof readers[K]> } & Record<VisibilityKey, string[]>;
+type Settings = { [K in Key]: ReturnType<typeof readers[K]> } & Record<VisibilityKey, string[]> & {
+  manualFixings: Record<string, string>;
+};
 export type CurveViewProps = {
   settings: Settings;
   update: <K extends Key>(key: K, value: Settings[K] | ((current: Settings[K]) => Settings[K])) => void;
@@ -57,8 +63,13 @@ export type CurveViewProps = {
 };
 
 const prefix = "curveView:";
+const fixingPrefix = `${prefix}cerFixing:`;
 const storageKey = (key: Key | VisibilityKey) => prefix + key;
 const fields = Object.keys(readers) as Key[];
+
+export function manualFixingKey(session: string, settlement: string, revision: string) {
+  return `${fixingPrefix}${session}:${settlement}:${revision}`;
+}
 
 function readHidden(values: Record<string, unknown>, key: VisibilityKey) {
   const previous = values[storageKey(key)];
@@ -75,8 +86,10 @@ function readHidden(values: Record<string, unknown>, key: VisibilityKey) {
 
 export function readCurveViewPreferences(values: Record<string, unknown>): Settings {
   const saved = Object.fromEntries(fields.map(key => [key, readers[key](values[storageKey(key)])])) as Pick<Settings, Key>;
+  const manualFixings = Object.fromEntries(Object.entries(values).flatMap(([key, value]) =>
+    key.startsWith(fixingPrefix) && validDate(value) ? [[key, value]] : []));
   return { ...saved, cerHiddenGroups: readHidden(values, "cerHiddenGroups"), usdHiddenGroups: readHidden(values, "usdHiddenGroups"),
-    usdHiddenBonds: readHidden(values, "usdHiddenBonds") };
+    usdHiddenBonds: readHidden(values, "usdHiddenBonds"), manualFixings };
 }
 
 export function useCurveViewPreferences() {
@@ -132,5 +145,14 @@ export function useCurveViewPreferences() {
     void save(`${storageKey(key)}:${id}`, hidden);
   };
 
-  return { settings, update, setHidden, issue };
+  function setManualFixing(key: string, value: string) {
+    const previous = latest.current;
+    if (!previous || value === (previous.manualFixings[key] ?? "")) return;
+    // A tab editing an earlier settlement can only write that revision's fixing.
+    latest.current = { ...previous, manualFixings: { ...previous.manualFixings, [key]: value } };
+    setSettings(latest.current);
+    void save(key, value);
+  }
+
+  return { settings, update, setHidden, setManualFixing, issue };
 }

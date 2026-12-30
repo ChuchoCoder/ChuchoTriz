@@ -4,14 +4,15 @@ async (page, _group, peer) => {
   const checks = [];
   const check = (condition, label) => { if (!condition) throw Error(label); checks.push(label); };
   const origin = new URL(page.url()).origin;
-  await page.addInitScript(expected => {
+  function installClock(expected) {
     if (location.origin !== expected || location.pathname !== '/fixture') return;
     const fixed = Date.parse(sessionStorage.getItem('cer-fixture-time') ?? '2026-12-21T17:00:00Z');
     window.Date = new Proxy(Date, {
       construct: (date, args, target) => Reflect.construct(date, args.length ? args : [fixed], target),
       get: (date, key, receiver) => key === 'now' ? () => fixed : Reflect.get(date, key, receiver),
     });
-  }, origin);
+  }
+  await page.addInitScript(installClock, origin);
   await page.reload();
   await page.locator('#MiniOrderForm .ButtonPreset').first().waitFor();
   await page.evaluate(() => {
@@ -261,20 +262,22 @@ async (page, _group, peer) => {
   check(await groups.getByRole('button', { name: 'Canje CER', exact: true }).getAttribute('aria-pressed') === 'false',
     'Dos pestañas abiertas conservan cambios de visibilidad en familias distintas');
 
-  async function openOn(day) {
-    await page.evaluate(date => sessionStorage.setItem('cer-fixture-time', `${date}T17:00:00Z`), day);
-    await page.reload();
-    await page.locator('#MiniOrderForm .ButtonPreset').first().waitFor();
-    await page.evaluate(date => {
+  async function openOn(day, { tab = page, quoteDay = day } = {}) {
+    await tab.evaluate(date => sessionStorage.setItem('cer-fixture-time', `${date}T17:00:00Z`), day);
+    await tab.reload();
+    await tab.locator('#MiniOrderForm .ButtonPreset').first().waitFor();
+    await tab.evaluate(date => {
       chrome.runtime.sendMessage = async () => 'unavailable';
       const securityStore = window.mainStore.securityStore;
       securityStore.securities = [...(securityStore.securities ?? []), {
         id: 'T15E7-24h', marketId: 'bm', currency: 'ARS', cfiCode: 'DBXXXX', settlementType: '2', symbolStr: 'T15E7',
         refData: { maturityDateStr: '20270115', factor: .01 }, md: { lst: 155, lstdStr: `${date}T15:01:05Z` },
       }];
-    }, day);
-    await page.getByRole('link', { name: 'Configuración (ChuchoTriz)' }).click();
-    await page.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
+      window.mainStore.seriesStore = { getDailySeries: async id => ({ series: id === 'T15E7-24h'
+        ? [{ date: '2026-12-30', close: 155, volume: 10 }] : [] }) };
+    }, quoteDay);
+    await tab.getByRole('link', { name: 'Configuración (ChuchoTriz)' }).click();
+    await tab.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
   }
   const settlement = section.getByLabel('Liquidación 24 h según Matriz');
   const lettersTab = section.getByRole('button', { name: 'Letras y capitalizables', exact: true });
@@ -291,10 +294,18 @@ async (page, _group, peer) => {
   await letterRate.filter({ hasText: /^11,10 %$/ }).waitFor();
   check(await settlement.count() === 0 && (await letters.innerText()).includes('Liquida 04/01/2027'),
     'Letras calcula la TEM del 30 de diciembre con liquidación automática el 4 de enero');
+  await openOn('2027-01-02', { quoteDay: '2026-12-30' });
+  await letterRate.filter({ hasText: /^11,10 %$/ }).waitFor();
+  check(await settlement.count() === 0 && (await letters.innerText()).includes('Rueda 30/12/2026 · Liquida 04/01/2027'),
+    'Durante el cierre de Año Nuevo, Letras conserva la última rueda y su cotización');
 
   await openOn('2027-01-04');
   await settlement.waitFor();
   check(await settlement.inputValue() === '', 'La rueda del 4 de enero pide confirmar su liquidación');
+  const historicalRate = letters.locator('tr[data-ticker="T15E7"] td').nth(1);
+  await historicalRate.filter({ hasText: /^11,10 %/ }).waitFor();
+  check(await letters.getByLabel('Desde', { exact: true }).inputValue() === '2026-12-17',
+    'El promedio de Letras incluye el cierre del 30 de diciembre antes de confirmar la liquidación actual');
   await settlement.fill('2027-01-04');
   check((await letters.innerText()).includes('Liquida —') && (await letterRate.textContent()) === '—',
     'Letras deja la TEM pendiente si la liquidación no es posterior a la rueda');
@@ -333,12 +344,28 @@ async (page, _group, peer) => {
   await fixing.waitFor();
   check(await settlement.inputValue() === '2027-01-05' && await fixing.inputValue() === '2026-12-18',
     'CER recupera la liquidación ingresada en Letras y la fecha CER manual');
+
+  await peer.addInitScript(installClock, origin);
+  await peer.bringToFront();
+  await openOn('2027-01-04', { tab: peer });
+  const peerFixing = peer.getByLabel('Fecha CER (10 hábiles previos)');
+  await peerFixing.waitFor();
+  check(await peerFixing.inputValue() === '2026-12-18', 'La segunda pestaña abre con la fijación original');
+  await page.bringToFront();
   await usdTab.click();
   await settlement.fill('2027-01-06');
   await cerTab.click();
   await fixing.waitFor();
   check(await settlement.inputValue() === '2027-01-06' && await fixing.inputValue() === '',
     'Corregir la liquidación en Bonos USD pide confirmar de nuevo la fecha CER');
+  await fixing.fill('2026-12-21');
+  await peer.bringToFront();
+  await peerFixing.fill('2026-12-22');
+  await page.bringToFront();
+  await openOn('2027-01-04');
+  await fixing.waitFor();
+  check(await settlement.inputValue() === '2027-01-06' && await fixing.inputValue() === '2026-12-21',
+    'Una fijación ingresada desde la otra pestaña no reemplaza la liquidación corregida ni su fijación');
   await openOn('2027-01-05');
   await settlement.waitFor();
   check(await settlement.inputValue() === '', 'Una rueda nueva requiere su propia liquidación');

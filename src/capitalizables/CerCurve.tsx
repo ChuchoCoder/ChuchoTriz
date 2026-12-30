@@ -10,7 +10,7 @@ import { formatDate } from "./Configuration";
 import { YieldChart } from "./CurveChart";
 import CurveCardHeading from "./CurveCardHeading";
 import CurveComparison from "./CurveComparison";
-import type { CurveViewProps } from "./curveViewPreferences";
+import { enterManualSettlement, manualFixingKey, type CurveViewProps } from "./curveViewPreferences";
 import { positive } from "./model";
 
 const species: BondSpecies[] = cerBonds.map(({ ticker }) => ({ ticker, currency: "ARS" }));
@@ -43,7 +43,9 @@ function indexLink(date: string) {
   return `${cerApi}?desde=${date}&hasta=${date}`;
 }
 
-export default function CerCurve({ settings, update, setHidden }: CurveViewProps) {
+export default function CerCurve({ settings, update, setHidden, setManualFixing }: CurveViewProps & {
+  setManualFixing: (key: string, value: string) => void;
+}) {
   const { cerSelected: selected, cerHiddenGroups: hidden, cerComparing: comparing, cerMode: mode, cerAverageStart, cerHistoricalDay, manualSettlement } = settings;
   const visibleBonds = useMemo(() => cerBonds.filter(bond => !hidden.includes(bond.group)), [hidden]);
   const { snapshot, supported, visible, reader } = useBondMarket(species, undefined, visibleBonds.length > 0, true);
@@ -58,8 +60,9 @@ export default function CerCurve({ settings, update, setHidden }: CurveViewProps
   const entered = manualSettlement.session === session ? manualSettlement.settlement : "";
   const settlement = estimated ?? (entered > session && possibleSettlementDay(entered) ? entered : undefined);
   const automaticFixing = settlement && cerFixing(settlement);
-  const enteredFixing = manualSettlement.session === session && manualSettlement.settlement === settlement ? manualSettlement.fixing : "";
-  const fixing = automaticFixing ?? (settlement && validDate(enteredFixing) && enteredFixing < session ? enteredFixing : undefined);
+  const fixingKey = settlement && manualFixingKey(session, settlement, estimated ? "" : manualSettlement.revision);
+  const enteredFixing = fixingKey ? settings.manualFixings[fixingKey] ?? "" : "";
+  const fixing = automaticFixing ?? (validDate(enteredFixing) && enteredFixing < session ? enteredFixing : undefined);
   const { reading, refresh, version } = useCer(fixing, supported && visible && visibleBonds.length > 0);
   const history = useCerHistory(reader, snapshot?.contextId, snapshot?.cerCatalog, period, version);
   const historyLoading = history.loadingCloses || history.loadingIndices;
@@ -106,11 +109,11 @@ export default function CerCurve({ settings, update, setHidden }: CurveViewProps
       <p>Rueda <strong>{formatDate(session)}</strong> · Liquida <strong>{formatDate(settlement)}</strong></p>
       {!estimated && supported && <label>Liquidación 24 h según Matriz
         <input type="date" value={entered}
-          onChange={event => update("manualSettlement", { session, settlement: event.currentTarget.value, fixing: "" })} />
+          onChange={event => update("manualSettlement", enterManualSettlement(session, event.currentTarget.value))} />
       </label>}
-      {settlement && !automaticFixing && supported && <label>Fecha CER (10 hábiles previos)
+      {fixingKey && !automaticFixing && supported && <label>Fecha CER (10 hábiles previos)
         <input type="date" value={enteredFixing}
-          onChange={event => update("manualSettlement", { session, settlement, fixing: event.currentTarget.value })} />
+          onChange={event => setManualFixing(fixingKey, event.currentTarget.value)} />
       </label>}
       {fixing && <p><a href={indexLink(fixing)} target="_blank" rel="noreferrer">CER BCRA {formatDate(fixing)}</a>
         {cer === undefined ? " · —" : ` · ${index.format(cer)}`}</p>}

@@ -4,7 +4,8 @@ const marketDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit",
 });
 export const calendarStart = "2026-01-01";
-export const calendarEnd = "2026-12-31";
+// The New Year closure includes January 1 and the following weekend.
+export const calendarEnd = "2027-01-03";
 export const averageDays = 14;
 export type ComparisonMode = "session" | "average";
 export interface HistoricalSession { day: number; settlement?: string }

@@ -8,7 +8,7 @@ import Configuration, { formatDate } from "./Configuration";
 import CurveCardHeading from "./CurveCardHeading";
 import CurveChart from "./CurveChart";
 import CurveComparison from "./CurveComparison";
-import { useCurveViewPreferences, type CurveViewProps } from "./curveViewPreferences";
+import { enterManualSettlement, useCurveViewPreferences, type CurveViewProps } from "./curveViewPreferences";
 import DollarFuturesCurve from "./DollarFuturesCurve";
 import { useCapitalizableMarket } from "./market";
 import { currentTrade, evaluate, evaluateAverage, type Evaluation, type Point, type Preference } from "./model";
@@ -36,7 +36,7 @@ function readings(value: Evaluation, priceName: string, average = false) {
 }
 
 export default function Capitalizables() {
-  const { settings, update, setHidden, issue } = useCurveViewPreferences();
+  const { settings, update, setHidden, setManualFixing, issue } = useCurveViewPreferences();
   if (!settings) return <p role="status">Cargando ajustes de las curvas…</p>;
   const { section } = settings;
   return <div className="ct-curve" data-family={section}>
@@ -62,7 +62,8 @@ export default function Capitalizables() {
       <CapitalizableCurve active={section === "capitalizables"} settings={settings} update={update} />
     </div>
     {section === "bonds" && <BondCurve settings={settings} update={update} setHidden={setHidden} />}
-    {section === "cer" && <Suspense fallback={<p role="status">Cargando Bonos CER…</p>}><CerCurve settings={settings} update={update} setHidden={setHidden} /></Suspense>}
+    {section === "cer" && <Suspense fallback={<p role="status">Cargando Bonos CER…</p>}><CerCurve settings={settings}
+      update={update} setHidden={setHidden} setManualFixing={setManualFixing} /></Suspense>}
     {section === "inflation" && (location.origin === cocosMatrizOrigin
       ? <Suspense fallback={<p role="status">Cargando inflación implícita…</p>}><InflationCurve /></Suspense>
       : <section className="ct-curve-card ct-inflation-notice" aria-label="Inflación implícita">
@@ -139,7 +140,7 @@ function CapitalizableCurve({ active: marketActive, settings, update }: Pick<Cur
         <p>Rueda <strong>{formatDate(view.session)}</strong> · Liquida <strong>{formatDate(currentSettlement)}</strong></p>
         {marketActive && !calendarSettlement && <label>Liquidación 24 h según Matriz
           <input type="date" value={entered}
-            onChange={event => update("manualSettlement", { session: view.session, settlement: event.currentTarget.value, fixing: "" })} />
+            onChange={event => update("manualSettlement", enterManualSettlement(view.session, event.currentTarget.value))} />
         </label>}
         <CurveComparison comparing={comparing} mode={mode} day={view.comparison} limit={view.comparisonLimit}
           until={view.period?.end} sessions={historicalSessions.length} settlement={comparisonSettlement}

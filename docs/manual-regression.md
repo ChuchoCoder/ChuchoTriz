@@ -441,9 +441,11 @@ completá **Liquidación 24 h según Matriz**. La fecha se guarda para esa rueda
 se comparte con Bonos CER y Bonos USD y habilita el cálculo de la TEM con el
 último precio operado de la rueda. [Calendario de BYMA](https://www.byma.com.ar/mercado/calendario-bursatil)
 
-El 30/12/2026, el grupo `bonos-cer` pasó 48 comprobaciones en claro y 48 en
-oscuro con datos simulados. Letras, Bonos CER y Bonos USD calcularon la
-liquidación del 30/12 el 04/01/2027. Para la rueda del 04/01 se comprobó que
+El 30/12/2026, el grupo `bonos-cer` pasó 52 comprobaciones en claro y 52 en
+oscuro con datos simulados. Las tres curvas liquidaron la rueda del
+30/12/2026 el 04/01/2027. Durante el cierre de Año Nuevo, Letras
+conserva la cotización de la última rueda. Al reabrir BYMA, el promedio de
+Letras incluye el cierre del 30/12. Para la rueda del 04/01 se comprueba que
 Letras exige una fecha posterior, calcula la TEM tras ingresarla y comparte
 la fecha con ambas curvas de bonos.
 
@@ -625,8 +627,9 @@ pendiente cuando el derecho al cobro sea incierto.
 La liquidación manual se guarda localmente para la rueda y se comparte entre
 Letras y capitalizables, Bonos CER y Bonos USD. La regresión verifica la fecha al
 cambiar de curva, al salir de Curva y tabla, al recargar y al pasar a otra rueda.
-También comprueba que corregir la liquidación borra la fijación CER manual
-asociada.
+También comprueba que corregir la liquidación invalida la fijación CER manual
+anterior y que una edición desde otra pestaña con la fecha anterior conserva
+la liquidación corregida y su nueva fijación.
 
 ### Inflación implícita en Curva y tabla
 

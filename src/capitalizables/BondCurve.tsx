@@ -10,7 +10,7 @@ import { currentSession, dayMilliseconds, marketDay, possibleSettlementDay, sett
 import { formatDate } from "./Configuration";
 import CurveCardHeading from "./CurveCardHeading";
 import { YieldChart } from "./CurveChart";
-import { bondColumns, type CurveViewProps } from "./curveViewPreferences";
+import { bondColumns, enterManualSettlement, type CurveViewProps } from "./curveViewPreferences";
 import { positive } from "./model";
 
 const noBonds: Bond[] = [];
@@ -168,7 +168,7 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
         </>}
         {active && !calendarSettlement && <label>Liquidación 24 h según Matriz
           <input type="date" min={nextDay} value={enteredDate}
-            onChange={event => update("manualSettlement", { session, settlement: event.currentTarget.value, fixing: "" })} />
+            onChange={event => update("manualSettlement", enterManualSettlement(session, event.currentTarget.value))} />
         </label>}
         {active && <p>Rueda <strong>{formatDate(session)}</strong> · Liquida <strong>{formatDate(settlement)}</strong>{settlement && !calendarSettlement ? " (ingresada)" : ""}</p>}
       </>}

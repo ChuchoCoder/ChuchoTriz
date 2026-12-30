@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { comparisonDates, comparisonWindow, marketDay, previousSession, settlementDate, tradingDay, validDate } from "./calendar";
+import { comparisonDates, comparisonWindow, currentSession, marketDay, previousSession, settlementDate, tradingDay, validDate } from "./calendar";
 import { currentTrade, dayAxis, evaluate, evaluateAverage, logFit, readPreference, type Instrument, type Preference } from "./model";
 
 const instrument: Instrument = { ticker: "T15E7", id: "24h", maturity: "2027-01-15", priceFactor: .01 };
@@ -101,6 +101,10 @@ describe("Rueda BYMA", () => {
     expect(settlementDate("2027-01-01")).toBeUndefined();
     expect(settlementDate("2027-01-04")).toBeUndefined();
     expect(validDate("2026-11-31")).toBe(false);
+  });
+
+  it.each(["2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"])("keeps the last BYMA session on %s", day => {
+    expect(currentSession(day)).toBe("2026-12-30");
   });
 
   it("requires the last trade to belong to the Buenos Aires session", () => {

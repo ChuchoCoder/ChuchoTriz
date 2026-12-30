@@ -94,7 +94,7 @@ export function useCapitalizableMarket(preferences: Preference[], requestedDay: 
 
   const now = market?.at ?? Date.now();
   const today = marketDay(now);
-  const dates = useMemo(() => comparisonDates(today, mode, requestedDay), [today, mode, requestedDay]);
+  const dates = useMemo(() => comparisonDates(today, mode, requestedDay, { requireSettlement: true }), [today, mode, requestedDay]);
   const period = comparing ? dates.period : undefined;
   const from = period?.from, to = period?.end;
   const contextId = visible ? market?.contextId : undefined;
