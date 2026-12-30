@@ -463,11 +463,27 @@ async (page, _group, peer) => {
   await page.waitForFunction(() => window.rejectedDateWrites.includes('2026-12-22'));
   await releaseDateNotifications();
   check(await fixing.inputValue() === '2026-12-22', 'CER conserva la fijación local si llega una notificación de una escritura anterior');
+  await page.evaluate(() => {
+    const storage = chrome.storage.local;
+    const { set } = storage;
+    storage.set = async values => {
+      if (Object.entries(values).some(([key, value]) => key.startsWith('curveView:cerFixing:') && value === '2026-12-17')) {
+        await new Promise(resolve => { window.releaseFailedFixing = resolve; });
+      }
+      return set(values);
+    };
+  });
+  await fixing.fill('2026-12-17');
+  await page.waitForFunction(() => typeof window.releaseFailedFixing === 'function');
+  await fixing.fill('2026-12-18');
   await peer.bringToFront();
   await peerFixing.fill('2026-12-23');
   await page.bringToFront();
+  await page.waitForFunction(async () => Object.entries(await chrome.storage.local.get(null))
+    .some(([key, value]) => key.startsWith('curveView:cerFixing:') && value === '2026-12-23'));
+  await page.evaluate(() => window.releaseFailedFixing());
   await waitForDate(page, 'Fecha CER (10 hábiles previos)', '2026-12-23');
-  check(true, 'Tras fallar una escritura, CER recibe una fijación guardada desde otra pestaña');
+  check(true, 'Tras fallar las escrituras en cola, CER recibe una corrección posterior desde otra pestaña');
   await peer.bringToFront();
   await peer.getByLabel('Liquidación 24 h según Matriz').fill('2027-01-07');
   await page.bringToFront();
@@ -486,6 +502,21 @@ async (page, _group, peer) => {
   await page.bringToFront();
   await waitForDate(page, 'Liquidación 24 h según Matriz', '2027-01-11');
   check(await fixing.inputValue() === '', 'Una liquidación guardada en otra pestaña reemplaza el ajuste local que falló');
+  await page.evaluate(() => {
+    window.failCerSettlement = false;
+    const storage = chrome.storage.local;
+    const { get } = storage;
+    storage.get = keys => {
+      if (keys === 'curveView:manualSettlement' && !window.syncReadFailed) {
+        window.syncReadFailed = true;
+        throw Error('Error de lectura local sin promesa');
+      }
+      return get(keys);
+    };
+  });
+  await settlement.fill('2027-01-12');
+  await page.waitForFunction(async () => (await chrome.storage.local.get('curveView:manualSettlement'))['curveView:manualSettlement']?.settlement === '2027-01-12');
+  check(await page.evaluate(() => window.syncReadFailed), 'Un error síncrono al leer el ajuste anterior permite guardar la nueva liquidación');
   await lettersTab.click();
   await openOn('2027-01-08');
   await settlement.fill('2027-01-11');

@@ -444,7 +444,7 @@ completá **Liquidación 24 h según Matriz**. La fecha se guarda para esa rueda
 se comparte con Bonos CER y Bonos USD y habilita el cálculo de la TEM con el
 último precio operado de la rueda. [Calendario de BYMA](https://www.byma.com.ar/mercado/calendario-bursatil)
 
-El 30/12/2026, el grupo `bonos-cer` pasó 68 comprobaciones en claro y 68 en
+El 30/12/2026, el grupo `bonos-cer` pasó 69 comprobaciones en claro y 69 en
 oscuro. Las tres curvas calcularon la liquidación del 30/12/2026 el 04/01/2027.
 Durante el cierre de Año Nuevo, Letras
 conserva la cotización de la última rueda. Al reabrir BYMA, el promedio de
