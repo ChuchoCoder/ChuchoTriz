@@ -239,6 +239,16 @@ describe("histórico diario de Ratios", () => {
     expect(ratioDeviation(1.01, { mean: 1, sigma: 1e-8 })?.level).toBe(2);
   });
 
+  it("conserva el desvío real para la escala y el orden aun con muy poca dispersión", () => {
+    const band = { mean: 1, sigma: 6 * Number.EPSILON };
+    for (const sign of [1, -1]) {
+      const inside = ratioDeviation(1 + sign * 4 * Number.EPSILON, band)!;
+      expect(inside).toEqual({ z: sign * 2 / 3, level: 0 });
+      expect(Math.abs(inside.z)).toBeLessThan(0.9);
+      expect(ratioDeviation(1 + sign * 13 * Number.EPSILON, band)).toEqual({ z: sign * 13 / 6, level: 1 });
+    }
+  });
+
   it("no convierte el redondeo binario en cruces de los límites decimales", () => {
     const band = monitorCloseBand([row(2, 1.1), row(3, 1.3)], range, date(7))!;
     expect(ratioDeviation(1.1, band)?.level).toBe(0);
