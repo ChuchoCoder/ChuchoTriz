@@ -897,6 +897,53 @@ El vencimiento se simuló en las pruebas locales. El fixture
 emula el origen habilitado solo para los casos positivos. Ejecutá
 `node tools/qa/run.mjs --group=option-bases` después de empaquetar.
 
+En **Entre bases → Radar**, el caso `bases-build` transfiere un Bull Call
+de libro a Armado y abre Análisis. Cancela el reemplazo, verifica las patas
+originales y prueba el Bear Put con último operado y cierre común. Controla
+sentido, cantidades, vencimiento y primas sin duplicar el factor. Se usa la
+lectura existente del par y se reactiva la cadena normal al volver a Armado.
+No se agregan consultas ni temporizadores al Radar. El caso `bases-append`
+repite el par tras editar precio y cantidad, comprueba cuatro patas en
+Análisis y quita una sola fila. La cadena agrupa las entradas por serie
+cuando cambian las patas para evitar recorrerlas todas en cada cotización.
+
+En **Entre bases → Volumen**, el caso `bases-volume` comprueba el detalle
+diario, el cambio de lado, el rango en Mapa, la selección en Espejo y la
+reutilización de históricos. Verifica los indicadores de Ambos, Calls y Puts,
+las marcas logarítmicas y que un mismo volumen conserve su color al cambiar
+de filtro. Comprueba el contraste del texto a ocho intensidades en Volumen
+y Rango %. Pasaron los 23 casos de `option-bases` en claro y los 23 en oscuro
+con la escala nueva.
+En Espejo verifica el orden inicial por base ascendente, la continuidad entre
+las dos tablas y la recuperación del orden al volver desde Volumen.
+En `bases-volume-today` se verifica la rueda parcial, el volumen nominal
+sin multiplicador, el rango intradiario y la exclusión de operaciones
+anteriores. En `bases-volume-day` la celda del Mapa abre la distribución de
+esa rueda. En Perfil se puede elegir otra rueda desde cualquier celda de su fila,
+incluida la de Hoy, o activar Fecha con el teclado. Un segundo clic sobre la
+misma fila o Enter sobre su botón de Fecha vuelve a **Acumulado**. Cambiar de
+base conserva la fecha elegida.
+El caso `bases-volume-load-error` interrumpe la descarga del módulo y
+verifica que no se soliciten históricos ni cotizaciones de Volumen y
+que Radar siga accesible. En claro y oscuro pasaron los 23 casos
+de `option-bases` por tema. Se verificaron las tres vistas con datos reales
+en Matriz de Cocos cambiando el tema local del panel. En 1440 × 650, con
+37 bases, Mapa mostró las 20 ruedas y Espejo las 37 bases en dos tablas.
+Perfil permite plegar el gráfico para dar más espacio al detalle.
+
+En **Entre bases → Radar**, `bases-price-axis` verifica en claro y oscuro
+el último precio y el cierre, el cambio de ITM a OTM al alternar Calls y
+Puts, y ambas líneas alrededor de una base ATM exacta. Los cortes deben
+ser discontinuos de 1 px. Junto al corte, las flechas amarillas apuntan
+hacia las bases ITM (↑ y ← en Calls, ↓ y → en Puts). Revisar que la
+referencia siga visible al desplazarse a la derecha y que el corte siga
+alineado con filas y columnas. Si todas las bases elegidas quedan del
+mismo lado del precio, no debe aparecer un corte en el borde.
+Al elegir Cierre, el centro automático sigue esa referencia. El caso
+`bases-build` comprueba que Armado complete las VI al recibir los
+contratos y conserve los cambios manuales. También se verifica que
+Radar bloquee el pase de contratos con escalas de prima y ejercicio distintas.
+
 El aviso de Entre bases usa el formato de Inflación implícita, con ícono y
 borde de advertencia, título y una indicación debajo. En el paquete compilado,
 `theme-controls` verificó el contraste del título, texto, borde e ícono en
@@ -1237,6 +1284,35 @@ el lector consulta únicamente los intervalos faltantes. La prueba del lector
 verifica que combina los cierres en orden, conserva la página nativa más reciente
 en fechas superpuestas incluso cuando está vacía y vuelve a consultar los
 intervalos vencidos sin recuperar cierres anteriores.
+
+Para **Entre bases → Volumen**, se comparó la primera versión funcional
+con la optimizada en el mismo Chrome compartido, con Matriz a 2048 × 1010,
+37 bases y 20 ruedas. La carga diferida lee lotes de hasta seis opciones
+y un único subyacente compartido. En una apertura desde Radar, con parte de
+la caché caliente, los 13 lotes tardaron 5,7 s. El tiempo depende de Matriz.
+Durante 1,65 s sin interacción no hubo mutaciones en el panel. Ni en reposo
+ni durante las 40 acciones se pidieron más históricos, catálogos o libros.
+
+Las vistas visitadas conservan sus tablas fuera del cálculo de diseño mientras
+están ocultas. Medianas de diez clics sintéticos por acción hasta forzar el
+cálculo de diseño, sin medir pintura. La carga del equipo varió y hubo picos
+de hasta 725 ms en la versión optimizada. Son referencias locales.
+
+| Acción | Inicial | Optimizada |
+| --- | ---: | ---: |
+| Perfil | 90 ms | 73 ms |
+| Mapa | 165 ms | 103 ms |
+| Espejo | 96 ms | 82 ms |
+| Otra base en Perfil | 89 ms | 67 ms |
+
+En la nueva prueba tras corregir el contraste, las medianas en el mismo
+orden fueron 63, 85, 70 y 69 ms. Para alternar entre dos vencimientos se
+separó la caché de opciones (160 series, hasta 60 días por serie) de la de
+Ratios (120). En el fixture de 126 series la vuelta al primero no generó
+lecturas nativas nuevas. En Matriz se midió desde la selección hasta el
+perfil visible. Volver al primero tomó 7,9 s antes y 3,0 y 2,9 s después.
+Son muestras independientes bajo carga variable. La primera apertura en
+frío desde Armado llegó a 18,2 s, con progreso durante la espera.
 
 Para **Entre bases** se comparó `444eeaa` con el candidato revisado en Chrome compartido
 con CPU 4×, caché desactivada y la misma cadena simulada. Se alternaron tres

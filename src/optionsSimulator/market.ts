@@ -24,13 +24,14 @@ export interface Quote {
   bestBid?: QuoteLevel; bestAsk?: QuoteLevel;
   last?: number; referencePrice?: number; referenceDay?: number; seq?: number; impliedVolatility?: number; delta?: number;
   nativeGreeks?: Partial<Record<ChainGreek, number>>;
-  nominalVolume?: number; changePercent?: number; lastTradeAt?: number;
+  nominalVolume?: number; low?: number; high?: number; changePercent?: number; lastTradeAt?: number;
 }
 export function lastTradedPremium(quote: Quote | undefined) {
   const last = quote?.last;
   return last !== undefined && Number.isFinite(last) && last > 0 ? last : undefined;
 }
 export interface Snapshot {
+  warming?: boolean;
   contextRevision: number; catalogRevision: number; underlyingId: string; capturedAt: number; instruments: Record<string, Quote>;
 }
 export class MarketReader {
@@ -106,7 +107,7 @@ export class MarketReader {
 
 type VisibleRead = { signal: AbortSignal; canDispatch: () => boolean };
 
-function pollWhileVisible(delay: number | undefined, read: (options: VisibleRead) => Promise<void>, onHide: () => void) {
+function pollWhileVisible(delay: number | (() => number) | undefined, read: (options: VisibleRead) => Promise<void>, onHide: () => void) {
   let timer: ReturnType<typeof setTimeout>, running: AbortController | undefined;
   const pause = () => {
     clearTimeout(timer);
@@ -122,7 +123,7 @@ function pollWhileVisible(delay: number | undefined, read: (options: VisibleRead
     } finally {
       if (running === controller) {
         running = undefined;
-        if (!document.hidden && delay !== undefined) timer = setTimeout(() => void tick(), delay);
+        if (!document.hidden && delay !== undefined) timer = setTimeout(() => void tick(), typeof delay === "function" ? delay() : delay);
       }
     }
   };
@@ -187,7 +188,7 @@ export function useCaucionMarket(active: boolean) {
 }
 
 export function useOptionMarket(active: boolean, underlyingId: string, ids: string[], includeNativeGreeks = false,
-  mode: "depth" | "top" | "catalog" = "depth", catalogRefresh = 0) {
+  mode: "depth" | "top" | "catalog" | "volume" = "depth", catalogRefresh = 0) {
   const [state, setState] = useState<{ catalog?: Catalog; data?: Snapshot; issue?: string; selectionKey?: string;
     catalogRefresh?: number }>({});
   const sequence = useRef<{ context?: number; highest: Map<string, number> }>({ highest: new Map() });
@@ -203,7 +204,14 @@ export function useOptionMarket(active: boolean, underlyingId: string, ids: stri
       setState({ issue: "Abrí el simulador desde el icono de ChuchoTriz dentro de Matriz para ver la cadena de mercado." }); return;
     }
     const reader = new MarketReader();
-    const stop = pollWhileVisible(mode === "catalog" ? undefined : 1500, async options => {
+    const bestOnly = mode === "top" || mode === "volume";
+    // The first native ticks can arrive after subscription. Retry once, also
+    // when a trade stamp is just ahead of the machine clock.
+    let warming = false;
+    const interval = mode === "volume" ? () => warming ? 1500 : 60_000 : mode === "catalog" ? undefined : 1500;
+    const stop = pollWhileVisible(interval, async options => {
+      const retrying = warming;
+      warming = false;
       try {
         const catalog = await reader.call<Catalog>("catalog", mode === "depth" ? {} : { allowOffline: true }, options);
         if (!options.canDispatch()) return;
@@ -214,7 +222,7 @@ export function useOptionMarket(active: boolean, underlyingId: string, ids: stri
           const same = previous.catalog?.contextRevision === catalog.contextRevision &&
             previous.catalog?.catalogRevision === catalog.catalogRevision && previous.catalog.version === catalog.version &&
             previous.catalog.excluded === catalog.excluded;
-          if (mode === "top" && same && previous.selectionKey === selectionKey &&
+          if (bestOnly && same && previous.selectionKey === selectionKey &&
               previous.catalogRefresh === catalogRefresh && !previous.issue) return previous;
           return { catalog: same ? previous.catalog : catalog, catalogRefresh, selectionKey, data: same ? previous.data : undefined };
         });
@@ -223,25 +231,29 @@ export function useOptionMarket(active: boolean, underlyingId: string, ids: stri
           const includeNativeGreeks = requestNativeGreeks();
           let data: Snapshot | undefined;
           // Same small sequential read groups as Premium; publish only a complete chain.
-          const batchSize = mode === "top" ? 12 : 23;
+          const batchSize = bestOnly ? 12 : 23;
           for (let offset = 0; offset < Math.max(1, optionIds.length); offset += batchSize) {
             const batch = [underlyingId, ...optionIds.slice(offset, offset + batchSize)];
             const next = await reader.call<Snapshot>("snapshot", {
-              underlyingId, ids: batch, includeNativeGreeks, ...(mode === "top" && { bestOnly: true }),
+              underlyingId, ids: batch, includeNativeGreeks, ...(bestOnly && { bestOnly: true }), ...(mode === "volume" && { dailyStats: true }),
             }, options);
             if (!options.canDispatch()) return;
             if (next.contextRevision !== catalog.contextRevision || next.catalogRevision !== catalog.catalogRevision || next.underlyingId !== underlyingId ||
               !Number.isFinite(next.capturedAt) || batch.some(id => !next.instruments?.[id])) throw Error("Cambió la selección o el contexto de mercado.");
+            if (mode === "volume" && !retrying && next.warming) warming = true;
             for (const id of batch) {
+              const at = next.instruments[id].lastTradeAt;
+              if (mode === "volume" && !retrying && at !== undefined && at > next.capturedAt && at <= next.capturedAt + 1500) warming = true;
               const seq = next.instruments[id].seq, key = `${catalog.contextRevision}|${id}`;
               if (seq !== undefined && (!Number.isFinite(seq) || seq < (highest.get(key) ?? -Infinity))) throw Error("Secuencia de mercado anterior: referencias no disponibles.");
               if (seq !== undefined) highest.set(key, seq);
             }
             data = { ...next, instruments: { ...data?.instruments, ...Object.fromEntries(batch.map(id => [id, next.instruments[id]])) } };
           }
-          setState(previous => ({ ...previous, data }));
+          if (!warming) setState(previous => ({ ...previous, data }));
         }
       } catch (error) {
+        warming = false;
         if (options.canDispatch()) setState(previous => ({ catalog: previous.catalog, catalogRefresh: previous.catalogRefresh,
           issue: error instanceof Error ? error.message : "Lectura de mercado no disponible." }));
       }

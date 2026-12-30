@@ -4,6 +4,8 @@ type Tone = "axis" | "blue" | "cyan" | "gold" | "green" | "muted" | "red" | "vio
 type IconPath = readonly [tone: Tone, path: string, width?: number];
 
 const icons = {
+  volume: [["cyan", "M2 14V8m8 6V2", 2.4], ["violet", "M6 14V4m8 10V7", 2.4]],
+  mirror: [["axis", "M8 1v14"], ["cyan", "M1 4h5M3 8h3M1 12h5", 2], ["violet", "M10 4h3M10 8h5M10 12h3", 2]],
   settings: [["violet", "M6.7 1h2.6l.5 2 1.3.7 2-.6 1.3 2.3-1.5 1.4v1.5l1.5 1.4-1.3 2.3-2-.6-1.3.7-.5 2H6.7l-.5-2-1.3-.7-2 .6-1.3-2.3 1.5-1.4V6.8L1.6 5.4l1.3-2.3 2 .6L6.2 3l.5-2ZM10.5 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z"]],
   simulator: [
     ["axis", "M1.1 10h13.8", 1],

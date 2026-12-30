@@ -1,6 +1,8 @@
 import { calculateMarketCharges, equityOptionRight, totalMarketCharges } from "../intradayMarketFees";
 import { marketDay, type DailyHistory } from "../ratios/dailyRatioHistory";
 import type { Contract, Quote } from "./market";
+import { formatOptionInput } from "./format";
+import { newLeg, type Leg } from "./model";
 
 export type OptionKind = Contract["kind"];
 export type Bias = "up" | "down";
@@ -20,7 +22,7 @@ function premiumScale(contract?: Contract) {
   if (positive(scale)) return scale;
 }
 
-function premiumPerNominal(contract: Contract | undefined, price: number) {
+export function premiumPerNominal(contract: Contract | undefined, price: number) {
   const scale = premiumScale(contract);
   const premium = scale === undefined ? undefined : price * scale;
   return positive(premium) ? premium : undefined;
@@ -47,9 +49,16 @@ export function uniqueBases(contracts: readonly Contract[], kind: OptionKind) {
   return [...byStrike.values()].filter((item): item is Contract => !!item).sort((a, b) => a.strike - b.strike);
 }
 
-export function nearestIndex(bases: readonly Contract[], anchor?: number) {
+export function nearestIndex(bases: readonly Pick<Contract, "strike">[], anchor?: number) {
   return anchor === undefined ? Math.floor(bases.length / 2) : bases.reduce((best, contract, i) =>
     Math.abs(contract.strike - anchor) < Math.abs(bases[best].strike - anchor) ? i : best, 0);
+}
+
+// Compare visible strikes independently of the manual center or nearest strike.
+export function radarAxis(bases: readonly Pick<Contract, "strike">[], kind: OptionKind, price?: number) {
+  const zones = bases.map(({ strike }) => !positive(price) ? undefined : strike === price ? "ATM"
+    : (strike < price) === (kind === "call") ? "ITM" : "OTM");
+  return zones.map((zone, i) => ({ zone, divider: i > 0 && zone !== zones[i - 1] }));
 }
 
 export function visibleBases(bases: readonly Contract[], anchor?: number, count = DEFAULT_RADAR_SIZE) {
@@ -124,6 +133,26 @@ export function pairAtBook(kind: OptionKind, bias: Bias, pair: BasePair, contrac
   const equilibrium = price !== undefined && price >= 0 && price <= width
     ? kind === "call" ? pair[0] + price : pair[1] - price : undefined;
   return { ...side, width, buy, sell, compatible, ask, bid, gross, grossPrice, grossFill, fees, charges, cash, size, price, fill, rank, preferred, edge, worst, best, equilibrium };
+}
+
+export type RadarDraft = {
+  underlyingId: string; underlying: string; expiration: string; factor: number; spot?: number;
+  legs: [Leg, Leg]; reference: string;
+  mode: "append" | "replace"; chain: readonly Contract[];
+};
+
+// Armado applies the same multiplier to both the quoted premium and intrinsic value.
+export function radarLegs(pair: ReturnType<typeof pairAtBook>,
+  buyPrice?: number, sellPrice?: number): [Leg, Leg] | undefined {
+  const { buy, sell } = pair;
+  if (!pair.compatible || !buy || !sell || buy.factor !== buy.nominalsPerContract) return;
+  const priced = positive(buyPrice) && positive(sellPrice);
+  const leg = (contract: Contract, side: Leg["side"], price?: number): Leg => {
+    return { ...newLeg(side === "buy" ? 1 : 2), securityId: contract.id, symbol: contract.symbol,
+      kind: contract.kind, side, strike: String(contract.strike), contracts: "1",
+      premium: priced && price !== undefined ? formatOptionInput(price) : "", volatility: "" };
+  };
+  return [leg(buy, "buy", buyPrice), leg(sell, "sell", sellPrice)];
 }
 
 export function closedPercentile(current: number | undefined, history: readonly number[]) {

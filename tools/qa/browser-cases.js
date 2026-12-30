@@ -1535,6 +1535,7 @@ async (page, group) => {
       store.options.find(base => base.id === 'put-70').md.lstdStr = at(13, 30);
       store.options.find(base => base.id === 'put-100').md.lstdStr = at(13, 41, 12);
       store.options.find(base => base.id === 'put-110').md.lstdStr = at(14, 42, 13);
+      Object.assign(store.options.find(base => base.id === 'put-100').md, { von: 125, low: 10, hgh: 15 });
       window.basesHistoryReads = 0;
       window.basesPlotObservers = new Set();
       const NativeResizeObserver = window.ResizeObserver;
@@ -1553,6 +1554,7 @@ async (page, group) => {
         const base = store.securities.find(row => row.id === id);
         return { series: Array.from({ length: 28 }, (_, i) => ({ date: today - (27 - i) * 86_400_000,
           close: i === 27 ? 999999 : base.md.lst + (i - 15) / 10,
+          low: base.md.lst + (i - 15) / 10 - 1, high: base.md.lst + (i - 15) / 10 + 1,
           volume: (id === 'put-70' && i !== 24) || (id === 'put-100' && i === 19) || (id === underlying.id && i === 26) ? 0 : 10 })) };
       } };
     });
@@ -1578,6 +1580,46 @@ async (page, group) => {
     await panel.getByText('15 disponibles en el libro', { exact: false }).waitFor();
     const radar = panel.getByRole('table', { name: 'Radar de pares' });
     const radarSource = panel.getByLabel('Fuente del Radar', { exact: true });
+    const checkAxes = async (kind, exact) => {
+      const result = await radar.evaluate(table => {
+        const columns = [...table.querySelectorAll('thead th')].slice(1);
+        const rows = [...table.tBodies[0].rows];
+        const marks = headers => headers.map(h => h.dataset.zone);
+        const cuts = els => els.flatMap((el, i) => el.hasAttribute('data-divider') ? [i] : []);
+        const arrows = headers => headers.flatMap((h, i) => {
+          const marker = h.querySelector('.ct-radar-itm');
+          return marker ? [[i, marker.textContent]] : [];
+        });
+        const vertical = getComputedStyle(columns.find(c => c.hasAttribute('data-divider')), '::after');
+        const horizontal = getComputedStyle(rows.find(r => r.hasAttribute('data-divider')).cells[0], '::before');
+        // Chrome snaps a 1px CSS border to physical pixels at fractional display scales.
+        const probe = document.createElement('div');
+        probe.style.cssText = 'position:absolute;visibility:hidden;border:1px dashed';
+        document.body.append(probe);
+        const thin = getComputedStyle(probe).borderLeftWidth;
+        probe.remove();
+        return { thin, strikes: columns.map(h => Number(h.firstChild.textContent)), cols: marks(columns),
+          rows: marks(rows.map(row => row.cells[0])), xs: cuts(columns), ys: cuts(rows),
+          aligned: rows.every(row => cuts([...row.cells].slice(1)).join() === cuts(columns).join()),
+          colArrows: arrows(columns), rowArrows: arrows(rows.map(row => row.cells[0])),
+          vertical: [vertical.borderLeftWidth, vertical.borderLeftStyle],
+          horizontal: [horizontal.borderTopWidth, horizontal.borderTopStyle] };
+      });
+      const expected = result.strikes.map(k => exact && k === 100 ? 'ATM' : (k < (exact ? 100 : 101)) === (kind === 'call') ? 'ITM' : 'OTM');
+      const cuts = expected.flatMap((zone, i) => i && expected[i - 1] !== zone ? [i] : []);
+      equal(result.cols, expected, 'Sale axis follows the underlying');
+      equal(result.rows, expected, 'Purchase axis follows the underlying');
+      equal(result.xs, cuts, 'Vertical dividers');
+      equal(result.ys, cuts, 'Horizontal dividers');
+      const edge = kind === 'call' ? expected.lastIndexOf('ITM') : expected.indexOf('ITM');
+      equal(result.colArrows, [[edge, kind === 'call' ? '← ITM' : '→ ITM']], 'Column arrow points into ITM');
+      equal(result.rowArrows, [[edge, kind === 'call' ? '↑ ITM' : '↓ ITM']], 'Row arrow points into ITM');
+      equal(result.vertical, [result.thin, 'dashed'], 'Thin vertical divider');
+      equal(result.horizontal, [result.thin, 'dashed'], 'Thin horizontal divider');
+      assert(result.aligned, 'Lines use the existing gaps');
+    };
+    await radar.locator('.ct-radar-corner[data-reference=last]').waitFor();
+    await checkAxes('call', true);
     equal(await radarSource.inputValue(), 'auto', 'Radar defaults to automatic pricing');
     const bull = radar.getByRole('button', { name: 'Par 100/110', exact: true });
     const bear = radar.getByRole('button', { name: 'Par 110/100', exact: true });
@@ -1623,7 +1665,7 @@ async (page, group) => {
           fits: glyph && glyph.width > 0 && glyph.height > 0 && glyph.left >= bounds.left && glyph.right <= bounds.right
             && glyph.top >= bounds.top && glyph.bottom <= bounds.bottom && button.scrollWidth <= button.clientWidth + 1 };
       }));
-      equal(buttons.map(item => item.name), ['Radar', 'Histórico', 'Curva de primas'], 'View labels');
+      equal(buttons.map(item => item.name), ['Radar', 'Histórico', 'Curva de primas', 'Volumen'], 'View labels');
       assert(buttons.every(item => item.fits && item.top === buttons[0].top && item.height <= 26),
         `View icons and text fit one compact row in ${active}: ${JSON.stringify(buttons)}`);
     };
@@ -1660,9 +1702,25 @@ async (page, group) => {
       assert(!layout.pageScrolls, 'Radar does not widen the Matriz page');
     }
     await page.setViewportSize({ width: 1440, height: 670 });
+    const moveSpot = value => page.evaluate(value => {
+      const md = window.mainStore.securityStore.underlyingsForMatrix[0].md;
+      md.lst = value;
+      md.seq++;
+    }, value);
+    await moveSpot(119);
+    await center.locator('option:checked').filter({ hasText: 'ATM 120' }).waitFor({ state: 'attached' });
+    await radarSource.selectOption('close');
+    await center.locator('option:checked').filter({ hasText: 'ATM 100' }).waitFor({ state: 'attached' });
+    await moveSpot(100);
+    await radarSource.selectOption('auto');
+    await radar.locator('.ct-radar-corner[data-reference=last]').filter({ hasText: '$ 100' }).waitFor();
     pass('bases-radar-layout', 'Diez strikes del mismo ancho, filas compactas y desplazamiento dentro del Radar.');
     await panel.getByRole('button', { name: 'Puts', exact: true }).click();
     await panel.getByRole('heading', { name: 'Bull Put 100/110' }).waitFor();
+    await radar.locator('.ct-radar-corner[data-reference=last]').waitFor();
+    await checkAxes('put', true);
+    assert(await panel.getByRole('button', { name: 'Ir a Armado' }).isDisabled(), 'Incompatible payoff scale blocks transfer');
+    await panel.getByText(/prima y el ejercicio usan multiplicadores distintos/).waitFor();
     await bear.click();
     await panel.getByRole('heading', { name: 'Bear Put 100/110' }).waitFor();
     await bear.locator('b').filter({ hasText: '−$' }).waitFor();
@@ -1704,6 +1762,9 @@ async (page, group) => {
     equal(await missingToday.getAttribute('data-source'), null, 'A prior-day trade cannot complete a vertical');
     await radarSource.selectOption('close');
     equal(await bear.getAttribute('data-source'), 'close', 'Manual close ignores available quotes and trades');
+    await radar.locator('.ct-radar-corner[data-reference=close]').waitFor();
+    await checkAxes('put', false);
+    pass('bases-price-axis', 'Referencia de último y cierre, corte ITM/OTM en ambos ejes, Calls, Puts y ATM exacto.');
     assert(await panel.getByLabel('Usar gastos automáticos').isDisabled(), 'Close ignores broker charges');
     await checkQuantities(false);
     for (const cell of [bull, bear]) {
@@ -2058,6 +2119,160 @@ async (page, group) => {
     equal(await center.inputValue(), '110', 'Restored manual center');
     equal(await panel.getByLabel('Cantidad de bases').inputValue(), '8', 'A successful retry includes previous edits');
     pass('bases-save-error', 'Un error local avisa en pantalla y la siguiente edición recupera la configuración completa.');
+    await basesButton('Volumen').click();
+    const volume = page.getByRole('region', { name: 'Volumen por base' });
+    const volumeButton = name => page.getByRole('button', { name, exact: true });
+    const detail = volume.getByRole('table', { name: 'Volumen por rueda' });
+    await detail.waitFor();
+    const includeToday = volume.getByRole('button', { name: 'Incluir hoy' });
+    const todayVolumeRow = detail.locator('tbody tr[data-live=true]');
+    await todayVolumeRow.waitFor();
+    equal(await includeToday.getAttribute('aria-pressed'), 'true', 'Today is enabled by default');
+    equal(await detail.locator('tbody tr').count(), 20, 'Today counts as one wheel');
+    await volume.getByLabel('Base', { exact: true }).selectOption('100');
+    equal(await todayVolumeRow.locator('td').nth(4).innerText(), '—', 'Previous-day call is excluded');
+    equal(await todayVolumeRow.locator('td').nth(7).innerText(), '125', 'Nominal volume from the current wheel');
+    equal(await todayVolumeRow.locator('td').nth(8).innerText(), '80,0%', 'Live last, low and high');
+    await todayVolumeRow.locator('td').nth(7).click();
+    const profileDay = volume.getByRole('button', { name: /^Rueda ·/ });
+    equal(await profileDay.innerText(), 'Rueda · Hoy', 'Clicking the volume cell selects today');
+    equal(await profileDay.getAttribute('aria-pressed'), 'true', 'Daily view via table row');
+    await volume.locator('.bv-profile [aria-label="Base 100 · 125"]').waitFor();
+    await todayVolumeRow.locator('td').nth(7).click();
+    equal(await volumeButton('Acumulado').getAttribute('aria-pressed'), 'true', 'Clicking the active live row restores the period');
+    equal(await volume.getByLabel('Base', { exact: true }).inputValue(), '100', 'Toggling the live row keeps the selected strike');
+    await includeToday.click();
+    await todayVolumeRow.waitFor({ state: 'detached' });
+    pass('bases-volume-today', 'Hoy parcial, volumen nominal, rango, exclusión de precios viejos y regreso a las ruedas cerradas.');
+    const readCount = await page.evaluate(() => window.basesHistoryReads);
+    equal(await detail.locator('tbody tr').count(), 20, 'Twenty closed wheels');
+    await volume.getByLabel('Base', { exact: true }).selectOption('100');
+    equal(await detail.locator('tbody tr:first-child td').nth(4).innerText(), '10', 'Daily volume is not the contract multiplier');
+    const rangeColor = () => detail.locator('td[data-side=put] .bv-rail i').first().evaluate(el => getComputedStyle(el).backgroundColor);
+    const putColor = await rangeColor();
+    await volume.getByRole('button', { name: 'Puts', exact: true }).click();
+    equal(await rangeColor(), putColor, 'Put range retains its color in single-side mode');
+    await volume.getByRole('button', { name: 'Ambos', exact: true }).click();
+    await volumeButton('Ocultar').click();
+    equal(await volume.locator('.bv-profile').count(), 0, 'Chart collapses');
+    await volumeButton('Ver perfil').click();
+    await volumeButton('Mapa').click();
+    const volumeMap = volume.getByRole('table', { name: 'Mapa de volumen por base' });
+    await volumeMap.waitFor();
+    await volume.getByRole('button', { name: 'Valores', exact: true }).click();
+    const optionFilters = volume.getByRole('group', { name: 'Tipo de opción' });
+    const swatch = name => optionFilters.getByRole('button', { name, exact: true }).locator('.bv-side-swatch');
+    const swatchStyle = (name, property) => swatch(name).evaluate((el, key) => getComputedStyle(el)[key], property);
+    assert((await swatchStyle('Ambos', 'backgroundImage')).startsWith('linear-gradient'), 'Both filters show a split swatch');
+    assert(await swatchStyle('Calls', 'backgroundColor') !== await swatchStyle('Puts', 'backgroundColor'), 'Each side has its own swatch');
+    const legend = volume.getByRole('img', { name: /Escala logarítmica de volumen nominal/ });
+    const legendLabel = await legend.getAttribute('aria-label');
+    const mark = legend.locator('.bv-legend-mark[data-value="10"]');
+    equal(await mark.textContent(), '10', 'Intermediate nominal volume value in legend');
+    assert(Math.abs(parseFloat(await mark.evaluate(el => el.style.left)) - 100 * Math.log1p(10) / Math.log1p(20)) < .01,
+      'Legend marks use the same logarithmic scale as the cells');
+    const mapRow = volumeMap.locator('tbody tr').first();
+    const callVolume = mapRow.getByRole('button', { name: / · 40 · 10$/ });
+    const peakVolume = mapRow.getByRole('button', { name: / · 110 · 20$/ });
+    const cellColor = cell => cell.evaluate(el => getComputedStyle(el).backgroundColor);
+    const callColor = await cellColor(callVolume);
+    assert(callColor !== await cellColor(peakVolume), 'Different volumes have different intensity');
+    await optionFilters.getByRole('button', { name: 'Calls', exact: true }).click();
+    equal(await cellColor(callVolume), callColor, 'Same volume keeps the same color when filtering Calls');
+    equal(await legend.getAttribute('aria-label'), legendLabel, 'Shared maximum in Calls');
+    await optionFilters.getByRole('button', { name: 'Puts', exact: true }).click();
+    equal(await cellColor(mapRow.getByRole('button', { name: / · 110 · 10$/ })), callColor, 'Same volume keeps the same color in Puts');
+    equal(await legend.getAttribute('aria-label'), legendLabel, 'Shared maximum in Puts');
+    await optionFilters.getByRole('button', { name: 'Ambos', exact: true }).click();
+    const heatContrast = cell => cell.evaluate(cell => {
+      const ctx = document.createElement('canvas').getContext('2d');
+      const luminance = color => {
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].map(v => {
+          const x = v / 255;
+          return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4;
+        });
+        return .2126 * r + .7152 * g + .0722 * b;
+      };
+      const original = cell.style.getPropertyValue('--heat');
+      const originalStrong = cell.dataset.strong;
+      const ratios = [0, 8, 36, 54, 57, 61, 76, 100].map(heat => {
+        cell.style.setProperty('--heat', heat + '%');
+        cell.dataset.strong = String(heat > 57);
+        const style = getComputedStyle(cell);
+        const a = luminance(style.color), b = luminance(style.backgroundColor);
+        return (Math.max(a,b) + .05) / (Math.min(a,b) + .05);
+      });
+      cell.style.setProperty('--heat', original);
+      cell.dataset.strong = originalStrong;
+      return Math.min(...ratios);
+    });
+    const volumeContrast = await heatContrast(callVolume);
+    assert(volumeContrast >= 4.5, 'Volume text contrast ' + volumeContrast);
+    await volume.getByRole('button', { name: 'Rango %', exact: true }).click();
+    const minContrast = await heatContrast(mapRow.getByRole('button', { name: / · 100 · 50,0%/ }));
+    assert(minContrast >= 4.5, 'Heatmap text contrast ' + minContrast);
+    await volumeMap.locator('tbody tr').first().getByRole('button', { name: / · 100 · 50,0%/ }).click();
+    await detail.locator('tbody tr[data-focus=true]').waitFor();
+    equal(await profileDay.getAttribute('aria-pressed'), 'true', 'Map opens the exact day');
+    equal(await volume.locator('.bv-strike[aria-pressed=true]').getAttribute('aria-label'), 'Base 100 · 10', 'Day-only chart');
+    await volume.locator('.bv-strike').filter({ hasText: '110' }).first().click();
+    equal(await profileDay.getAttribute('aria-pressed'), 'true', 'Changing strikes preserves the day');
+    const olderRow = detail.locator('tbody tr').nth(1);
+    const olderDate = olderRow.getByRole('button');
+    await olderRow.locator('td').first().click();
+    equal(await olderRow.getAttribute('data-focus'), 'true', 'Clicking the underlying price selects that closed wheel');
+    equal(await profileDay.innerText(), 'Rueda · ' + await olderDate.innerText(), 'Profile shows the chosen day');
+    equal(await volume.getByLabel('Base', { exact: true }).inputValue(), '110', 'Clicking a row keeps the selected strike');
+    const latestDate = detail.locator('tbody tr').first().getByRole('button');
+    await latestDate.press('Enter');
+    equal(await latestDate.getAttribute('aria-pressed'), 'true', 'Date button still selects its wheel by keyboard');
+    equal(await olderDate.getAttribute('aria-pressed'), 'false', 'Previous wheel is deselected');
+    await latestDate.press('Enter');
+    equal(await latestDate.getAttribute('aria-pressed'), 'false', 'Activating the selected date again clears its pressed state');
+    equal(await volumeButton('Acumulado').getAttribute('aria-pressed'), 'true', 'Repeat keyboard activation restores the period');
+    equal(await volume.locator('.bv-strike[aria-pressed=true]').getAttribute('aria-label'), 'Base 110 · 200', 'Period restored');
+    pass('bases-volume-day', 'Mapa y las filas abren el perfil por rueda. Al volver a activar la misma Fecha con Enter se recupera el acumulado.');
+    await volume.getByRole('button', { name: 'Ambos', exact: true }).click();
+    await volumeButton('Espejo').click();
+    equal(await volume.locator('.bv-mirror table').count(), 2, 'Compact ranking');
+    const mirrorSort = volume.getByLabel('Ordenar por');
+    equal(await mirrorSort.inputValue(), 'strike', 'Mirror defaults to ascending strike');
+    const mirrorStrikes = async () => (await volume.locator('.bv-middle button').allTextContents())
+      .map(text => Number(text.replace('◆', '').trim()));
+    const initialStrikes = await mirrorStrikes();
+    assert(initialStrikes.length > 1 && initialStrikes.every((strike, i) => !i || strike > initialStrikes[i - 1]),
+      'Strike order continues across both tables');
+    await volumeButton('Una tabla').click();
+    equal(await mirrorStrikes(), initialStrikes, 'Single table keeps the same order');
+    await mirrorSort.selectOption('volume');
+    await mirrorSort.selectOption('strike');
+    equal(await mirrorStrikes(), initialStrikes, 'Returning to strike restores ascending order');
+    await volume.locator('.bv-middle button').filter({ hasText: '110' }).click();
+    equal(await volume.getByLabel('Base', { exact: true }).inputValue(), '110', 'Mirror opens the chosen strike');
+    await volume.getByLabel('Ruedas', { exact: true }).selectOption('5');
+    equal(await detail.locator('tbody tr').count(), 5, 'Five wheels');
+    equal(await page.evaluate(() => window.basesHistoryReads), readCount, 'No new native reads on local interactions');
+    await volumeButton('Radar').click();
+    await radar.waitFor();
+    pass('bases-volume', 'Perfil, mapa y espejo reutilizan las lecturas. La escala y el contraste del mapa se verifican al cambiar de filtro.');
+    await page.route(/\/assets\/BasisVolume-[\w-]+\.js$/, route => route.abort(), { times: 1 });
+    await reset();
+    await seedBases();
+    await page.evaluate(() => {
+      window.volumeRequests = [];
+      window.addEventListener('message', ({ data }) => {
+        if (data?.kind === 'request' && (data.params?.bars || data.params?.dailyStats)) window.volumeRequests.push(data.method);
+      });
+    });
+    await openBases();
+    await basesButton('Volumen').click();
+    await page.getByText('No se pudo cargar esta herramienta. Recargá la página para volver a intentarlo.', { exact: true }).waitFor();
+    equal(await page.evaluate(() => window.volumeRequests), [], 'No volume history or live reads after module failure');
+    await volumeButton('Radar').click();
+    await radar.waitFor();
+    pass('bases-volume-load-error', 'Se puede volver al Radar si falla la descarga de Volumen.');
     await reset();
     await seedBases();
     await page.evaluate(() => {
@@ -2145,6 +2360,94 @@ async (page, group) => {
     const otherStored = await page.evaluate(async key => (await chrome.storage.local.get(key))[key], otherBroker);
     equal(otherStored, otherRates, 'Saving one broker leaves another broker unchanged');
     pass('bases-broker-radar', 'Comisión de General, neto del libro, señales y tamaños, dos fallbacks brutos por sentido, delta y percentil brutos y persistencia independiente.');
+    await reset();
+    await seedBases();
+    await page.evaluate(() => {
+      for (const base of window.mainStore.securityStore.options.filter(base => base.id.startsWith('put-'))) {
+        base.refData.totalAmountFactor = 1;
+        base.refData.roundLot = 50;
+      }
+    });
+    await openBases();
+    await waitForSource(bull, 'book');
+    await bull.click();
+    const openBuild = basesButton('Ir a Armado');
+    const radarExpiry = await panel.getByLabel('Vencimiento de bases').inputValue();
+    await openBuild.click();
+    const checkSpread = async (first, second, kind) => {
+      await simulatorTab('Armado').and(page.locator('[aria-selected=true]')).waitFor();
+      await page.getByLabel('Vencimiento de opciones', { exact: true }).locator('option:checked').filter({ hasText: /\d/ }).waitFor({ state: 'attached' });
+      equal(await page.getByLabel('Vencimiento de opciones', { exact: true }).inputValue(), radarExpiry, 'Radar expiry');
+      equal(await page.locator('.ct-sim-leg-strike').allTextContents(), [first, second], 'Buy row and sell column');
+      equal(await page.locator('.ct-sim-kind-chip abbr').allTextContents(), [kind, kind], 'Option kind');
+      equal(await b('Editar Contratos pata 1').innerText(), '+1', 'Buy one');
+      equal(await b('Editar Contratos pata 2').innerText(), '−1', 'Sell one');
+    };
+    await checkSpread('100', '110', 'C');
+    equal(await b('Editar Precio pata 1').innerText(), '8,1', 'Buy at ASK');
+    equal(await b('Editar Precio pata 2').innerText(), '5,9', 'Sell at BID');
+    await b('VI 35,00 % · DEMO CALL 100').waitFor();
+    await simulatorTab('Análisis').click();
+    await page.getByLabel('Patas analizadas').waitFor();
+    await page.getByText('VI por pata', { exact: true }).click();
+    equal(await b('Editar VI pata 1').innerText(), '35,00', 'Buy leg gets matching Armado VI');
+    equal(await b('Editar VI pata 2').innerText(), '40,00', 'Sell leg gets matching Armado VI');
+    await edit('VI pata 1', '47');
+    await simulatorTab('Armado').click();
+    await b('VI 35,00 % · DEMO CALL 100').waitFor();
+    await simulatorTab('Análisis').click();
+    if (!await b('Editar VI pata 1').isVisible()) await page.getByText('VI por pata', { exact: true }).click();
+    equal(await b('Editar VI pata 1').innerText(), '47,00', 'Subsequent snapshots respect manual VI');
+    await simulatorTab('Entre bases').click();
+    await chooseBearPut();
+    await radarSource.selectOption('last');
+    await waitForSource(bear, 'last');
+    await openBuild.click();
+    await basesButton('Cancelar').click();
+    await simulatorTab('Armado').click();
+    await checkSpread('100', '110', 'C');
+    await simulatorTab('Entre bases').click();
+    await waitForSource(bear, 'last');
+    await openBuild.click();
+    const appendPair = basesButton('Sumar al armado');
+    await appendPair.click();
+    await panel.getByRole('alert').filter({ hasText: 'moneda y factor' }).waitFor();
+    equal(await page.locator('.ct-sim-leg-strike').allTextContents(), ['100', '110'], 'Incompatible factor leaves the draft intact');
+    await basesButton('Reemplazar').click();
+    await checkSpread('110', '100', 'P');
+    equal(await b('Editar Precio pata 2').innerText(), '14', 'Put uses native last trade, not scaled premium');
+    await simulatorTab('Entre bases').click();
+    await radarSource.selectOption('close');
+    await waitForSource(bear, 'close');
+    await openBuild.click();
+    await basesButton('Reemplazar').click();
+    await checkSpread('110', '100', 'P');
+    equal(await b('Editar Precio pata 1').innerText(), '17,1', 'Native common close for buy');
+    equal(await b('Editar Precio pata 2').innerText(), '15,1', 'Native common close for sell');
+    await page.getByRole('status').filter({ hasText: 'Radar · Cierre común' }).waitFor();
+    pass('bases-build', 'Desde Radar se simula el par en Armado con sus primas, sentido y vencimiento. Cancelar conserva el borrador.');
+    await edit('Precio pata 1', '18');
+    await edit('Contratos pata 2', '-3');
+    await simulatorTab('Entre bases').click();
+    await waitForSource(bear, 'close');
+    await openBuild.click();
+    await appendPair.click();
+    await simulatorTab('Armado').and(page.locator('[aria-selected=true]')).waitFor();
+    equal(await page.locator('.ct-sim-leg-strike').allTextContents(), ['110', '100', '110', '100'], 'Append keeps all four legs');
+    const legValues = name => Promise.all([1,2,3,4].map(i => b('Editar ' + name + ' pata ' + i).innerText()));
+    equal(await legValues('Contratos'), ['+1', '−3', '+1', '−1'], 'Existing quantities are preserved');
+    equal(await legValues('Precio'), ['18', '15,1', '17,1', '15,1'], 'Repeated strikes retain separate premiums');
+    const repeatedBuy = b('Comprar DEMO PUT 110 en simulación');
+    await repeatedBuy.locator('.ct-opt-marker').filter({ hasText: '2 patas' }).waitFor();
+    await repeatedBuy.click();
+    equal(await legValues('Precio'), ['18', '15,1', '17,1', '15,1'], 'Chain click never clears multiple legs');
+    await simulatorTab('Análisis').click();
+    equal(await page.locator('.ct-sim-strategy-summary > span').count(), 4, 'Analysis includes both pairs');
+    await simulatorTab('Armado').click();
+    await b('Quitar pata 3').click();
+    equal(await page.locator('.ct-sim-leg-strike').allTextContents(), ['110', '100', '100'], 'Only one repeated leg is removed');
+    equal(await b('Editar Precio pata 1').innerText(), '18', 'Original leg is unchanged');
+    pass('bases-append', 'Sumar conserva precios y cantidades, bloquea series incompatibles y permite editar patas repetidas por separado.');
   } else if (group === 'layout') {
     await page.evaluate(() => {
       const options = window.mainStore.securityStore.options;

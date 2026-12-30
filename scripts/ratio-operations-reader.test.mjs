@@ -19,8 +19,11 @@ test('option closes are bounded to the listed expiry and exclude the current whe
     reads.push([id, from, to]);
     return { nextTime: day - 365 * duration, series: [
       { date: day, close: 900, volume: 20 },
-      { date: day - duration, close: 100, volume: 10 },
+      { date: day - duration, close: 100, volume: 10, low: 91, high: 111 },
+      { date: day - duration, close: 999, volume: 10000 },
       { date: day - 2 * duration, close: 200, volume: 0 },
+      ...(id === 'a' ? [{ date: day - 3 * duration, close: 202 }] : []),
+      ...(id === 'b' ? [{ date: day - 4 * duration, volume: 47, close: 0 }] : []),
       { date: day - 365 * duration, close: 300, volume: 20 },
     ] };
   } };
@@ -28,11 +31,55 @@ test('option closes are bounded to the listed expiry and exclude the current whe
   const params = { contextId, underlyingId: 'GGAL', expiration: '20270219', ids: ['a', 'b'] };
   const { result } = await f.request('optionDailyHistory', params);
   assert.deepEqual(structuredClone(result.a.points), [{ day: day - duration, value: 100 }]);
+  const detailed = await f.request('optionDailyHistory', { ...params, bars: true });
+  assert.equal(result.a.missingVolume, undefined);
+  assert.equal(detailed.result.a.missingVolume, true);
+  assert.equal(detailed.result.b.missingVolume, true);
+  assert.equal(detailed.result.GGAL.missingVolume, undefined);
+  assert.deepEqual(structuredClone(result.b.points), [{ day: day - duration, value: 100 }]);
+  for (const id of ['a','b','GGAL']) {
+    assert.deepEqual(structuredClone(detailed.result[id].points),
+      [{ day: day - duration, value: 100, volume: 10, low: 91, high: 111 }]);
+  }
   assert.deepEqual(reads.map(read => read[0]), ['GGAL', 'a', 'b']);
   assert.ok(reads.every(([, from, to]) => from === (day - 60 * duration) / 1000 && to === day / 1000 - 1));
   ss.options[1].refData.maturityDateStr = '20270416';
   assert.match((await f.request('optionDailyHistory', params)).error, /Cambió el catálogo/);
   assert.equal(reads.length, 3);
+});
+
+test('keeps two large expiries warm without sharing a stale store or ignoring refresh', async () => {
+  const day = Date.parse('2026-12-24');
+  const f = fixture('4.24.9', class extends Date { static now() { return day + 12 * 3_600_000; } });
+  const ss = f.ms.securityStore;
+  ss.underlyingsForMatrix = [{ id: 'U', currency: 'ARS', marketId: 'bm', settlementType: '2', cfiCode: 'ESXXXX' }];
+  const chains = ['20270219', '20270416'].map((maturityDateStr, index) =>
+    Array.from({ length: index ? 50 : 74 }, (_, i) => ({ id: maturityDateStr + '-' + i, currency: 'ARS',
+      marketId: 'bm', settlementType: '2', underlying: 'U', cfiCode: 'OCASPS', refData: { maturityDateStr } })));
+  ss.options = chains.flat();
+  let reads = 0;
+  f.ms.seriesStore = { getDailySeries: async () => {
+    reads++;
+    return { series: [{ date: day - 86_400_000, close: 100, volume: 10 }] };
+  } };
+  const { contextId } = (await f.request('ratioHistoryContext')).result;
+  async function load(chain, refresh = false) {
+    for (let start = 0; start < chain.length; start += 6) {
+      const ids = chain.slice(start, start + 6).map(item => item.id);
+      const response = await f.request('optionDailyHistory', { contextId, underlyingId: 'U', refresh,
+        expiration: chain[0].refData.maturityDateStr, ids, omitUnderlying: start > 0, bars: true });
+      assert.equal(response.error, undefined);
+    }
+  }
+  await load(chains[0]);
+  await load(chains[1]);
+  await load(chains[0]);
+  assert.equal(reads, 126);
+  await load(chains[0].slice(0, 1), true);
+  assert.equal(reads, 128);
+  f.ms.seriesStore = { ...f.ms.seriesStore };
+  await load(chains[0].slice(0, 1));
+  assert.equal(reads, 130);
 });
 
 test('rejects option history outside the exact Cocos HTTPS origin before reading the native store', async () => {

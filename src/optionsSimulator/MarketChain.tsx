@@ -1,4 +1,5 @@
-import { Dispatch, Fragment, SetStateAction, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Dispatch, Fragment, SetStateAction, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import type { RadarDraft } from "./optionBases";
 import { createPortal } from "react-dom";
 import { Catalog, Contract, lastTradedPremium, optionTicketRestriction, Quote, useOptionMarket } from "./market";
 import { deriveOptionMetrics, marketDeviationLevels } from "./marketMetrics";
@@ -13,7 +14,7 @@ import StrategyPicker from "./StrategyPicker";
 import ToolbarIcon from "../ToolbarIcon";
 import { useBooleanPreference } from "../GeneralPreferences";
 import { preferredOptionMarket, quotePrice, recipeDraftPrices, strategyRecipe, type StrategyChoice } from "./strategyTemplates";
-import { moveQuoteLeg, type StrikeMarket } from "./strategyAdjustments";
+import { appendRadarPair, moveQuoteLeg, type StrikeMarket } from "./strategyAdjustments";
 import RollPicker from "./RollPicker";
 
 const positive = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
@@ -194,9 +195,12 @@ function PositionPremium({ label, leg, disabled, onChange, onReview }: {
   </>;
 }
 
-export default function MarketChain({ active, toolbar, input, setInput, onStrikeMarket, onNewStrategy, deviationReference,
+export type LoadRadar = (draft: RadarDraft) => string | undefined;
+
+export default function MarketChain({ ref, active, toolbar, input, setInput, onStrikeMarket, onNewStrategy, deviationReference,
   positionMode, setPositionMode, positionAccounting, onPremiumChange, onPremiumReview, onIncludePosition,
   automaticCaucion, caucion, usdRate, onMarketContext, loadingTicket, onLoadTicket, feePercent }: {
+  ref?: Ref<LoadRadar>;
   feePercent: number;
   active: boolean; toolbar: HTMLDivElement | null; input: Simulation; setInput: Dispatch<SetStateAction<Simulation>>;
   onStrikeMarket(market: StrikeMarket | undefined): void;
@@ -270,7 +274,7 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
       : columns);
   }
   const [viEnabled, setViEnabled] = useState(true), [viMinutes, setViMinutes] = useState("30");
-  const [notice, setNotice] = useState<string | { announcement: string }>("");
+  const [notice, setNotice] = useState<string | { announcement: string } | { legs: Leg[]; source: string; pendingVI?: boolean }>("");
   const [openQuote, setOpenQuote] = useState<string>();
   const [strikeDrag, setStrikeDrag] = useState<{ leg: Leg; target?: number }>();
   const pendingQuantity = useRef<{ leg: Leg; next: Leg }>(undefined);
@@ -387,6 +391,26 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
   }, [active, catalog, data, underlyingId, expiration, market, reading.issue, onStrikeMarket]);
   const itmSpot = comparable ? spot : undefined;
   const sameContext = comparable && input.underlying === underlying?.symbol && input.expiry === expiryDate(expiration) && input.currency === underlying?.currency;
+  // Radar never reads native VI. Only hydrate the two imported rows, while
+  // the user still has the exact draft handed to Armado.
+  useEffect(() => {
+    if (!sameContext || !strategyQuotes || typeof notice === "string" || !("legs" in notice) ||
+        !notice.pendingVI || notice.legs !== input.legs) return;
+    const legs = input.legs.slice();
+    let changed = false;
+    for (let i = legs.length - 2; i < legs.length; i++) {
+      const leg = legs[i];
+      if (leg.volatility || !leg.securityId) continue;
+      const vi = strategyQuotes[leg.securityId]?.impliedVolatility;
+      if (!positive(vi) || vi > 500 || !selected.some(c => c.id === leg.securityId && c.symbol === leg.symbol &&
+          c.kind === leg.kind && c.strike === numeric(leg.strike) && c.factor === numeric(input.multiplier))) continue;
+      legs[i] = { ...leg, volatility: String(vi) };
+      changed = true;
+    }
+    if (!changed) return;
+    setInput(current => current.legs === notice.legs ? { ...current, legs } : current);
+    setNotice({ ...notice, legs, pendingVI: legs.slice(-2).some(leg => !leg.volatility) });
+  }, [sameContext, strategyQuotes, notice, input.legs, input.multiplier, setInput]);
   const draftMarket = sameContext && underlying && strategyQuotes ? {
     underlying: underlying.symbol, expiry: expiryDate(expiration), currency: underlying.currency, contracts: selected, quotes: strategyQuotes,
   } : undefined;
@@ -551,6 +575,36 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
       ? { ...current, legs: current.legs.map(item => item === before ? next : item) }
       : current);
   }
+  // Switch the chain and both simulated legs together, before Armado resumes
+  // its normal reader. The ordinary chain selector clears the current legs.
+  useImperativeHandle(ref, () => (draft: RadarDraft) => {
+    if (!selectionReady || loadingPosition) return "Esperá a que termine de cargar Armado.";
+    const expiry = expiryDate(draft.expiration);
+    if (input.position && (underlyingId !== draft.underlyingId || input.underlying !== draft.underlying ||
+        input.expiry !== expiry || input.currency !== "ARS" || numeric(input.multiplier) !== draft.factor)) {
+      return "La posición cargada en Armado no es compatible con este par. Elegí la misma serie o iniciá una nueva simulación.";
+    }
+    const addition = draft.mode === "append" ? appendRadarPair(input, draft) : undefined;
+    if (addition && !addition.ok) return addition.reason;
+    setUnderlying(draft.underlyingId);
+    setExpiration(draft.expiration);
+    setMarket("ARS|2");
+    setOpenQuote(undefined);
+    setPositionMode(false);
+    if (addition) {
+      setNotice({ legs: addition.legs, source: "Dos patas agregadas · " + draft.reference, pendingVI: true });
+      setInput(current => ({ ...current, legs: addition.legs }));
+      return;
+    }
+    const today = localDate();
+    setNotice({ legs: draft.legs, source: draft.reference, pendingVI: true });
+    onNewStrategy();
+    setInput(current => ({ ...current, underlying: draft.underlying, currency: "ARS", expiry,
+      multiplier: String(draft.factor), legs: draft.legs,
+      ...(!current.position ? { spot: draft.spot === undefined ? "" : String(draft.spot),
+        marketSpotMissing: draft.spot === undefined, valuationDate: today, scenarioDate: today } : {}) }));
+    return undefined;
+  });
   function chooseStrategy(choice: StrategyChoice): boolean {
     const recipe = strategyRecipe(choice, selected, spot), prices = recipeDraftPrices(recipe, strategyQuotes, underlying?.currency);
     if (!recipe.ok || !prices.ok || !strategyQuotes || !underlying || !positive(spot)) {
@@ -596,18 +650,31 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
       }) : field === "action" ? null : "—"}
     </td>;
   };
+  const bySeries = useMemo(() => {
+    const map = new Map<string, Leg[]>();
+    for (const leg of input.legs) {
+      if (!leg.securityId) continue;
+      const group = map.get(leg.securityId);
+      if (group) group.push(leg);
+      else map.set(leg.securityId, [leg]);
+    }
+    return map;
+  }, [input.legs]);
   const quoteCell = (contract: Contract | undefined, side: "buy" | "sell", highlighted: boolean) => {
     const quote = contract && data?.instruments[contract.id], level = quote?.[side === "buy" ? "ask" : "bid"];
     const price = quotePrice(quote, side);
-    const marked = contract && input.legs.find(leg => leg.securityId === contract.id && leg.side === side);
+    const series = contract && bySeries.get(contract.id);
+    const repeated = !!series && series.length > 1;
+    const marked = series?.find(leg => leg.side === side);
+    const sideCount = repeated && marked ? series.filter(leg => leg.side === side).length : 0;
     const held = contract && input.position?.legs.find(leg => leg.securityId === contract.id && leg.side === side);
     const selectable = !!quote && !reading.issue && (price.ok || price.kind === "missing");
     const last = lastTradedPremium(quote);
     const fallback = last === undefined ? "Ingresá el precio en Armado." : `Usar último precio operado ($ ${fmt(last)}) como referencia.`;
     const title = price.ok ? contract?.symbol : `${contract?.symbol ?? "Contrato"}: ${price.reason}${selectable ? ` ${fallback}` : ""}`;
     const moneyness = contract && itmSpot !== undefined && contract.strike !== itmSpot ? (contract.kind === "call" ? contract.strike < itmSpot : contract.strike > itmSpot) ? "itm" : "otm" : undefined;
-    const key = marked && legKey(marked);
-    const draggable = active && !loadingPosition && !!draftMarket && !!marked && !marked.rollSeriesId && marked.rollFeePercent === undefined;
+    const key = !repeated && marked ? legKey(marked) : undefined;
+    const draggable = !repeated && active && !loadingPosition && !!draftMarket && !!marked && !marked.rollSeriesId && marked.rollFeePercent === undefined;
     const visible = key !== undefined && key === shownQuote;
     const quantity = marked ? numeric(marked.contracts) : NaN;
     const ticketRestriction = visible && contract && catalog ? optionTicketRestriction(contract, catalog.contracts) : undefined;
@@ -626,7 +693,8 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
         }
       }}>
       <button type="button" disabled={!selectable && !(marked && draftMarket)} aria-label={`${side === "buy" ? "Comprar" : "Vender"} ${contract?.symbol ?? "contrato no disponible"} en simulación`}
-        aria-pressed={!!marked} draggable={draggable} title={draggable ? `${title} · Arrastrá a otra fila para cambiar el strike` : title}
+        aria-pressed={!!marked} draggable={draggable} title={repeated ? "Editá cada pata de esta serie en la tabla de Armado."
+          : draggable ? `${title} · Arrastrá a otra fila para cambiar el strike` : title}
         onDragStart={event => {
           if (!draggable || !marked) return;
           event.dataTransfer.setData("application/x-chuchotriz-strike", "move");
@@ -636,9 +704,10 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
         }}
         onDragEnd={() => setStrikeDrag(undefined)}
         onClick={() => {
-          if (contract && (marked || selectable)) selectQuote(contract, side, quote, price.ok ? price.price : last);
+          if (repeated) setNotice({ legs: input.legs, source: "Esta serie tiene varias patas. Editá o quitá cada una desde la tabla de Armado." });
+          else if (contract && (marked || selectable)) selectQuote(contract, side, quote, price.ok ? price.price : last);
         }}>
-        <span className="ct-opt-marker">{marked ? `${side === "buy" ? "Compra" : "Venta"} · ${marked.contracts}` : held ? `Pos. ${held.side === "buy" ? "+" : "−"}${held.contracts}` : ""}</span>
+        <span className="ct-opt-marker">{marked ? `${side === "buy" ? "Compra" : "Venta"} · ${sideCount > 1 ? sideCount + " patas" : marked.contracts}` : held ? `Pos. ${held.side === "buy" ? "+" : "−"}${held.contracts}` : ""}</span>
         <Fragment key={contract?.id}>
           <OptionQuoteValue quantity value={selectable && price.ok ? level?.size : undefined} />
           <OptionQuoteValue value={selectable && price.ok ? price.price : undefined} />
@@ -821,7 +890,8 @@ export default function MarketChain({ active, toolbar, input, setInput, onStrike
       </button>
     </fieldset>}
     {notice && (typeof notice === "string" ? <p role="status" className="ct-sim-chain-notice">{notice}</p>
-      : <span role="status" className="ct-sim-sr">{notice.announcement}</span>)}
+      : "announcement" in notice ? <span role="status" className="ct-sim-sr">{notice.announcement}</span>
+      : input.legs === notice.legs && !editingPosition && <p role="status" className="ct-sim-chain-notice">Radar · {notice.source}</p>)}
     <div ref={chainScroll} className="ct-table-scroll ct-opt-chain-scroll" role="region" aria-label="Cadena de opciones" aria-busy={loadingPosition} tabIndex={0}>
       <div ref={grid} className={`ct-opt-chain-grid${editingPosition ? " ct-opt-position-grid" : ""}`}><table
         className={editingPosition ? "ct-opt-chain ct-opt-position-chain" : `ct-opt-chain ct-opt-metrics-chain${compactChain ? " ct-opt-compact-chain" : ""}`}
