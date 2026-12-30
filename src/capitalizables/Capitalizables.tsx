@@ -157,6 +157,7 @@ function CapitalizableCurve({ active: marketActive, settings, update }: Pick<Cur
       {view.issue && <p role="status">{view.issue}</p>}
       {!currentSettlement && <p role="status">El calendario BYMA disponible no confirma la liquidación de esta rueda. Ingresá la fecha informada por Matriz para calcular la TEM.</p>}
       {invalidDate && <p role="status">{average ? "Elegí un período anterior cubierto por el calendario BYMA." : "Elegí una rueda anterior con liquidación T+1 confirmada en el calendario BYMA."}</p>}
+      {comparing && average && !view.comparison && <p role="status">Sin ruedas con liquidación confirmada en los últimos 14 días. Elegí un período cubierto por el calendario BYMA.</p>}
       {view.loadingHistory && <p role="status">{average ? "Consultando cierres para el promedio…" : "Consultando cierres de la rueda histórica…"}</p>}
       {view.historicalIssue && <p role="status">{view.historicalIssue}</p>}
       {items && !rows.length && <p className="ct-curve-empty">Incluí instrumentos para calcular su TEM.</p>}

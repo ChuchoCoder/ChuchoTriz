@@ -435,15 +435,17 @@ instrumento. Ingresá el rescate en ARS por VN 1, 100 o 1000. El cálculo lleva
 precio y rescate a ARS por VN 100. La comparación arranca activada y promedia
 los últimos 14 días corridos hasta la última rueda cerrada. Cambiá **Desde**,
 elegí una rueda histórica o desmarcá **Comparar** para ver sólo la actual.
+Al agotarse la cobertura del calendario, el promedio predeterminado toma
+solamente las ruedas confirmadas que queden dentro de los 14 días anteriores.
+Para consultar un período anterior cubierto, elegí **Desde**.
 Cada TEM histórica usa el cierre de la especie a 24 h y la liquidación de su
 rueda. Si el calendario incluido no confirma la liquidación de la rueda actual,
 completá **Liquidación 24 h según Matriz**. La fecha se guarda para esa rueda,
 se comparte con Bonos CER y Bonos USD y habilita el cálculo de la TEM con el
 último precio operado de la rueda. [Calendario de BYMA](https://www.byma.com.ar/mercado/calendario-bursatil)
 
-El 30/12/2026, el grupo `bonos-cer` pasó 52 comprobaciones en claro y 52 en
-oscuro con datos simulados. Las tres curvas liquidaron la rueda del
-30/12/2026 el 04/01/2027. Durante el cierre de Año Nuevo, Letras
+El grupo `bonos-cer` comprueba en claro y oscuro que las tres curvas liquidan
+la rueda del 30/12/2026 el 04/01/2027. Durante el cierre de Año Nuevo, Letras
 conserva la cotización de la última rueda. Al reabrir BYMA, el promedio de
 Letras incluye el cierre del 30/12. Para la rueda del 04/01 se comprueba que
 Letras exige una fecha posterior, calcula la TEM tras ingresarla y comparte
@@ -628,8 +630,9 @@ La liquidación manual se guarda localmente para la rueda y se comparte entre
 Letras y capitalizables, Bonos CER y Bonos USD. La regresión verifica la fecha al
 cambiar de curva, al salir de Curva y tabla, al recargar y al pasar a otra rueda.
 También comprueba que corregir la liquidación invalida la fijación CER manual
-anterior y que una edición desde otra pestaña con la fecha anterior conserva
-la liquidación corregida y su nueva fijación.
+anterior y que los dos valores se sincronizan en pestañas abiertas. La fijación
+se guarda asociada a la revisión de la liquidación para aislar las correcciones
+simultáneas.
 
 ### Inflación implícita en Curva y tabla
 

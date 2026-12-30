@@ -65,11 +65,14 @@ export type CurveViewProps = {
 const prefix = "curveView:";
 const fixingPrefix = `${prefix}cerFixing:`;
 const storageKey = (key: Key | VisibilityKey) => prefix + key;
+const settlementKey = storageKey("manualSettlement");
 const fields = Object.keys(readers) as Key[];
 
 export function manualFixingKey(session: string, settlement: string, revision: string) {
   return `${fixingPrefix}${session}:${settlement}:${revision}`;
 }
+
+export type SetManualFixing = (session: string, settlement: string, revision: string | undefined, value: string) => void;
 
 function readHidden(values: Record<string, unknown>, key: VisibilityKey) {
   const previous = values[storageKey(key)];
@@ -98,8 +101,26 @@ export function useCurveViewPreferences() {
   const [issue, setIssue] = useState("");
   useEffect(() => {
     let current = true;
+    const pending: Record<string, unknown> = {};
     function apply(values: Record<string, unknown>) {
-      latest.current = readCurveViewPreferences(values);
+      latest.current = readCurveViewPreferences({ ...values, ...pending });
+      setSettings(latest.current);
+    }
+    function onChanged(changes: Record<string, chrome.storage.StorageChange>, area: string) {
+      if (area !== "local") return;
+      const shared = Object.keys(changes).filter(key => key === settlementKey || key.startsWith(fixingPrefix));
+      if (!shared.length) return;
+      const previous = latest.current;
+      if (!previous) {
+        for (const key of shared) pending[key] = changes[key].newValue;
+        return;
+      }
+      const manualFixings = { ...previous.manualFixings };
+      for (const key of shared) {
+        if (key.startsWith(fixingPrefix)) manualFixings[key] = date(changes[key].newValue);
+      }
+      latest.current = { ...previous, manualFixings,
+        manualSettlement: changes[settlementKey] ? manualSettlement(changes[settlementKey].newValue) : previous.manualSettlement };
       setSettings(latest.current);
     }
     async function load() {
@@ -113,8 +134,9 @@ export function useCurveViewPreferences() {
         }
       }
     }
+    chrome.storage.onChanged.addListener(onChanged);
     void load();
-    return () => { current = false; };
+    return () => { current = false; chrome.storage.onChanged.removeListener(onChanged); };
   }, []);
 
   async function save(key: string, value: unknown) {
@@ -145,14 +167,18 @@ export function useCurveViewPreferences() {
     void save(`${storageKey(key)}:${id}`, hidden);
   };
 
-  function setManualFixing(key: string, value: string) {
+  const setManualFixing: SetManualFixing = (session, settlement, revision, value) => {
     const previous = latest.current;
-    if (!previous || value === (previous.manualFixings[key] ?? "")) return;
+    if (!previous) return;
+    const active = previous.manualSettlement;
+    if (revision !== undefined && (active.session !== session || active.settlement !== settlement || active.revision !== revision)) return;
+    const key = manualFixingKey(session, settlement, revision ?? "");
+    if (value === (previous.manualFixings[key] ?? "")) return;
     // A tab editing an earlier settlement can only write that revision's fixing.
     latest.current = { ...previous, manualFixings: { ...previous.manualFixings, [key]: value } };
     setSettings(latest.current);
     void save(key, value);
-  }
+  };
 
   return { settings, update, setHidden, setManualFixing, issue };
 }

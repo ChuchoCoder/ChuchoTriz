@@ -304,7 +304,7 @@ async (page, _group, peer) => {
   check(await settlement.inputValue() === '', 'La rueda del 4 de enero pide confirmar su liquidación');
   const historicalRate = letters.locator('tr[data-ticker="T15E7"] td').nth(1);
   await historicalRate.filter({ hasText: /^11,10 %/ }).waitFor();
-  check(await letters.getByLabel('Desde', { exact: true }).inputValue() === '2026-12-17',
+  check(await letters.getByLabel('Desde', { exact: true }).inputValue() === '2026-12-21',
     'El promedio de Letras incluye el cierre del 30 de diciembre antes de confirmar la liquidación actual');
   await settlement.fill('2027-01-04');
   check((await letters.innerText()).includes('Liquida —') && (await letterRate.textContent()) === '—',
@@ -351,6 +351,9 @@ async (page, _group, peer) => {
   const peerFixing = peer.getByLabel('Fecha CER (10 hábiles previos)');
   await peerFixing.waitFor();
   check(await peerFixing.inputValue() === '2026-12-18', 'La segunda pestaña abre con la fijación original');
+  const waitForDate = (tab, label, value) => tab.waitForFunction(({ label, value }) =>
+    [...document.querySelectorAll('.ct-curve label')].some(field =>
+      field.textContent.trim() === label && field.querySelector('input')?.value === value), { label, value });
   await page.bringToFront();
   await usdTab.click();
   await settlement.fill('2027-01-06');
@@ -358,17 +361,27 @@ async (page, _group, peer) => {
   await fixing.waitFor();
   check(await settlement.inputValue() === '2027-01-06' && await fixing.inputValue() === '',
     'Corregir la liquidación en Bonos USD pide confirmar de nuevo la fecha CER');
-  await fixing.fill('2026-12-21');
   await peer.bringToFront();
+  await waitForDate(peer, 'Liquidación 24 h según Matriz', '2027-01-06');
+  check(await peerFixing.inputValue() === '', 'La segunda pestaña actualiza la liquidación e invalida la fijación anterior sin recargar');
   await peerFixing.fill('2026-12-22');
   await page.bringToFront();
+  await waitForDate(page, 'Fecha CER (10 hábiles previos)', '2026-12-22');
   await openOn('2027-01-04');
   await fixing.waitFor();
-  check(await settlement.inputValue() === '2027-01-06' && await fixing.inputValue() === '2026-12-21',
-    'Una fijación ingresada desde la otra pestaña no reemplaza la liquidación corregida ni su fijación');
+  check(await settlement.inputValue() === '2027-01-06' && await fixing.inputValue() === '2026-12-22',
+    'La fijación de la liquidación corregida se sincroniza y se conserva al recargar');
   await openOn('2027-01-05');
   await settlement.waitFor();
   check(await settlement.inputValue() === '', 'Una rueda nueva requiere su propia liquidación');
+  await lettersTab.click();
+  await openOn('2027-01-20');
+  await letters.getByText('Sin ruedas con liquidación confirmada en los últimos 14 días.', { exact: false }).waitFor();
+  check(await letters.getByLabel('Desde', { exact: true }).inputValue() === '' && await historicalRate.textContent() === '—',
+    'El promedio reciente queda pendiente cuando la última rueda confirmada supera los 14 días');
+  await letters.getByLabel('Desde', { exact: true }).fill('2026-12-17');
+  await historicalRate.filter({ hasText: /^11,10 %/ }).waitFor();
+  check(await letters.getByText(/Hasta 30\/12\/2026/).isVisible(), 'Letras conserva la consulta explícita de un período anterior confirmado');
 
   await page.getByRole('button', { name: 'Cantidades rápidas', exact: true }).click();
   await page.evaluate(() => {

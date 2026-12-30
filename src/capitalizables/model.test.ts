@@ -107,6 +107,14 @@ describe("Rueda BYMA", () => {
     expect(currentSession(day)).toBe("2026-12-30");
   });
 
+  it("limits the recent average to covered dates unless a start is chosen", () => {
+    const options = { requireSettlement: true, limitDefaultAverage: true };
+    expect(comparisonDates("2027-01-04", "average", undefined, options).period).toMatchObject({ from: "2026-12-21", end: "2026-12-30" });
+    expect(comparisonDates("2027-01-13", "average", undefined, options).period).toMatchObject({ from: "2026-12-30", end: "2026-12-30" });
+    expect(comparisonDates("2027-01-14", "average", undefined, options).period).toBeUndefined();
+    expect(comparisonDates("2027-01-20", "average", "2026-12-17", options).period?.from).toBe("2026-12-17");
+  });
+
   it("requires the last trade to belong to the Buenos Aires session", () => {
     const at = Date.parse("2026-12-01T02:30:00Z");
     expect(marketDay(at)).toBe("2026-11-30");

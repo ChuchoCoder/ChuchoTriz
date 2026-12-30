@@ -80,11 +80,13 @@ function previousSettledSession(cutoff: string) {
 }
 
 export function comparisonDates(today: string, mode: ComparisonMode, requestedDay?: string,
-  { requireSettlement = false } = {}) {
+  { requireSettlement = false, limitDefaultAverage = false } = {}) {
   const session = currentSession(today);
   const cutoff = mode === "average" ? today : session ?? today;
   const lastSession = requireSettlement ? previousSettledSession(cutoff) : previousSession(cutoff);
-  const defaultStart = lastSession && shift(lastSession, -(averageDays - 1));
+  const rolling = limitDefaultAverage && today > calendarEnd;
+  const firstDay = lastSession && (rolling ? shift(today, -averageDays) : shift(lastSession, 1 - averageDays));
+  const defaultStart = firstDay && lastSession && firstDay <= lastSession ? firstDay : undefined;
   const comparison = requestedDay ?? (mode === "average"
     ? defaultStart && (defaultStart < calendarStart ? calendarStart : defaultStart)
     : lastSession);

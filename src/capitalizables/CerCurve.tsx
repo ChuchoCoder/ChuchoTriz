@@ -10,7 +10,7 @@ import { formatDate } from "./Configuration";
 import { YieldChart } from "./CurveChart";
 import CurveCardHeading from "./CurveCardHeading";
 import CurveComparison from "./CurveComparison";
-import { enterManualSettlement, manualFixingKey, type CurveViewProps } from "./curveViewPreferences";
+import { enterManualSettlement, manualFixingKey, type CurveViewProps, type SetManualFixing } from "./curveViewPreferences";
 import { positive } from "./model";
 
 const species: BondSpecies[] = cerBonds.map(({ ticker }) => ({ ticker, currency: "ARS" }));
@@ -44,7 +44,7 @@ function indexLink(date: string) {
 }
 
 export default function CerCurve({ settings, update, setHidden, setManualFixing }: CurveViewProps & {
-  setManualFixing: (key: string, value: string) => void;
+  setManualFixing: SetManualFixing;
 }) {
   const { cerSelected: selected, cerHiddenGroups: hidden, cerComparing: comparing, cerMode: mode, cerAverageStart, cerHistoricalDay, manualSettlement } = settings;
   const visibleBonds = useMemo(() => cerBonds.filter(bond => !hidden.includes(bond.group)), [hidden]);
@@ -60,7 +60,8 @@ export default function CerCurve({ settings, update, setHidden, setManualFixing 
   const entered = manualSettlement.session === session ? manualSettlement.settlement : "";
   const settlement = estimated ?? (entered > session && possibleSettlementDay(entered) ? entered : undefined);
   const automaticFixing = settlement && cerFixing(settlement);
-  const fixingKey = settlement && manualFixingKey(session, settlement, estimated ? "" : manualSettlement.revision);
+  const revision = estimated ? undefined : manualSettlement.revision;
+  const fixingKey = settlement && manualFixingKey(session, settlement, revision ?? "");
   const enteredFixing = fixingKey ? settings.manualFixings[fixingKey] ?? "" : "";
   const fixing = automaticFixing ?? (validDate(enteredFixing) && enteredFixing < session ? enteredFixing : undefined);
   const { reading, refresh, version } = useCer(fixing, supported && visible && visibleBonds.length > 0);
@@ -111,9 +112,9 @@ export default function CerCurve({ settings, update, setHidden, setManualFixing 
         <input type="date" value={entered}
           onChange={event => update("manualSettlement", enterManualSettlement(session, event.currentTarget.value))} />
       </label>}
-      {fixingKey && !automaticFixing && supported && <label>Fecha CER (10 hábiles previos)
+      {settlement && !automaticFixing && supported && <label>Fecha CER (10 hábiles previos)
         <input type="date" value={enteredFixing}
-          onChange={event => setManualFixing(fixingKey, event.currentTarget.value)} />
+          onChange={event => setManualFixing(session, settlement, revision, event.currentTarget.value)} />
       </label>}
       {fixing && <p><a href={indexLink(fixing)} target="_blank" rel="noreferrer">CER BCRA {formatDate(fixing)}</a>
         {cer === undefined ? " · —" : ` · ${index.format(cer)}`}</p>}
