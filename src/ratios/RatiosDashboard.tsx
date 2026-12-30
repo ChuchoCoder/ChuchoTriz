@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { MarketReader } from "../optionsSimulator/market";
 import { containsChangedElements, observePageStructure } from "../pageStructure";
@@ -31,33 +31,59 @@ function widgetSettingsKey(dashboard: string, widget: string, kind: "chart" | "c
   return "RatioWidgetSettingsV1:" + JSON.stringify([location.origin, dashboard, widget, kind]);
 }
 
-function useWidgetSettings<Field extends string>(key: string, fields: readonly Field[]) {
-  const [values, setValues] = useState<Partial<Record<Field, unknown>>>({});
-  const [issue, setIssue] = useState("");
-  const edited = useRef(new Set<Field>());
+function useWidgetSettings<Field extends string>(key: string | undefined, fields: readonly Field[]) {
+  const initialState = () => ({
+    key, values: {} as Partial<Record<Field, unknown>>, readFailed: false, failedWrites: new Set<Field>(), writes: new Map<Field, symbol>(),
+  });
+  const [state, setState] = useState(initialState);
+  if (state.key !== key) setState(initialState());
+  const { writes } = state;
   useEffect(() => {
     let mounted = true;
     const storage = globalThis.chrome?.storage?.local;
-    if (!storage) return;
+    if (!key || !storage) return;
     const keys = fields.map(field => `${key}:${field}`);
     void storage.get(keys).then(saved => {
       if (!mounted) return;
       const restored = Object.fromEntries(fields.flatMap((field, index) =>
-        edited.current.has(field) ? [] : [[field, saved[keys[index]]]]));
-      setValues(previous => ({ ...previous, ...restored }));
-    }).catch(() => { if (mounted) setIssue("No se pudo recuperar la configuración local."); });
+        writes.has(field) ? [] : [[field, saved[keys[index]]]]));
+      setState(previous => previous.writes === writes ? { ...previous, values: { ...previous.values, ...restored } } : previous);
+    }).catch(() => {
+      if (mounted) setState(previous => previous.writes === writes ? { ...previous, readFailed: true } : previous);
+    });
     return () => { mounted = false; };
-  }, [key, fields]);
+  }, [key, fields, writes]);
 
-  function save(field: Field, value: string | number | boolean) {
-    edited.current.add(field);
-    setValues(previous => ({ ...previous, [field]: value }));
-    setIssue("");
-    void globalThis.chrome?.storage?.local?.set({ [`${key}:${field}`]: value })
-      .catch(() => setIssue("No se pudo guardar la configuración local."));
+  function save(changes: Partial<Record<Field, string | number | boolean>>) {
+    if (!key) return;
+    const changedFields = fields.filter(field => Object.hasOwn(changes, field));
+    const write = Symbol();
+    for (const field of changedFields) writes.set(field, write);
+    setState(previous => previous.writes === writes
+      ? { ...previous, values: { ...previous.values, ...changes }, readFailed: false } : previous);
+
+    function settle(failed: boolean) {
+      setState(previous => {
+        if (previous.writes !== writes) return previous;
+        // A newer write only supersedes the fields it actually persists.
+        const affected = changedFields.filter(field => writes.get(field) === write && previous.failedWrites.has(field) !== failed);
+        if (!affected.length) return previous;
+        const failedWrites = new Set(previous.failedWrites);
+        for (const field of affected) {
+          if (failed) failedWrites.add(field);
+          else failedWrites.delete(field);
+        }
+        return { ...previous, failedWrites };
+      });
+    }
+
+    const entries = Object.fromEntries(changedFields.map(field => [`${key}:${field}`, changes[field]]));
+    void globalThis.chrome?.storage?.local?.set(entries).then(() => settle(false), () => settle(true));
   }
 
-  return { values, save, issue };
+  const issue = state.failedWrites.size ? "No se pudo guardar la configuración local."
+    : state.readFailed ? "No se pudo recuperar la configuración local." : "";
+  return { values: state.values, save, issue };
 }
 
 async function clearWidgetSettings(key: string) {
@@ -188,18 +214,23 @@ function WidgetResizeHandle({ root, width, height, label, busy, fitDashboard = f
     }}><span className="ct-tool-icon" aria-hidden="true">◢</span></button>;
 }
 
-export function InstrumentPicker({ label, value, onChange, search, disabled, autoFocus = false, onAutoFocus, acceptSuggestionOnTab = false, escapeClosesParent = false, describe = instrumentDetail }: {
+export function InstrumentPicker({ label, value, onChange, search, disabled, autoFocus = false, onAutoFocus, acceptSuggestionOnTab = false, escapeClosesParent = false, shortLabel, selectFromList = false, suffix, describe = instrumentDetail }: {
   label: string; value?: RatioInstrument; onChange(value?: RatioInstrument): void; search: Search; disabled: boolean; autoFocus?: boolean;
   onAutoFocus?(): void;
   acceptSuggestionOnTab?: boolean;
   escapeClosesParent?: boolean;
+  shortLabel?: string;
+  selectFromList?: boolean;
+  suffix?: string;
   describe?(instrument: RatioInstrument): string;
 }) {
   const id = useId(), [query, setQuery] = useState(value?.symbol || ""), [options, setOptions] = useState<RatioInstrument[]>([]);
   const [open, setOpen] = useState(false), [active, setActive] = useState(0), [issue, setIssue] = useState("");
   const [resolving, setResolving] = useState(false);
+  const [completedQuery, setCompletedQuery] = useState<string>();
   const generation = useRef(0), latestQuery = useRef(query);
-  const input = useRef<HTMLInputElement>(null), focused = useRef(false), tabbingForward = useRef(false);
+  const input = useRef<HTMLInputElement>(null), list = useRef<HTMLUListElement>(null);
+  const focused = useRef(false), tabbingForward = useRef(false);
   useEffect(() => {
     if (autoFocus && !disabled && !focused.current) {
       input.current?.focus();
@@ -215,15 +246,34 @@ export function InstrumentPicker({ label, value, onChange, search, disabled, aut
     let closed = false;
     const timer = setTimeout(() => {
       setIssue("");
-      void search(query).then(items => { if (!closed) { setOptions(items); setActive(0); } }).catch(error => { if (!closed) { setOptions([]); setIssue(error.message); } });
+      void search(query).then(items => {
+        if (closed) return;
+        setOptions(items); setActive(0);
+        if (selectFromList) setCompletedQuery(query);
+      }).catch(error => {
+        if (closed) return;
+        const message = error instanceof Error ? error.message.trim() : "";
+        setOptions([]); setIssue(message || "No se pudo buscar el instrumento.");
+        if (selectFromList) setCompletedQuery(query);
+      });
     }, 180);
     return () => { closed = true; clearTimeout(timer); };
-  }, [query, open, search]);
-  const choose = (item: RatioInstrument) => { generation.current++; setResolving(false); onChange(item); setQuery(item.symbol); setOpen(false); setOptions([]); setIssue(""); };
+  }, [query, open, search, selectFromList]);
+  const closeList = () => {
+    setOpen(false);
+    if (selectFromList) { setQuery(value?.symbol ?? ""); setOptions([]); setIssue(""); setCompletedQuery(undefined); }
+  };
+  const choose = (item: RatioInstrument) => {
+    if (disabled) return;
+    generation.current++; setResolving(false); onChange(item);
+    if (!selectFromList) setQuery(item.symbol);
+    closeList(); setOptions([]); setIssue("");
+  };
   const resolveOnBlur = async () => {
     const acceptSuggestion = tabbingForward.current && open;
     tabbingForward.current = false;
-    setOpen(false);
+    closeList();
+    if (selectFromList) return;
     const highlighted = acceptSuggestion ? options[active] : undefined;
     if (highlighted) { choose(highlighted); return; }
     const text = latestQuery.current.trim();
@@ -240,28 +290,62 @@ export function InstrumentPicker({ label, value, onChange, search, disabled, aut
     } catch (error) { if (request === generation.current) setIssue(error instanceof Error ? error.message : "No se pudo buscar el instrumento."); }
     finally { if (request === generation.current) setResolving(false); }
   };
+  const expanded = open && !!query.trim();
+  const noMatches = issue || "Sin coincidencias en el catálogo de Matriz";
+  const searchDone = completedQuery === query;
+  const searchFeedback = expanded && searchDone && !options.length ? noMatches : "";
   return <div className="ct-ratio-picker">
-    <label htmlFor={id}>{label}</label>
-    <input ref={input} id={id} role="combobox" aria-expanded={open} aria-controls={`${id}-options`} aria-autocomplete="list"
-      aria-activedescendant={open && options[active] ? `${id}-option-${active}` : undefined}
-      value={query} disabled={disabled} autoComplete="off" maxLength={60} placeholder="Buscar instrumento"
-      onChange={event => { generation.current++; setResolving(false); latestQuery.current = event.target.value; setOptions([]); setActive(0); setIssue(""); setQuery(event.target.value); onChange(undefined); setOpen(true); }}
-      onFocus={() => { generation.current++; setResolving(false); setOpen(!value || tickerKey(value.symbol) !== tickerKey(query)); }} onBlur={() => void resolveOnBlur()}
+    <label htmlFor={id}>{shortLabel ?? label}</label>
+    <input ref={input} id={id} role="combobox" aria-expanded={expanded} aria-controls={`${id}-options`} aria-autocomplete="list"
+      aria-label={shortLabel ? label : undefined} aria-disabled={selectFromList && disabled ? true : undefined}
+      aria-activedescendant={expanded && options[active] ? `${id}-option-${active}` : undefined}
+      value={query} disabled={disabled && !selectFromList} readOnly={disabled && selectFromList} autoComplete="off" maxLength={60}
+      placeholder={shortLabel ? "Buscar" : "Buscar instrumento"} title={selectFromList && value ? describe(value) : undefined}
+      data-has-suffix={!open && suffix ? true : undefined}
+      onChange={event => {
+        generation.current++; setResolving(false); latestQuery.current = event.target.value; setOptions([]); setActive(0); setIssue("");
+        setQuery(event.target.value);
+        if (selectFromList) setCompletedQuery(undefined);
+        else onChange(undefined);
+        setOpen(true);
+      }}
+      onFocus={event => {
+        if (disabled) return;
+        if (selectFromList) event.currentTarget.select();
+        generation.current++; setResolving(false); setOpen(!value || tickerKey(value.symbol) !== tickerKey(query));
+      }} onBlur={() => void resolveOnBlur()}
       onKeyDown={event => {
+        if (disabled || (selectFromList && event.nativeEvent.isComposing)) return;
         tabbingForward.current = acceptSuggestionOnTab && event.key === "Tab" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && !event.nativeEvent.isComposing;
         if (event.key === "Escape" && (!escapeClosesParent || (open && query.trim()))) {
-          event.preventDefault(); event.stopPropagation(); setOpen(false);
+          event.preventDefault(); event.stopPropagation(); closeList();
         }
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setOpen(true); setActive(n => Math.max(0, Math.min(options.length - 1, n + (event.key === "ArrowDown" ? 1 : -1)))); }
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          setOpen(true);
+          const next = Math.max(0, Math.min(options.length - 1, active + (event.key === "ArrowDown" ? 1 : -1)));
+          setActive(next);
+          const menu = list.current, option = menu?.children[next];
+          if (selectFromList && menu && option instanceof HTMLElement) {
+            const viewportTop = menu.getBoundingClientRect().top + menu.clientTop;
+            const viewportBottom = viewportTop + menu.clientHeight;
+            const bounds = option.getBoundingClientRect();
+            if (bounds.top < viewportTop) menu.scrollTop -= Math.ceil(viewportTop - bounds.top);
+            else if (bounds.bottom > viewportBottom) menu.scrollTop += Math.ceil(bounds.bottom - viewportBottom);
+          }
+        }
         if (event.key === "Enter" && open && options[active]) { event.preventDefault(); choose(options[active]); }
       }} />
-    <small title={value?.id} role="status">{value ? describe(value) : resolving ? "Buscando ticker…" : issue || "Ingresá el ticker o elegí un instrumento"}</small>
-    {open && query.trim() && <ul id={`${id}-options`} role="listbox" aria-label={`Resultados de ${label}`}>
+    {!open && suffix && <span className="ct-ratio-picker-suffix" aria-hidden="true">{suffix}</span>}
+    {selectFromList ? <span className="ct-ratios-sr" role="status">{searchFeedback}</span>
+      : <small title={value?.id} role="status">{value ? describe(value) : resolving ? "Buscando ticker…" : issue || "Ingresá el ticker o elegí un instrumento"}</small>}
+    {expanded && <ul ref={list} id={`${id}-options`} role="listbox" aria-label={`Resultados de ${label}`}
+      aria-busy={selectFromList && !searchDone ? true : undefined}>
       {options.map((item, index) => <li key={item.id} id={`${id}-option-${index}`} role="option" aria-selected={active === index}
-        onMouseDown={event => event.preventDefault()} onMouseEnter={() => setActive(index)} onClick={() => choose(item)}>
+        onMouseDown={event => event.preventDefault()} onMouseEnter={selectFromList ? undefined : () => setActive(index)} onClick={() => choose(item)}>
         <strong>{item.symbol}</strong><span>{describe(item)}</span>
       </li>)}
-      {!options.length && <li role="presentation">{issue || "Sin coincidencias en el catálogo de Matriz"}</li>}
+      {!options.length && <li role="presentation">{selectFromList && !searchDone ? "Buscando instrumentos…" : noMatches}</li>}
     </ul>}
   </div>;
 }
@@ -399,8 +483,12 @@ function RatiosWidget({ widget, snapshot, command, search, busy }: {
   </section>;
 }
 
+function instrumentTerm(instrument?: RatioInstrument) {
+  return instrument?.settlement === "1" ? "CI" : instrument?.settlement === "2" ? "24 h" : "";
+}
+
 function intradayInstrumentDetail(instrument: RatioInstrument) {
-  const term = instrument.settlement === "1" ? "CI" : instrument.settlement === "2" ? "24 h" : "";
+  const term = instrumentTerm(instrument);
   return instrumentDetail(instrument) + (term ? ` · ${term}` : "");
 }
 
@@ -453,7 +541,7 @@ function DollarWidget({ widget, command, search, busy, visible, settingsKey }: {
         {referenceLabel ?? "+ Referencia C"}
       </button>
       {config.c && <button type="button" className="ct-intraday-mode" aria-pressed={spreadOnly}
-        onClick={() => settings.save("spreadOnly", !spreadOnly)}>Sólo brecha</button>}
+        onClick={() => settings.save({ spreadOnly: !spreadOnly })}>Sólo brecha</button>}
     </div>
     {legs && <form className="ct-intraday-editor ct-ratios-editor NoDraggable" aria-label="Instrumentos del dólar intradiario"
       onMouseDown={event => event.stopPropagation()} onSubmit={event => {
@@ -491,7 +579,7 @@ function DollarWidget({ widget, command, search, busy, visible, settingsKey }: {
     </form>}
     {(issue || settings.issue) && <p className="ct-intraday-settings-error" role="alert">{issue || settings.issue}</p>}
     {pair ? <IntradayChart key={pairKey(pair)} pair={pair} view={pair.c ? (spreadOnly ? "spread" : "dollar-spread") : "ratio"}
-      inWidget active={visible} range={range} onRangeChange={value => settings.save("range", value)} />
+      inWidget active={visible} range={range} onRangeChange={value => settings.save({ range: value })} />
       : <p className="ct-intraday-empty" role="status">{widget.issue}</p>}
     <WidgetResizeHandle root={root} width={widget.width} height={widget.height} label="Redimensionar Dólar intradiario" busy={busy} fitDashboard
       onResize={size => run("ratiosResize", size)} />
@@ -508,153 +596,173 @@ function storedPriceSource(value: unknown): PriceSource {
   return value === "bid" || value === "ask" ? value : "last";
 }
 
-function QuantityCalculation({ pair, snapshot, settingsKey }: {
-  pair: Pick<RatioPair, "a" | "b">; snapshot: RatiosState; settingsKey: string;
-}) {
-  const settings = useWidgetSettings(settingsKey, calculatorSettings);
-  const from: SizingLeg = settings.values.from === "b" ? "b" : "a";
-  const quantity = typeof settings.values.quantity === "string" ? settings.values.quantity.slice(0, 24) : "";
-  const sources = { a: storedPriceSource(settings.values.sourceA), b: storedPriceSource(settings.values.sourceB) };
-  const quantityId = useId(), to = from === "a" ? "b" : "a";
-  const readLeg = (leg: SizingLeg) => {
-    const saved = pair[leg], source = sources[leg];
-    const quote = snapshot.connected ? snapshot.quotes[saved.id] : undefined;
-    const instrument = quote?.sizing ? { ...saved, currency: quote.sizing.currency } : saved;
-    const price = quote?.issue ? undefined : source === "last" ? quote?.last : quote?.sizing?.[source];
-    return { instrument, source, quote, price: validPriceFactor(price) ? price : undefined };
-  };
-  const legs = { a: readLeg("a"), b: readLeg("b") };
-  const priceA = legs.a.price, priceB = legs.b.price;
-  const ratio = priceA !== undefined && priceB !== undefined ? priceA / priceB : undefined;
-  const input = legs[from], output = legs[to];
-  const amount = /^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(quantity.trim()) ? Number(quantity.replaceAll(".", "")) : NaN;
-  const inputUnits = input.quote?.sizing, outputUnits = output.quote?.sizing;
-  const inputLabel = input.instrument.symbol + (inputUnits?.quantityUnit ? ` (${inputUnits.quantityUnit})` : "");
-  const outputLabel = output.instrument.symbol + (outputUnits?.quantityUnit ? ` (${outputUnits.quantityUnit})` : "");
-  let result: number | undefined, issue: string | undefined;
-  if (!sameCurrency(input.instrument, output.instrument)) issue = "Elegí instrumentos en la misma moneda para igualar los montos.";
-  else if (!snapshot.connected) issue = "Mercado desconectado.";
-  else if (!input.price || !output.price) {
-    const unavailable = !input.price ? input : output;
-    issue = unavailable.source !== "last" && unavailable.quote?.sizing?.awaitingBook
-      ? `Esperando puntas actualizadas de ${unavailable.instrument.symbol}.`
-      : `Sin precio ${quantityPriceSources[unavailable.source]} para ${unavailable.instrument.symbol}.`;
-  } else if (!inputUnits?.amountFactor || !inputUnits.quantityStep || !outputUnits?.amountFactor || !outputUnits.quantityStep) {
-    const unavailable = !inputUnits?.amountFactor || !inputUnits.quantityStep ? input : output;
-    issue = `Matriz no informó el factor o lote de ${unavailable.instrument.symbol}.`;
-  } else if (quantity.trim()) {
-    if (!validRatioQuantity(amount)) issue = `Ingresá una cantidad entera positiva de hasta ${maxRatioQuantity.toLocaleString("es-AR")}.`;
-    else if (amount % inputUnits.quantityStep !== 0) issue = `La cantidad de ${input.instrument.symbol} debe ser múltiplo de ${inputUnits.quantityStep.toLocaleString("es-AR")}.`;
-    else {
-      const estimate = counterpart(amount, input.price, output.price, inputUnits.amountFactor, outputUnits.amountFactor,
-        outputUnits.quantityStep, input.instrument, output.instrument);
-      if (Number.isFinite(estimate)) result = estimate;
-      else issue = "La cantidad equivalente es menor a medio lote o queda fuera de rango.";
-    }
-  }
-  return <div className="ct-quantity-calculation">
-    <div className="ct-quantity-prices">
-      {sizingLegs.map(leg => {
-        const label = `${leg.toUpperCase()} · ${pair[leg].symbol}`;
-        return <div key={leg} className="ct-quantity-leg">
-          <div className="ct-quantity-price-line">
-            <span title={intradayInstrumentDetail(pair[leg])}>{label}</span>
-            <strong title={sources[leg] === "last" ? tradeLabel(legs[leg].quote?.tradedAt) : undefined}>{numberLabel(legs[leg].price)}</strong>
-          </div>
-          <div className="ct-quantity-toggles" role="group" aria-label={`Precio de ${label}`}>
-            {quantityPriceOptions.map(source => <button key={source} type="button" data-source={source} aria-pressed={sources[leg] === source}
-              onClick={() => settings.save(leg === "a" ? "sourceA" : "sourceB", source)}>
-              {quantityPriceSources[source]}
-            </button>)}
-          </div>
-        </div>;
-      })}
-      <div className="ct-quantity-ratio"><span>Ratio actual A/B</span><strong>{numberLabel(ratio)}</strong></div>
-    </div>
-    <div className="ct-quantity-amounts">
-      <div className="ct-quantity-direction">
-        <span>Calcular desde</span>
-        <div className="ct-quantity-toggles" role="group" aria-label="Calcular desde">
-          {sizingLegs.map(leg => {
-            const instrument = pair[leg], label = `${leg.toUpperCase()} · ${instrument.symbol}`;
-            return <button key={leg} type="button" aria-label={label} title={intradayInstrumentDetail(instrument)}
-              aria-pressed={from === leg} onClick={() => settings.save("from", leg)}>
-              {pair.a.symbol === pair.b.symbol ? label : instrument.symbol}
-            </button>;
-          })}
-        </div>
-      </div>
-      <label>Cantidad de {inputLabel}<input id={quantityId} type="text" inputMode="numeric" autoComplete="off"
-        maxLength={24} placeholder="0" value={quantity} onChange={event => settings.save("quantity", event.target.value)} /></label>
-      <div><span>Compra de {outputLabel}</span>
-        <output htmlFor={quantityId} aria-label={`Cantidad estimada de ${outputLabel}`}>{result?.toLocaleString("es-AR") ?? "—"}</output>
-      </div>
-    </div>
-    {issue && <p role="status">{issue}</p>}
-    {settings.issue && <p className="ct-quantity-save-error" role="alert">{settings.issue}</p>}
-  </div>;
-}
-
 function QuantityWidget({ widget, snapshot, command, search, busy, settingsKey }: {
   widget: RatioQuantityWidgetState; snapshot: RatiosState; command: Command; search: Search; busy: boolean; settingsKey: string;
 }) {
   const { config } = widget, { pair } = config;
   // A tab with an older pair must write to its own configuration.
   const calculationKey = pair && `${settingsKey}:${JSON.stringify([config.revision, pair.a.id, pair.b.id])}`;
+  const settings = useWidgetSettings(calculationKey, calculatorSettings);
   const root = useRef<HTMLElement>(null);
-  const editButton = useRef<HTMLButtonElement>(null);
-  const [draft, setDraft] = useState<Partial<Pick<RatioPair, "a" | "b">> & { revision: number }>();
-  const [issue, setIssue] = useState("");
-  const editing = draft ?? (!pair ? { revision: config.revision } : undefined);
-  const duplicate = !!editing?.a && editing.a.id === editing.b?.id;
+  const selection = useRef<{ leg: SizingLeg; input: HTMLInputElement; start: number; end: number; all: boolean } | null>(null);
+  const [unfinished, setUnfinished] = useState<Partial<Pick<RatioPair, "a" | "b">>>({});
+  const [saveIssue, setSaveIssue] = useState("");
+  const selected = pair ?? unfinished;
+  const from: SizingLeg = settings.values.from === "b" ? "b" : "a";
+  const quantity = typeof settings.values.quantity === "string" ? settings.values.quantity.slice(0, 24) : "";
+  const sources = { a: storedPriceSource(settings.values.sourceA), b: storedPriceSource(settings.values.sourceB) };
+  const quantityId = useId(), to = from === "a" ? "b" : "a";
+  const readLeg = (leg: SizingLeg) => {
+    const saved = pair?.[leg], source = sources[leg];
+    const quote = snapshot.connected && saved ? snapshot.quotes[saved.id] : undefined;
+    const instrument = saved && quote?.sizing ? { ...saved, currency: quote.sizing.currency } : saved;
+    const pricing = quote?.issue ? undefined : quote;
+    const prices = { bid: pricing?.sizing?.bid, last: pricing?.last, ask: pricing?.sizing?.ask };
+    const price = prices[source];
+    return { instrument, source, quote, prices, price: validPriceFactor(price) ? price : undefined };
+  };
+  const legs = { a: readLeg("a"), b: readLeg("b") };
+  const priceA = legs.a.price, priceB = legs.b.price;
+  const ratio = priceA !== undefined && priceB !== undefined ? priceA / priceB : undefined;
+  const input = legs[from], output = legs[to];
+  const inputInstrument = input.instrument, outputInstrument = output.instrument;
+  let result: number | undefined, issue: string | undefined, invalidQuantity = false;
+  if (inputInstrument && outputInstrument) {
+    const inputUnits = input.quote?.sizing, outputUnits = output.quote?.sizing;
+    if (!sameCurrency(inputInstrument, outputInstrument)) issue = "Elegí instrumentos en la misma moneda para igualar los montos.";
+    else if (!snapshot.connected) issue = "Mercado desconectado.";
+    else if (!input.price || !output.price) {
+      const unavailable = !input.price ? input : output;
+      const symbol = (!input.price ? inputInstrument : outputInstrument).symbol;
+      issue = unavailable.source !== "last" && unavailable.quote?.sizing?.awaitingBook
+        ? `Esperando puntas actualizadas de ${symbol}.`
+        : `Sin precio ${quantityPriceSources[unavailable.source]} para ${symbol}.`;
+    } else if (!inputUnits?.amountFactor || !inputUnits.quantityStep || !outputUnits?.amountFactor || !outputUnits.quantityStep) {
+      const unavailable = !inputUnits?.amountFactor || !inputUnits.quantityStep ? inputInstrument : outputInstrument;
+      issue = `Matriz no informó el factor o lote de ${unavailable.symbol}.`;
+    } else if (quantity.trim()) {
+      const amount = /^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(quantity.trim()) ? Number(quantity.replaceAll(".", "")) : NaN;
+      if (!validRatioQuantity(amount)) {
+        invalidQuantity = true;
+        issue = `Ingresá una cantidad entera positiva de hasta ${maxRatioQuantity.toLocaleString("es-AR")}.`;
+      } else if (amount % inputUnits.quantityStep !== 0) {
+        invalidQuantity = true;
+        issue = `La cantidad de ${inputInstrument.symbol} debe ser múltiplo de ${inputUnits.quantityStep.toLocaleString("es-AR")}.`;
+      } else {
+        const estimate = counterpart(amount, input.price, output.price, inputUnits.amountFactor, outputUnits.amountFactor,
+          outputUnits.quantityStep, inputInstrument, outputInstrument);
+        if (Number.isFinite(estimate)) result = estimate;
+        else issue = "La cantidad equivalente es menor a medio lote o queda fuera de rango.";
+      }
+    }
+  }
+  const formattedResult = result?.toLocaleString("es-AR") ?? "";
+  const ratioValue = numberLabel(ratio);
+
+  function rememberSelection(leg: SizingLeg, input: HTMLInputElement) {
+    const { selectionStart, selectionEnd } = input;
+    if (selectionStart === null || selectionEnd === null) return;
+    selection.current = { leg, input, start: selectionStart, end: selectionEnd, all: selectionStart === 0 && selectionEnd === input.value.length };
+  }
+
+  useLayoutEffect(() => {
+    const current = selection.current;
+    if (!current || current.leg === from || document.activeElement !== current.input) return;
+    // Assigning a new estimate moves the caret even when the user hasn't typed yet.
+    if (current.all) current.input.select();
+    else current.input.setSelectionRange(current.start, current.end);
+  }, [from, formattedResult]);
+
   const run = async (method: "quantityEdit" | "ratiosResize" | "ratiosRemove", params: Record<string, unknown> = {}) => {
-    setIssue("");
+    setSaveIssue("");
     try {
       await command(method, { widgetId: config.id, revision: config.revision, ...params });
       if (method === "ratiosRemove") void clearWidgetSettings(settingsKey).catch(() => {});
-      if (method === "quantityEdit" && calculationKey && (params.a !== pair?.a.id || params.b !== pair?.b.id)) {
-        void clearWidgetSettings(calculationKey).catch(() => {});
-      }
+      if (method === "quantityEdit" && calculationKey) void clearWidgetSettings(calculationKey).catch(() => {});
       return true;
     } catch (error) {
-      setIssue(error instanceof Error ? error.message : "No se pudo guardar el widget.");
+      setSaveIssue(error instanceof Error ? error.message : "No se pudo guardar el widget.");
       return false;
     }
   };
+  async function selectInstrument(leg: SizingLeg, instrument?: RatioInstrument) {
+    if (!instrument || busy) return;
+    setSaveIssue("");
+    const next = { ...selected, [leg]: instrument };
+    if (next.a?.id === next.b?.id) {
+      setSaveIssue("Elegí dos instrumentos diferentes.");
+    } else if (next.a && next.b) {
+      if (selected[leg]?.id !== instrument.id && await run("quantityEdit", { a: next.a.id, b: next.b.id })) setUnfinished({});
+    } else {
+      setUnfinished(next);
+    }
+  }
   return <section className="ct-ratios ct-ratios-widget ct-quantity-widget" ref={root} aria-label="Calculadora de ratios">
-    <header className="ct-ratios-title"><strong>Calculadora de ratios</strong><div className="ct-ratios-header-actions NoDraggable">
-      {pair && <button ref={editButton} type="button" aria-label="Editar instrumentos" title="Editar instrumentos" aria-expanded={!!editing} disabled={busy}
-        onClick={() => { setIssue(""); setDraft(editing ? undefined : { ...pair, revision: config.revision }); }}><ToolbarIcon name="edit" /></button>}
-      <button type="button" aria-label="Cerrar calculadora de ratios" title="Quitar del dashboard" disabled={busy}
-        onClick={() => void run("ratiosRemove")}><ToolbarIcon name="close" /></button>
-    </div></header>
-    <div className="ct-ratios-content NoDraggable">
-      {editing ? <form className="ct-ratios-editor" aria-label="Instrumentos de la calculadora" onSubmit={event => {
-        event.preventDefault();
-        if (editing.a && editing.b && !duplicate) void run("quantityEdit", { a: editing.a.id, b: editing.b.id, revision: editing.revision })
-          .then(saved => {
-            if (!saved) return;
-            setDraft(undefined);
-            requestAnimationFrame(() => root.current?.querySelector<HTMLInputElement>(".ct-quantity-amounts input")?.focus());
-          });
-      }}>
-        <div className="ct-ratios-pickers">
-          <InstrumentPicker label="Instrumento A" value={editing.a} onChange={a => setDraft(previous => ({ revision: editing.revision, ...previous, a }))}
-            search={search} disabled={busy} describe={intradayInstrumentDetail} autoFocus />
-          <span className="ct-ratios-division" aria-hidden="true">/</span>
-          <InstrumentPicker label="Instrumento B" value={editing.b} onChange={b => setDraft(previous => ({ revision: editing.revision, ...previous, b }))}
-            search={search} disabled={busy} describe={intradayInstrumentDetail} />
+    <header className="ct-ratios-title">
+      <strong>Calculadora de ratios</strong>
+      <div className="ct-quantity-ratio"><span>Ratio A/B</span><strong title={ratioValue}>{ratioValue}</strong></div>
+      <div className="ct-ratios-header-actions NoDraggable">
+        {pair && <button type="button" aria-label="Intercambiar instrumentos A y B" title="Intercambiar instrumentos A y B" disabled={busy}
+          onClick={() => void run("quantityEdit", { a: pair.b.id, b: pair.a.id })}><ToolbarIcon name="exchange" /></button>}
+        <button type="button" aria-label="Cerrar calculadora de ratios" title="Quitar del dashboard" disabled={busy}
+          onClick={() => void run("ratiosRemove")}><ToolbarIcon name="close" /></button>
+      </div>
+    </header>
+    <div className="ct-ratios-content ct-quantity-body NoDraggable">
+      <div className="ct-quantity-calculation">
+        <div className="ct-quantity-legs">
+          {sizingLegs.map(leg => {
+            const name = leg.toUpperCase(), instrument = selected[leg], legQuote = legs[leg];
+            const origin = from === leg, value = origin ? quantity : formattedResult;
+            const id = `${quantityId}-${leg}`, roleId = `${id}-role`, invalid = origin && invalidQuantity;
+            const unit = legQuote.quote?.sizing?.quantityUnit;
+            const ticker = instrument?.symbol;
+            const label = ticker && (selected.a?.symbol === selected.b?.symbol ? `${ticker} · ${name}` : ticker);
+            const amountLabel = label ? `Cantidad de ${label}${unit ? ` (${unit})` : ""}` : `Cantidad ${name}`;
+            return <div key={leg} className="ct-quantity-leg">
+              <InstrumentPicker label={`Instrumento ${name}`} shortLabel={name} value={instrument} suffix={instrumentTerm(instrument)}
+                onChange={value => void selectInstrument(leg, value)} search={search} disabled={busy}
+                describe={intradayInstrumentDetail} selectFromList autoFocus={!pair && leg === "a"} />
+              <div className="ct-quantity-toggles" role="group" aria-label={`Precio de ${name}${ticker ? ` · ${ticker}` : ""}`}>
+                {quantityPriceOptions.map(source => {
+                  const price = legQuote.prices[source];
+                  return <button key={source} type="button" data-source={source} aria-pressed={sources[leg] === source} disabled={busy || !pair}
+                    title={source === "last" ? tradeLabel(legQuote.quote?.tradedAt) : undefined}
+                    onClick={() => settings.save({ [leg === "a" ? "sourceA" : "sourceB"]: source })}>
+                    <span>{quantityPriceSources[source]}</span><strong>{numberLabel(validPriceFactor(price) ? price : undefined)}</strong>
+                  </button>;
+                })}
+              </div>
+              <div className="ct-quantity-amount" data-origin={origin && !!value}>
+                <div className="ct-quantity-amount-label">
+                  <label htmlFor={id}>{amountLabel}</label>
+                  {value && <span id={roleId}>{origin ? "Ingresada" : "Calculada"}</span>}
+                </div>
+                <input id={id} type="text" inputMode="numeric" autoComplete="off" maxLength={24} placeholder="—" value={value}
+                  disabled={!pair} readOnly={busy} aria-invalid={invalid || undefined}
+                  aria-describedby={invalid ? `${roleId} ${quantityId}-issue` : value ? roleId : undefined}
+                  onFocus={event => {
+                    if (origin) return;
+                    event.currentTarget.select();
+                    rememberSelection(leg, event.currentTarget);
+                  }}
+                  onSelect={event => { if (!origin) rememberSelection(leg, event.currentTarget); }}
+                  onBlur={() => { selection.current = null; }}
+                  onInput={event => {
+                    selection.current = null;
+                    settings.save({ from: leg, quantity: event.currentTarget.value });
+                  }} />
+              </div>
+            </div>;
+          })}
         </div>
-        <div className="ct-ratios-editor-actions">
-          {duplicate && <span role="status">Elegí dos instrumentos diferentes.</span>}
-          {pair && <button type="button" disabled={busy} onClick={() => { setDraft(undefined); setIssue(""); editButton.current?.focus(); }}>Cancelar</button>}
-          <button type="submit" disabled={busy || !editing.a || !editing.b || duplicate}>Guardar par</button>
-        </div>
-      </form> : null}
-      {pair && calculationKey && <div hidden={!!editing} className="ct-quantity-body">
-        <QuantityCalculation key={calculationKey} pair={pair} snapshot={snapshot} settingsKey={calculationKey} />
-      </div>}
-      {issue && <p className="ct-quantity-save-error" role="alert">{issue}</p>}
+        {issue && <p id={`${quantityId}-issue`} role="status">{issue}</p>}
+        <span className="ct-ratios-sr" role="status">
+          {formattedResult && outputInstrument && `Cantidad calculada de ${outputInstrument.symbol}${output.quote?.sizing?.quantityUnit ? ` (${output.quote.sizing.quantityUnit})` : ""}: ${formattedResult}`}
+        </span>
+        {saveIssue && <p className="ct-quantity-save-error" role="alert">{saveIssue}</p>}
+        {settings.issue && <p className="ct-quantity-save-error" role="alert">{settings.issue}</p>}
+      </div>
     </div>
     <WidgetResizeHandle root={root} width={widget.width} height={widget.height} label="Redimensionar calculadora de ratios" busy={busy} fitDashboard
       onResize={size => run("ratiosResize", size)} />

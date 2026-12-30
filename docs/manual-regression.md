@@ -818,6 +818,25 @@ usa su propio grupo de concurrencia. También podés ejecutarla localmente con
 
 ## Temas claro y oscuro
 
+En el dashboard, agregá la **Calculadora de ratios** y elegí A y B en sus
+campos, con clic o Enter. Escribí una cantidad en A y después editá la de B.
+Comprobá que se inviertan **Ingresada** y **Calculada** y que se usen los
+precios de los botones activos. Cambiá Bid, Last y Ask, verificá que se muestren
+los seis precios y que una punta ausente muestre un guion. Probá Escape,
+una selección duplicada y la recuperación del par y los ajustes al recargar.
+`ratio-quantity` automatiza el recorrido en los dos temas y comprueba que
+los controles quepan en 360 × 180 px.
+
+El 30/12/2026, `ratio-quantity` pasó 76 comprobaciones en claro y 76 en oscuro
+con datos simulados en el perfil de Chrome compartido. Incluye el intercambio de
+A y B en un solo guardado, la selección del campo calculado al cambiar una
+cotización, el cambio de sentido al reingresar el mismo valor y el
+desplazamiento del autocompletado con flechas. Verifica los anuncios accesibles
+del resultado, de las búsquedas sin coincidencias y de los errores del catálogo,
+incluso cuando el error llega sin un mensaje.
+También cubre el aviso ante una escritura fallida de la cantidad aunque el
+guardado de la fuente de precio tenga éxito.
+
 El 30/12/2026 la escala del Monitor de Ratios pasó en oscuro y en claro
 44 comprobaciones por tema de `ratio-deviation`, 81 de `ratio-history`,
 72 de `ratio-operations` y 157 de `theme-controls` con el paquete local y
@@ -1036,11 +1055,11 @@ claro y 5,15:1 en oscuro.
 La persistencia local se comprueba en ambos temas con `intraday` y
 `ratio-quantity`. Elegí rangos distintos en dos gráficos, activá **Sólo brecha**
 en uno y cambiá de dashboard. Al volver y al recargar, cada gráfico conserva su
-selección. En la calculadora, elegí la pata B, Bid para A y Ask para B e ingresá
-una cantidad. Al volver y al recargar, conserva los cuatro controles y vuelve a
-calcular con las cotizaciones actuales. Guardar el mismo par conserva el
-cálculo. Guardar otro par lo reinicia, y una pestaña abierta con el par anterior
-no puede sobrescribir los ajustes del par vigente. Quitar la calculadora elimina
+selección. En la calculadora, elegí Bid para A y Ask para B y escribí en el campo
+de B. Al volver y al recargar, conserva la cantidad ingresada y las fuentes de
+precio, y vuelve a calcular con las cotizaciones actuales. Volver a elegir el
+mismo instrumento conserva el cálculo. Cambiar de par lo reinicia. Una pestaña
+abierta con el par anterior conserva su propia configuración. Quitar la calculadora elimina
 sus ajustes locales. Ambas suites comprueban los avisos de lectura y escritura
 cuando falla el almacenamiento y la recuperación en el siguiente intento.
 
@@ -1218,6 +1237,26 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 `tool-loading` en claro y oscuro, con 282 comprobaciones en el fixture.
 
 ## Rendimiento
+
+El 30/12/2026 se comparó la calculadora de `ac92f87` con la edición directa
+de `179b3e2`, en dos pasadas alternadas por versión. Se usó Chrome compartido
+en oscuro a 1440 × 900, sin limitar CPU, con una calculadora y dos instrumentos
+simulados. La actualización mide desde la consulta hasta constatar el ratio,
+el nominal y el tamaño de la grilla en el DOM, con seis cambios por pasada.
+
+| Medición | Base | Edición directa |
+| --- | ---: | ---: |
+| Navegación hasta mostrar el acceso | 116–132 ms | 112–120 ms |
+| Clic en el acceso hasta mostrar el primer campo | 860–878 ms | 832–869 ms |
+| Tiempo del hilo principal en 3 s de reposo | 6–9 ms | 7–12 ms |
+| Consultas en cada ventana de 3 s | 2 | 2 |
+| Consulta hasta el DOM, mediana y rango | 3,0 ms (1,2–4,2) | 2,7 ms (1,2–5,1) |
+
+Los rangos se solapan en reposo y actualización. La cadencia de cotizaciones
+se mantuvo alrededor de 1,5 s. La medición excluye la red del broker y la
+pintura final. Los ajustes posteriores se ejecutan al escribir una cantidad
+o al buscar y navegar por el autocompletado. Conservan la ruta medida de
+actualización de precios y la frecuencia de consulta.
 
 El 30/12/2026 se reprodujo en claro y oscuro la pérdida de hora y escala al
 cambiar el precio de AL30 con un adelanto de 1.042 ms. Para medir el costo

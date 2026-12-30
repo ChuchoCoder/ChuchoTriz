@@ -20,7 +20,6 @@ const dedicated = [
   { group: 'ratio-loan', file: 'validate-ratio-loan.playwright.js', fixture: 'ratios' },
   { group: 'ratio-register', file: 'validate-ratio-register.playwright.js', fixture: 'preview', peer: true },
   { group: 'ratios-widget', file: 'validate-ratios-widget.playwright.js', fixture: 'ratios', mcpTimeoutMs: 300000 },
-  { group: 'ratio-quantity', file: 'validate-ratio-quantity.playwright.js', fixture: 'ratios', peer: true },
   { group: 'ratio-history', file: 'validate-ratio-history.playwright.js', fixture: 'ratios' },
   { group: 'ratio-a3500', file: 'validate-ratio-a3500.playwright.js', fixture: 'ratios' },
   { group: 'ratio-chart', file: 'validate-ratio-chart.playwright.js', fixture: 'ratios' },
@@ -46,6 +45,7 @@ export function testPlan(mode, selected, selectedTheme) {
     { group: 'widget-startup', file: 'qa/widget-startup.playwright.js', fixture: 'ratios' },
     { group: 'intraday-quotes', file: 'qa/intraday-quotes.playwright.js', fixture: 'ratios' },
     { group: 'ratio-deviation', file: 'validate-ratio-deviation.playwright.js', fixture: 'ratios' },
+    { group: 'ratio-quantity', file: 'validate-ratio-quantity.playwright.js', fixture: 'ratios', peer: true },
   ];
   const suites = mode === 'smoke' ? common : [baseline, ...common, ...dedicated];
   if (selected && !suites.some(suite => suite.group === selected)) throw Error(`Unknown group: ${selected}`);
