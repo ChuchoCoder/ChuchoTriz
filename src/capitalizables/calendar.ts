@@ -4,7 +4,8 @@ const marketDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit",
 });
 export const calendarStart = "2026-01-01";
-export const calendarEnd = "2026-12-31";
+// The New Year closure includes January 1 and the following weekend.
+export const calendarEnd = "2027-01-03";
 export const averageDays = 14;
 export type ComparisonMode = "session" | "average";
 export interface HistoricalSession { day: number; settlement?: string }
@@ -70,6 +71,13 @@ export function currentSession(today: string) {
   return tradingDay(today) ? today : previousSession(today);
 }
 
+export function curveSession(today: string) {
+  const session = currentSession(today);
+  if (session) return session;
+  const weekday = new Date(today).getUTCDay();
+  return weekday % 6 === 0 ? shift(today, weekday === 0 ? -2 : -1) : today;
+}
+
 function previousSettledSession(cutoff: string) {
   if (!validDate(cutoff) || cutoff <= calendarStart) return;
   const last = cutoff > calendarEnd ? calendarEnd : shift(cutoff, -1);
@@ -79,11 +87,13 @@ function previousSettledSession(cutoff: string) {
 }
 
 export function comparisonDates(today: string, mode: ComparisonMode, requestedDay?: string,
-  { requireSettlement = false } = {}) {
+  { requireSettlement = false, limitDefaultAverage = false } = {}) {
   const session = currentSession(today);
   const cutoff = mode === "average" ? today : session ?? today;
   const lastSession = requireSettlement ? previousSettledSession(cutoff) : previousSession(cutoff);
-  const defaultStart = lastSession && shift(lastSession, -(averageDays - 1));
+  const rolling = limitDefaultAverage && today > calendarEnd;
+  const firstDay = lastSession && (rolling ? shift(today, -averageDays) : shift(lastSession, 1 - averageDays));
+  const defaultStart = firstDay && lastSession && firstDay <= lastSession ? firstDay : undefined;
   const comparison = requestedDay ?? (mode === "average"
     ? defaultStart && (defaultStart < calendarStart ? calendarStart : defaultStart)
     : lastSession);
@@ -109,4 +119,6 @@ export function settlementDate(date: string): string | undefined {
   for (let day = shift(date, 1); covered(day); day = shift(day, 1)) {
     if (possibleSettlementDay(day)) return day;
   }
+  // BYMA's year-end schedule and T+1 put the last 2026 session on the first settlement day of 2027.
+  if (date === "2026-12-30") return "2027-01-04";
 }

@@ -4,14 +4,15 @@ async (page, _group, peer) => {
   const checks = [];
   const check = (condition, label) => { if (!condition) throw Error(label); checks.push(label); };
   const origin = new URL(page.url()).origin;
-  await page.addInitScript(expected => {
+  function installClock(expected) {
     if (location.origin !== expected || location.pathname !== '/fixture') return;
-    const fixed = Date.parse('2026-12-21T17:00:00Z');
+    const fixed = Date.parse(sessionStorage.getItem('cer-fixture-time') ?? '2026-12-21T17:00:00Z');
     window.Date = new Proxy(Date, {
       construct: (date, args, target) => Reflect.construct(date, args.length ? args : [fixed], target),
       get: (date, key, receiver) => key === 'now' ? () => fixed : Reflect.get(date, key, receiver),
     });
-  }, origin);
+  }
+  await page.addInitScript(installClock, origin);
   await page.reload();
   await page.locator('#MiniOrderForm .ButtonPreset').first().waitFor();
   await page.evaluate(() => {
@@ -54,6 +55,8 @@ async (page, _group, peer) => {
   check(await page.evaluate(() => !window.cerFixture.dates.length && !window.cerFixture.batches.length && !window.cerFixture.closes.length),
     'Letras no consulta el CER ni los cierres CER');
   const letters = section.locator('.ct-curve-letters');
+  check(await letters.getByLabel('Liquidación 24 h según Matriz').count() === 0,
+    'Letras usa el calendario sin pedir una fecha en una rueda cubierta');
   const lettersMethod = letters.getByLabel('Metodología y fuente', { exact: true });
   await lettersMethod.press('Enter');
   await letters.locator('.ct-curve-method:popover-open').waitFor();
@@ -258,6 +261,365 @@ async (page, _group, peer) => {
   await groups.getByRole('button', { name: 'LECER', exact: true, pressed: true }).waitFor();
   check(await groups.getByRole('button', { name: 'Canje CER', exact: true }).getAttribute('aria-pressed') === 'false',
     'Dos pestañas abiertas conservan cambios de visibilidad en familias distintas');
+
+  async function openOn(day, { tab = page, quoteDay = day, holdFixingNotice = false } = {}) {
+    await tab.evaluate(date => sessionStorage.setItem('cer-fixture-time', `${date}T17:00:00Z`), day);
+    await tab.reload();
+    await tab.locator('#MiniOrderForm .ButtonPreset').first().waitFor();
+    await tab.evaluate(({ date, holdFixingNotice }) => {
+      if (holdFixingNotice) {
+        const changed = chrome.storage.onChanged;
+        const { addListener, removeListener } = changed;
+        const listeners = new WeakMap();
+        window.heldDateNotifications = [];
+        changed.addListener = listener => {
+          const wrapped = (changes, area) => {
+            if (Object.entries(changes).some(([key, change]) =>
+              key.startsWith('curveView:cerFixing:') && change.newValue?.value === '2026-12-16' ||
+              key === 'curveView:manualSettlement' && change.newValue?.settlement === '2027-01-07')) {
+              window.heldDateNotifications.push(() => listener(changes, area));
+            } else listener(changes, area);
+          };
+          listeners.set(listener, wrapped);
+          addListener(wrapped);
+        };
+        changed.removeListener = listener => removeListener(listeners.get(listener) ?? listener);
+      }
+      chrome.runtime.sendMessage = async () => 'unavailable';
+      const securityStore = window.mainStore.securityStore;
+      const securities = [
+        ['T15E7', 'ARS', 155, '20270115'], ['X29E7', 'ARS', 106.5, '20270129'],
+        ['AL30', 'ARS', 90000], ['AL30D', 'USD', 60],
+      ].map(([ticker, currency, last, maturityDateStr]) => ({
+        id: `${ticker}-24h`, marketId: 'bm', currency, cfiCode: 'DBXXXX', settlementType: '2', symbolStr: ticker,
+        securityMepId: ticker === 'AL30' ? 'AL30D-24h' : undefined,
+        refData: { maturityDateStr, factor: .01 }, md: { lst: last, lstdStr: `${date}T15:01:05Z` },
+      }));
+      securityStore.securities = [...(securityStore.securities ?? []), ...securities];
+      window.mainStore.seriesStore = { getDailySeries: async id => ({ series: id === 'T15E7-24h'
+        ? [{ date: '2026-12-30', close: 155, volume: 10 }] : [] }) };
+    }, { date: quoteDay, holdFixingNotice });
+    await tab.getByRole('link', { name: 'Configuración (ChuchoTriz)' }).click();
+    await tab.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
+  }
+  const settlement = section.getByLabel('Liquidación 24 h según Matriz');
+  const waitForDate = (tab, label, value) => tab.waitForFunction(({ label, value }) =>
+    [...document.querySelectorAll('.ct-curve label')].some(field =>
+      field.textContent.trim() === label && field.querySelector('input')?.value === value), { label, value });
+  const releaseDateNotifications = () => page.evaluate(() => {
+    window.heldDateNotifications.splice(0).forEach(notify => notify());
+    return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  const lettersTab = section.getByRole('button', { name: 'Letras y capitalizables', exact: true });
+  const letterRate = letters.locator('tr[data-ticker="T15E7"] td').first();
+  const usdTab = section.getByRole('button', { name: 'Bonos USD', exact: true });
+  await openOn('2026-12-30');
+  await section.getByRole('link', { name: 'CER BCRA 17/12/2026', exact: true }).waitFor();
+  check(await settlement.count() === 0 && (await section.innerText()).includes('Liquida 04/01/2027'),
+    'CER valúa el cruce de año con la liquidación del calendario');
+  await usdTab.click();
+  await section.getByRole('group', { name: 'Controles de Bonos USD' }).getByText('04/01/2027', { exact: true }).waitFor();
+  check(await settlement.count() === 0, 'Bonos USD resuelve automáticamente la liquidación de fin de año');
+  await lettersTab.click();
+  await letterRate.filter({ hasText: /^11,10 %$/ }).waitFor();
+  check(await settlement.count() === 0 && (await letters.innerText()).includes('Liquida 04/01/2027'),
+    'Letras calcula la TEM del 30 de diciembre con liquidación automática el 4 de enero');
+  await openOn('2027-01-02', { quoteDay: '2026-12-30' });
+  await letterRate.filter({ hasText: /^11,10 %$/ }).waitFor();
+  check(await settlement.count() === 0 && (await letters.innerText()).includes('Rueda 30/12/2026 · Liquida 04/01/2027'),
+    'Durante el cierre de Año Nuevo, Letras conserva la última rueda y su cotización');
+
+  await openOn('2027-01-04');
+  await settlement.waitFor();
+  check(await settlement.inputValue() === '', 'La rueda del 4 de enero pide confirmar su liquidación');
+  const historicalRate = letters.locator('tr[data-ticker="T15E7"] td').nth(1);
+  await historicalRate.filter({ hasText: /^11,10 %/ }).waitFor();
+  check(await letters.getByLabel('Desde', { exact: true }).inputValue() === '2026-12-21',
+    'El promedio de Letras incluye el cierre del 30 de diciembre antes de confirmar la liquidación actual');
+  await settlement.fill('2027-01-04');
+  check((await letters.innerText()).includes('Liquida —') && (await letterRate.textContent()) === '—',
+    'Letras deja la TEM pendiente si la liquidación no es posterior a la rueda');
+  await page.evaluate(() => {
+    const storage = chrome.storage.local;
+    const { get, set } = storage;
+    const access = window.manualSettlementAccess = { reads: 0, writes: 0 };
+    storage.get = keys => {
+      if (Array.isArray(keys) && keys.some(key => key.startsWith('curveView:'))) access.reads++;
+      return get(keys);
+    };
+    storage.set = values => {
+      if ('curveView:manualSettlement' in values) access.writes++;
+      return set(values);
+    };
+  });
+  await settlement.fill('2027-01-05');
+  await letterRate.filter({ hasText: /^12,28 %$/ }).waitFor();
+  check((await letters.innerText()).includes('Rueda 04/01/2027 · Liquida 05/01/2027'),
+    'La carga manual calcula la TEM de Letras en una rueda fuera del calendario');
+  await usdTab.click();
+  await settlement.waitFor();
+  check(await settlement.inputValue() === '2027-01-05' && (await section.innerText()).includes('05/01/2027 (ingresada)'),
+    'Bonos USD recupera la liquidación ingresada en Letras');
+  await cerTab.click();
+  await page.getByRole('button', { name: 'Cantidades rápidas', exact: true }).click();
+  await page.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
+  await settlement.waitFor();
+  check(await settlement.inputValue() === '2027-01-05', 'La liquidación sigue ingresada al salir de Curva y tabla y volver');
+  const access = await page.evaluate(() => window.manualSettlementAccess);
+  check(access.writes === 1 && access.reads === 1,
+    'La edición escribe una vez y la reapertura recupera la fecha en la lectura conjunta de ajustes');
+  const fixing = section.getByLabel('Fecha CER (10 hábiles previos)');
+  await page.evaluate(() => {
+    const storage = chrome.storage.local;
+    const { set } = storage;
+    storage.set = async values => {
+      if (Object.entries(values).some(([key, value]) => key.startsWith('curveView:cerFixing:') && value?.value === '2026-12-17')) {
+        await new Promise(resolve => { window.releaseFirstFixing = resolve; });
+      }
+      return set(values);
+    };
+  });
+  await fixing.fill('2026-12-17');
+  await page.waitForFunction(() => typeof window.releaseFirstFixing === 'function');
+  await fixing.fill('2026-12-18');
+  await page.evaluate(() => window.releaseFirstFixing());
+  await page.waitForFunction(async () => Object.entries(await chrome.storage.local.get(null))
+    .some(([key, value]) => key.startsWith('curveView:cerFixing:') && value?.value === '2026-12-18'));
+  check(await fixing.inputValue() === '2026-12-18', 'Una escritura atrasada conserva la última fecha CER ingresada');
+  await openOn('2027-01-04', { holdFixingNotice: true });
+  await fixing.waitFor();
+  check(await settlement.inputValue() === '2027-01-05' && await fixing.inputValue() === '2026-12-18',
+    'CER recupera la liquidación ingresada en Letras y la fecha CER manual');
+  await fixing.fill('2026-12-16');
+  await page.waitForFunction(() => window.heldDateNotifications.length > 0);
+  await fixing.fill('2026-12-18');
+  await page.waitForFunction(async () => Object.entries(await chrome.storage.local.get(null))
+    .some(([key, value]) => key.startsWith('curveView:cerFixing:') && value?.value === '2026-12-18'));
+  await releaseDateNotifications();
+  check(await fixing.inputValue() === '2026-12-18', 'Una notificación anterior entregada después de la nueva conserva la fecha CER guardada');
+
+  await peer.addInitScript(installClock, origin);
+  await peer.bringToFront();
+  await openOn('2027-01-04', { tab: peer });
+  const peerFixing = peer.getByLabel('Fecha CER (10 hábiles previos)');
+  await peerFixing.waitFor();
+  check(await peerFixing.inputValue() === '2026-12-18', 'La segunda pestaña abre con la fijación original');
+  await page.bringToFront();
+  await usdTab.click();
+  await settlement.fill('2027-01-06');
+  await cerTab.click();
+  await fixing.waitFor();
+  check(await settlement.inputValue() === '2027-01-06' && await fixing.inputValue() === '',
+    'Corregir la liquidación en Bonos USD pide confirmar de nuevo la fecha CER');
+  await peer.bringToFront();
+  await waitForDate(peer, 'Liquidación 24 h según Matriz', '2027-01-06');
+  check(await peerFixing.inputValue() === '', 'La segunda pestaña actualiza la liquidación e invalida la fijación anterior sin recargar');
+  await peerFixing.fill('2026-12-22');
+  await page.bringToFront();
+  await waitForDate(page, 'Fecha CER (10 hábiles previos)', '2026-12-22');
+  await page.waitForFunction(async () => (await chrome.storage.local.getKeys()).filter(key => key.startsWith('curveView:cerFixing:')).length === 1);
+  check(true, 'La corrección retira la clave de fijación reemplazada');
+  await page.evaluate(() => chrome.storage.local.set(Object.fromEntries(
+    Array.from({ length: 30 }, (_, index) => [`curveView:cerFixing:obsolete-${index}`, '2026-12-18']))));
+  await openOn('2027-01-04');
+  await fixing.waitFor();
+  check(await settlement.inputValue() === '2027-01-06' && await fixing.inputValue() === '2026-12-22',
+    'La fijación de la liquidación corregida se sincroniza y se conserva al recargar');
+  await page.waitForFunction(async () => (await chrome.storage.local.getKeys()).filter(key => key.startsWith('curveView:cerFixing:')).length === 1);
+  check(true, 'La reapertura limpia 30 fijaciones obsoletas y conserva la revisión activa');
+  await page.evaluate(() => {
+    const storage = chrome.storage.local;
+    const { set } = storage;
+    storage.set = async values => {
+      const fixing = Object.entries(values).find(([key]) => key.startsWith('curveView:cerFixing:'))?.[1];
+      if (fixing?.value === '') await new Promise(resolve => { window.releaseFixingClear = resolve; });
+      if (fixing?.value === '2026-12-21' || values['curveView:manualSettlement']?.settlement === '2027-01-07') {
+        if (values['curveView:manualSettlement']) window.failedRemountSettlement = true;
+        throw Error('Escritura local simulada al volver a las curvas');
+      }
+      return set(values);
+    };
+  });
+  await fixing.fill('');
+  await page.waitForFunction(() => typeof window.releaseFixingClear === 'function');
+  await page.getByRole('button', { name: 'Cantidades rápidas', exact: true }).click();
+  await page.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
+  await fixing.fill('2026-12-21');
+  await page.evaluate(() => window.releaseFixingClear());
+  const storageWarning = section.getByRole('alert').filter({ hasText: 'No se pudo guardar un ajuste de las curvas.' });
+  await storageWarning.waitFor();
+  await page.waitForFunction(async () => {
+    const records = Object.entries(await chrome.storage.local.get(null)).filter(([key]) => key.startsWith('curveView:cerFixing:'));
+    return records.length === 1 && records[0][1]?.value === '';
+  });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  check(await fixing.inputValue() === '2026-12-21', 'Un borrado demorado conserva la fijación local más nueva al reabrir y avisa si falla el guardado');
+  await settlement.fill('2027-01-07');
+  await page.waitForFunction(() => window.failedRemountSettlement);
+  await settlement.fill('2027-01-08');
+  await page.waitForFunction(async () => {
+    const values = await chrome.storage.local.get(null);
+    return values['curveView:manualSettlement']?.settlement === '2027-01-08' &&
+      !Object.keys(values).some(key => key.startsWith('curveView:cerFixing:'));
+  });
+  check(true, 'Un reintento exitoso retira la marca de borrado de la última liquidación guardada');
+  await openOn('2027-01-05', { holdFixingNotice: true });
+  await settlement.waitFor();
+  check(await settlement.inputValue() === '', 'Una rueda nueva requiere su propia liquidación');
+  await page.evaluate(() => {
+    const storage = chrome.storage.local;
+    const { set } = storage;
+    window.rejectedDateWrites = [];
+    storage.set = async values => {
+      if (Object.keys(values).some(key => key.startsWith('curveView:cerFixing:')) ||
+          window.failCerSettlement && 'curveView:manualSettlement' in values) {
+        window.rejectedDateWrites.push(...Object.values(values).map(value => value.value ?? value.settlement));
+        throw Error('Escritura local simulada');
+      }
+      return set(values);
+    };
+    chrome.runtime.sendMessage = async () => 882.77654256423;
+  });
+  await settlement.fill('2027-01-06');
+  await fixing.fill('2026-12-21');
+  await storageWarning.waitFor();
+  await section.getByRole('link', { name: 'CER BCRA 21/12/2026', exact: true }).waitFor();
+  await coverage.filter({ hasText: /^1\/\d+ con TIR$/ }).waitFor();
+  check(await fixing.inputValue() === '2026-12-21', 'CER conserva la fijación y calcula la TIR aunque falle su escritura');
+  await peer.bringToFront();
+  await openOn('2027-01-05', { tab: peer });
+  await peerFixing.fill('2026-12-16');
+  await page.bringToFront();
+  await page.waitForFunction(() => window.heldDateNotifications.length > 0);
+  await fixing.fill('2026-12-22');
+  await page.waitForFunction(() => window.rejectedDateWrites.includes('2026-12-22'));
+  await releaseDateNotifications();
+  check(await fixing.inputValue() === '2026-12-22', 'CER conserva la fijación local si llega una notificación de una escritura anterior');
+  await page.evaluate(() => {
+    const storage = chrome.storage.local;
+    const { set } = storage;
+    storage.set = async values => {
+      if (Object.entries(values).some(([key, value]) => key.startsWith('curveView:cerFixing:') && value?.value === '2026-12-17')) {
+        await new Promise(resolve => { window.releaseFailedFixing = resolve; });
+      }
+      return set(values);
+    };
+  });
+  await fixing.fill('2026-12-17');
+  await page.waitForFunction(() => typeof window.releaseFailedFixing === 'function');
+  await fixing.fill('2026-12-18');
+  await peer.bringToFront();
+  await peerFixing.fill('2026-12-23');
+  await page.bringToFront();
+  await page.waitForFunction(async () => Object.entries(await chrome.storage.local.get(null))
+    .some(([key, value]) => key.startsWith('curveView:cerFixing:') && value?.value === '2026-12-23'));
+  await page.evaluate(() => window.releaseFailedFixing());
+  await waitForDate(page, 'Fecha CER (10 hábiles previos)', '2026-12-23');
+  check(true, 'Tras fallar las escrituras en cola, CER recibe una corrección posterior desde otra pestaña');
+  await peer.bringToFront();
+  await peer.getByLabel('Liquidación 24 h según Matriz').fill('2027-01-07');
+  await page.bringToFront();
+  await page.waitForFunction(() => window.heldDateNotifications.length > 0);
+  await page.evaluate(() => { window.failCerSettlement = true; });
+  await settlement.fill('2027-01-08');
+  await page.waitForFunction(() => window.rejectedDateWrites.includes('2027-01-08'));
+  await fixing.fill('2026-12-22');
+  await section.getByRole('link', { name: 'CER BCRA 22/12/2026', exact: true }).waitFor();
+  await coverage.filter({ hasText: /^1\/\d+ con TIR$/ }).waitFor();
+  await releaseDateNotifications();
+  check(await settlement.inputValue() === '2027-01-08' && await fixing.inputValue() === '2026-12-22',
+    'CER calcula la TIR con la liquidación y la fijación en memoria si falla el guardado local');
+  await peer.bringToFront();
+  await peer.getByLabel('Liquidación 24 h según Matriz').fill('2027-01-11');
+  await page.bringToFront();
+  await waitForDate(page, 'Liquidación 24 h según Matriz', '2027-01-11');
+  check(await fixing.inputValue() === '', 'Una liquidación guardada en otra pestaña reemplaza el ajuste local que falló');
+  await page.evaluate(() => {
+    window.failCerSettlement = false;
+    const storage = chrome.storage.local;
+    const { get } = storage;
+    storage.get = keys => {
+      if (keys === 'curveView:manualSettlement' && !window.syncReadFailed) {
+        window.syncReadFailed = true;
+        throw Error('Error de lectura local sin promesa');
+      }
+      return get(keys);
+    };
+  });
+  await settlement.fill('2027-01-12');
+  await page.waitForFunction(async () => (await chrome.storage.local.get('curveView:manualSettlement'))['curveView:manualSettlement']?.settlement === '2027-01-12');
+  check(await page.evaluate(() => window.syncReadFailed), 'Un error síncrono al leer el ajuste anterior permite guardar la nueva liquidación');
+  await page.evaluate(() => {
+    const storage = chrome.storage.local;
+    const { get } = storage;
+    storage.get = keys => {
+      const values = get(keys);
+      if (keys !== 'curveView:manualSettlement' || window.releaseCleanupRead) return values;
+      return new Promise(resolve => { window.releaseCleanupRead = () => resolve(values); });
+    };
+  });
+  await settlement.fill('2027-01-13');
+  await page.waitForFunction(() => typeof window.releaseCleanupRead === 'function');
+  await page.waitForFunction(async () => (await chrome.storage.local.get('curveView:manualSettlement'))['curveView:manualSettlement']?.settlement === '2027-01-13');
+  await page.evaluate(() => window.releaseCleanupRead());
+  check(true, 'La liquidación se guarda incluso si queda pendiente la lectura para limpiar la fijación anterior');
+  await lettersTab.click();
+  await openOn('2027-01-08');
+  await page.evaluate(() => {
+    const storage = chrome.storage.local;
+    const { set } = storage;
+    storage.set = async values => {
+      const date = values['curveView:manualSettlement']?.settlement;
+      if (date === '2027-01-11') await new Promise(resolve => { window.releasePreviousSettlement = resolve; });
+      if (date === '2027-01-12') {
+        window.rejectedRemountSettlement = true;
+        throw Error('Escritura local simulada al volver a las curvas');
+      }
+      return set(values);
+    };
+  });
+  await settlement.fill('2027-01-11');
+  await page.waitForFunction(() => typeof window.releasePreviousSettlement === 'function');
+  await page.getByRole('button', { name: 'Cantidades rápidas', exact: true }).click();
+  await page.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
+  await settlement.fill('2027-01-12');
+  await page.evaluate(() => window.releasePreviousSettlement());
+  await page.waitForFunction(() => window.rejectedRemountSettlement);
+  await storageWarning.waitFor();
+  check(await settlement.inputValue() === '2027-01-12', 'Al reabrir la curva, la escritura anterior no reemplaza la nueva fecha local');
+  await openOn('2027-01-09', { quoteDay: '2027-01-08' });
+  await letterRate.filter({ hasText: /^33,58 %$/ }).waitFor();
+  check(await settlement.inputValue() === '2027-01-11' && (await letters.innerText()).includes('Rueda 08/01/2027'),
+    'Un sábado fuera de cobertura conserva la cotización y la fecha manual de la rueda anterior');
+  await usdTab.click();
+  await section.getByLabel('Cotización').selectOption('ARS');
+  const usdConversion = section.getByText('Precio convertido 60,00 USD MEP', { exact: true });
+  await usdConversion.waitFor();
+  check((await section.getByLabel('MEP de referencia').innerText()).includes('1.500,00 ARS/USD'),
+    'Bonos USD usa el MEP de la rueda del viernes durante el fin de semana');
+  await page.evaluate(() => {
+    window.mainStore.securityStore.securities.find(security => security.id === 'AL30D-24h').md = {};
+    const observe = event => {
+      const quote = event.data?.kind === 'response' && event.data.result?.quotes?.['AL30D/USD'];
+      if (!quote || quote.value !== undefined) return;
+      window.partialUsdRead = true;
+      window.removeEventListener('message', observe);
+    };
+    window.addEventListener('message', observe);
+  });
+  await page.waitForFunction(() => window.partialUsdRead);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await usdConversion.waitFor();
+  check((await section.getByLabel('MEP de referencia').innerText()).includes('1.500,00 ARS/USD'),
+    'Bonos USD conserva el MEP del viernes al recibir una lectura parcial el sábado');
+  await lettersTab.click();
+  await openOn('2027-01-20');
+  await letters.getByText('Sin ruedas con liquidación confirmada en los últimos 14 días.', { exact: false }).waitFor();
+  check(await letters.getByLabel('Desde', { exact: true }).inputValue() === '' && await historicalRate.textContent() === '—',
+    'El promedio reciente queda pendiente cuando la última rueda confirmada supera los 14 días');
+  await letters.getByLabel('Desde', { exact: true }).fill('2026-12-17');
+  await historicalRate.filter({ hasText: /^11,10 %/ }).waitFor();
+  check(await letters.getByText(/Hasta 30\/12\/2026/).isVisible(), 'Letras conserva la consulta explícita de un período anterior confirmado');
 
   await page.getByRole('button', { name: 'Cantidades rápidas', exact: true }).click();
   await page.evaluate(() => {

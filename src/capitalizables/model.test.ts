@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { comparisonDates, comparisonWindow, marketDay, previousSession, settlementDate, tradingDay, validDate } from "./calendar";
+import { comparisonDates, comparisonWindow, currentSession, curveSession, marketDay, previousSession, settlementDate, tradingDay, validDate } from "./calendar";
 import { currentTrade, dayAxis, evaluate, evaluateAverage, logFit, readPreference, type Instrument, type Preference } from "./model";
 
 const instrument: Instrument = { ticker: "T15E7", id: "24h", maturity: "2027-01-15", priceFactor: .01 };
@@ -96,9 +96,29 @@ describe("Rueda BYMA", () => {
     expect(settlementDate("2026-11-06")).toBe("2026-11-11");
     expect(settlementDate("2026-12-24")).toBe("2026-12-28");
     expect(tradingDay("2026-11-09")).toBe(false);
-    expect(settlementDate("2026-12-30")).toBeUndefined();
+    expect(settlementDate("2026-12-30")).toBe("2027-01-04");
+    expect(settlementDate("2026-12-31")).toBeUndefined();
+    expect(settlementDate("2027-01-01")).toBeUndefined();
     expect(settlementDate("2027-01-04")).toBeUndefined();
     expect(validDate("2026-11-31")).toBe(false);
+  });
+
+  it.each(["2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"])("keeps the last BYMA session on %s", day => {
+    expect(currentSession(day)).toBe("2026-12-30");
+  });
+
+  it("keeps the previous weekday on an uncovered weekend", () => {
+    expect(curveSession("2027-01-09")).toBe("2027-01-08");
+    expect(curveSession("2027-01-10")).toBe("2027-01-08");
+    expect(curveSession("2027-01-11")).toBe("2027-01-11");
+  });
+
+  it("limits the recent average to covered dates unless a start is chosen", () => {
+    const options = { requireSettlement: true, limitDefaultAverage: true };
+    expect(comparisonDates("2027-01-04", "average", undefined, options).period).toMatchObject({ from: "2026-12-21", end: "2026-12-30" });
+    expect(comparisonDates("2027-01-13", "average", undefined, options).period).toMatchObject({ from: "2026-12-30", end: "2026-12-30" });
+    expect(comparisonDates("2027-01-14", "average", undefined, options).period).toBeUndefined();
+    expect(comparisonDates("2027-01-20", "average", "2026-12-17", options).period?.from).toBe("2026-12-17");
   });
 
   it("requires the last trade to belong to the Buenos Aires session", () => {

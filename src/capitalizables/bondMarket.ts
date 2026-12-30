@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { isMatrizHost } from "../matrizHost";
 import { MarketReader } from "../optionsSimulator/market";
 import { currentBondTrade, evaluateMep, pricePerHundred, quoteKey, type BondQuote, type BondSpecies, type MepPair } from "./bonds";
-import { currentSession, marketDay } from "./calendar";
+import { curveSession, marketDay } from "./calendar";
 import { positive, type Instrument } from "./model";
 
 type UsdMarket = {
@@ -15,8 +15,7 @@ type Snapshot = { key: string; quotes: Record<string, BondQuote>; at: number; at
   contextId?: string; cerCatalog?: Instrument[]; usdMarket?: UsdMarket };
 
 function retainUsdMarket(previous: UsdMarket | undefined, snapshot: Snapshot, reference: MepPair | undefined, referencePending: boolean): UsdMarket {
-  const today = marketDay(snapshot.at);
-  const session = currentSession(today) ?? today;
+  const session = curveSession(marketDay(snapshot.at));
   const retained = previous?.session === session ? previous : undefined;
   const quotes = { ...retained?.quotes };
   let mep = retained?.mep;
