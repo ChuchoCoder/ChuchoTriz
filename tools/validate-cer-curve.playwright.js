@@ -271,11 +271,13 @@ async (page, _group, peer) => {
         const changed = chrome.storage.onChanged;
         const { addListener, removeListener } = changed;
         const listeners = new WeakMap();
-        window.heldFixingNotifications = [];
+        window.heldDateNotifications = [];
         changed.addListener = listener => {
           const wrapped = (changes, area) => {
-            if (Object.entries(changes).some(([key, change]) => key.startsWith('curveView:cerFixing:') && change.newValue === '2026-12-16')) {
-              window.heldFixingNotifications.push(() => listener(changes, area));
+            if (Object.entries(changes).some(([key, change]) =>
+              key.startsWith('curveView:cerFixing:') && change.newValue === '2026-12-16' ||
+              key === 'curveView:manualSettlement' && change.newValue?.settlement === '2027-01-07')) {
+              window.heldDateNotifications.push(() => listener(changes, area));
             } else listener(changes, area);
           };
           listeners.set(listener, wrapped);
@@ -304,6 +306,10 @@ async (page, _group, peer) => {
   const waitForDate = (tab, label, value) => tab.waitForFunction(({ label, value }) =>
     [...document.querySelectorAll('.ct-curve label')].some(field =>
       field.textContent.trim() === label && field.querySelector('input')?.value === value), { label, value });
+  const releaseDateNotifications = () => page.evaluate(() => {
+    window.heldDateNotifications.splice(0).forEach(notify => notify());
+    return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
   const lettersTab = section.getByRole('button', { name: 'Letras y capitalizables', exact: true });
   const letterRate = letters.locator('tr[data-ticker="T15E7"] td').first();
   const usdTab = section.getByRole('button', { name: 'Bonos USD', exact: true });
@@ -385,12 +391,11 @@ async (page, _group, peer) => {
   check(await settlement.inputValue() === '2027-01-05' && await fixing.inputValue() === '2026-12-18',
     'CER recupera la liquidación ingresada en Letras y la fecha CER manual');
   await fixing.fill('2026-12-16');
-  await page.waitForFunction(() => window.heldFixingNotifications.length > 0);
+  await page.waitForFunction(() => window.heldDateNotifications.length > 0);
   await fixing.fill('2026-12-18');
   await page.waitForFunction(async () => Object.entries(await chrome.storage.local.get(null))
     .some(([key, value]) => key.startsWith('curveView:cerFixing:') && value === '2026-12-18'));
-  await page.evaluate(() => window.heldFixingNotifications.splice(0).forEach(notify => notify()));
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await releaseDateNotifications();
   check(await fixing.inputValue() === '2026-12-18', 'Una notificación anterior entregada después de la nueva conserva la fecha CER guardada');
 
   await peer.addInitScript(installClock, origin);
@@ -425,15 +430,19 @@ async (page, _group, peer) => {
   await fixing.fill('');
   await page.waitForFunction(async () => !(await chrome.storage.local.getKeys()).some(key => key.startsWith('curveView:cerFixing:')));
   check(true, 'Borrar la fijación elimina su clave local');
-  await openOn('2027-01-05');
+  await openOn('2027-01-05', { holdFixingNotice: true });
   await settlement.waitFor();
   check(await settlement.inputValue() === '', 'Una rueda nueva requiere su propia liquidación');
   await page.evaluate(() => {
     const storage = chrome.storage.local;
     const { set } = storage;
+    window.rejectedDateWrites = [];
     storage.set = async values => {
       if (Object.keys(values).some(key => key.startsWith('curveView:cerFixing:')) ||
-          window.failCerSettlement && 'curveView:manualSettlement' in values) throw Error('Escritura local simulada');
+          window.failCerSettlement && 'curveView:manualSettlement' in values) {
+        window.rejectedDateWrites.push(...Object.values(values).map(value => typeof value === 'string' ? value : value.settlement));
+        throw Error('Escritura local simulada');
+      }
       return set(values);
     };
     chrome.runtime.sendMessage = async () => 882.77654256423;
@@ -447,21 +456,35 @@ async (page, _group, peer) => {
   check(await fixing.inputValue() === '2026-12-21', 'CER conserva la fijación y calcula la TIR aunque falle su escritura');
   await peer.bringToFront();
   await openOn('2027-01-05', { tab: peer });
+  await peerFixing.fill('2026-12-16');
+  await page.bringToFront();
+  await page.waitForFunction(() => window.heldDateNotifications.length > 0);
+  await fixing.fill('2026-12-22');
+  await page.waitForFunction(() => window.rejectedDateWrites.includes('2026-12-22'));
+  await releaseDateNotifications();
+  check(await fixing.inputValue() === '2026-12-22', 'CER conserva la fijación local si llega una notificación de una escritura anterior');
+  await peer.bringToFront();
   await peerFixing.fill('2026-12-23');
   await page.bringToFront();
   await waitForDate(page, 'Fecha CER (10 hábiles previos)', '2026-12-23');
   check(true, 'Tras fallar una escritura, CER recibe una fijación guardada desde otra pestaña');
+  await peer.bringToFront();
+  await peer.getByLabel('Liquidación 24 h según Matriz').fill('2027-01-07');
+  await page.bringToFront();
+  await page.waitForFunction(() => window.heldDateNotifications.length > 0);
   await page.evaluate(() => { window.failCerSettlement = true; });
-  await settlement.fill('2027-01-07');
+  await settlement.fill('2027-01-08');
+  await page.waitForFunction(() => window.rejectedDateWrites.includes('2027-01-08'));
   await fixing.fill('2026-12-22');
   await section.getByRole('link', { name: 'CER BCRA 22/12/2026', exact: true }).waitFor();
   await coverage.filter({ hasText: /^1\/\d+ con TIR$/ }).waitFor();
-  check(await settlement.inputValue() === '2027-01-07' && await fixing.inputValue() === '2026-12-22',
+  await releaseDateNotifications();
+  check(await settlement.inputValue() === '2027-01-08' && await fixing.inputValue() === '2026-12-22',
     'CER calcula la TIR con la liquidación y la fijación en memoria si falla el guardado local');
   await peer.bringToFront();
-  await peer.getByLabel('Liquidación 24 h según Matriz').fill('2027-01-08');
+  await peer.getByLabel('Liquidación 24 h según Matriz').fill('2027-01-11');
   await page.bringToFront();
-  await waitForDate(page, 'Liquidación 24 h según Matriz', '2027-01-08');
+  await waitForDate(page, 'Liquidación 24 h según Matriz', '2027-01-11');
   check(await fixing.inputValue() === '', 'Una liquidación guardada en otra pestaña reemplaza el ajuste local que falló');
   await lettersTab.click();
   await openOn('2027-01-08');

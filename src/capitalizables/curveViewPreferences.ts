@@ -237,6 +237,9 @@ export function useCurveViewPreferences() {
       manualWrites = manualWrites.then(async () => {
         if (settlementEdit.current !== edit) return;
         try {
+          const baseline = await chrome.storage.local.get(settlementKey).catch(() => undefined);
+          if (settlementEdit.current !== edit) return;
+          if (baseline) savedSettlement.current = manualSettlement(baseline[settlementKey]);
           if (!(await save(settlementKey, edit))) return;
           savedSettlement.current = edit;
           savedFixing.current = { key: manualFixingKey(edit), value: "" };
@@ -282,7 +285,9 @@ export function useCurveViewPreferences() {
       const storage = chrome.storage.local;
       try {
         const currentRevision = async () => manualSettlement((await storage.get(settlementKey))[settlementKey]).revision;
-        if ((await currentRevision()) !== revision || fixingEdit.current !== edit) return;
+        const baseline = await storage.get([settlementKey, key]);
+        if (manualSettlement(baseline[settlementKey]).revision !== revision || fixingEdit.current !== edit) return;
+        savedFixing.current = { key, value: date(baseline[key]) };
         if (value) await storage.set({ [key]: value });
         else await storage.remove(key);
         savedFixing.current = { key, value };
