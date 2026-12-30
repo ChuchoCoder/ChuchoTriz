@@ -28,7 +28,7 @@ function automaticCerFixing(value: unknown) {
 }
 
 export function enterManualSettlement(session: string, settlement: string) {
-  return { session, settlement, revision: crypto.randomUUID() };
+  return { session, settlement, revision: nextDateEdit() };
 }
 
 function bondSort(value: unknown) {
@@ -76,6 +76,23 @@ const automaticFixingKey = storageKey("automaticCerFixing");
 const fields = Object.keys(readers) as Key[];
 // Keep write order when Curva y tabla is closed and reopened in the same tab.
 let manualWrites = Promise.resolve();
+let dateEditPrefix: string | undefined;
+let dateEditSequence = 0;
+
+function nextDateEdit() {
+  dateEditPrefix ??= `${crypto.randomUUID()}:`;
+  return `${dateEditPrefix}${++dateEditSequence}`;
+}
+
+function olderLocalEdit(stored: string, current: string | undefined) {
+  return !!dateEditPrefix && stored.startsWith(dateEditPrefix) && !!current?.startsWith(dateEditPrefix) &&
+    Number(stored.slice(dateEditPrefix.length)) < Number(current.slice(dateEditPrefix.length));
+}
+
+function storedFixing(value: unknown) {
+  const saved = value as Partial<Record<"value" | "edit", unknown>> | null | undefined;
+  return { value: date(saved?.value ?? value), edit: typeof saved?.edit === "string" ? saved.edit : "" };
+}
 
 function manualFixingKey(settlement: Settings["manualSettlement"]) {
   return settlement.revision && settlement.settlement ? `${fixingPrefix}${settlement.revision}` : undefined;
@@ -104,7 +121,7 @@ export function readCurveViewPreferences(values: Record<string, unknown>): Setti
   const saved = Object.fromEntries(fields.map(key => [key, readers[key](values[storageKey(key)])])) as Pick<Settings, Key>;
   const fixingKey = manualFixingKey(saved.manualSettlement);
   return { ...saved, cerHiddenGroups: readHidden(values, "cerHiddenGroups"), usdHiddenGroups: readHidden(values, "usdHiddenGroups"),
-    usdHiddenBonds: readHidden(values, "usdHiddenBonds"), manualFixing: fixingKey ? date(values[fixingKey]) : "" };
+    usdHiddenBonds: readHidden(values, "usdHiddenBonds"), manualFixing: fixingKey ? storedFixing(values[fixingKey]).value : "" };
 }
 
 async function discardFixings(keys: string[]) {
@@ -120,8 +137,9 @@ export function useCurveViewPreferences() {
   const latest = useRef<Settings>(undefined);
   const settlementEdit = useRef<Settings["manualSettlement"]>(undefined);
   const fixingEdit = useRef<{ key: string }>(undefined);
+  const lastFixingEdit = useRef<{ key: string; edit: string }>(undefined);
   const savedSettlement = useRef<Settings["manualSettlement"]>(undefined);
-  const savedFixing = useRef<{ key: string | undefined; value: string }>(undefined);
+  const savedFixing = useRef<{ key: string | undefined; value: string; edit: string }>(undefined);
   const settlementRead = useRef(0);
   const fixingRead = useRef(0);
   const [settings, setSettings] = useState<Settings>();
@@ -133,7 +151,8 @@ export function useCurveViewPreferences() {
       latest.current = readCurveViewPreferences({ ...values, ...pending });
       setSettings(latest.current);
       savedSettlement.current = latest.current.manualSettlement;
-      savedFixing.current = { key: manualFixingKey(latest.current.manualSettlement), value: latest.current.manualFixing };
+      const key = manualFixingKey(latest.current.manualSettlement);
+      savedFixing.current = { key, ...storedFixing(key && (key in pending ? pending[key] : values[key])) };
       const activeKey = manualFixingKey(manualSettlement(values[settlementKey]));
       // A fixing is saved only after its unique settlement revision has been committed.
       // A previously committed revision can never become active again.
@@ -167,12 +186,12 @@ export function useCurveViewPreferences() {
         if (!current || read !== settlementRead.current || settlementEdit.current || !previous) return;
         const settlement = manualSettlement(values[settlementKey]);
         // Do not replace an unsaved local edit with an unchanged value from storage.
-        if (sameSettlement(settlement, savedSettlement.current)) return;
+        if (sameSettlement(settlement, savedSettlement.current) || olderLocalEdit(settlement.revision, previous.manualSettlement.revision)) return;
         savedSettlement.current = settlement;
         if (sameSettlement(settlement, previous.manualSettlement)) return;
         fixingEdit.current = undefined;
         const key = manualFixingKey(settlement);
-        savedFixing.current = { key, value: "" };
+        savedFixing.current = { key, value: "", edit: "" };
         latest.current = { ...previous, manualSettlement: settlement, manualFixing: "" };
         setSettings(latest.current);
         if (key) void refreshFixing(key);
@@ -189,9 +208,11 @@ export function useCurveViewPreferences() {
         const values = await chrome.storage.local.get(key);
         const previous = latest.current;
         if (!current || read !== fixingRead.current || fixingEdit.current?.key === key || !previous || manualFixingKey(previous.manualSettlement) !== key) return;
-        const value = date(values[key]);
-        if (savedFixing.current?.key === key && savedFixing.current.value === value) return;
-        savedFixing.current = { key, value };
+        const { value, edit } = storedFixing(values[key]);
+        const local = lastFixingEdit.current;
+        if (local?.key === key && olderLocalEdit(edit, local.edit)) return;
+        if (savedFixing.current?.key === key && savedFixing.current.value === value && savedFixing.current.edit === edit) return;
+        savedFixing.current = { key, value, edit };
         if (value === previous.manualFixing) return;
         latest.current = { ...previous, manualFixing: value };
         setSettings(latest.current);
@@ -232,8 +253,8 @@ export function useCurveViewPreferences() {
     if (value === previous[key]) return;
     if (key === "manualSettlement") {
       const edit = manualSettlement(value);
-      const oldFixingKey = previous.manualFixing ? manualFixingKey(previous.manualSettlement) : undefined;
-      const lastSaved = savedSettlement.current;
+      const oldFixingKey = manualFixingKey(previous.manualSettlement);
+      const storedOldFixing = savedFixing.current?.key === oldFixingKey && !!savedFixing.current?.edit;
       const baselineRead = readDateBaseline(settlementKey);
       settlementEdit.current = edit;
       fixingEdit.current = undefined;
@@ -246,14 +267,14 @@ export function useCurveViewPreferences() {
         try {
           if (!(await save(settlementKey, edit))) {
             const baseline = await baselineRead;
-            if (settlementEdit.current === edit && savedSettlement.current === lastSaved && baseline) {
+            if (settlementEdit.current === edit && baseline) {
               savedSettlement.current = manualSettlement(baseline[settlementKey]);
             }
             return;
           }
           savedSettlement.current = edit;
-          savedFixing.current = { key: manualFixingKey(edit), value: "" };
-          if (oldFixingKey) void discardFixings([oldFixingKey]);
+          savedFixing.current = { key: manualFixingKey(edit), value: "", edit: "" };
+          if (oldFixingKey && (previous.manualFixing || storedOldFixing)) void discardFixings([oldFixingKey]);
         } finally {
           if (settlementEdit.current === edit) settlementEdit.current = undefined;
         }
@@ -285,10 +306,10 @@ export function useCurveViewPreferences() {
     const active = previous.manualSettlement;
     const key = manualFixingKey(active);
     if (!key || active.session !== session || active.settlement !== settlement || active.revision !== revision || value === previous.manualFixing) return;
-    const edit = { key };
-    const lastSaved = savedFixing.current;
+    const edit = { key, value, edit: nextDateEdit() };
     const baselineRead = readDateBaseline([settlementKey, key]);
     fixingEdit.current = edit;
+    lastFixingEdit.current = edit;
     fixingRead.current++;
     latest.current = { ...previous, manualFixing: value };
     setSettings(latest.current);
@@ -298,15 +319,15 @@ export function useCurveViewPreferences() {
         const storage = chrome.storage.local;
         const currentRevision = async () => manualSettlement((await storage.get(settlementKey))[settlementKey]).revision;
         if ((await currentRevision()) !== revision || fixingEdit.current !== edit) return;
-        if (value) await storage.set({ [key]: value });
-        else await storage.remove(key);
-        savedFixing.current = { key, value };
+        // Keep an explicit clear under this revision so older writes can be identified.
+        await storage.set({ [key]: { value, edit: edit.edit } });
+        savedFixing.current = edit;
         if ((await currentRevision()) !== revision) void discardFixings([key]);
       } catch {
         const baseline = await baselineRead;
-        if (fixingEdit.current === edit && savedFixing.current === lastSaved && baseline &&
+        if (fixingEdit.current === edit && baseline &&
             manualSettlement(baseline[settlementKey]).revision === revision) {
-          savedFixing.current = { key, value: date(baseline[key]) };
+          savedFixing.current = { key, ...storedFixing(baseline[key]) };
         }
         setIssue("No se pudo guardar un ajuste de las curvas.");
       } finally {

@@ -275,7 +275,7 @@ async (page, _group, peer) => {
         changed.addListener = listener => {
           const wrapped = (changes, area) => {
             if (Object.entries(changes).some(([key, change]) =>
-              key.startsWith('curveView:cerFixing:') && change.newValue === '2026-12-16' ||
+              key.startsWith('curveView:cerFixing:') && change.newValue?.value === '2026-12-16' ||
               key === 'curveView:manualSettlement' && change.newValue?.settlement === '2027-01-07')) {
               window.heldDateNotifications.push(() => listener(changes, area));
             } else listener(changes, area);
@@ -373,7 +373,7 @@ async (page, _group, peer) => {
     const storage = chrome.storage.local;
     const { set } = storage;
     storage.set = async values => {
-      if (Object.entries(values).some(([key, value]) => key.startsWith('curveView:cerFixing:') && value === '2026-12-17')) {
+      if (Object.entries(values).some(([key, value]) => key.startsWith('curveView:cerFixing:') && value?.value === '2026-12-17')) {
         await new Promise(resolve => { window.releaseFirstFixing = resolve; });
       }
       return set(values);
@@ -384,7 +384,7 @@ async (page, _group, peer) => {
   await fixing.fill('2026-12-18');
   await page.evaluate(() => window.releaseFirstFixing());
   await page.waitForFunction(async () => Object.entries(await chrome.storage.local.get(null))
-    .some(([key, value]) => key.startsWith('curveView:cerFixing:') && value === '2026-12-18'));
+    .some(([key, value]) => key.startsWith('curveView:cerFixing:') && value?.value === '2026-12-18'));
   check(await fixing.inputValue() === '2026-12-18', 'Una escritura atrasada conserva la última fecha CER ingresada');
   await openOn('2027-01-04', { holdFixingNotice: true });
   await fixing.waitFor();
@@ -394,7 +394,7 @@ async (page, _group, peer) => {
   await page.waitForFunction(() => window.heldDateNotifications.length > 0);
   await fixing.fill('2026-12-18');
   await page.waitForFunction(async () => Object.entries(await chrome.storage.local.get(null))
-    .some(([key, value]) => key.startsWith('curveView:cerFixing:') && value === '2026-12-18'));
+    .some(([key, value]) => key.startsWith('curveView:cerFixing:') && value?.value === '2026-12-18'));
   await releaseDateNotifications();
   check(await fixing.inputValue() === '2026-12-18', 'Una notificación anterior entregada después de la nueva conserva la fecha CER guardada');
 
@@ -428,8 +428,11 @@ async (page, _group, peer) => {
   await page.waitForFunction(async () => (await chrome.storage.local.getKeys()).filter(key => key.startsWith('curveView:cerFixing:')).length === 1);
   check(true, 'La reapertura limpia 30 fijaciones obsoletas y conserva la revisión activa');
   await fixing.fill('');
-  await page.waitForFunction(async () => !(await chrome.storage.local.getKeys()).some(key => key.startsWith('curveView:cerFixing:')));
-  check(true, 'Borrar la fijación elimina su clave local');
+  await page.waitForFunction(async () => {
+    const records = Object.entries(await chrome.storage.local.get(null)).filter(([key]) => key.startsWith('curveView:cerFixing:'));
+    return records.length === 1 && records[0][1]?.value === '';
+  });
+  check(true, 'Borrar la fijación conserva el orden de la edición con un solo registro activo');
   await openOn('2027-01-05', { holdFixingNotice: true });
   await settlement.waitFor();
   check(await settlement.inputValue() === '', 'Una rueda nueva requiere su propia liquidación');
@@ -440,7 +443,7 @@ async (page, _group, peer) => {
     storage.set = async values => {
       if (Object.keys(values).some(key => key.startsWith('curveView:cerFixing:')) ||
           window.failCerSettlement && 'curveView:manualSettlement' in values) {
-        window.rejectedDateWrites.push(...Object.values(values).map(value => typeof value === 'string' ? value : value.settlement));
+        window.rejectedDateWrites.push(...Object.values(values).map(value => value.value ?? value.settlement));
         throw Error('Escritura local simulada');
       }
       return set(values);
@@ -467,7 +470,7 @@ async (page, _group, peer) => {
     const storage = chrome.storage.local;
     const { set } = storage;
     storage.set = async values => {
-      if (Object.entries(values).some(([key, value]) => key.startsWith('curveView:cerFixing:') && value === '2026-12-17')) {
+      if (Object.entries(values).some(([key, value]) => key.startsWith('curveView:cerFixing:') && value?.value === '2026-12-17')) {
         await new Promise(resolve => { window.releaseFailedFixing = resolve; });
       }
       return set(values);
@@ -480,7 +483,7 @@ async (page, _group, peer) => {
   await peerFixing.fill('2026-12-23');
   await page.bringToFront();
   await page.waitForFunction(async () => Object.entries(await chrome.storage.local.get(null))
-    .some(([key, value]) => key.startsWith('curveView:cerFixing:') && value === '2026-12-23'));
+    .some(([key, value]) => key.startsWith('curveView:cerFixing:') && value?.value === '2026-12-23'));
   await page.evaluate(() => window.releaseFailedFixing());
   await waitForDate(page, 'Fecha CER (10 hábiles previos)', '2026-12-23');
   check(true, 'Tras fallar las escrituras en cola, CER recibe una corrección posterior desde otra pestaña');
@@ -519,8 +522,28 @@ async (page, _group, peer) => {
   check(await page.evaluate(() => window.syncReadFailed), 'Un error síncrono al leer el ajuste anterior permite guardar la nueva liquidación');
   await lettersTab.click();
   await openOn('2027-01-08');
+  await page.evaluate(() => {
+    const storage = chrome.storage.local;
+    const { set } = storage;
+    storage.set = async values => {
+      const date = values['curveView:manualSettlement']?.settlement;
+      if (date === '2027-01-11') await new Promise(resolve => { window.releasePreviousSettlement = resolve; });
+      if (date === '2027-01-12') {
+        window.rejectedRemountSettlement = true;
+        throw Error('Escritura local simulada al volver a las curvas');
+      }
+      return set(values);
+    };
+  });
   await settlement.fill('2027-01-11');
-  await letterRate.filter({ hasText: /^33,58 %$/ }).waitFor();
+  await page.waitForFunction(() => typeof window.releasePreviousSettlement === 'function');
+  await page.getByRole('button', { name: 'Cantidades rápidas', exact: true }).click();
+  await page.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
+  await settlement.fill('2027-01-12');
+  await page.evaluate(() => window.releasePreviousSettlement());
+  await page.waitForFunction(() => window.rejectedRemountSettlement);
+  await storageWarning.waitFor();
+  check(await settlement.inputValue() === '2027-01-12', 'Al reabrir la curva, la escritura anterior no reemplaza la nueva fecha local');
   await openOn('2027-01-09', { quoteDay: '2027-01-08' });
   await letterRate.filter({ hasText: /^33,58 %$/ }).waitFor();
   check(await settlement.inputValue() === '2027-01-11' && (await letters.innerText()).includes('Rueda 08/01/2027'),

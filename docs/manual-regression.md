@@ -641,6 +641,7 @@ y muestra el aviso de guardado si falla el almacenamiento local.
 Se prueban dos ediciones seguidas de la fecha CER con una escritura demorada y,
 por separado, con una notificación fuera de orden. Tras un fallo de guardado,
 las fechas confirmadas en otra pestaña vuelven a actualizar el cálculo.
+También se comprueba el orden de las ediciones al cerrar y reabrir Curva y tabla.
 
 ### Inflación implícita en Curva y tabla
 
@@ -1274,6 +1275,8 @@ Al editar una fijación CER manual se valida la revisión vigente antes y despu�
 de escribir. La reapertura conserva sólo la fijación de la liquidación activa,
 sin agregar lecturas al lote de ajustes. La prueba de limpieza pasa de 31
 registros de fijación en el fixture a uno después de la primera reapertura.
+Una fijación borrada conserva la marca de esa edición dentro del registro activo
+hasta que se corrige la liquidación.
 
 El tamaño de las pestañas del Simulador se define en CSS. La revisión de
 arranque, reposo y cambio de vista confirmó que el ajuste no agrega lecturas
