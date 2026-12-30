@@ -81,6 +81,10 @@ function manualFixingKey(settlement: Settings["manualSettlement"]) {
   return settlement.revision && settlement.settlement ? `${fixingPrefix}${settlement.revision}` : undefined;
 }
 
+function sameSettlement(left: Settings["manualSettlement"], right: Settings["manualSettlement"] | undefined) {
+  return right?.revision === left.revision && right.session === left.session && right.settlement === left.settlement;
+}
+
 export type SetManualFixing = (session: string, settlement: string, revision: string | undefined, value: string) => void;
 
 function readHidden(values: Record<string, unknown>, key: VisibilityKey) {
@@ -111,6 +115,8 @@ export function useCurveViewPreferences() {
   const latest = useRef<Settings>(undefined);
   const settlementEdit = useRef<Settings["manualSettlement"]>(undefined);
   const fixingEdit = useRef<{ key: string }>(undefined);
+  const savedSettlement = useRef<Settings["manualSettlement"]>(undefined);
+  const savedFixing = useRef<{ key: string | undefined; value: string }>(undefined);
   const settlementRead = useRef(0);
   const fixingRead = useRef(0);
   const [settings, setSettings] = useState<Settings>();
@@ -121,6 +127,8 @@ export function useCurveViewPreferences() {
     function apply(values: Record<string, unknown>) {
       latest.current = readCurveViewPreferences({ ...values, ...pending });
       setSettings(latest.current);
+      savedSettlement.current = latest.current.manualSettlement;
+      savedFixing.current = { key: manualFixingKey(latest.current.manualSettlement), value: latest.current.manualFixing };
       const activeKey = manualFixingKey(manualSettlement(values[settlementKey]));
       // A fixing is saved only after its unique settlement revision has been committed.
       // A previously committed revision can never become active again.
@@ -153,12 +161,15 @@ export function useCurveViewPreferences() {
         const previous = latest.current;
         if (!current || read !== settlementRead.current || settlementEdit.current || !previous) return;
         const settlement = manualSettlement(values[settlementKey]);
-        if (settlement.revision === previous.manualSettlement.revision && settlement.session === previous.manualSettlement.session &&
-            settlement.settlement === previous.manualSettlement.settlement) return;
+        // Do not replace an unsaved local edit with an unchanged value from storage.
+        if (sameSettlement(settlement, savedSettlement.current)) return;
+        savedSettlement.current = settlement;
+        if (sameSettlement(settlement, previous.manualSettlement)) return;
         fixingEdit.current = undefined;
+        const key = manualFixingKey(settlement);
+        savedFixing.current = { key, value: "" };
         latest.current = { ...previous, manualSettlement: settlement, manualFixing: "" };
         setSettings(latest.current);
-        const key = manualFixingKey(settlement);
         if (key) void refreshFixing(key);
       } catch {
         if (current && read === settlementRead.current) setIssue("No se pudo recuperar la liquidación guardada.");
@@ -174,6 +185,8 @@ export function useCurveViewPreferences() {
         const previous = latest.current;
         if (!current || read !== fixingRead.current || fixingEdit.current?.key === key || !previous || manualFixingKey(previous.manualSettlement) !== key) return;
         const value = date(values[key]);
+        if (savedFixing.current?.key === key && savedFixing.current.value === value) return;
+        savedFixing.current = { key, value };
         if (value === previous.manualFixing) return;
         latest.current = { ...previous, manualFixing: value };
         setSettings(latest.current);
@@ -222,9 +235,15 @@ export function useCurveViewPreferences() {
       latest.current = { ...previous, manualSettlement: edit, manualFixing: "" };
       setSettings(latest.current);
       manualWrites = manualWrites.then(async () => {
-        if (settlementEdit.current !== edit || !(await save(settlementKey, edit))) return;
-        if (oldFixingKey) discardFixings([oldFixingKey]);
-        if (settlementEdit.current === edit) settlementEdit.current = undefined;
+        if (settlementEdit.current !== edit) return;
+        try {
+          if (!(await save(settlementKey, edit))) return;
+          savedSettlement.current = edit;
+          savedFixing.current = { key: manualFixingKey(edit), value: "" };
+          if (oldFixingKey) discardFixings([oldFixingKey]);
+        } finally {
+          if (settlementEdit.current === edit) settlementEdit.current = undefined;
+        }
       });
       return;
     }
@@ -266,10 +285,12 @@ export function useCurveViewPreferences() {
         if ((await currentRevision()) !== revision || fixingEdit.current !== edit) return;
         if (value) await storage.set({ [key]: value });
         else await storage.remove(key);
+        savedFixing.current = { key, value };
         if ((await currentRevision()) !== revision) discardFixings([key]);
-        if (fixingEdit.current === edit) fixingEdit.current = undefined;
       } catch {
         setIssue("No se pudo guardar un ajuste de las curvas.");
+      } finally {
+        if (fixingEdit.current === edit) fixingEdit.current = undefined;
       }
     });
   };

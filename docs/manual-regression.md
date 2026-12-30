@@ -638,7 +638,9 @@ viernes durante el fin de semana. La reapertura descarta las claves de fijacione
 que quedaron obsoletas. Bonos USD conserva el MEP del viernes ante lecturas
 parciales durante el fin de semana. CER mantiene la fecha ingresada en memoria
 y muestra el aviso de guardado si falla el almacenamiento local.
-Una escritura demorada se prueba con dos ediciones seguidas de la fecha CER.
+Se prueban dos ediciones seguidas de la fecha CER con una escritura demorada y,
+por separado, con una notificación fuera de orden. Tras un fallo de guardado,
+las fechas confirmadas en otra pestaña vuelven a actualizar el cálculo.
 
 ### Inflación implícita en Curva y tabla
 

@@ -262,11 +262,27 @@ async (page, _group, peer) => {
   check(await groups.getByRole('button', { name: 'Canje CER', exact: true }).getAttribute('aria-pressed') === 'false',
     'Dos pestañas abiertas conservan cambios de visibilidad en familias distintas');
 
-  async function openOn(day, { tab = page, quoteDay = day } = {}) {
+  async function openOn(day, { tab = page, quoteDay = day, holdFixingNotice = false } = {}) {
     await tab.evaluate(date => sessionStorage.setItem('cer-fixture-time', `${date}T17:00:00Z`), day);
     await tab.reload();
     await tab.locator('#MiniOrderForm .ButtonPreset').first().waitFor();
-    await tab.evaluate(date => {
+    await tab.evaluate(({ date, holdFixingNotice }) => {
+      if (holdFixingNotice) {
+        const changed = chrome.storage.onChanged;
+        const { addListener, removeListener } = changed;
+        const listeners = new WeakMap();
+        window.heldFixingNotifications = [];
+        changed.addListener = listener => {
+          const wrapped = (changes, area) => {
+            if (Object.entries(changes).some(([key, change]) => key.startsWith('curveView:cerFixing:') && change.newValue === '2026-12-16')) {
+              window.heldFixingNotifications.push(() => listener(changes, area));
+            } else listener(changes, area);
+          };
+          listeners.set(listener, wrapped);
+          addListener(wrapped);
+        };
+        changed.removeListener = listener => removeListener(listeners.get(listener) ?? listener);
+      }
       chrome.runtime.sendMessage = async () => 'unavailable';
       const securityStore = window.mainStore.securityStore;
       const securities = [
@@ -280,7 +296,7 @@ async (page, _group, peer) => {
       securityStore.securities = [...(securityStore.securities ?? []), ...securities];
       window.mainStore.seriesStore = { getDailySeries: async id => ({ series: id === 'T15E7-24h'
         ? [{ date: '2026-12-30', close: 155, volume: 10 }] : [] }) };
-    }, quoteDay);
+    }, { date: quoteDay, holdFixingNotice });
     await tab.getByRole('link', { name: 'Configuración (ChuchoTriz)' }).click();
     await tab.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
   }
@@ -364,10 +380,18 @@ async (page, _group, peer) => {
   await page.waitForFunction(async () => Object.entries(await chrome.storage.local.get(null))
     .some(([key, value]) => key.startsWith('curveView:cerFixing:') && value === '2026-12-18'));
   check(await fixing.inputValue() === '2026-12-18', 'Una escritura atrasada conserva la última fecha CER ingresada');
-  await openOn('2027-01-04');
+  await openOn('2027-01-04', { holdFixingNotice: true });
   await fixing.waitFor();
   check(await settlement.inputValue() === '2027-01-05' && await fixing.inputValue() === '2026-12-18',
     'CER recupera la liquidación ingresada en Letras y la fecha CER manual');
+  await fixing.fill('2026-12-16');
+  await page.waitForFunction(() => window.heldFixingNotifications.length > 0);
+  await fixing.fill('2026-12-18');
+  await page.waitForFunction(async () => Object.entries(await chrome.storage.local.get(null))
+    .some(([key, value]) => key.startsWith('curveView:cerFixing:') && value === '2026-12-18'));
+  await page.evaluate(() => window.heldFixingNotifications.splice(0).forEach(notify => notify()));
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  check(await fixing.inputValue() === '2026-12-18', 'Una notificación anterior entregada después de la nueva conserva la fecha CER guardada');
 
   await peer.addInitScript(installClock, origin);
   await peer.bringToFront();
@@ -421,6 +445,12 @@ async (page, _group, peer) => {
   await section.getByRole('link', { name: 'CER BCRA 21/12/2026', exact: true }).waitFor();
   await coverage.filter({ hasText: /^1\/\d+ con TIR$/ }).waitFor();
   check(await fixing.inputValue() === '2026-12-21', 'CER conserva la fijación y calcula la TIR aunque falle su escritura');
+  await peer.bringToFront();
+  await openOn('2027-01-05', { tab: peer });
+  await peerFixing.fill('2026-12-23');
+  await page.bringToFront();
+  await waitForDate(page, 'Fecha CER (10 hábiles previos)', '2026-12-23');
+  check(true, 'Tras fallar una escritura, CER recibe una fijación guardada desde otra pestaña');
   await page.evaluate(() => { window.failCerSettlement = true; });
   await settlement.fill('2027-01-07');
   await fixing.fill('2026-12-22');
@@ -428,6 +458,11 @@ async (page, _group, peer) => {
   await coverage.filter({ hasText: /^1\/\d+ con TIR$/ }).waitFor();
   check(await settlement.inputValue() === '2027-01-07' && await fixing.inputValue() === '2026-12-22',
     'CER calcula la TIR con la liquidación y la fijación en memoria si falla el guardado local');
+  await peer.bringToFront();
+  await peer.getByLabel('Liquidación 24 h según Matriz').fill('2027-01-08');
+  await page.bringToFront();
+  await waitForDate(page, 'Liquidación 24 h según Matriz', '2027-01-08');
+  check(await fixing.inputValue() === '', 'Una liquidación guardada en otra pestaña reemplaza el ajuste local que falló');
   await lettersTab.click();
   await openOn('2027-01-08');
   await settlement.fill('2027-01-11');
