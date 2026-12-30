@@ -252,7 +252,8 @@ export function InstrumentPicker({ label, value, onChange, search, disabled, aut
         if (selectFromList) setCompletedQuery(query);
       }).catch(error => {
         if (closed) return;
-        setOptions([]); setIssue(error instanceof Error ? error.message : "No se pudo buscar el instrumento.");
+        const message = error instanceof Error ? error.message.trim() : "";
+        setOptions([]); setIssue(message || "No se pudo buscar el instrumento.");
         if (selectFromList) setCompletedQuery(query);
       });
     }, 180);

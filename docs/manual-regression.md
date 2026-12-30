@@ -827,12 +827,13 @@ una selección duplicada y la recuperación del par y los ajustes al recargar.
 `ratio-quantity` automatiza el recorrido en los dos temas y comprueba que
 los controles quepan en 360 × 180 px.
 
-El 30/12/2026, `ratio-quantity` pasó 75 comprobaciones en claro y 75 en oscuro
+El 30/12/2026, `ratio-quantity` pasó 76 comprobaciones en claro y 76 en oscuro
 con datos simulados en el perfil de Chrome compartido. Incluye el intercambio de
 A y B en un solo guardado, la selección del campo calculado al cambiar una
 cotización, el cambio de sentido al reingresar el mismo valor y el
 desplazamiento del autocompletado con flechas. Verifica los anuncios accesibles
-del resultado, de las búsquedas sin coincidencias y de los errores del catálogo.
+del resultado, de las búsquedas sin coincidencias y de los errores del catálogo,
+incluso cuando el error llega sin un mensaje.
 También cubre el aviso ante una escritura fallida de la cantidad aunque el
 guardado de la fuente de precio tenga éxito.
 
