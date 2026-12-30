@@ -920,8 +920,9 @@ En `bases-volume-today` se verifica la rueda parcial, el volumen nominal
 sin multiplicador, el rango intradiario y la exclusión de operaciones
 anteriores. En `bases-volume-day` la celda del Mapa abre la distribución de
 esa rueda. En Perfil se puede elegir otra rueda desde cualquier celda de su fila,
-incluida la de Hoy, o activar Fecha con el teclado. Cambiar de base conserva la
-fecha y **Acumulado** recupera los totales del período.
+incluida la de Hoy, o activar Fecha con el teclado. Un segundo clic sobre la
+misma fila o Enter sobre su botón de Fecha vuelve a **Acumulado**. Cambiar de
+base conserva la fecha elegida.
 El caso `bases-volume-load-error` interrumpe la descarga del módulo y
 verifica que no se soliciten históricos ni cotizaciones de Volumen y
 que Radar siga accesible. En claro y oscuro pasaron los 23 casos

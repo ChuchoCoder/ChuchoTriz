@@ -2138,7 +2138,9 @@ async (page, group) => {
     equal(await profileDay.innerText(), 'Rueda · Hoy', 'Clicking the volume cell selects today');
     equal(await profileDay.getAttribute('aria-pressed'), 'true', 'Daily view via table row');
     await volume.locator('.bv-profile [aria-label="Base 100 · 125"]').waitFor();
-    await volumeButton('Acumulado').click();
+    await todayVolumeRow.locator('td').nth(7).click();
+    equal(await volumeButton('Acumulado').getAttribute('aria-pressed'), 'true', 'Clicking the active live row restores the period');
+    equal(await volume.getByLabel('Base', { exact: true }).inputValue(), '100', 'Toggling the live row keeps the selected strike');
     await includeToday.click();
     await todayVolumeRow.waitFor({ state: 'detached' });
     pass('bases-volume-today', 'Hoy parcial, volumen nominal, rango, exclusión de precios viejos y regreso a las ruedas cerradas.');
@@ -2227,9 +2229,11 @@ async (page, group) => {
     await latestDate.press('Enter');
     equal(await latestDate.getAttribute('aria-pressed'), 'true', 'Date button still selects its wheel by keyboard');
     equal(await olderDate.getAttribute('aria-pressed'), 'false', 'Previous wheel is deselected');
-    await volumeButton('Acumulado').click();
+    await latestDate.press('Enter');
+    equal(await latestDate.getAttribute('aria-pressed'), 'false', 'Activating the selected date again clears its pressed state');
+    equal(await volumeButton('Acumulado').getAttribute('aria-pressed'), 'true', 'Repeat keyboard activation restores the period');
     equal(await volume.locator('.bv-strike[aria-pressed=true]').getAttribute('aria-label'), 'Base 110 · 200', 'Period restored');
-    pass('bases-volume-day', 'Mapa y las filas abren el perfil por rueda. Fecha funciona por teclado y Acumulado recupera el período.');
+    pass('bases-volume-day', 'Mapa y las filas abren el perfil por rueda. Al volver a activar la misma Fecha con Enter se recupera el acumulado.');
     await volume.getByRole('button', { name: 'Ambos', exact: true }).click();
     await volumeButton('Espejo').click();
     equal(await volume.locator('.bv-mirror table').count(), 2, 'Compact ranking');

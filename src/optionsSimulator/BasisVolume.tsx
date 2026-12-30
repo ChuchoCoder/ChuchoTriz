@@ -225,6 +225,7 @@ const DailyTable = memo(function DailyTable({ period, summary, focus, symbol, se
   day: Period["sessions"][number]; showDay: (day: number) => void; byDay: boolean; setSingle: (single: boolean) => void; highlight: boolean;
 }) {
   const { rows, sessions, kinds } = period;
+  const activeDay = byDay ? day.day : undefined;
   const i = rows.indexOf(focus);
   const amount = summary.rows[i];
   const peak = kinds.map(kind => Math.max(1, ...sessions.map(s => focus[kind]?.bars.get(s.day)?.volume ?? 0)));
@@ -261,9 +262,9 @@ const DailyTable = memo(function DailyTable({ period, summary, focus, symbol, se
           {kinds.map(kind => <SideHeader kind={kind} key={kind} live={sessions[0]?.live} />)}
         </tr></thead>
         <tbody>{sessions.map(s => <tr key={s.day} data-focus={highlight && s.day === day.day} data-live={s.live}
-          onClick={() => showDay(s.day)}>
-          <th><button type="button" className="bv-date" title="Ver la distribución de esta rueda"
-            aria-pressed={byDay && s.day === day.day}>{dateLabel(s)}</button></th><td>{number(s.underlying?.close)}</td>
+          onClick={() => s.day === activeDay ? setSingle(false) : showDay(s.day)}>
+          <th><button type="button" className="bv-date" title={s.day === activeDay ? "Volver a Acumulado" : "Ver la distribución de esta rueda"}
+            aria-pressed={s.day === activeDay}>{dateLabel(s)}</button></th><td>{number(s.underlying?.close)}</td>
           <td className={s.change === undefined ? "" : s.change < 0 ? "bv-down" : "bv-up"}>{signed(s.change)}{s.change !== undefined && "%"}</td>
           <RangeCell bar={s.underlying} />
           {kinds.map((kind,j) => {
