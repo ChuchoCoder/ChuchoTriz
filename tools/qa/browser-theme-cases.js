@@ -357,10 +357,10 @@ async (page, group) => {
     const readyMonitor = panel.locator('.ro-monitor-toolbar button.ro-primary:enabled');
     // Wait for the account-backed Monitor before seeding its stored pairs.
     await readyMonitor.waitFor();
-    const dailySort = panel.getByRole('button', { name: 'Ordenar por Var. diaria', exact: true });
-    const absoluteSort = dailySort.locator('..').and(page.locator('th[aria-sort="other"]'));
+    const deviationSort = panel.getByRole('button', { name: 'Ordenar por Desvío', exact: true });
+    const absoluteSort = deviationSort.locator('..').and(page.locator('th[aria-sort="other"]'));
     await absoluteSort.waitFor();
-    await dailySort.and(panel.locator('button:enabled')).waitFor();
+    await deviationSort.and(panel.locator('button:enabled')).waitFor();
     await page.evaluate(() => {
       const storage = chrome.storage.local;
       const set = storage.set;
@@ -372,7 +372,7 @@ async (page, group) => {
         return set.call(storage, values);
       };
     });
-    await dailySort.press('Enter');
+    await deviationSort.press('Enter');
     await contrast('TH-45', 'Error al guardar el orden del Monitor',
       panel.getByRole('alert').filter({ hasText: 'No se pudo guardar el orden del Monitor' }));
     await absoluteSort.waitFor();

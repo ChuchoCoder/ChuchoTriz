@@ -49,12 +49,36 @@ async page => {
     for (const [id, value] of [['BMA-2', 10300], ['GGAL-2', 10000], ['AL30-2', 48500], ['AL30D-2', 50]]) window.ratiosFixture.price(id, value);
   });
   await open();
-  const findChip = (target, value) => target.locator('.ro-deviation-chip').filter({ hasText: value });
+  const findChip = (target, value) => target.locator('.ro-deviation-chip[data-level="' + value[1] + '"]')
+    .filter({ hasText: value.startsWith('↑') ? /^\+/ : /^−/ });
   await findChip(bma, '↑1σ').waitFor();
   await findChip(mep, '↓2σ').waitFor();
   assert(await filter.evaluate(node => node.closest('th') === node.closest('tr').lastElementChild &&
     node.getBoundingClientRect().height <= 26 && node.closest('thead').rows.length === 1),
   'The compact chips replace Acciones in the only header row');
+  const setMarketTime = (price, offset) => page.evaluate(({ price, offset }) => {
+    window.ratiosFixture.price('AL30-2', price);
+    const { md } = window.mainStore.securityStore.securities.find(s => s.id === 'AL30-2');
+    md.lstdStr = new Date(Date.now() + offset).toISOString();
+  }, { price, offset });
+  await setMarketTime(48400, 1042);
+  await mep.locator('.ro-ratio').filter({ hasText: '968' }).waitFor({ timeout: 6000 });
+  assert(await mep.locator('.ro-updated').innerText() === '17:43:01' && await mep.locator('.ro-deviation-chip circle').isVisible(),
+    'A price tick just ahead of the PC clock keeps both its market time and deviation marker');
+  await setMarketTime(48500, 0);
+  await mep.locator('.ro-updated').filter({ hasText: '17:43:00' }).waitFor({ timeout: 6000 });
+  const deviationHeader = press(monitor, 'Ordenar por Desvío');
+  const order = () => rows.evaluateAll(items => items.map(item => {
+    const title = item.querySelector('.ro-deviation-chip')?.title;
+    return title ? Math.abs(Number(title.split('σ')[0].replaceAll('.', '').replace(',', '.'))) : -1;
+  }));
+  const sorted = async () => (await order()).every((n, i, values) => Number.isFinite(n) && (!i || values[i-1] >= n));
+  assert(await deviationHeader.locator('..').getAttribute('aria-sort') === 'other' && await sorted(),
+    'Absolute deviation is the default and unpriced rows stay last');
+  await deviationHeader.press('Enter');
+  assert(await deviationHeader.locator('..').getAttribute('aria-sort') === 'none', 'Deviation returns to manual order');
+  await deviationHeader.press('Enter');
+  assert(await sorted() && (await deviationHeader.innerText()).includes('|σ|'), 'Keyboard restores absolute order');
   const rowCount = await rows.count();
   assert(await all.getAttribute('aria-pressed') === 'true', 'Todos is the opening filter');
   await one.press('Space');
@@ -131,6 +155,15 @@ async page => {
   const closeCount = /\d+ cierres coincidentes/.exec(await threeMonthChip.getAttribute('title'))[0];
   await threeMonthChip.click();
   const history = monitor.locator('.ct-ratio-history');
+  await history.locator('.ct-ratio-history-plot path.ct-ratio-history-mean').waitFor({ state: 'attached' });
+  assert(await threeMonthChip.evaluate(chip => {
+    const guides = chip.querySelectorAll('svg path');
+    return ['sigma-2', 'sigma-1', 'mean'].every((name, i) => {
+      const actual = getComputedStyle(guides[i+1]);
+      const chart = getComputedStyle(document.querySelector('.ct-ratio-history-plot path.ct-ratio-history-' + name));
+      return actual.stroke === chart.stroke && actual.strokeDasharray === chart.strokeDasharray;
+    });
+  }), 'The scale matches the history colors and dash patterns');
   const historyMonths = press(history, '3 meses');
   const dates = press(history, 'Fechas');
   const chart = history.getByRole('img', { name: 'Gráfico diario de MEP AL30', exact: true });

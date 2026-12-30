@@ -519,11 +519,15 @@
     }), cerSelection ? "Cambió el catálogo CER. Volvé a actualizar el cierre." : "Cambió el catálogo de capitalizables. Volvé a actualizar el cierre.");
     return Object.fromEntries(entries);
   }
-  function tradeTime(value, now) {
+  // Matriz can publish a trade slightly ahead of the PC clock. Only Ratios
+  // allows this skew, and never across a Buenos Aires market day boundary.
+  const ratioClockSkewMs = 2000;
+  function tradeTime(value, now, skewMs = 0) {
     const at = value instanceof Date ? value.getTime() : typeof value === "string" ? Date.parse(value) : NaN;
-    return finite(at) && at <= now ? at : undefined;
+    if (!finite(at) || at > now + skewMs) return;
+    if (at <= now || marketDate.format(at) === marketDate.format(now)) return at;
   }
-  function quote(s, instrument) {
+  function quote(s, instrument, skewMs = 0) {
     const md = s.md || {}, book = s.book || {};
     if (finite(md.seq) && md.seq < (sequences.get(s.id) ?? -Infinity)) return { issue: "Esperando una secuencia de mercado actual." };
     if (finite(md.seq)) sequences.set(s.id, md.seq);
@@ -540,15 +544,15 @@
     return { last: positive(md.lst) ? md.lst : undefined, bid: depth[0].bid, ask: depth[0].ask, depth,
       reference: positive(md.refp) ? md.refp : undefined,
       referenceDate: finite(referenceAt) && referenceAt <= now ? new Date(referenceAt).toISOString().slice(0, 10) : undefined,
-      tradedAt: tradeTime(md.lstdStr || md.lstd, now),
+      tradedAt: tradeTime(md.lstdStr || md.lstd, now, skewMs),
       amountFactor: instrument.amountFactor, priceFactor: instrument.priceFactor };
   }
   function ratioQuote(security, instrument) {
-    const value = quote(security, instrument);
+    const value = quote(security, instrument, ratioClockSkewMs);
     if (value.issue) return value;
     const { last } = value;
     const previous = lastTrades.get(instrument.id);
-    if (value.tradedAt === undefined && security.md?.lstdStr) value.tradedAt = tradeTime(security.md.lstd, Date.now());
+    if (value.tradedAt === undefined && security.md?.lstdStr) value.tradedAt = tradeTime(security.md.lstd, Date.now(), ratioClockSkewMs);
     // Book updates can repeat the last price while omitting its trade time.
     if (last === previous?.last) value.tradedAt ??= previous?.tradedAt;
     if (last !== undefined && value.tradedAt !== undefined) {

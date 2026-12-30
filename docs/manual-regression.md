@@ -789,6 +789,15 @@ usa su propio grupo de concurrencia. También podés ejecutarla localmente con
 
 ## Temas claro y oscuro
 
+El 30/12/2026 la escala del Monitor de Ratios pasó en oscuro y en claro
+44 comprobaciones por tema de `ratio-deviation`, 81 de `ratio-history`,
+72 de `ratio-operations` y 157 de `theme-controls` con el paquete local y
+datos simulados del perfil compartido. Se compararon colores y trazos con
+el histórico, orden inicial por |σ|, cambio por teclado al orden manual,
+filtros, foco al volver a la media y recuperación ante errores de guardado.
+Se comprobó la grilla con Referencia C a 1440 px y la alineación de las
+acciones a 420, 1024 y 1440 px.
+
 El 30/12/2026, `layout` verificó en claro y en oscuro que las cuatro pestañas
 del Simulador conservan su ancho y su alto compacto de 27 px al cambiar de
 vista. Pasó a 1024 × 1000 y 1920 × 670 px con el paquete local en el perfil
@@ -1180,6 +1189,42 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 `tool-loading` en claro y oscuro, con 282 comprobaciones en el fixture.
 
 ## Rendimiento
+
+El 30/12/2026 se reprodujo en claro y oscuro la pérdida de hora y escala al
+cambiar el precio de AL30 con un adelanto de 1.042 ms. Para medir el costo
+del ajuste se comparó el lector de `650bed1` con el corregido usando el
+fixture de Node de `ratio-operations-reader`. Se alternaron 25 tandas de
+10 lecturas de 100 instrumentos tras 5 de calentamiento, con precios nuevos
+y 10 horas adelantadas 696 ms por lote. La mediana por lectura pasó de
+1,24 a 1,36 ms. La prueba abarca el lector y la copia de la respuesta,
+excluye el renderizado y la red. Se mantienen el intervalo de consulta y
+las suscripciones. La comprobación del día se agrega solo al recibir una
+hora adelantada dentro del margen permitido.
+
+El 30/12/2026 se comparó el Monitor de `9562663` con la escala y el orden
+por desvío absoluto en Chrome compartido, oscuro, 1440 × 1000, sin limitar
+CPU. Se usaron builds de producción en loopback con los órdenes iniciales
+de cada versión. Se alternó cuál se medía primero en dos pasadas por tamaño.
+Cada par tenía dos instrumentos sintéticos exclusivos, con histórico y hora
+de hoy. La apertura mide desde el clic en Ratios hasta ver todos los
+indicadores. El reposo mide tiempo de tareas del hilo principal durante
+2,5 s con precios fijos. Para cada actualización se modificaron todas las
+patas A antes de la consulta. Se midió desde la primera solicitud del lote
+hasta comprobar los nuevos precios por ID en la grilla y leer su ancho.
+Se verificó el orden absoluto en la versión nueva.
+
+| Pares | Versión | Apertura (s) | Reposo (ms) | Mediana actualización (ms) | Rango (ms) |
+| --- | --- | --- | --- | --- | --- |
+| 12 | Base | 1,47 / 1,61 | 38 / 60 | 16,8 | 7,2–24,7 |
+| 12 | Escala | 1,50 / 1,53 | 59 / 56 | 18,3 | 12,5–22,5 |
+| 100 | Base | 9,48 / 7,78 | 474 / 414 | 93,4 | 61,1–132,7 |
+| 100 | Escala | 7,89 / 8,03 | 453 / 397 | 86,2 | 62,5–138,3 |
+
+Se midieron seis actualizaciones por pasada, doce por celda de la comparación.
+Hubo 24 o 200 lecturas históricas iniciales respectivamente y cero adicionales
+en reposo y durante los cambios. Las filas midieron 44 px en ambas versiones.
+Los intervalos se solapan. La prueba no establece una mejora general de
+velocidad ni incluye latencia del broker o pintura final de la pantalla.
 
 El tamaño de las pestañas del Simulador se define en CSS. La revisión de
 arranque, reposo y cambio de vista confirmó que el ajuste no agrega lecturas

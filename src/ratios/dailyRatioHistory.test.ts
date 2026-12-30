@@ -225,20 +225,34 @@ describe("histórico diario de Ratios", () => {
 
   it("clasifica los dos umbrales estrictos en ambas direcciones y omite el desvío indefinido", () => {
     const band = { mean: 100, sigma: 4 };
-    expect(ratioDeviation(105, band)).toEqual({ z: 1.25, level: 1, arrow: "↑" });
-    expect(ratioDeviation(92, band)).toEqual({ z: -2, level: 1, arrow: "↓" });
-    expect(ratioDeviation(109, band)).toEqual({ z: 2.25, level: 2, arrow: "↑" });
-    expect(ratioDeviation(91, band)).toEqual({ z: -2.25, level: 2, arrow: "↓" });
-    expect(ratioDeviation(104, band)).toBeUndefined();
-    expect(ratioDeviation(96, band)).toBeUndefined();
+    expect(ratioDeviation(105, band)).toEqual({ z: 1.25, level: 1 });
+    expect(ratioDeviation(92, band)).toEqual({ z: -2, level: 1 });
+    expect(ratioDeviation(109, band)).toEqual({ z: 2.25, level: 2 });
+    expect(ratioDeviation(91, band)).toEqual({ z: -2.25, level: 2 });
+    expect(ratioDeviation(100, band)).toEqual({ z: 0, level: 0 });
+    expect(ratioDeviation(101, band)).toEqual({ z: 0.25, level: 0 });
+    expect(ratioDeviation(104, band)).toEqual({ z: 1, level: 0 });
+    expect(ratioDeviation(96, band)).toEqual({ z: -1, level: 0 });
     expect(ratioDeviation(undefined, band)).toBeUndefined();
     expect(ratioDeviation(109, { ...band, sigma: 0 })).toBeUndefined();
+    expect(ratioDeviation(1.01, { mean: 1, sigma: Number.EPSILON })).toBeUndefined();
+    expect(ratioDeviation(1.01, { mean: 1, sigma: 1e-8 })?.level).toBe(2);
+  });
+
+  it("conserva el desvío real para la escala y el orden aun con muy poca dispersión", () => {
+    const band = { mean: 1, sigma: 6 * Number.EPSILON };
+    for (const sign of [1, -1]) {
+      const inside = ratioDeviation(1 + sign * 4 * Number.EPSILON, band)!;
+      expect(inside).toEqual({ z: sign * 2 / 3, level: 0 });
+      expect(Math.abs(inside.z)).toBeLessThan(0.9);
+      expect(ratioDeviation(1 + sign * 13 * Number.EPSILON, band)).toEqual({ z: sign * 13 / 6, level: 1 });
+    }
   });
 
   it("no convierte el redondeo binario en cruces de los límites decimales", () => {
     const band = monitorCloseBand([row(2, 1.1), row(3, 1.3)], range, date(7))!;
-    expect(ratioDeviation(1.1, band)).toBeUndefined();
-    expect(ratioDeviation(1.3, band)).toBeUndefined();
+    expect(ratioDeviation(1.1, band)?.level).toBe(0);
+    expect(ratioDeviation(1.3, band)?.level).toBe(0);
     expect(ratioDeviation(1, band)?.level).toBe(1);
     expect(ratioDeviation(1.4, band)?.level).toBe(1);
     expect(ratioDeviation(1.099999999, band)?.level).toBe(1);

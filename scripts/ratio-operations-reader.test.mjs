@@ -368,6 +368,24 @@ test('keeps native top separate from incomplete extra book levels and rejects re
   assert.equal(q.depth[1].bid, undefined); assert.deepEqual(q.depth[1].ask, { price: 102, size: 20 });
   f.securities[0].md.seq = 9; q = (await f.quotes(['BMA'])).result.instruments.BMA; assert.match(q.issue, /secuencia/);
 });
+test('ratio quotes keep the market timestamp across small clock differences on the same Buenos Aires day', async () => {
+  let now = Date.parse('2026-12-30T14:18:38.304Z');
+  const Clock = class extends Date { static now() { return now; } };
+  const f = fixture('4.24.9', Clock), { md } = f.securities[2];
+  const update = async (offset, native = false) => {
+    const time = new Clock(now + offset);
+    Object.assign(md, { seq: md.seq + 1, lst: md.lst + 1,
+      lstdStr: native ? 'invalid' : time.toISOString(), lstd: native ? time : undefined });
+    return (await f.quotes(['AL30'])).result.instruments.AL30;
+  };
+  assert.equal((await update(-1000)).tradedAt, now - 1000);
+  assert.equal((await update(696)).tradedAt, now + 696);
+  assert.equal((await update(2000, true)).tradedAt, now + 2000);
+  assert.equal((await update(2001)).tradedAt, undefined);
+  now = Date.parse('2026-12-31T02:59:59.500Z');
+  assert.equal((await update(500)).tradedAt, undefined, 'Never accept a trade in the next local session');
+});
+
 test('keeps the last trade time on a book update that repeats the same price without a timestamp', async () => {
   const f = fixture(), security = f.securities[0], expected = Date.parse('2026-01-01T13:00:00Z');
   const read = async () => (await f.quotes(['BMA'])).result.instruments.BMA;
