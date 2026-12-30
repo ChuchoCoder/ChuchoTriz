@@ -19,10 +19,6 @@
 .ct-sim-strategy-slot { display: inline-flex; }
 .ct-sim-strategy-slot[inert] { visibility: hidden; }
 .ct-sim-view-tabs { display: flex; flex-wrap: wrap; gap: 3px; margin-inline-start: auto; }
-.ct-sim-view-tabs button { min-height: 27px; padding: 3px 12px; font-size: 12px; border-color: transparent; background: transparent; color: var(--sim-muted); }
-.ct-sim-view-tabs button[aria-selected="true"] { color: var(--sim-card); border-color: var(--sim-accent); background: var(--sim-accent); font-weight: 700; }
-.ct-sim-topbar[data-compact] .ct-sim-view-tabs button { min-height: 27px; padding: 3px 8px; font-size: 12px; }
-.ct-sim-view-tabs [data-view="operations"][aria-selected="true"] .ct-tool-icon [stroke] { stroke: currentColor; }
 .ct-sim-market-layout[hidden], .ct-sim-analysis-panel[hidden], .ct-sim-operations-panel[hidden] { display: none; }
 .ct-sim-operations-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .ct-sim-operations-panel > .ct-operations { padding: 0; }
@@ -43,6 +39,9 @@
 .ct-sim :is(input, select):where(:not(.ct-operations-toolbar *, .ct-bases *)) { display: block; width: 100%; min-width: 0; height: 34px; border: 1px solid var(--sim-border); border-radius: 5px; background: var(--sim-field); color: var(--sim-text); padding: 5px 9px; font: inherit; }
 .ct-sim input::placeholder { color: var(--sim-muted); opacity: 1; }
 .ct-sim button:where(:not(.ct-operations-toolbar *, .ct-bases *)) { min-height: 34px; border: 1px solid var(--sim-border); border-radius: 5px; background: var(--sim-field); color: var(--sim-accent); padding: 6px 12px; font: inherit; cursor: pointer; white-space: nowrap; }
+.ct-sim-view-tabs > button { min-height: 27px; padding: 3px 8px; font-size: 12px; }
+.ct-sim-view-tabs > button[aria-selected="true"] { color: var(--sim-card); border-color: var(--sim-accent); background: var(--sim-accent); }
+.ct-sim-view-tabs [data-view="operations"][aria-selected="true"] .ct-tool-icon [stroke] { stroke: currentColor; }
 .ct-sim button:hover:enabled:where(:not(.ct-bases *)) { border-color: var(--sim-accent); }
 .ct-sim button:disabled:where(:not(.ct-bases *)) { opacity: .5; cursor: default; }
 .ct-sim-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; min-width: 0; }

@@ -2151,14 +2151,31 @@ async (page, group) => {
       for (const option of options) option.impliedVolatility = option.id === 'call-100' ? 30 : 20;
       options.push({ ...options[0], id: 'incomplete-option', fixSymbol: 'DEMO FIX incomplete', refData: { ...options[0].refData, strikePrice: 0 } });
     });
-    await openSimulator(); await b('Comprar DEMO CALL 90 en simulación').click();
+    await openSimulator();
+    const viewTabs = page.getByRole('tablist', { name: 'Vistas del simulador' }).getByRole('tab');
+    const tabSizes = () => viewTabs.evaluateAll(tabs => tabs.map(tab => {
+      const { width, height } = tab.getBoundingClientRect();
+      return { width, height };
+    }));
+    const viewports = [[1024, 1000], [1920, 670]];
+    for (const [width, height] of viewports) {
+      await page.setViewportSize({ width, height });
+      await simulatorTab('Entre bases').click();
+      const compact = await tabSizes();
+      equal(compact.map(tab => tab.height), [27, 27, 27, 27], `Compact tab heights at ${width}×${height}`);
+      for (const view of ['Análisis', 'Operaciones', 'Armado']) {
+        await simulatorTab(view).click();
+        equal(await tabSizes(), compact, `Tab sizes in ${view} at ${width}×${height}`);
+      }
+    }
+    pass('RG-simulator-tabs', 'Las cuatro pestañas conservan ancho y alto compactos al cambiar de vista a 1024×1000 y 1920×670.');
+    await b('Comprar DEMO CALL 90 en simulación').click();
     const warning = page.locator('.ct-sim-chain-counts').getByText('1 incompletos', { exact: false });
     await warning.waitFor();
     equal(await page.locator('.ct-sim-market-toolbar').getByRole('group', { name: 'Desvíos estándar', exact: true }).count(), 0,
       'The market toolbar has no duplicate deviation summary');
     const sigma = page.getByRole('group', { name: 'Desvíos estándar en la cadena', exact: true });
     const labels = sigma.locator('.ct-opt-sigma-center');
-    const viewports = [[1024, 1000], [1920, 670]];
     for (const [width, height] of viewports) {
       await page.setViewportSize({ width, height });
       await warning.scrollIntoViewIfNeeded();

@@ -655,7 +655,7 @@ export default function OptionsSimulator({ active = true, marketReference = fals
       zoom={zoom} fullRange={chartView.full} outOfRange={chartView.outOfRange} onZoom={level => setChartZoom({ context: scenarioContext, level })}
       onPriceChange={price => setScenarioPrice(formatOptionInput(price))} compact={view === "build"} />;
   return <div ref={viewport} className="ct-sim" aria-label="Simulador de opciones">
-    <div className="ct-sim-topbar" data-compact={view === "bases" ? "" : undefined}><div ref={setToolbarHost} hidden={view === "bases"}
+    <div className="ct-sim-topbar"><div ref={setToolbarHost} hidden={view === "bases"}
       className={showOperations ? "ct-sim-operation-controls" : "ct-sim-market-controls"} />
     {!showOperations && view !== "bases" && <label className="ct-sim-include-position"><input type="checkbox" checked={includePosition}
       onChange={event => setIncludePosition(event.target.checked)} /> Incluir posición actual en Análisis</label>}
