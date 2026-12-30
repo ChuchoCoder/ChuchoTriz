@@ -11,6 +11,12 @@ async page => {
       get(target, key, receiver) { return key === 'now' ? () => window.ratioQaNow : Reflect.get(target, key, receiver); },
     });
   }, new URL(page.url()).origin);
+  // Only this offline page impersonates the allowed origin. No broker requests.
+  const origin = new URL(page.url()).origin;
+  await page.route(url => url.origin === origin && url.pathname.startsWith('/assets/') && url.pathname.endsWith('.js'), async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replaceAll('https://matriz.cocos.xoms.com.ar', origin) });
+  });
   await page.reload();
   const checks = [];
   const assert = (condition, detail) => { if (!condition) throw Error(detail); checks.push(detail); };
@@ -31,6 +37,12 @@ async page => {
     await bma.waitFor();
   };
   await page.evaluate(() => {
+    for (const s of window.mainStore.securityStore.securities.filter(s => ['BMA-2','GGAL-2'].includes(s.id))) {
+      s.cfiCode = 'ESXXXX';
+      Object.assign(s.refData, { totalAmountFactor: 1, contractMultiplier: 1, roundLot: 1 });
+      const price = s.id === 'BMA-2' ? 10300 : 10000;
+      Object.assign(s.md, { bid: price - 1, ask: price + 1, bsz: 25000, asz: 25000 });
+    }
     const store = window.mainStore.seriesStore, original = store.getDailySeries;
     store.getDailySeries = async function (id, from, to) {
       const response = await original.call(this, id, from, to);
@@ -56,6 +68,21 @@ async page => {
   assert(await filter.evaluate(node => node.closest('th') === node.closest('tr').lastElementChild &&
     node.getBoundingClientRect().height <= 26 && node.closest('thead').rows.length === 1),
   'The compact chips replace Acciones in the only header row');
+  const scanner = monitor.getByRole('button', { name: 'Oportunidades', exact: true });
+  await scanner.click();
+  await monitor.getByLabel('ARS/USD', { exact: true }).fill('1500');
+  await bma.getByText('✓ Cumple', { exact: true }).waitFor({ timeout: 5000 });
+  assert((await bma.locator('.ro-sides').innerText()).includes('V BMA'), 'Positive z sells A at the bid');
+  const cap = bma.getByRole('combobox', { name: 'USD por pata de BMA/GGAL' });
+  await cap.selectOption('500000');
+  assert(await bma.getByText('Falta volumen').isVisible() && await bma.locator('.ro-monitor-operation').isDisabled(),
+    'Insufficient depth blocks a partial estimate and its draft');
+  await cap.selectOption('100000');
+  await monitor.getByLabel('Solo cumplen', { exact: false }).check();
+  assert(await bma.isVisible() && !await mep.isVisible(), 'Only supported pairs meeting both minimums remain visible');
+  await monitor.getByLabel('Solo cumplen', { exact: false }).uncheck();
+  await scanner.click();
+  assert(!await bma.locator('.ro-scan-net').count(), 'Scanner closes without changing the original columns');
   const setMarketTime = (price, offset) => page.evaluate(({ price, offset }) => {
     window.ratiosFixture.price('AL30-2', price);
     const { md } = window.mainStore.securityStore.securities.find(s => s.id === 'AL30-2');
