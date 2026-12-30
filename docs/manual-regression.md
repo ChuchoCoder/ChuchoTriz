@@ -789,6 +789,12 @@ usa su propio grupo de concurrencia. También podés ejecutarla localmente con
 
 ## Temas claro y oscuro
 
+El 30/12/2026, `layout` verificó en claro y en oscuro que las cuatro pestañas
+del Simulador conservan su ancho y su alto compacto de 27 px al cambiar de
+vista. Pasó a 1024 × 1000 y 1920 × 670 px con el paquete local en el perfil
+compartido y datos simulados. Antes del ajuste, pasar de **Entre bases** a
+**Análisis** cambiaba el ancho y elevaba los botones a 34 px en ambos temas.
+
 El 29/12/2026 se ejecutaron los validadores del Monitor en el perfil compartido
 por Playwright MCP, con el paquete local y series simuladas. En claro pasaron
 40 comprobaciones de `ratio-deviation` y 81 de `ratio-history`. En oscuro pasaron
@@ -1168,6 +1174,11 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 `tool-loading` en claro y oscuro, con 282 comprobaciones en el fixture.
 
 ## Rendimiento
+
+El tamaño de las pestañas del Simulador se define en CSS. La revisión de
+arranque, reposo y cambio de vista confirmó que el ajuste no agrega lecturas
+de datos ni trabajo periódico. La prueba `layout` mide las dimensiones al
+cambiar de pestaña.
 
 En el Monitor de Ratios se comparó la apertura desde la fila en 489e636 y
 la corrección de las bandas. En el fixture oscuro de 1440 × 1000, con dos
