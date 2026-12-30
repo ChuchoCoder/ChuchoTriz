@@ -444,8 +444,9 @@ completá **Liquidación 24 h según Matriz**. La fecha se guarda para esa rueda
 se comparte con Bonos CER y Bonos USD y habilita el cálculo de la TEM con el
 último precio operado de la rueda. [Calendario de BYMA](https://www.byma.com.ar/mercado/calendario-bursatil)
 
-El grupo `bonos-cer` comprueba en claro y oscuro que las tres curvas liquidan
-la rueda del 30/12/2026 el 04/01/2027. Durante el cierre de Año Nuevo, Letras
+El 30/12/2026, el grupo `bonos-cer` pasó 59 comprobaciones en claro y 59 en
+oscuro. Las tres curvas liquidaron la rueda del 30/12/2026 el 04/01/2027.
+Durante el cierre de Año Nuevo, Letras
 conserva la cotización de la última rueda. Al reabrir BYMA, el promedio de
 Letras incluye el cierre del 30/12. Para la rueda del 04/01 se comprueba que
 Letras exige una fecha posterior, calcula la TEM tras ingresarla y comparte
@@ -632,7 +633,9 @@ cambiar de curva, al salir de Curva y tabla, al recargar y al pasar a otra rueda
 También comprueba que corregir la liquidación invalida la fijación CER manual
 anterior y que los dos valores se sincronizan en pestañas abiertas. La fijación
 se guarda asociada a la revisión de la liquidación para aislar las correcciones
-simultáneas.
+simultáneas. Fuera del calendario cargado, las curvas conservan la rueda del
+viernes durante el fin de semana. La reapertura descarta las claves de fijaciones
+que quedaron obsoletas.
 
 ### Inflación implícita en Curva y tabla
 
@@ -1259,6 +1262,11 @@ El cruce confirmado del 30/12/2026 es una fecha incluida en el código. La
 revisión confirmó que se resuelve al calcular la liquidación, mediante la misma
 consulta CER y los mismos lotes históricos que se usan para las demás ruedas
 confirmadas.
+Los cambios de almacenamiento actualizan las pestañas abiertas sin otra lectura.
+Al editar una fijación CER manual se valida la revisión vigente antes y después
+de escribir. La reapertura conserva sólo la fijación de la liquidación activa,
+sin agregar lecturas al lote de ajustes. La prueba de limpieza pasa de 31
+registros de fijación en el fixture a uno después de la primera reapertura.
 
 El tamaño de las pestañas del Simulador se define en CSS. La revisión de
 arranque, reposo y cambio de vista confirmó que el ajuste no agrega lecturas

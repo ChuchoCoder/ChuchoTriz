@@ -3,14 +3,14 @@ import { cerApi, type CerReading, type CerRequest } from "../bcraA3500";
 import ToolbarIcon from "../ToolbarIcon";
 import { useBondMarket } from "./bondMarket";
 import { quoteKey, type BondSpecies } from "./bonds";
-import { comparisonDates, marketDay, possibleSettlementDay, settlementDate, validDate } from "./calendar";
+import { comparisonDates, curveSession, marketDay, possibleSettlementDay, settlementDate, validDate } from "./calendar";
 import { cerBonds, cerFixing, cerGroups, evaluateCerBond } from "./cerBonds";
 import { summarizeCerHistory, useCerHistory } from "./cerHistory";
 import { formatDate } from "./Configuration";
 import { YieldChart } from "./CurveChart";
 import CurveCardHeading from "./CurveCardHeading";
 import CurveComparison from "./CurveComparison";
-import { enterManualSettlement, manualFixingKey, type CurveViewProps, type SetManualFixing } from "./curveViewPreferences";
+import { enterManualSettlement, type CurveViewProps, type SetManualFixing } from "./curveViewPreferences";
 import { positive } from "./model";
 
 const species: BondSpecies[] = cerBonds.map(({ ticker }) => ({ ticker, currency: "ARS" }));
@@ -46,7 +46,8 @@ function indexLink(date: string) {
 export default function CerCurve({ settings, update, setHidden, setManualFixing }: CurveViewProps & {
   setManualFixing: SetManualFixing;
 }) {
-  const { cerSelected: selected, cerHiddenGroups: hidden, cerComparing: comparing, cerMode: mode, cerAverageStart, cerHistoricalDay, manualSettlement } = settings;
+  const { cerSelected: selected, cerHiddenGroups: hidden, cerComparing: comparing, cerMode: mode, cerAverageStart, cerHistoricalDay,
+    manualSettlement, automaticCerFixing } = settings;
   const visibleBonds = useMemo(() => cerBonds.filter(bond => !hidden.includes(bond.group)), [hidden]);
   const { snapshot, supported, visible, reader } = useBondMarket(species, undefined, visibleBonds.length > 0, true);
   const now = snapshot?.at ?? Date.now();
@@ -55,14 +56,14 @@ export default function CerCurve({ settings, update, setHidden, setManualFixing 
   const day = (average ? cerAverageStart : cerHistoricalDay) || undefined;
   const comparison = useMemo(() => comparisonDates(today, mode, day, { requireSettlement: true }), [today, mode, day]);
   const period = comparing ? comparison.period : undefined;
-  const session = comparison.session ?? today;
+  const session = comparison.session ?? curveSession(today);
   const estimated = settlementDate(session);
   const entered = manualSettlement.session === session ? manualSettlement.settlement : "";
   const settlement = estimated ?? (entered > session && possibleSettlementDay(entered) ? entered : undefined);
   const automaticFixing = settlement && cerFixing(settlement);
   const revision = estimated ? undefined : manualSettlement.revision;
-  const fixingKey = settlement && manualFixingKey(session, settlement, revision ?? "");
-  const enteredFixing = fixingKey ? settings.manualFixings[fixingKey] ?? "" : "";
+  const enteredFixing = estimated && automaticCerFixing.session === session && automaticCerFixing.settlement === estimated
+    ? automaticCerFixing.fixing : !estimated && settlement ? settings.manualFixing : "";
   const fixing = automaticFixing ?? (validDate(enteredFixing) && enteredFixing < session ? enteredFixing : undefined);
   const { reading, refresh, version } = useCer(fixing, supported && visible && visibleBonds.length > 0);
   const history = useCerHistory(reader, snapshot?.contextId, snapshot?.cerCatalog, period, version);

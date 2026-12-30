@@ -280,6 +280,9 @@ async (page, _group, peer) => {
     await tab.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
   }
   const settlement = section.getByLabel('Liquidación 24 h según Matriz');
+  const waitForDate = (tab, label, value) => tab.waitForFunction(({ label, value }) =>
+    [...document.querySelectorAll('.ct-curve label')].some(field =>
+      field.textContent.trim() === label && field.querySelector('input')?.value === value), { label, value });
   const lettersTab = section.getByRole('button', { name: 'Letras y capitalizables', exact: true });
   const letterRate = letters.locator('tr[data-ticker="T15E7"] td').first();
   const usdTab = section.getByRole('button', { name: 'Bonos USD', exact: true });
@@ -340,6 +343,7 @@ async (page, _group, peer) => {
     'La edición escribe una vez y la reapertura recupera la fecha en la lectura conjunta de ajustes');
   const fixing = section.getByLabel('Fecha CER (10 hábiles previos)');
   await fixing.fill('2026-12-18');
+  await waitForDate(page, 'Fecha CER (10 hábiles previos)', '2026-12-18');
   await openOn('2027-01-04');
   await fixing.waitFor();
   check(await settlement.inputValue() === '2027-01-05' && await fixing.inputValue() === '2026-12-18',
@@ -351,9 +355,6 @@ async (page, _group, peer) => {
   const peerFixing = peer.getByLabel('Fecha CER (10 hábiles previos)');
   await peerFixing.waitFor();
   check(await peerFixing.inputValue() === '2026-12-18', 'La segunda pestaña abre con la fijación original');
-  const waitForDate = (tab, label, value) => tab.waitForFunction(({ label, value }) =>
-    [...document.querySelectorAll('.ct-curve label')].some(field =>
-      field.textContent.trim() === label && field.querySelector('input')?.value === value), { label, value });
   await page.bringToFront();
   await usdTab.click();
   await settlement.fill('2027-01-06');
@@ -367,14 +368,30 @@ async (page, _group, peer) => {
   await peerFixing.fill('2026-12-22');
   await page.bringToFront();
   await waitForDate(page, 'Fecha CER (10 hábiles previos)', '2026-12-22');
+  await page.waitForFunction(async () => (await chrome.storage.local.getKeys()).filter(key => key.startsWith('curveView:cerFixing:')).length === 1);
+  check(true, 'La corrección retira la clave de fijación reemplazada');
+  await page.evaluate(() => chrome.storage.local.set(Object.fromEntries(
+    Array.from({ length: 30 }, (_, index) => [`curveView:cerFixing:obsolete-${index}`, '2026-12-18']))));
   await openOn('2027-01-04');
   await fixing.waitFor();
   check(await settlement.inputValue() === '2027-01-06' && await fixing.inputValue() === '2026-12-22',
     'La fijación de la liquidación corregida se sincroniza y se conserva al recargar');
+  await page.waitForFunction(async () => (await chrome.storage.local.getKeys()).filter(key => key.startsWith('curveView:cerFixing:')).length === 1);
+  check(true, 'La reapertura limpia 30 fijaciones obsoletas y conserva la revisión activa');
+  await fixing.fill('');
+  await page.waitForFunction(async () => !(await chrome.storage.local.getKeys()).some(key => key.startsWith('curveView:cerFixing:')));
+  check(true, 'Borrar la fijación elimina su clave local');
   await openOn('2027-01-05');
   await settlement.waitFor();
   check(await settlement.inputValue() === '', 'Una rueda nueva requiere su propia liquidación');
   await lettersTab.click();
+  await openOn('2027-01-08');
+  await settlement.fill('2027-01-11');
+  await letterRate.filter({ hasText: /^33,58 %$/ }).waitFor();
+  await openOn('2027-01-09', { quoteDay: '2027-01-08' });
+  await letterRate.filter({ hasText: /^33,58 %$/ }).waitFor();
+  check(await settlement.inputValue() === '2027-01-11' && (await letters.innerText()).includes('Rueda 08/01/2027'),
+    'Un sábado fuera de cobertura conserva la cotización y la fecha manual de la rueda anterior');
   await openOn('2027-01-20');
   await letters.getByText('Sin ruedas con liquidación confirmada en los últimos 14 días.', { exact: false }).waitFor();
   check(await letters.getByLabel('Desde', { exact: true }).inputValue() === '' && await historicalRate.textContent() === '—',

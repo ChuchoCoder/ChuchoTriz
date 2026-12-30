@@ -71,6 +71,13 @@ export function currentSession(today: string) {
   return tradingDay(today) ? today : previousSession(today);
 }
 
+export function curveSession(today: string) {
+  const session = currentSession(today);
+  if (session) return session;
+  const weekday = new Date(today).getUTCDay();
+  return weekday % 6 === 0 ? shift(today, weekday === 0 ? -2 : -1) : today;
+}
+
 function previousSettledSession(cutoff: string) {
   if (!validDate(cutoff) || cutoff <= calendarStart) return;
   const last = cutoff > calendarEnd ? calendarEnd : shift(cutoff, -1);

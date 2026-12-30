@@ -6,7 +6,7 @@ import { bondCurrencies, bondGroups, bondMarkets, bondSeriesLabels, bonds, defau
 import BondConfiguration from "./BondConfiguration";
 import BondMepConfiguration from "./BondMepConfiguration";
 import { useBondPreferences } from "./bondPreferences";
-import { currentSession, dayMilliseconds, marketDay, possibleSettlementDay, settlementDate } from "./calendar";
+import { curveSession, dayMilliseconds, marketDay, possibleSettlementDay, settlementDate } from "./calendar";
 import { formatDate } from "./Configuration";
 import CurveCardHeading from "./CurveCardHeading";
 import { YieldChart } from "./CurveChart";
@@ -68,7 +68,7 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
     }
   }, [returning]);
   const today = marketDay(Date.now());
-  const session = currentSession(today) ?? today;
+  const session = curveSession(today);
   const calendarSettlement = settlementDate(session);
   const enteredDate = manualSettlement.session === session ? manualSettlement.settlement : "";
   const nextDay = new Date(Date.parse(session) + dayMilliseconds).toISOString().slice(0, 10);

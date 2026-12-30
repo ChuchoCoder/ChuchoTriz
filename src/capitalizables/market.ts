@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { isMatrizHost } from "../matrizHost";
 import { MarketReader } from "../optionsSimulator/market";
 import type { DailyHistory } from "../ratios/dailyRatioHistory";
-import { comparisonDates, currentSession, marketDay, type ComparisonMode } from "./calendar";
+import { comparisonDates, curveSession, marketDay, type ComparisonMode } from "./calendar";
 import { currentTrade, positive, type Instrument, type Preference, type Price } from "./model";
 
 type Prices = Record<string, Price>;
@@ -65,8 +65,7 @@ export function useCapitalizableMarket(preferences: Preference[], requestedDay: 
         if (awaitingQuotes) {
           // Matriz can publish the catalog and selected quotes across separate reads.
           // Keep showing progress while prices arrive, through at most two ordinary follow-up reads.
-          const today = marketDay(at);
-          const session = currentSession(today) ?? today;
+          const session = curveSession(marketDay(at));
           const quotes = Object.values(snapshot.quotes);
           awaitingQuotes = --initialReadsRemaining > 0 && (quotes.length === 0 || quotes.some(quote => !quote.issue)) &&
             !tickers.every(ticker => {
@@ -142,7 +141,7 @@ export function useCapitalizableMarket(preferences: Preference[], requestedDay: 
   const loadingQuotes = visible && supported && preferences.length > 0 && !issue &&
     (market?.selectionKey !== selectionKey || market.awaitingQuotes);
   return {
-    now, ...dates, session: dates.session ?? today, period, catalog, quotes: market?.quotes,
+    now, ...dates, session: dates.session ?? curveSession(today), period, catalog, quotes: market?.quotes,
     history: sameHistory ? history.series : undefined,
     historicalIssue: sameHistory ? history.issue : undefined,
     refreshHistory: () => setRefreshRequest(previous => ({ key: requestKey, version: (previous?.version ?? 0) + 1 })),

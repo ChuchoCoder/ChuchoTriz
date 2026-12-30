@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { comparisonDates, comparisonWindow, currentSession, marketDay, previousSession, settlementDate, tradingDay, validDate } from "./calendar";
+import { comparisonDates, comparisonWindow, currentSession, curveSession, marketDay, previousSession, settlementDate, tradingDay, validDate } from "./calendar";
 import { currentTrade, dayAxis, evaluate, evaluateAverage, logFit, readPreference, type Instrument, type Preference } from "./model";
 
 const instrument: Instrument = { ticker: "T15E7", id: "24h", maturity: "2027-01-15", priceFactor: .01 };
@@ -105,6 +105,12 @@ describe("Rueda BYMA", () => {
 
   it.each(["2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"])("keeps the last BYMA session on %s", day => {
     expect(currentSession(day)).toBe("2026-12-30");
+  });
+
+  it("keeps the previous weekday on an uncovered weekend", () => {
+    expect(curveSession("2027-01-09")).toBe("2027-01-08");
+    expect(curveSession("2027-01-10")).toBe("2027-01-08");
+    expect(curveSession("2027-01-11")).toBe("2027-01-11");
   });
 
   it("limits the recent average to covered dates unless a start is chosen", () => {
