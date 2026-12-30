@@ -96,12 +96,18 @@ async (page, _group, peer) => {
   await expected('BBAR', '195', 'Mixes Bid and Ask and rounds the result to the nearest BBAR lot');
   await expectedRatio('1,95082', 'The ratio uses the selected Bid for A and Ask for B');
   await quantity('BBAR').focus();
+  await page.evaluate(() => { window.mainStore.securityStore.securities.find(s => s.id === 'BBAR-2').md.ask = 1190; });
+  await expected('BBAR', '1.000', 'The calculated field receives a longer estimate while focused');
   assert(await quantity('BBAR').evaluate(input => input.selectionStart === 0 && input.selectionEnd === input.value.length),
-    'Focusing the calculated field selects its value for replacement');
+    'A quote update preserves the selection in the focused calculated field');
   await quantity('BBAR').press('1');
+  assert(await quantity('BBAR').inputValue() === '1', 'Typing after a live update replaces the selection');
   await quantity('BBAR').press('0');
   await quantity('BBAR').press('0');
+  await page.evaluate(() => { window.mainStore.securityStore.securities.find(s => s.id === 'BBAR-2').md.ask = 6100; });
   await expected('BMA', '51', 'Editing B directly makes it the origin and updates A');
+  assert(await widget.getByRole('status').filter({ hasText: 'Cantidad calculada de BMA: 51' }).count() === 1,
+    'The calculated amount is announced with the instrument name');
   assert(await quantity('BBAR').inputValue() === '100' && await quantity('BBAR').getAttribute('aria-describedby') &&
     await widget.getByText('Ingresada', { exact: true }).isVisible() && await widget.getByText('Calculada', { exact: true }).isVisible() &&
     await selected('Precio de A · BMA', 'Bid') && await selected('Precio de B · BBAR', 'Ask'),
@@ -126,7 +132,7 @@ async (page, _group, peer) => {
     const fits = () => {
       const box = widget.getBoundingClientRect();
       const body = widget.querySelector('.ct-quantity-body');
-      return body.scrollHeight <= body.clientHeight && [...widget.querySelectorAll('.ct-quantity-calculation :is(input,button,strong)')].every(control => {
+      return body.scrollHeight <= body.clientHeight && [...widget.querySelectorAll('.ct-quantity-calculation :is(input,button,strong), .ct-ratios-title button')].every(control => {
         const rect = control.getBoundingClientRect();
         return rect.left >= box.left && rect.right <= box.right && rect.bottom <= box.bottom && control.scrollWidth <= control.clientWidth + 1;
       });
@@ -224,6 +230,25 @@ async (page, _group, peer) => {
   await quantity('BBAR').fill('100');
   await saveAlert.waitFor({ state: 'detached' });
   checks.push('A successful write clears the calculator warning');
+  await page.evaluate(() => {
+    const storage = chrome.storage.local;
+    const originalSet = storage.set;
+    storage.set = values => {
+      if (!Object.keys(values).some(key => key.endsWith(':quantity'))) return originalSet(values);
+      storage.set = originalSet;
+      return new Promise((resolve, reject) => { window.rejectQuantityWrite = reject; });
+    };
+  });
+  await quantity('BMA').fill('105');
+  await toggle('Precio de B · BBAR', 'Last').click();
+  await page.evaluate(() => window.rejectQuantityWrite(new Error('Simulated delayed quantity failure')));
+  await saveAlert.waitFor();
+  await toggle('Precio de B · BBAR', 'Ask').click();
+  assert(await saveAlert.isVisible() && await quantity('BMA').inputValue() === '105',
+    'An independent price write does not mask a failed quantity write');
+  await quantity('BBAR').fill('100');
+  await saveAlert.waitFor({ state: 'detached' });
+  await expected('BMA', '51', 'Re-entering the quantity saves both the origin and the amount again');
 
   const origin = new URL(page.url()).origin;
   await peer.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
@@ -283,6 +308,14 @@ async (page, _group, peer) => {
   await widget.waitFor({ state: 'detached' });
   await page.evaluate(() => window.ratiosFixture.switchDashboard());
   await expected('BMA', '2', 'Returning again recovers the quantity after a failed read');
+  const beforeSwap = await page.evaluate(() => window.quantityEdits.length);
+  await action('Intercambiar instrumentos A y B').click();
+  await ready('BMA');
+  await expectedRatio('0,004167', 'Swapping the instruments inverts the A/B ratio');
+  assert(await picker('A').inputValue() === 'BMAC120' && await picker('B').inputValue() === 'BMA' &&
+    await page.evaluate(beforeSwap => window.quantityEdits.length === beforeSwap + 1 &&
+      JSON.stringify(window.quantityEdits.at(-1)) === JSON.stringify(['BMAC120-2', 'BMA-2']), beforeSwap),
+  'Swapping persists both legs in one dashboard write');
   await action('Cerrar calculadora de ratios').click();
   await widget.waitFor({ state: 'detached' });
   await wait(() => !Object.keys(JSON.parse(localStorage.getItem('ct-ratios-fixture-settings') || '{}'))

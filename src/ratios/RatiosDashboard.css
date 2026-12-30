@@ -68,8 +68,8 @@
 .ct-quantity-widget { --quantity-blue:#8dd2ff; --quantity-error:#ff8d99; }
 :is(html,body)[data-theme=dma_day] .ct-quantity-widget { --quantity-blue:#075583; --quantity-error:#ad2547; }
 .ct-quantity-widget > .ct-ratios-title { height:34px; gap:7px; justify-content:start; padding-inline:10px 7px; }
-.ct-quantity-ratio { display:flex; align-items:baseline; justify-content:end; flex:1; gap:5px; font-size:11px; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.ct-quantity-ratio strong { font-size:12px; }
+.ct-quantity-ratio { display:flex; align-items:baseline; justify-content:end; flex:1; gap:5px; min-width:0; font-size:11px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.ct-quantity-ratio strong { min-width:0; overflow:hidden; text-overflow:ellipsis; font-size:12px; }
 .ct-quantity-body { min-height:0; overflow:auto; }
 .ct-quantity-body:has(.ct-ratio-picker ul) { overflow:visible; }
 .ct-quantity-calculation { display:grid; gap:5px; padding:6px 8px 20px; font-variant-numeric:tabular-nums; }

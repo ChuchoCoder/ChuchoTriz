@@ -6,6 +6,7 @@ En un dashboard de Matriz, elegí **Nuevo widget → Calculadora de ratios - Chu
 Escribí los tickers directamente en los campos A y B. Elegí una coincidencia
 con un clic o con Enter. La calculadora guarda el par cuando las dos patas
 tienen instrumentos distintos. Escape recupera el ticker seleccionado.
+El botón **Intercambiar instrumentos A y B** invierte el par en una sola operación.
 Ingresá una cantidad en cualquiera de las dos patas. El campo que editaste queda
 marcado como **Ingresada** y el otro se actualiza como **Calculada**. Si editás
 la cantidad calculada, esa pata pasa a ser el origen.

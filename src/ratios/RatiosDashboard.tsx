@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { MarketReader } from "../optionsSimulator/market";
 import { containsChangedElements, observePageStructure } from "../pageStructure";
@@ -32,11 +32,12 @@ function widgetSettingsKey(dashboard: string, widget: string, kind: "chart" | "c
 }
 
 function useWidgetSettings<Field extends string>(key: string | undefined, fields: readonly Field[]) {
-  const initialState = () => ({ key, values: {} as Partial<Record<Field, unknown>>, issue: "", edited: new Set<Field>() });
+  const initialState = () => ({
+    key, values: {} as Partial<Record<Field, unknown>>, readFailed: false, failedWrites: new Set<Field>(), writes: new Map<Field, symbol>(),
+  });
   const [state, setState] = useState(initialState);
-  const latestWrite = useRef(0);
   if (state.key !== key) setState(initialState());
-  const { edited } = state;
+  const { writes } = state;
   useEffect(() => {
     let mounted = true;
     const storage = globalThis.chrome?.storage?.local;
@@ -45,30 +46,44 @@ function useWidgetSettings<Field extends string>(key: string | undefined, fields
     void storage.get(keys).then(saved => {
       if (!mounted) return;
       const restored = Object.fromEntries(fields.flatMap((field, index) =>
-        edited.has(field) ? [] : [[field, saved[keys[index]]]]));
-      setState(previous => previous.edited === edited ? { ...previous, values: { ...previous.values, ...restored } } : previous);
+        writes.has(field) ? [] : [[field, saved[keys[index]]]]));
+      setState(previous => previous.writes === writes ? { ...previous, values: { ...previous.values, ...restored } } : previous);
     }).catch(() => {
-      if (mounted) setState(previous => previous.edited === edited ? { ...previous, issue: "No se pudo recuperar la configuración local." } : previous);
+      if (mounted) setState(previous => previous.writes === writes ? { ...previous, readFailed: true } : previous);
     });
     return () => { mounted = false; };
-  }, [key, fields, edited]);
+  }, [key, fields, writes]);
 
   function save(changes: Partial<Record<Field, string | number | boolean>>) {
     if (!key) return;
-    const entries = fields.filter(field => Object.hasOwn(changes, field)).map(field => {
-      edited.add(field);
-      return [`${key}:${field}`, changes[field]];
-    });
-    const write = ++latestWrite.current;
-    setState(previous => previous.edited === edited ? { ...previous, values: { ...previous.values, ...changes }, issue: "" } : previous);
-    void globalThis.chrome?.storage?.local?.set(Object.fromEntries(entries)).catch(() => {
-      if (write === latestWrite.current) {
-        setState(previous => previous.edited === edited ? { ...previous, issue: "No se pudo guardar la configuración local." } : previous);
-      }
-    });
+    const changedFields = fields.filter(field => Object.hasOwn(changes, field));
+    const write = Symbol();
+    for (const field of changedFields) writes.set(field, write);
+    setState(previous => previous.writes === writes
+      ? { ...previous, values: { ...previous.values, ...changes }, readFailed: false } : previous);
+
+    function settle(failed: boolean) {
+      setState(previous => {
+        if (previous.writes !== writes) return previous;
+        // A newer write only supersedes the fields it actually persists.
+        const affected = changedFields.filter(field => writes.get(field) === write && previous.failedWrites.has(field) !== failed);
+        if (!affected.length) return previous;
+        const failedWrites = new Set(previous.failedWrites);
+        for (const field of affected) {
+          if (failed) failedWrites.add(field);
+          else failedWrites.delete(field);
+        }
+        return { ...previous, failedWrites };
+      });
+    }
+
+    const entries = Object.fromEntries(changedFields.map(field => [`${key}:${field}`, changes[field]]));
+    void globalThis.chrome?.storage?.local?.set(entries).then(() => settle(false), () => settle(true));
   }
 
-  return { values: state.values, save, issue: state.issue };
+  const issue = state.failedWrites.size ? "No se pudo guardar la configuración local."
+    : state.readFailed ? "No se pudo recuperar la configuración local." : "";
+  return { values: state.values, save, issue };
 }
 
 async function clearWidgetSettings(key: string) {
@@ -554,6 +569,7 @@ function QuantityWidget({ widget, snapshot, command, search, busy, settingsKey }
   const calculationKey = pair && `${settingsKey}:${JSON.stringify([config.revision, pair.a.id, pair.b.id])}`;
   const settings = useWidgetSettings(calculationKey, calculatorSettings);
   const root = useRef<HTMLElement>(null);
+  const selection = useRef<{ leg: SizingLeg; input: HTMLInputElement; start: number; end: number; all: boolean } | null>(null);
   const [unfinished, setUnfinished] = useState<Partial<Pick<RatioPair, "a" | "b">>>({});
   const [saveIssue, setSaveIssue] = useState("");
   const selected = pair ?? unfinished;
@@ -605,6 +621,23 @@ function QuantityWidget({ widget, snapshot, command, search, busy, settingsKey }
       }
     }
   }
+  const formattedResult = result?.toLocaleString("es-AR") ?? "";
+  const ratioValue = numberLabel(ratio);
+
+  function rememberSelection(leg: SizingLeg, input: HTMLInputElement) {
+    const { selectionStart, selectionEnd } = input;
+    if (selectionStart === null || selectionEnd === null) return;
+    selection.current = { leg, input, start: selectionStart, end: selectionEnd, all: selectionStart === 0 && selectionEnd === input.value.length };
+  }
+
+  useLayoutEffect(() => {
+    const current = selection.current;
+    if (!current || current.leg === from || document.activeElement !== current.input) return;
+    // Assigning a new estimate moves the caret even when the user hasn't typed yet.
+    if (current.all) current.input.select();
+    else current.input.setSelectionRange(current.start, current.end);
+  }, [from, formattedResult]);
+
   const run = async (method: "quantityEdit" | "ratiosResize" | "ratiosRemove", params: Record<string, unknown> = {}) => {
     setSaveIssue("");
     try {
@@ -632,8 +665,10 @@ function QuantityWidget({ widget, snapshot, command, search, busy, settingsKey }
   return <section className="ct-ratios ct-ratios-widget ct-quantity-widget" ref={root} aria-label="Calculadora de ratios">
     <header className="ct-ratios-title">
       <strong>Calculadora de ratios</strong>
-      <div className="ct-quantity-ratio" aria-label="Ratio actual A/B"><span>Ratio A/B</span><strong>{numberLabel(ratio)}</strong></div>
+      <div className="ct-quantity-ratio"><span>Ratio A/B</span><strong title={ratioValue}>{ratioValue}</strong></div>
       <div className="ct-ratios-header-actions NoDraggable">
+        {pair && <button type="button" aria-label="Intercambiar instrumentos A y B" title="Intercambiar instrumentos A y B" disabled={busy}
+          onClick={() => void run("quantityEdit", { a: pair.b.id, b: pair.a.id })}><ToolbarIcon name="exchange" /></button>}
         <button type="button" aria-label="Cerrar calculadora de ratios" title="Quitar del dashboard" disabled={busy}
           onClick={() => void run("ratiosRemove")}><ToolbarIcon name="close" /></button>
       </div>
@@ -643,7 +678,7 @@ function QuantityWidget({ widget, snapshot, command, search, busy, settingsKey }
         <div className="ct-quantity-legs">
           {sizingLegs.map(leg => {
             const name = leg.toUpperCase(), instrument = selected[leg], legQuote = legs[leg];
-            const origin = from === leg, value = origin ? quantity : result?.toLocaleString("es-AR") ?? "";
+            const origin = from === leg, value = origin ? quantity : formattedResult;
             const id = `${quantityId}-${leg}`, roleId = `${id}-role`, invalid = origin && invalidQuantity;
             const unit = legQuote.quote?.sizing?.quantityUnit;
             const ticker = instrument?.symbol;
@@ -671,13 +706,25 @@ function QuantityWidget({ widget, snapshot, command, search, busy, settingsKey }
                 <input id={id} type="text" inputMode="numeric" autoComplete="off" maxLength={24} placeholder="—" value={value}
                   disabled={!pair} readOnly={busy} aria-invalid={invalid || undefined}
                   aria-describedby={invalid ? `${roleId} ${quantityId}-issue` : value ? roleId : undefined}
-                  onFocus={event => { if (!origin) event.currentTarget.select(); }}
-                  onChange={event => settings.save({ from: leg, quantity: event.target.value })} />
+                  onFocus={event => {
+                    if (origin) return;
+                    event.currentTarget.select();
+                    rememberSelection(leg, event.currentTarget);
+                  }}
+                  onSelect={event => { if (!origin) rememberSelection(leg, event.currentTarget); }}
+                  onBlur={() => { selection.current = null; }}
+                  onChange={event => {
+                    selection.current = null;
+                    settings.save({ from: leg, quantity: event.target.value });
+                  }} />
               </div>
             </div>;
           })}
         </div>
         {issue && <p id={`${quantityId}-issue`} role="status">{issue}</p>}
+        <span className="ct-ratios-sr" role="status">
+          {formattedResult && outputInstrument && `Cantidad calculada de ${outputInstrument.symbol}${output.quote?.sizing?.quantityUnit ? ` (${output.quote.sizing.quantityUnit})` : ""}: ${formattedResult}`}
+        </span>
         {saveIssue && <p className="ct-quantity-save-error" role="alert">{saveIssue}</p>}
         {settings.issue && <p className="ct-quantity-save-error" role="alert">{settings.issue}</p>}
       </div>

@@ -827,6 +827,12 @@ una selección duplicada y la recuperación del par y los ajustes al recargar.
 `ratio-quantity` automatiza el recorrido en los dos temas y comprueba que
 los controles quepan en 360 × 180 px.
 
+El 30/12/2026, `ratio-quantity` pasó 68 comprobaciones en claro y 68 en oscuro
+con datos simulados en el perfil de Chrome compartido. Incluye el intercambio de
+A y B en un solo guardado, la selección del campo calculado al cambiar una
+cotización, el anuncio accesible del resultado y el aviso ante una escritura
+fallida de la cantidad aunque el guardado de la fuente de precio tenga éxito.
+
 El 30/12/2026 la escala del Monitor de Ratios pasó en oscuro y en claro
 44 comprobaciones por tema de `ratio-deviation`, 81 de `ratio-history`,
 72 de `ratio-operations` y 157 de `theme-controls` con el paquete local y
@@ -1048,8 +1054,8 @@ en uno y cambiá de dashboard. Al volver y al recargar, cada gráfico conserva s
 selección. En la calculadora, elegí Bid para A y Ask para B y escribí en el campo
 de B. Al volver y al recargar, conserva la cantidad ingresada y las fuentes de
 precio, y vuelve a calcular con las cotizaciones actuales. Volver a elegir el
-mismo instrumento conserva el cálculo. Cambiar de par lo reinicia, y una pestaña abierta con el par anterior
-no puede sobrescribir los ajustes del par vigente. Quitar la calculadora elimina
+mismo instrumento conserva el cálculo. Cambiar de par lo reinicia. Una pestaña
+abierta con el par anterior conserva su propia configuración. Quitar la calculadora elimina
 sus ajustes locales. Ambas suites comprueban los avisos de lectura y escritura
 cuando falla el almacenamiento y la recuperación en el siguiente intento.
 
