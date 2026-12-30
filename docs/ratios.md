@@ -3,12 +3,18 @@
 ## Calculadora de ratios
 
 En un dashboard de Matriz, elegí **Nuevo widget → Calculadora de ratios - ChuchoTriz**.
-Seleccioná los instrumentos A y B y guardá el par. En **Calcular desde**, pulsá
-el ticker de partida y escribí la cantidad. Cada instrumento tiene botones para
-elegir **Bid** (verde), **Last** (azul) o **Ask** (rojo). El botón activo queda resaltado.
+Escribí los tickers directamente en los campos A y B. Elegí una coincidencia
+con un clic o con Enter. La calculadora guarda el par cuando las dos patas
+tienen instrumentos distintos. Escape recupera el ticker seleccionado.
+Ingresá una cantidad en cualquiera de las dos patas. El campo que editaste queda
+marcado como **Ingresada** y el otro se actualiza como **Calculada**. Si editás
+la cantidad calculada, esa pata pasa a ser el origen.
+Los botones de cada instrumento muestran los precios de **Bid** (verde),
+**Last** (azul) y **Ask** (rojo). El botón activo queda resaltado. Si cambiás de
+precio, la calculadora vuelve a calcular desde la última cantidad que editaste.
 **Ratio actual A/B** divide el precio seleccionado de A por el de B y se muestra
 si ambas cotizaciones están disponibles, independientemente de la cantidad y la
-dirección elegidas. **Compra de** muestra la cantidad estimada de la otra pata
+dirección elegidas. **Calculada** muestra la cantidad estimada de la otra pata
 para igualar los montos brutos en la misma moneda. Usa los factores monetarios de
 Matriz y redondea al lote más cercano de la pata calculada. Requiere cotizaciones
 y lotes de ambas patas. El par se guarda con el dashboard. Cada calculadora guarda

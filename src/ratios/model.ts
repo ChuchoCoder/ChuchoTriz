@@ -120,11 +120,11 @@ export function exactTickerMatches(query: string, options: readonly RatioInstrum
   const key = tickerKey(query);
   return key ? options.filter(option => tickerKey(option.symbol) === key || option.id === "rx_DDF_DLR_SPOT" && ["DOLAR", "DOLAR OFICIAL", "DOLAR USA"].includes(key.normalize("NFD").replace(/[\u0300-\u036f]/g, ""))) : [];
 }
+const numberFormat = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+const smallNumberFormat = new Intl.NumberFormat("es-AR", { maximumSignificantDigits: 7 });
 export function numberLabel(value?: number) {
   if (!finite(value)) return "—";
-  return value !== 0 && Math.abs(value) < 0.000001
-    ? value.toLocaleString("es-AR", { maximumSignificantDigits: 7 })
-    : value.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+  return (value !== 0 && Math.abs(value) < 0.000001 ? smallNumberFormat : numberFormat).format(value);
 }
 export function ratioLabel(value?: number, format: RatioFormat = "number", absoluteDifference?: number) {
   if (!finite(value)) return "—";

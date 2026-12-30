@@ -818,6 +818,15 @@ usa su propio grupo de concurrencia. También podés ejecutarla localmente con
 
 ## Temas claro y oscuro
 
+En el dashboard, agregá la **Calculadora de ratios** y elegí A y B en sus
+campos, con clic o Enter. Escribí una cantidad en A y después editá la de B.
+Comprobá que se inviertan **Ingresada** y **Calculada** y que se usen los
+precios de los botones activos. Cambiá Bid, Last y Ask, verificá que se muestren
+los seis precios y que una punta ausente muestre un guion. Probá Escape,
+una selección duplicada y la recuperación del par y los ajustes al recargar.
+`ratio-quantity` automatiza el recorrido en los dos temas y comprueba que
+los controles quepan en 360 × 180 px.
+
 El 30/12/2026 la escala del Monitor de Ratios pasó en oscuro y en claro
 44 comprobaciones por tema de `ratio-deviation`, 81 de `ratio-history`,
 72 de `ratio-operations` y 157 de `theme-controls` con el paquete local y
@@ -1036,10 +1045,10 @@ claro y 5,15:1 en oscuro.
 La persistencia local se comprueba en ambos temas con `intraday` y
 `ratio-quantity`. Elegí rangos distintos en dos gráficos, activá **Sólo brecha**
 en uno y cambiá de dashboard. Al volver y al recargar, cada gráfico conserva su
-selección. En la calculadora, elegí la pata B, Bid para A y Ask para B e ingresá
-una cantidad. Al volver y al recargar, conserva los cuatro controles y vuelve a
-calcular con las cotizaciones actuales. Guardar el mismo par conserva el
-cálculo. Guardar otro par lo reinicia, y una pestaña abierta con el par anterior
+selección. En la calculadora, elegí Bid para A y Ask para B y escribí en el campo
+de B. Al volver y al recargar, conserva la cantidad ingresada y las fuentes de
+precio, y vuelve a calcular con las cotizaciones actuales. Volver a elegir el
+mismo instrumento conserva el cálculo. Cambiar de par lo reinicia, y una pestaña abierta con el par anterior
 no puede sobrescribir los ajustes del par vigente. Quitar la calculadora elimina
 sus ajustes locales. Ambas suites comprueban los avisos de lectura y escritura
 cuando falla el almacenamiento y la recuperación en el siguiente intento.
