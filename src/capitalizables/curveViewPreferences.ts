@@ -199,10 +199,13 @@ export function useCurveViewPreferences() {
     const active = previous.manualSettlement;
     const key = manualFixingKey(active);
     if (!key || active.session !== session || active.settlement !== settlement || active.revision !== revision || value === previous.manualFixing) return;
+    latest.current = { ...previous, manualFixing: value };
+    setSettings(latest.current);
     const storage = chrome.storage.local;
     try {
       const currentRevision = async () => manualSettlement((await storage.get(settlementKey))[settlementKey]).revision;
       if ((await currentRevision()) !== revision) return;
+      if (latest.current?.manualSettlement.revision !== revision || latest.current.manualFixing !== value) return;
       if (value) await storage.set({ [key]: value });
       else await storage.remove(key);
       if ((await currentRevision()) !== revision) discardFixings([key]);

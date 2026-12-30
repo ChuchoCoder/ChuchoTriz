@@ -269,10 +269,15 @@ async (page, _group, peer) => {
     await tab.evaluate(date => {
       chrome.runtime.sendMessage = async () => 'unavailable';
       const securityStore = window.mainStore.securityStore;
-      securityStore.securities = [...(securityStore.securities ?? []), {
-        id: 'T15E7-24h', marketId: 'bm', currency: 'ARS', cfiCode: 'DBXXXX', settlementType: '2', symbolStr: 'T15E7',
-        refData: { maturityDateStr: '20270115', factor: .01 }, md: { lst: 155, lstdStr: `${date}T15:01:05Z` },
-      }];
+      const securities = [
+        ['T15E7', 'ARS', 155, '20270115'], ['X29E7', 'ARS', 106.5, '20270129'],
+        ['AL30', 'ARS', 90000], ['AL30D', 'USD', 60],
+      ].map(([ticker, currency, last, maturityDateStr]) => ({
+        id: `${ticker}-24h`, marketId: 'bm', currency, cfiCode: 'DBXXXX', settlementType: '2', symbolStr: ticker,
+        securityMepId: ticker === 'AL30' ? 'AL30D-24h' : undefined,
+        refData: { maturityDateStr, factor: .01 }, md: { lst: last, lstdStr: `${date}T15:01:05Z` },
+      }));
+      securityStore.securities = [...(securityStore.securities ?? []), ...securities];
       window.mainStore.seriesStore = { getDailySeries: async id => ({ series: id === 'T15E7-24h'
         ? [{ date: '2026-12-30', close: 155, volume: 10 }] : [] }) };
     }, quoteDay);
@@ -343,7 +348,8 @@ async (page, _group, peer) => {
     'La edición escribe una vez y la reapertura recupera la fecha en la lectura conjunta de ajustes');
   const fixing = section.getByLabel('Fecha CER (10 hábiles previos)');
   await fixing.fill('2026-12-18');
-  await waitForDate(page, 'Fecha CER (10 hábiles previos)', '2026-12-18');
+  await page.waitForFunction(async () => Object.entries(await chrome.storage.local.get(null))
+    .some(([key, value]) => key.startsWith('curveView:cerFixing:') && value === '2026-12-18'));
   await openOn('2027-01-04');
   await fixing.waitFor();
   check(await settlement.inputValue() === '2027-01-05' && await fixing.inputValue() === '2026-12-18',
@@ -384,6 +390,30 @@ async (page, _group, peer) => {
   await openOn('2027-01-05');
   await settlement.waitFor();
   check(await settlement.inputValue() === '', 'Una rueda nueva requiere su propia liquidación');
+  await page.evaluate(() => {
+    const storage = chrome.storage.local;
+    const { set } = storage;
+    storage.set = async values => {
+      if (Object.keys(values).some(key => key.startsWith('curveView:cerFixing:')) ||
+          window.failCerSettlement && 'curveView:manualSettlement' in values) throw Error('Escritura local simulada');
+      return set(values);
+    };
+    chrome.runtime.sendMessage = async () => 882.77654256423;
+  });
+  await settlement.fill('2027-01-06');
+  await fixing.fill('2026-12-21');
+  const storageWarning = section.getByRole('alert').filter({ hasText: 'No se pudo guardar un ajuste de las curvas.' });
+  await storageWarning.waitFor();
+  await section.getByRole('link', { name: 'CER BCRA 21/12/2026', exact: true }).waitFor();
+  await coverage.filter({ hasText: /^1\/\d+ con TIR$/ }).waitFor();
+  check(await fixing.inputValue() === '2026-12-21', 'CER conserva la fijación y calcula la TIR aunque falle su escritura');
+  await page.evaluate(() => { window.failCerSettlement = true; });
+  await settlement.fill('2027-01-07');
+  await fixing.fill('2026-12-22');
+  await section.getByRole('link', { name: 'CER BCRA 22/12/2026', exact: true }).waitFor();
+  await coverage.filter({ hasText: /^1\/\d+ con TIR$/ }).waitFor();
+  check(await settlement.inputValue() === '2027-01-07' && await fixing.inputValue() === '2026-12-22',
+    'CER calcula la TIR con la liquidación y la fijación en memoria si falla el guardado local');
   await lettersTab.click();
   await openOn('2027-01-08');
   await settlement.fill('2027-01-11');
@@ -392,6 +422,28 @@ async (page, _group, peer) => {
   await letterRate.filter({ hasText: /^33,58 %$/ }).waitFor();
   check(await settlement.inputValue() === '2027-01-11' && (await letters.innerText()).includes('Rueda 08/01/2027'),
     'Un sábado fuera de cobertura conserva la cotización y la fecha manual de la rueda anterior');
+  await usdTab.click();
+  await section.getByLabel('Cotización').selectOption('ARS');
+  const usdConversion = section.getByText('Precio convertido 60,00 USD MEP', { exact: true });
+  await usdConversion.waitFor();
+  check((await section.getByLabel('MEP de referencia').innerText()).includes('1.500,00 ARS/USD'),
+    'Bonos USD usa el MEP de la rueda del viernes durante el fin de semana');
+  await page.evaluate(() => {
+    window.mainStore.securityStore.securities.find(security => security.id === 'AL30D-24h').md = {};
+    const observe = event => {
+      const quote = event.data?.kind === 'response' && event.data.result?.quotes?.['AL30D/USD'];
+      if (!quote || quote.value !== undefined) return;
+      window.partialUsdRead = true;
+      window.removeEventListener('message', observe);
+    };
+    window.addEventListener('message', observe);
+  });
+  await page.waitForFunction(() => window.partialUsdRead);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await usdConversion.waitFor();
+  check((await section.getByLabel('MEP de referencia').innerText()).includes('1.500,00 ARS/USD'),
+    'Bonos USD conserva el MEP del viernes al recibir una lectura parcial el sábado');
+  await lettersTab.click();
   await openOn('2027-01-20');
   await letters.getByText('Sin ruedas con liquidación confirmada en los últimos 14 días.', { exact: false }).waitFor();
   check(await letters.getByLabel('Desde', { exact: true }).inputValue() === '' && await historicalRate.textContent() === '—',
