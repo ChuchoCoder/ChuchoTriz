@@ -124,7 +124,7 @@ async page => {
   const cancelPair = pairDialog.getByRole('button', { name: 'Cancelar', exact: true });
   await wait(() => document.querySelectorAll('.ro-table-wrap tbody tr').length === 10);
   const dailyHeader = button('Ordenar por Var. diaria');
-  assert(await dailyHeader.locator('..').getAttribute('aria-sort') === 'other', 'A new account defaults to absolute daily variation');
+  assert(await button('Ordenar por Desvío').locator('..').getAttribute('aria-sort') === 'other', 'A new account defaults to absolute deviation');
   const seededPairs = await page.locator('.ro-table-wrap tbody tr').evaluateAll(rows =>
     Object.fromEntries(rows.map(row => [row.dataset.rowId, row.querySelector('td:first-child strong').textContent])));
   assert(JSON.stringify((await book()).watch.map(pair => seededPairs[pair.id])) === JSON.stringify(['MEP AL30', 'CCL AL30', 'CANJE AL30', 'GD30/AL30', 'BMA/GGAL', 'ALUA/TXAR', 'TGSU2/TGNO4', 'PESOS - 7D/PESOS - 1D', 'MEP AL30 vs DLR/SPOT', 'CCL AL30 vs DLR/SPOT']), 'Default pair seeding retains its manual order');
@@ -235,6 +235,7 @@ async page => {
   const alua = monitorRows.filter({ hasText: 'ALUA/TXAR' }).locator('.ro-daily');
   const gd30 = monitorRows.filter({ hasText: 'GD30/AL30' }).locator('.ro-daily');
   const savedDailyBook = await book();
+  for (let i = 0; i < 3; i++) await dailyHeader.press('Enter');
   const dailyBackup = await page.evaluate(() => {
     const updates = { BMA: { lst: 88 }, ALUA: { lst: 108 }, GD30: { refp: undefined } };
     return Object.entries(updates).map(([id, change]) => {
@@ -248,16 +249,16 @@ async page => {
   await alua.getByText('+8,00%', { exact: true }).waitFor();
   await gd30.getByText('—', { exact: true }).waitFor();
   assert(await dailyTop() === '-12,00%' && await monitorRows.nth(1).locator('.ro-daily').innerText() === '+8,00%',
-    'With the default active, the largest positive and negative daily moves are ranked by magnitude');
+    'With daily magnitude selected, the largest positive and negative daily moves are ranked by magnitude');
   const monitorColumns = page.getByRole('dialog', { name: 'Configurar Monitor', exact: true });
   const dailyColumn = monitorColumns.getByRole('checkbox', { name: 'Var. diaria', exact: true });
   await button('Configurar Monitor').click();
   await dailyColumn.uncheck();
   await dailyHeader.waitFor({ state: 'hidden' });
-  assert(await monitorRows.first().locator('strong').textContent() === 'BMA/GGAL',
-    'An account that already hid daily variation still gets the absolute initial order');
+  assert(await button('Orden manual').isDisabled(), 'Hiding the selected column temporarily restores manual order');
   await dailyColumn.check();
   await dailyHeader.waitFor();
+  assert(await dailyHeader.locator('..').getAttribute('aria-sort') === 'other', 'Showing the daily column restores absolute daily variation');
   await page.keyboard.press('Escape');
   await click(button('Orden manual'));
   await dailyHeader.press('Enter');

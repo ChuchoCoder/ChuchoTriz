@@ -107,11 +107,12 @@ export function GridColumnPicker({ label, columns, preferences, iconOnly = false
 }
 
 export interface GridSort { column: string; direction: "asc" | "desc" | "absolute" }
-const defaultMonitorSort: GridSort = { column: "daily", direction: "absolute" };
+const defaultMonitorSort: GridSort = { column: "deviation", direction: "absolute" };
 
 export function storedMonitorSort(value: unknown): GridSort | undefined {
   if (value === null) return undefined;
   const sort = value as Partial<GridSort> | undefined;
+  if (sort?.column === "deviation" && sort.direction === "absolute") return defaultMonitorSort;
   if (!sort?.column || (sort.column !== "pair" && !monitorColumns.some(([column]) => column === sort.column))) {
     return defaultMonitorSort;
   }
@@ -183,7 +184,7 @@ export function useMonitorSort(scope?: string) {
     }
   }
   const sort = state ? state.sort : defaultMonitorSort;
-  return { sort, isDefault: sort === defaultMonitorSort, ready: !!state, error: state?.error, change };
+  return { sort, ready: !!state, error: state?.error, change };
 }
 
 export type GridValue = string | number | undefined;
@@ -193,6 +194,7 @@ const sortArrows = { asc: "↑", desc: "↓", absolute: "|%|" };
 const ariaSort = { asc: "ascending", desc: "descending", absolute: "other" } as const;
 
 export function nextGridSort(previous: GridSort | undefined, column: string): GridSort | undefined {
+  if (column === "deviation") return previous?.column === column ? undefined : defaultMonitorSort;
   if (previous?.column !== column) return { column, direction: "asc" };
   if (previous.direction === "asc") return { column, direction: "desc" };
   if (previous.direction === "desc" && column === "daily") return { column, direction: "absolute" };
@@ -226,12 +228,13 @@ export function GridSortHeader({ label, column, sort, onSort, disabled, descript
 }) {
   const direction = sort?.column === column ? sort.direction : undefined;
   const absoluteDescription = direction === "absolute" ? "Orden actual por valor absoluto, de mayor a menor" : undefined;
-  const cycle = column === "daily" ? "Ascendente → descendente → valor absoluto → orden manual" : "Ascendente → descendente → orden manual";
+  const cycle = column === "deviation" ? "Desvío absoluto de mayor a menor → orden manual" : column === "daily" ? "Ascendente → descendente → valor absoluto → orden manual" : "Ascendente → descendente → orden manual";
   return <th scope="col" aria-sort={direction ? ariaSort[direction] : "none"}>
     {leading}
     <button type="button" className="ro-sort-button" disabled={disabled} onClick={() => onSort(column)} aria-label={`Ordenar por ${label}`}
       aria-description={absoluteDescription} title={absoluteDescription ? `${absoluteDescription} · Siguiente: orden manual` : description || cycle}>
-      <span className="ro-sort-label">{label}</span><span aria-hidden="true" className={`ct-tool-icon ro-sort-arrow${direction ? "" : " ro-sort-idle"}`}>{direction ? sortArrows[direction] : "↕"}</span>
+      {column === "deviation" && <span className="ro-deviation-axis" aria-hidden="true"><span>−2σ</span><span>Media</span><span>+2σ</span></span>}
+      <span className="ro-sort-label">{label}</span><span aria-hidden="true" className={`ct-tool-icon ro-sort-arrow${direction ? "" : " ro-sort-idle"}`}>{direction === "absolute" && column === "deviation" ? "|σ|" : direction ? sortArrows[direction] : "↕"}</span>
     </button>
   </th>;
 }

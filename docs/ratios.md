@@ -470,9 +470,12 @@ en pantallas angostas la grilla tiene desplazamiento horizontal propio.
   los valores numéricos publicados. Los valores ausentes siempre quedan al
   final. Ratio/brecha usa el valor mostrado y la columna de cantidad ordena por
   la cantidad abierta de A.
-- El Monitor abre por defecto con **Var. diaria** en **|%|**. Los mayores
-  movimientos quedan arriba y los porcentajes conservan su signo. Este orden
-  inicial también se aplica si la columna ya estaba oculta.
+- Si no hay un orden guardado, el Monitor abre con **Desvío** en **|σ|**.
+  Los pares más alejados de la media aparecen primero, en ambos sentidos.
+  Se ordena por el valor absoluto antes de redondear. Los empates respetan
+  el orden manual y los pares sin desvío aparecen al final. Pulsá **Desvío**
+  para alternar entre este criterio y el orden manual. La escala y su
+  encabezado se ocultan junto con **Ratio / brecha**.
   Desde el orden manual, **Var. diaria** recorre ascendente, descendente,
   valor absoluto y manual.
 - Arrastrá el agarre ⠿ hasta otra fila para guardar su posición. También podés
@@ -535,13 +538,18 @@ La media y el desvío usan los cierres coincidentes de ese rango. Si faltan
 cotizaciones de hoy, hay menos de dos cierres coincidentes o el desvío es cero,
 el par queda disponible en **Todos**.
 
-El indicador de **Ratio / brecha** usa las mismas bandas que el filtro. La
-flecha muestra la dirección y el tooltip muestra el desvío con signo, la
-cantidad de cierres y la configuración. Al abrir el histórico desde la fila,
-**Histórico** o el chip, los tres accesos usan la misma muestra del indicador,
+La escala de **Desvío** comparte las bandas del filtro y del histórico.
+La línea central marca la media. Las líneas verdes discontinuas marcan ±1σ
+y las amarillas punteadas, ±2σ. El círculo indica el valor actual, incluso
+dentro de ±1σ. Si el desvío supera ±3σ, el círculo se queda en el extremo
+y el número conserva su magnitud con dos decimales. Al pasar el puntero
+se ven el desvío con más precisión, la cantidad de cierres y la configuración.
+Sin dispersión medible o sin precios válidos de hoy se muestra **—**.
+Al abrir el histórico desde la fila, **Histórico** o la escala,
+los tres accesos usan la misma muestra del indicador,
 incluso si antes elegiste otro período en el gráfico. La fila puede mostrar
 las bandas aunque el ratio esté dentro de ±1σ o falte la hora de una pata.
-El punto **En curso** y el chip requieren cotizaciones de hoy en todas las patas.
+El punto **En curso** y la escala requieren cotizaciones de hoy en todas las patas.
 
 En **Estáticas**, la línea llega hasta la última rueda disponible. **Muestra de
 la señal** indica las fechas y la cantidad de cierres usados para las bandas.

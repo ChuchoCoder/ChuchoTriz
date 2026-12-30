@@ -137,7 +137,7 @@ it.each([
     market.quotes = { BMA: { last: 161, tradedAt }, GGAL: { last: 100, tradedAt } };
     await render();
     expect(host.querySelector(".ct-ratio-history-in-progress")).toBeTruthy();
-    expect(host.querySelector(".ro-deviation-chip")?.textContent).toBe("↓2σ");
+    expect(host.querySelector(".ro-deviation-chip")?.textContent).toBe("−3,00σ");
     expect(host.querySelector(".ro-deviation-chip")?.getAttribute("title")).toContain("-3,00σ · 4 cierres");
     expect(levels()).toEqual(row);
     await click(".ro-deviation-chip");
@@ -148,7 +148,8 @@ it.each([
     const reads = readHistory.mock.calls.length;
     market.quotes = { BMA: { last: 167, tradedAt }, GGAL: { last: 100, tradedAt } };
     await render();
-    expect(host.querySelector(".ro-deviation-chip")).toBeNull();
+    expect(host.querySelector(".ro-deviation-chip")?.textContent).toBe("0,00σ");
+    expect(host.querySelector(".ro-deviation-chip circle")?.getAttribute("cx")).toBe("61");
     expect(levels()).toEqual(row);
     expect(readHistory).toHaveBeenCalledTimes(reads);
     // Reopening the same pair after Matriz corrects both the sample and the latest close.

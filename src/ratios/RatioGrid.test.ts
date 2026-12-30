@@ -25,9 +25,20 @@ it("offers absolute order after descending only for daily variation", () => {
   expect(nextGridSort(absolute, "daily")).toBeUndefined();
   expect(nextGridSort(absolute, "ratio")).toEqual({ column: "ratio", direction: "asc" });
 });
+it("toggles absolute deviation and manual order without changing existing preferences", () => {
+  const deviation = { column: "deviation", direction: "absolute" } as const;
+  const daily = { column: "daily", direction: "absolute" } as const;
+  expect(storedMonitorSort(daily)).toEqual(daily);
+  expect(storedMonitorSort(deviation)).toEqual(deviation);
+  expect(nextGridSort(daily, "deviation")).toEqual(deviation);
+  expect(nextGridSort(deviation, "deviation")).toBeUndefined();
+  expect(nextGridSort(undefined, "deviation")).toEqual(deviation);
+  const values = [undefined, -0.51, 2.301, 0, -2.303, 0.51];
+  expect(sortGridRows(values, deviation, v => v)).toEqual([-2.303, 2.301, -0.51, 0.51, 0, undefined]);
+});
 it("defaults only absent or invalid Monitor preferences and preserves explicit manual order", () => {
   for (const value of [undefined, {}, { column: "other", direction: "asc" }, { column: "ratio", direction: "absolute" }]) {
-    expect(storedMonitorSort(value)).toEqual({ column: "daily", direction: "absolute" });
+    expect(storedMonitorSort(value)).toEqual({ column: "deviation", direction: "absolute" });
   }
   expect(storedMonitorSort(null)).toBeUndefined();
   expect(storedMonitorSort({ column: "updated", direction: "desc" })).toEqual({ column: "updated", direction: "desc" });
@@ -87,7 +98,7 @@ describe("scoped grid preferences", () => {
   afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
   it("persists rapid sort changes in order, including manual, for the active account only", async () => {
     await render("a");
-    expect(sorting.sort).toEqual({ column: "daily", direction: "absolute" });
+    expect(sorting.sort).toEqual({ column: "deviation", direction: "absolute" });
     expect(set).not.toHaveBeenCalled();
     await act(async () => {
       await Promise.all([sorting.change({ column: "pair", direction: "asc" }), sorting.change()]);
@@ -97,7 +108,7 @@ describe("scoped grid preferences", () => {
       [{ "RatioMonitorSortV1:a": null }],
     ]);
     await render("b");
-    expect(sorting.sort).toEqual({ column: "daily", direction: "absolute" });
+    expect(sorting.sort).toEqual({ column: "deviation", direction: "absolute" });
     await render("a");
     expect(sorting.sort).toBeUndefined();
   });
@@ -105,7 +116,7 @@ describe("scoped grid preferences", () => {
     await render("a");
     set.mockRejectedValueOnce(Error("disk"));
     await act(async () => sorting.change());
-    expect(sorting.sort).toEqual({ column: "daily", direction: "absolute" });
+    expect(sorting.sort).toEqual({ column: "deviation", direction: "absolute" });
     expect(sorting.error).toMatch(/guardar/);
   });
   it("restores the last confirmed sort after consecutive failed writes and a failed read", async () => {
@@ -119,7 +130,7 @@ describe("scoped grid preferences", () => {
     expect(sorting.sort).toEqual({ column: "pair", direction: "desc" });
     get.mockRejectedValueOnce(Error("disk"));
     await act(async () => { rejectFirst(Error("disk")); await Promise.all([first, second]); });
-    expect(sorting.sort).toEqual({ column: "daily", direction: "absolute" });
+    expect(sorting.sort).toEqual({ column: "deviation", direction: "absolute" });
     expect(sorting.error).toMatch(/guardar/);
   });
   it("restores the active account when returning before an earlier sort save is confirmed", async () => {
@@ -131,7 +142,7 @@ describe("scoped grid preferences", () => {
     let saving!: Promise<void>;
     await act(async () => { saving = sorting.change({ column: "updated", direction: "desc" }); });
     await render("b");
-    expect(sorting.sort).toEqual({ column: "daily", direction: "absolute" });
+    expect(sorting.sort).toEqual({ column: "deviation", direction: "absolute" });
     await render("a");
     await act(async () => { finishRead(); await saving; });
     expect(sorting.ready).toBe(true);

@@ -166,17 +166,18 @@ export function monitorCloseBand(points: DailyPoint[], { from, to }: DailyRange,
 }
 
 export function ratioDeviation(value: number | undefined, band: Deviation) {
-  if (value === undefined || !(band.sigma > 0)) return;
+  // Proportional series can differ by a few rounding units after division.
+  if (value === undefined || !(band.sigma > 4 * Number.EPSILON * Math.abs(band.mean))) return;
   const delta = value - band.mean;
   const distance = Math.abs(delta);
   // Compare before division. A few rounding units in the original prices can
   // otherwise look like a crossing, especially when sigma is small.
   const tolerance = 4 * Number.EPSILON * Math.max(Math.abs(value), Math.abs(band.mean), band.sigma);
-  if (distance - band.sigma <= tolerance) return;
+  const atOne = Math.abs(distance - band.sigma) <= tolerance;
   const atTwo = Math.abs(distance - 2 * band.sigma) <= tolerance;
-  const z = atTwo ? Math.sign(delta) * 2 : delta / band.sigma;
+  const z = atOne ? Math.sign(delta) : atTwo ? Math.sign(delta) * 2 : delta / band.sigma;
   if (!Number.isFinite(z)) return;
-  return { z, level: Math.abs(z) > 2 ? 2 : 1, arrow: z > 0 ? "↑" : "↓" };
+  return { z, level: Math.abs(z) > 2 ? 2 : Math.abs(z) > 1 ? 1 : 0 };
 }
 
 const deviationFormat = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 6, signDisplay: "always" });

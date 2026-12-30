@@ -156,7 +156,7 @@ async page => {
   }), 'The ratio uses neutral text in the current theme');
   const beforeTicks = (await calls()).length;
   function chipAppearance(chip, measureFocus) {
-    const style = getComputedStyle(chip);
+    const style = getComputedStyle(measureFocus ? chip : chip.querySelector('b'));
     const context = document.createElement('canvas').getContext('2d');
     const luminance = cssColor => {
       context.clearRect(0, 0, 1, 1); context.fillStyle = cssColor; context.fillRect(0, 0, 1, 1);
@@ -165,13 +165,13 @@ async page => {
       return .2126 * r + .7152 * g + .0722 * b;
     };
     const light = luminance(measureFocus ? style.outlineColor : style.color);
-    const dark = luminance(measureFocus ? getComputedStyle(chip.closest('tr')).backgroundColor : style.backgroundColor);
+    const dark = luminance(getComputedStyle(chip.closest('tr')).backgroundColor);
     const box = chip.getBoundingClientRect(), cell = chip.closest('td').getBoundingClientRect();
     return { color: style.color, contrast: (Math.max(light, dark) + .05) / (Math.min(light, dark) + .05),
       fits: box.left >= cell.left && box.right <= cell.right, focused: chip.matches(':focus-visible') && style.outlineStyle !== 'none' };
   }
   const colors = [];
-  for (const [z, label] of [[1.25, '↑1σ'], [-2.25, '↓2σ']]) {
+  for (const [z, label] of [[1.25, '+1,25σ'], [-2.25, '−2,25σ']]) {
     await page.evaluate(value => window.ratiosFixture.price('AL30-2', value), (mean + z * sigma) * 50);
     const title = (z > 0 ? '+' : '-') + Math.abs(z).toLocaleString('es-AR') + 'σ · ' + indicatorSummary;
     const updatedChip = row('MEP AL30').getByRole('button', { name: 'Ver histórico de MEP AL30 · ' + title, exact: true });
@@ -214,18 +214,14 @@ async page => {
   await panel.getByRole('button', { name: 'Cerrar histórico de Ratios' }).click();
   assert(await monitorChip.evaluate(chip => chip === document.activeElement), 'Closing the chip chart restores focus to the chip');
   await page.evaluate(value => window.ratiosFixture.price('AL30-2', value), mean * 50);
-  await monitorChip.waitFor({ state: 'detached' });
-  const focusAfterTick = await rowButton('MEP AL30').evaluate(button => {
-    const active = button.ownerDocument.activeElement;
-    return { restored: active === button, label: active?.getAttribute('aria-label') || active?.tagName };
-  });
-  assert(focusAfterTick.restored,
-    'When a focused chip disappears, focus moves to Histórico for the same pair (actual: ' + focusAfterTick.label + ')');
+  await monitorChip.and(page.locator('[data-level="0"]')).waitFor();
+  assert(await monitorChip.evaluate(chip => chip === document.activeElement && chip.textContent === '0,00σ' &&
+    chip.querySelector('circle').getAttribute('cx') === '61'), 'The indicator stays focused and centers when the pair reaches the mean');
   const recentIds = (await calls()).filter(call => call.from === recentFrom).map(call => call.id);
   assert((await calls()).length === afterChip && recentIds.length === new Set(recentIds).size,
-    'Live ticks clear the chip within one deviation without additional history reads, and rows share their instruments');
+    'Live ticks update the marker inside one deviation without additional history reads, and rows share their instruments');
   await page.evaluate(() => window.ratiosFixture.price('AL30-2', 70000));
-  await monitorChip.waitFor();
+  await ratioValue.filter({ hasText: '1.400,00' }).waitFor();
   await rowButton('MEP AL30').press('Enter');
   await chipChart.waitFor();
   await loading.waitFor({ state: 'hidden' });

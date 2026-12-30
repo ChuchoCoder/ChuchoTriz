@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
+import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
 import { InstrumentPicker } from "./RatiosDashboard";
 import RatioOrderBook from "./RatioOrderBook";
 import RatioCloseHistory from "./RatioCloseHistory";
@@ -61,6 +61,25 @@ function restoreMonitorFocus(element: HTMLElement | null) {
     });
   };
 }
+
+const deviationGuides = <>
+  <path d="M7 14H115" stroke="currentColor" strokeWidth="1.5" opacity=".45" />
+  <path d="M25 2v24M97 2v24" stroke="var(--ct-sigma-two)" strokeDasharray="var(--ct-sigma-two-dash)" strokeDashoffset="1" strokeWidth="1.8" />
+  <path d="M43 1v26M79 1v26" stroke="var(--ct-sigma-one)" strokeDasharray="var(--ct-sigma-one-dash)" strokeWidth="1.8" />
+  <path d="M61 2v24" stroke="currentColor" strokeDasharray="4 4" strokeDashoffset="2" strokeWidth="1.3" opacity=".55" />
+</>;
+const DeviationScale = memo(function DeviationScale({ z }: { z: number }) {
+  // Each sigma spans 18 px. Only the marker is limited to the visible range.
+  const x = 61 + 18 * Math.max(-3, Math.min(3, z));
+  const value = Math.abs(z).toFixed(2).replace(".", ",");
+  return <>
+    <svg aria-hidden="true" width="122" height="28" viewBox="0 0 122 28">
+      {deviationGuides}
+      <circle cx={x} cy="14" r="4" fill="var(--ratio-bg)" stroke="currentColor" strokeWidth="1.8" />
+    </svg>
+    <b>{value === "0,00" ? "" : z < 0 ? "−" : "+"}{value}σ</b>
+  </>;
+});
 
 const deviationFilters = [[0, "Todos", "Todos los desvíos"], [1, "±1σ", "Fuera de ±1σ"], [2, "±2σ", "Fuera de ±2σ"]] as const;
 const indicatorModes = [["static", "Estáticas"], ["moving", "Móviles"]] as const;
@@ -398,8 +417,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
   }
   const hasReference = book.watch.some(p => p.c);
   const selectedMonitorSort = monitorOrdering.sort;
-  const monitorSort = selectedMonitorSort && (monitorOrdering.isDefault || selectedMonitorSort.column === "pair" ||
-    showMonitor(selectedMonitorSort.column) && (selectedMonitorSort.column !== "c" || hasReference)) ? selectedMonitorSort : undefined;
+  const monitorSort = selectedMonitorSort && (selectedMonitorSort.column === "pair" ||
+    showMonitor(selectedMonitorSort.column === "deviation" ? "ratio" : selectedMonitorSort.column) && (selectedMonitorSort.column !== "c" || hasReference)) ? selectedMonitorSort : undefined;
   useEffect(() => {
     const dialog = watchDialog.current;
     if (!watchEditor || !dialog || dialog.open) return;
@@ -1209,7 +1228,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
     const drag = gridDragRef.current;
     if (threshold && drag?.kind === "watch" && !filteredMonitorValues.some(row => row.id === drag.from)) clearGridDrag();
   }, [filteredMonitorValues, threshold]);
-  const monitorRows = useMemo(() => projectGrid(filteredMonitorValues, "watch", monitorSort, ({ pair, a, b, c, result, updatedAt }, column) => {
+  const monitorRows = useMemo(() => projectGrid(filteredMonitorValues, "watch", monitorSort, ({ pair, a, b, c, result, updatedAt, deviation }, column) => {
+    if (column === "deviation") return deviation?.z;
     if (column === "pair") return pairLabel(pair);
     if (column === "updated") return updatedAt;
     if (column === "a") return a?.issue ? undefined : a?.last;
@@ -1436,7 +1456,10 @@ export default function RatioOperations({ active }: { active: boolean }) {
             <input type="checkbox" className="ro-watch-check" aria-label="Seleccionar filas visibles" disabled={!available || !monitorRows.length}
               checked={allVisibleSelected} ref={element => { if (element) element.indeterminate = !allVisibleSelected && visibleWatchSelection.size > 0; }}
               onChange={event => setWatchSelection(new Set(event.target.checked ? monitorRowIds : []))} /></>} />
-        {monitorColumns.map(([column, label]) => showMonitor(column) && (column !== "c" || hasReference) && <GridSortHeader key={column} label={label} column={column} sort={monitorSort} disabled={!monitorOrdering.ready} onSort={key => changeGridSort("watch", key)} />)}
+        {monitorColumns.map(([column, label]) => showMonitor(column) && (column !== "c" || hasReference) && <Fragment key={column}>
+          <GridSortHeader label={label} column={column} sort={monitorSort} disabled={!monitorOrdering.ready} onSort={key => changeGridSort("watch", key)} />
+          {column === "ratio" && <GridSortHeader label="Desvío" column="deviation" sort={monitorSort} disabled={!monitorOrdering.ready} onSort={key => changeGridSort("watch", key)} />}
+        </Fragment>)}
         <th scope="col">Grupo</th>
         <th scope="col" aria-label="Acciones del par"><div className="ro-deviation-filter" role="group" aria-label="Filtrar ratios por desvío">
           <ToolbarIcon name="filter" size={13} />
@@ -1471,11 +1494,15 @@ export default function RatioOperations({ active }: { active: boolean }) {
           {showMonitor("ratio") && <td className="ro-ratio" title={result.issue || (p.c ? `((${formula}) ÷ ${reference} − 1) × 100. Diferencia absoluta |${formula} − ${reference}| entre paréntesis.` : undefined)}>
             <span className="ro-monitor-ratio-value">
               <OptionQuoteValue key={pairKey(p)} value={result.ratio} formatValue={n => p.c ? ratioLabel(n, "percent", result.absoluteDifference).replace(/^\+/, "") : pairRatioLabel(n, p.a, p.b)} />
-              {deviation && band && scope && <button type="button" className="ro-deviation-chip" data-level={deviation.level} ref={restoreMonitorFocus}
+            </span>
+          </td>}
+          {showMonitor("ratio") && <td className="ro-deviation">
+            {deviation && band && scope ? <button type="button" className="ro-deviation-chip" data-level={deviation.level} ref={restoreMonitorFocus}
                 title={deviationLabel} aria-label={`Ver histórico de ${label} · ${deviationLabel}`}
                 aria-controls={selectedHistory && historySample ? historyPanelId : undefined}
-                onClick={event => openMonitorHistory(p, event.currentTarget)}>{deviation.arrow}{deviation.level}σ</button>}
-            </span>
+                onClick={event => openMonitorHistory(p, event.currentTarget)}>
+              <DeviationScale z={deviation.z} />
+            </button> : "—"}
           </td>}
           {showMonitor("daily") && <td className={`ro-daily ${signed(result.change)}`} title={result.referenceIssue || result.issue || "(Ratio actual / ratio de referencia diaria − 1) × 100"}>{result.change === undefined ? "—" : dailyLabel(result.change)}</td>}
           {showMonitor("updated") && <td className="ro-updated" title={`Hora de mercado del último precio de A/B${p.c ? "/C" : ""}: ${tradeLabel(updatedAt)}`}>{ratioTimeLabel(updatedAt)}</td>}
