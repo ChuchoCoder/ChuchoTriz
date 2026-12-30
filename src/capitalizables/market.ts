@@ -65,7 +65,8 @@ export function useCapitalizableMarket(preferences: Preference[], requestedDay: 
         if (awaitingQuotes) {
           // Matriz can publish the catalog and selected quotes across separate reads.
           // Keep showing progress while prices arrive, through at most two ordinary follow-up reads.
-          const session = currentSession(marketDay(at)) ?? "";
+          const today = marketDay(at);
+          const session = currentSession(today) ?? today;
           const quotes = Object.values(snapshot.quotes);
           awaitingQuotes = --initialReadsRemaining > 0 && (quotes.length === 0 || quotes.some(quote => !quote.issue)) &&
             !tickers.every(ticker => {
@@ -140,7 +141,7 @@ export function useCapitalizableMarket(preferences: Preference[], requestedDay: 
   const loadingQuotes = visible && supported && preferences.length > 0 && !issue &&
     (market?.selectionKey !== selectionKey || market.awaitingQuotes);
   return {
-    now, ...dates, period, catalog, quotes: market?.quotes,
+    now, ...dates, session: dates.session ?? today, period, catalog, quotes: market?.quotes,
     history: sameHistory ? history.series : undefined,
     historicalIssue: sameHistory ? history.issue : undefined,
     refreshHistory: () => setRefreshRequest(previous => ({ key: requestKey, version: (previous?.version ?? 0) + 1 })),

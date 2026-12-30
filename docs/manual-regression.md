@@ -436,8 +436,16 @@ precio y rescate a ARS por VN 100. La comparación arranca activada y promedia
 los últimos 14 días corridos hasta la última rueda cerrada. Cambiá **Desde**,
 elegí una rueda histórica o desmarcá **Comparar** para ver sólo la actual.
 Cada TEM histórica usa el cierre de la especie a 24 h y la liquidación de su
-rueda. El calendario incluido cubre 2026. Si la liquidación cae fuera de esa
-cobertura, la TEM queda pendiente. [Calendario de BYMA](https://www.byma.com.ar/mercado/calendario-bursatil)
+rueda. Si el calendario incluido no confirma la liquidación de la rueda actual,
+completá **Liquidación 24 h según Matriz**. La fecha se guarda para esa rueda,
+se comparte con Bonos CER y Bonos USD y habilita el cálculo de la TEM con el
+último precio operado de la rueda. [Calendario de BYMA](https://www.byma.com.ar/mercado/calendario-bursatil)
+
+El 30/12/2026, el grupo `bonos-cer` pasó 48 comprobaciones en claro y 48 en
+oscuro con datos simulados. Letras, Bonos CER y Bonos USD calcularon la
+liquidación del 30/12 el 04/01/2027. Para la rueda del 04/01 se comprobó que
+Letras exige una fecha posterior, calcula la TEM tras ingresarla y comparte
+la fecha con ambas curvas de bonos.
 
 Ejecutá `npm run test:regression -- --group=capitalizables` en el perfil Free
 compartido. El recorrido verifica los ocho instrumentos iniciales, la
@@ -548,9 +556,9 @@ corte de los soberanos Hard Dollar, subsoberanos USD y ONs seleccionadas.
 La vista valúa el precio de mercado con cupón devengado por VNO 100, al
 vencimiento contractual, con TIR efectiva ACT/365 y duración Macaulay.
 Si el calendario BYMA cargado no confirma la liquidación T+1, ingresá la
-fecha informada por Matriz. El calendario cubre 2026. Para la rueda del
-30/12/2026 y las siguientes que liquiden fuera de ese período, la curva
-solicita la fecha y conserva las cotizaciones disponibles.
+fecha informada por Matriz. El calendario incluye la liquidación del 30/12/2026
+el 04/01/2027. Cuando falte cobertura, la curva solicita la fecha y conserva
+las cotizaciones disponibles.
 En **Bonos USD → Configurar instrumentos**, buscá por especie o emisor y elegí **Editar** en una fila o
 **Agregar bono**. Cada acción abre su propia pantalla con los flujos
 desplegados. Los nuevos instrumentos necesitan su nombre, tipo y al menos
@@ -613,6 +621,12 @@ el CER. Al cambiar de año, el comparador conserva las ruedas anteriores con
 liquidación confirmada. Cuando falte cobertura para la rueda actual, ingresá las
 fechas confirmadas para esa rueda. Cerca del corte de un pago, el punto queda
 pendiente cuando el derecho al cobro sea incierto.
+
+La liquidación manual se guarda localmente para la rueda y se comparte entre
+Letras y capitalizables, Bonos CER y Bonos USD. La regresión verifica la fecha al
+cambiar de curva, al salir de Curva y tabla, al recargar y al pasar a otra rueda.
+También comprueba que corregir la liquidación borra la fijación CER manual
+asociada.
 
 ### Inflación implícita en Curva y tabla
 
@@ -1225,6 +1239,20 @@ Hubo 24 o 200 lecturas históricas iniciales respectivamente y cero adicionales
 en reposo y durante los cambios. Las filas midieron 44 px en ambas versiones.
 Los intervalos se solapan. La prueba no establece una mejora general de
 velocidad ni incluye latencia del broker o pintura final de la pantalla.
+
+La liquidación manual pasa de cero escrituras a una escritura local por edición.
+La regresión en ambos temas midió una escritura al ingresarla y una lectura
+conjunta de ajustes al reabrir Curva y tabla. La revisión del arranque y del reposo
+confirmó que se conserva la carga diferida y la frecuencia de actualización de
+mercado. Al recuperar la fecha guardada, CER vuelve a consultar el índice por la
+misma ruta que usa al ingresar la fecha manualmente.
+Letras usa esa misma escritura y recalcula la TEM con las cotizaciones en
+memoria. La revisión del código confirmó que el campo no interviene en las
+dependencias ni en la frecuencia de las lecturas de mercado e históricos.
+El cruce confirmado del 30/12/2026 es una fecha incluida en el código. La
+revisión confirmó que se resuelve al calcular la liquidación, mediante la misma
+consulta CER y los mismos lotes históricos que se usan para las demás ruedas
+confirmadas.
 
 El tamaño de las pestañas del Simulador se define en CSS. La revisión de
 arranque, reposo y cambio de vista confirmó que el ajuste no agrega lecturas

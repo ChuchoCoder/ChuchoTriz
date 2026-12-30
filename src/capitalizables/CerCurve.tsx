@@ -44,9 +44,8 @@ function indexLink(date: string) {
 }
 
 export default function CerCurve({ settings, update, setHidden }: CurveViewProps) {
-  const { cerSelected: selected, cerHiddenGroups: hidden, cerComparing: comparing, cerMode: mode, cerAverageStart, cerHistoricalDay } = settings;
+  const { cerSelected: selected, cerHiddenGroups: hidden, cerComparing: comparing, cerMode: mode, cerAverageStart, cerHistoricalDay, manualSettlement } = settings;
   const visibleBonds = useMemo(() => cerBonds.filter(bond => !hidden.includes(bond.group)), [hidden]);
-  const [manual, setManual] = useState({ session: "", settlement: "", fixing: "" });
   const { snapshot, supported, visible, reader } = useBondMarket(species, undefined, visibleBonds.length > 0, true);
   const now = snapshot?.at ?? Date.now();
   const today = marketDay(now);
@@ -56,10 +55,10 @@ export default function CerCurve({ settings, update, setHidden }: CurveViewProps
   const period = comparing ? comparison.period : undefined;
   const session = comparison.session ?? today;
   const estimated = settlementDate(session);
-  const entered = manual.session === session ? manual.settlement : "";
+  const entered = manualSettlement.session === session ? manualSettlement.settlement : "";
   const settlement = estimated ?? (entered > session && possibleSettlementDay(entered) ? entered : undefined);
   const automaticFixing = settlement && cerFixing(settlement);
-  const enteredFixing = manual.session === session ? manual.fixing : "";
+  const enteredFixing = manualSettlement.session === session && manualSettlement.settlement === settlement ? manualSettlement.fixing : "";
   const fixing = automaticFixing ?? (settlement && validDate(enteredFixing) && enteredFixing < session ? enteredFixing : undefined);
   const { reading, refresh, version } = useCer(fixing, supported && visible && visibleBonds.length > 0);
   const history = useCerHistory(reader, snapshot?.contextId, snapshot?.cerCatalog, period, version);
@@ -106,10 +105,12 @@ export default function CerCurve({ settings, update, setHidden }: CurveViewProps
     <div className="ct-curve-controls ct-bond-controls ct-curve-toolbar">
       <p>Rueda <strong>{formatDate(session)}</strong> · Liquida <strong>{formatDate(settlement)}</strong></p>
       {!estimated && supported && <label>Liquidación 24 h según Matriz
-        <input type="date" value={entered} onChange={event => setManual({ session, settlement: event.currentTarget.value, fixing: "" })} />
+        <input type="date" value={entered}
+          onChange={event => update("manualSettlement", { session, settlement: event.currentTarget.value, fixing: "" })} />
       </label>}
       {settlement && !automaticFixing && supported && <label>Fecha CER (10 hábiles previos)
-        <input type="date" value={enteredFixing} onChange={event => setManual({ session, settlement, fixing: event.currentTarget.value })} />
+        <input type="date" value={enteredFixing}
+          onChange={event => update("manualSettlement", { session, settlement, fixing: event.currentTarget.value })} />
       </label>}
       {fixing && <p><a href={indexLink(fixing)} target="_blank" rel="noreferrer">CER BCRA {formatDate(fixing)}</a>
         {cer === undefined ? " · —" : ` · ${index.format(cer)}`}</p>}

@@ -24,10 +24,11 @@ describe("Bonos CER", () => {
     const options = { requireSettlement: true };
     const average = comparisonDates("2027-01-04", "average", undefined, options);
     expect(average.session).toBeUndefined();
-    expect(average.period).toMatchObject({ from: "2026-12-16", end: "2026-12-29", days: 14 });
-    expect(average.period?.sessions.at(-1)?.settlement).toBe("2026-12-30");
-    expect(comparisonDates("2027-01-04", "session", undefined, options).comparison).toBe("2026-12-29");
-    expect(comparisonDates("2027-01-04", "session", "2026-12-30", options).period).toBeUndefined();
+    expect(average.period).toMatchObject({ from: "2026-12-17", end: "2026-12-30", days: 14 });
+    expect(average.period?.sessions.at(-1)?.settlement).toBe("2027-01-04");
+    const historical = comparisonDates("2027-01-04", "session", undefined, options);
+    expect(historical.comparison).toBe("2026-12-30");
+    expect(historical.period?.sessions[0]?.settlement).toBe("2027-01-04");
   });
 
   it("suspende la valuación cerca del corte contractual o del pago corrido", () => {

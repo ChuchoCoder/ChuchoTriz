@@ -3,7 +3,7 @@ import ToolbarIcon from "../ToolbarIcon";
 import { installToolStyles } from "../toolStyles";
 import { cocosMatrizOrigin } from "../matrizHost";
 import BondCurve from "./BondCurve";
-import { settlementDate, type HistoricalSession } from "./calendar";
+import { possibleSettlementDay, settlementDate, type HistoricalSession } from "./calendar";
 import Configuration, { formatDate } from "./Configuration";
 import CurveCardHeading from "./CurveCardHeading";
 import CurveChart from "./CurveChart";
@@ -80,13 +80,16 @@ function CapitalizableCurve({ active: marketActive, settings, update }: Pick<Cur
   const { items, issue: storageIssue } = useCapitalizablesPreferences();
   const preferences = items ?? noPreferences;
   const { lettersAverageStart, lettersHistoricalDay, lettersMode: mode, lettersComparing: comparing, lettersSelected: selected } = settings;
+  const { manualSettlement } = settings;
   const average = mode === "average";
   const [configuring, setConfiguring] = useState(false);
   const [focusAfterNavigation, setFocusAfterNavigation] = useState(false);
   const configureButton = useRef<HTMLButtonElement>(null);
   const day = (average ? lettersAverageStart : lettersHistoricalDay) || undefined;
   const view = useCapitalizableMarket(preferences, day, mode, comparing, marketActive);
-  const currentSettlement = view.session && settlementDate(view.session);
+  const calendarSettlement = settlementDate(view.session);
+  const entered = manualSettlement.session === view.session ? manualSettlement.settlement : "";
+  const currentSettlement = calendarSettlement ?? (entered > view.session && possibleSettlementDay(entered) ? entered : undefined);
   const historicalSessions = view.period?.sessions ?? noSessions;
   const comparisonSettlement = historicalSessions[0]?.settlement;
   const days = view.period?.days;
@@ -110,7 +113,7 @@ function CapitalizableCurve({ active: marketActive, settings, update }: Pick<Cur
   const rows = preferences.map(preference => {
     const { ticker } = preference, instrument = view.catalog.get(ticker);
     const trade = view.quotes?.[ticker];
-    const actual = evaluate(preference, instrument, currentTrade(trade, view.session ?? "", view.now), currentSettlement);
+    const actual = evaluate(preference, instrument, currentTrade(trade, view.session, view.now), currentSettlement);
     return { ticker, actual, historical: historicalByTicker.get(ticker) };
   }).sort((a, b) => (a.actual.maturity ?? "9999").localeCompare(b.actual.maturity ?? "9999") || a.ticker.localeCompare(b.ticker));
   const points = (column: "actual" | "historical"): Point[] => rows.flatMap(row => {
@@ -134,6 +137,10 @@ function CapitalizableCurve({ active: marketActive, settings, update }: Pick<Cur
       onBack={() => { setConfiguring(false); setFocusAfterNavigation(true); }} /> : <>
       <div className="ct-curve-controls ct-curve-toolbar">
         <p>Rueda <strong>{formatDate(view.session)}</strong> · Liquida <strong>{formatDate(currentSettlement)}</strong></p>
+        {marketActive && !calendarSettlement && <label>Liquidación 24 h según Matriz
+          <input type="date" value={entered}
+            onChange={event => update("manualSettlement", { session: view.session, settlement: event.currentTarget.value, fixing: "" })} />
+        </label>}
         <CurveComparison comparing={comparing} mode={mode} day={view.comparison} limit={view.comparisonLimit}
           until={view.period?.end} sessions={historicalSessions.length} settlement={comparisonSettlement}
           onCompare={value => update("lettersComparing", value)} onMode={value => update("lettersMode", value)}
@@ -147,7 +154,7 @@ function CapitalizableCurve({ active: marketActive, settings, update }: Pick<Cur
       </div>
       {view.loading && !rows.length && <p role="status">Esperando el catálogo de Matriz…</p>}
       {view.issue && <p role="status">{view.issue}</p>}
-      {!currentSettlement && <p role="status">El calendario BYMA disponible cubre 2026. Liquidación actual sin confirmar.</p>}
+      {!currentSettlement && <p role="status">El calendario BYMA disponible no confirma la liquidación de esta rueda. Ingresá la fecha informada por Matriz para calcular la TEM.</p>}
       {invalidDate && <p role="status">{average ? "Elegí un período anterior cubierto por el calendario BYMA." : "Elegí una rueda anterior con liquidación T+1 confirmada en el calendario BYMA."}</p>}
       {view.loadingHistory && <p role="status">{average ? "Consultando cierres para el promedio…" : "Consultando cierres de la rueda histórica…"}</p>}
       {view.historicalIssue && <p role="status">{view.historicalIssue}</p>}

@@ -17,6 +17,11 @@ const date = (value: unknown) => validDate(value) ? value : "";
 const selection = (fallback = "") => (value: unknown) => typeof value === "string" ? value : fallback;
 const comparisonMode = choice(["average", "session"], "average");
 
+function manualSettlement(value: unknown) {
+  const saved = value as Partial<Record<"session" | "settlement" | "fixing", unknown>> | null | undefined;
+  return { session: date(saved?.session), settlement: date(saved?.settlement), fixing: date(saved?.fixing) };
+}
+
 function bondSort(value: unknown) {
   if (!value || typeof value !== "object" || !("column" in value) || !("direction" in value)) return null;
   const column = bondColumns.find(([key]) => key === value.column)?.[0];
@@ -27,6 +32,7 @@ function bondSort(value: unknown) {
 
 const readers = {
   section: choice(["capitalizables", "bonds", "cer", "inflation", "futures"], "capitalizables"),
+  manualSettlement,
   lettersComparing: enabled,
   lettersMode: comparisonMode,
   lettersAverageStart: date,

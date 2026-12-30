@@ -109,4 +109,6 @@ export function settlementDate(date: string): string | undefined {
   for (let day = shift(date, 1); covered(day); day = shift(day, 1)) {
     if (possibleSettlementDay(day)) return day;
   }
+  // BYMA's year-end schedule and T+1 put the last 2026 session on the first settlement day of 2027.
+  if (date === "2026-12-30") return "2027-01-04";
 }

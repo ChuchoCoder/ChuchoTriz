@@ -6,7 +6,7 @@ async (page, _group, peer) => {
   const origin = new URL(page.url()).origin;
   await page.addInitScript(expected => {
     if (location.origin !== expected || location.pathname !== '/fixture') return;
-    const fixed = Date.parse('2026-12-21T17:00:00Z');
+    const fixed = Date.parse(sessionStorage.getItem('cer-fixture-time') ?? '2026-12-21T17:00:00Z');
     window.Date = new Proxy(Date, {
       construct: (date, args, target) => Reflect.construct(date, args.length ? args : [fixed], target),
       get: (date, key, receiver) => key === 'now' ? () => fixed : Reflect.get(date, key, receiver),
@@ -54,6 +54,8 @@ async (page, _group, peer) => {
   check(await page.evaluate(() => !window.cerFixture.dates.length && !window.cerFixture.batches.length && !window.cerFixture.closes.length),
     'Letras no consulta el CER ni los cierres CER');
   const letters = section.locator('.ct-curve-letters');
+  check(await letters.getByLabel('Liquidación 24 h según Matriz').count() === 0,
+    'Letras usa el calendario sin pedir una fecha en una rueda cubierta');
   const lettersMethod = letters.getByLabel('Metodología y fuente', { exact: true });
   await lettersMethod.press('Enter');
   await letters.locator('.ct-curve-method:popover-open').waitFor();
@@ -258,6 +260,88 @@ async (page, _group, peer) => {
   await groups.getByRole('button', { name: 'LECER', exact: true, pressed: true }).waitFor();
   check(await groups.getByRole('button', { name: 'Canje CER', exact: true }).getAttribute('aria-pressed') === 'false',
     'Dos pestañas abiertas conservan cambios de visibilidad en familias distintas');
+
+  async function openOn(day) {
+    await page.evaluate(date => sessionStorage.setItem('cer-fixture-time', `${date}T17:00:00Z`), day);
+    await page.reload();
+    await page.locator('#MiniOrderForm .ButtonPreset').first().waitFor();
+    await page.evaluate(date => {
+      chrome.runtime.sendMessage = async () => 'unavailable';
+      const securityStore = window.mainStore.securityStore;
+      securityStore.securities = [...(securityStore.securities ?? []), {
+        id: 'T15E7-24h', marketId: 'bm', currency: 'ARS', cfiCode: 'DBXXXX', settlementType: '2', symbolStr: 'T15E7',
+        refData: { maturityDateStr: '20270115', factor: .01 }, md: { lst: 155, lstdStr: `${date}T15:01:05Z` },
+      }];
+    }, day);
+    await page.getByRole('link', { name: 'Configuración (ChuchoTriz)' }).click();
+    await page.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
+  }
+  const settlement = section.getByLabel('Liquidación 24 h según Matriz');
+  const lettersTab = section.getByRole('button', { name: 'Letras y capitalizables', exact: true });
+  const letterRate = letters.locator('tr[data-ticker="T15E7"] td').first();
+  const usdTab = section.getByRole('button', { name: 'Bonos USD', exact: true });
+  await openOn('2026-12-30');
+  await section.getByRole('link', { name: 'CER BCRA 17/12/2026', exact: true }).waitFor();
+  check(await settlement.count() === 0 && (await section.innerText()).includes('Liquida 04/01/2027'),
+    'CER valúa el cruce de año con la liquidación del calendario');
+  await usdTab.click();
+  await section.getByRole('group', { name: 'Controles de Bonos USD' }).getByText('04/01/2027', { exact: true }).waitFor();
+  check(await settlement.count() === 0, 'Bonos USD resuelve automáticamente la liquidación de fin de año');
+  await lettersTab.click();
+  await letterRate.filter({ hasText: /^11,10 %$/ }).waitFor();
+  check(await settlement.count() === 0 && (await letters.innerText()).includes('Liquida 04/01/2027'),
+    'Letras calcula la TEM del 30 de diciembre con liquidación automática el 4 de enero');
+
+  await openOn('2027-01-04');
+  await settlement.waitFor();
+  check(await settlement.inputValue() === '', 'La rueda del 4 de enero pide confirmar su liquidación');
+  await settlement.fill('2027-01-04');
+  check((await letters.innerText()).includes('Liquida —') && (await letterRate.textContent()) === '—',
+    'Letras deja la TEM pendiente si la liquidación no es posterior a la rueda');
+  await page.evaluate(() => {
+    const storage = chrome.storage.local;
+    const { get, set } = storage;
+    const access = window.manualSettlementAccess = { reads: 0, writes: 0 };
+    storage.get = keys => {
+      if (Array.isArray(keys) && keys.some(key => key.startsWith('curveView:'))) access.reads++;
+      return get(keys);
+    };
+    storage.set = values => {
+      if ('curveView:manualSettlement' in values) access.writes++;
+      return set(values);
+    };
+  });
+  await settlement.fill('2027-01-05');
+  await letterRate.filter({ hasText: /^12,28 %$/ }).waitFor();
+  check((await letters.innerText()).includes('Rueda 04/01/2027 · Liquida 05/01/2027'),
+    'La carga manual calcula la TEM de Letras en una rueda fuera del calendario');
+  await usdTab.click();
+  await settlement.waitFor();
+  check(await settlement.inputValue() === '2027-01-05' && (await section.innerText()).includes('05/01/2027 (ingresada)'),
+    'Bonos USD recupera la liquidación ingresada en Letras');
+  await cerTab.click();
+  await page.getByRole('button', { name: 'Cantidades rápidas', exact: true }).click();
+  await page.getByRole('button', { name: 'Curva y tabla', exact: true }).click();
+  await settlement.waitFor();
+  check(await settlement.inputValue() === '2027-01-05', 'La liquidación sigue ingresada al salir de Curva y tabla y volver');
+  const access = await page.evaluate(() => window.manualSettlementAccess);
+  check(access.writes === 1 && access.reads === 1,
+    'La edición escribe una vez y la reapertura recupera la fecha en la lectura conjunta de ajustes');
+  const fixing = section.getByLabel('Fecha CER (10 hábiles previos)');
+  await fixing.fill('2026-12-18');
+  await openOn('2027-01-04');
+  await fixing.waitFor();
+  check(await settlement.inputValue() === '2027-01-05' && await fixing.inputValue() === '2026-12-18',
+    'CER recupera la liquidación ingresada en Letras y la fecha CER manual');
+  await usdTab.click();
+  await settlement.fill('2027-01-06');
+  await cerTab.click();
+  await fixing.waitFor();
+  check(await settlement.inputValue() === '2027-01-06' && await fixing.inputValue() === '',
+    'Corregir la liquidación en Bonos USD pide confirmar de nuevo la fecha CER');
+  await openOn('2027-01-05');
+  await settlement.waitFor();
+  check(await settlement.inputValue() === '', 'Una rueda nueva requiere su propia liquidación');
 
   await page.getByRole('button', { name: 'Cantidades rápidas', exact: true }).click();
   await page.evaluate(() => {

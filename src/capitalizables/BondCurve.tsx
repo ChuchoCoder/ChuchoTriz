@@ -6,7 +6,7 @@ import { bondCurrencies, bondGroups, bondMarkets, bondSeriesLabels, bonds, defau
 import BondConfiguration from "./BondConfiguration";
 import BondMepConfiguration from "./BondMepConfiguration";
 import { useBondPreferences } from "./bondPreferences";
-import { currentSession, dayMilliseconds, marketDay, settlementDate, validDate } from "./calendar";
+import { currentSession, dayMilliseconds, marketDay, possibleSettlementDay, settlementDate } from "./calendar";
 import { formatDate } from "./Configuration";
 import CurveCardHeading from "./CurveCardHeading";
 import { YieldChart } from "./CurveChart";
@@ -33,11 +33,10 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
   const mepButton = useRef<HTMLButtonElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   const storageAlert = useRef<HTMLParagraphElement>(null);
-  const { usdCurrency: currency, usdHiddenGroups, usdHiddenBonds, usdSort: sort, usdSelected: selected } = settings;
+  const { usdCurrency: currency, usdHiddenGroups, usdHiddenBonds, usdSort: sort, usdSelected: selected, manualSettlement } = settings;
   const hiddenBonds = useMemo(() => new Set(usdHiddenBonds), [usdHiddenBonds]);
   const [expanded, setExpanded] = useState(false);
   const [reference, setReference] = useState({ session: "", pair: "", value: "" });
-  const [manual, setManual] = useState({ session: "", value: "" });
   const visibleItems = useMemo(() => items.filter(bond => {
     const series = getBondSeries(bond);
     return series === "sin-ley" ? !usdHiddenGroups.includes("argentina") && !usdHiddenGroups.includes("nueva-york") : !usdHiddenGroups.includes(series);
@@ -71,10 +70,9 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
   const today = marketDay(Date.now());
   const session = currentSession(today) ?? today;
   const calendarSettlement = settlementDate(session);
-  const enteredDate = manual.session === session ? manual.value : "";
-  const weekday = new Date(enteredDate).getUTCDay();
+  const enteredDate = manualSettlement.session === session ? manualSettlement.settlement : "";
   const nextDay = new Date(Date.parse(session) + dayMilliseconds).toISOString().slice(0, 10);
-  const settlement = calendarSettlement ?? (validDate(enteredDate) && enteredDate > session && weekday > 0 && weekday < 6 ? enteredDate : undefined);
+  const settlement = calendarSettlement ?? (enteredDate > session && possibleSettlementDay(enteredDate) ? enteredDate : undefined);
   const pairName = `${pair.ars}/${pair.usd}`;
   const mepInput = reference.session === session && reference.pair === pairName ? reference.value : "";
   const retained = usdMarket?.session === session ? usdMarket : undefined;
@@ -169,7 +167,8 @@ export default function BondCurve({ settings, update, setHidden }: CurveViewProp
           </p>
         </>}
         {active && !calendarSettlement && <label>Liquidación 24 h según Matriz
-          <input type="date" min={nextDay} value={enteredDate} onChange={event => setManual({ session, value: event.currentTarget.value })} />
+          <input type="date" min={nextDay} value={enteredDate}
+            onChange={event => update("manualSettlement", { session, settlement: event.currentTarget.value, fixing: "" })} />
         </label>}
         {active && <p>Rueda <strong>{formatDate(session)}</strong> · Liquida <strong>{formatDate(settlement)}</strong>{settlement && !calendarSettlement ? " (ingresada)" : ""}</p>}
       </>}

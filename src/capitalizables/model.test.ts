@@ -96,7 +96,9 @@ describe("Rueda BYMA", () => {
     expect(settlementDate("2026-11-06")).toBe("2026-11-11");
     expect(settlementDate("2026-12-24")).toBe("2026-12-28");
     expect(tradingDay("2026-11-09")).toBe(false);
-    expect(settlementDate("2026-12-30")).toBeUndefined();
+    expect(settlementDate("2026-12-30")).toBe("2027-01-04");
+    expect(settlementDate("2026-12-31")).toBeUndefined();
+    expect(settlementDate("2027-01-01")).toBeUndefined();
     expect(settlementDate("2027-01-04")).toBeUndefined();
     expect(validDate("2026-11-31")).toBe(false);
   });
