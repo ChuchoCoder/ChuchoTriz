@@ -74,6 +74,8 @@ const storageKey = (key: Key | VisibilityKey) => prefix + key;
 const settlementKey = storageKey("manualSettlement");
 const automaticFixingKey = storageKey("automaticCerFixing");
 const fields = Object.keys(readers) as Key[];
+// Keep write order when Curva y tabla is closed and reopened in the same tab.
+let manualWrites = Promise.resolve();
 
 function manualFixingKey(settlement: Settings["manualSettlement"]) {
   return settlement.revision && settlement.settlement ? `${fixingPrefix}${settlement.revision}` : undefined;
@@ -107,6 +109,10 @@ function discardFixings(keys: string[]) {
 
 export function useCurveViewPreferences() {
   const latest = useRef<Settings>(undefined);
+  const settlementEdit = useRef<Settings["manualSettlement"]>(undefined);
+  const fixingEdit = useRef<{ key: string }>(undefined);
+  const settlementRead = useRef(0);
+  const fixingRead = useRef(0);
   const [settings, setSettings] = useState<Settings>();
   const [issue, setIssue] = useState("");
   useEffect(() => {
@@ -129,16 +135,51 @@ export function useCurveViewPreferences() {
         }
         return;
       }
-      const currentSettlement = changes[settlementKey] ? manualSettlement(changes[settlementKey].newValue) : previous.manualSettlement;
-      const fixingKey = manualFixingKey(currentSettlement);
-      const fixingChange = fixingKey ? changes[fixingKey] : undefined;
+      const fixingKey = manualFixingKey(previous.manualSettlement);
       const automaticChange = changes[automaticFixingKey];
-      if (!changes[settlementKey] && !automaticChange && !fixingChange) return;
-      const sameRevision = currentSettlement.revision === previous.manualSettlement.revision;
-      latest.current = { ...previous, manualSettlement: currentSettlement,
-        manualFixing: fixingChange ? date(fixingChange.newValue) : sameRevision ? previous.manualFixing : "",
-        automaticCerFixing: automaticChange ? automaticCerFixing(automaticChange.newValue) : previous.automaticCerFixing };
-      setSettings(latest.current);
+      if (automaticChange) {
+        latest.current = { ...previous, automaticCerFixing: automaticCerFixing(automaticChange.newValue) };
+        setSettings(latest.current);
+      }
+      if (changes[settlementKey]) void refreshSettlement();
+      if (fixingKey && changes[fixingKey]) void refreshFixing(fixingKey);
+    }
+    async function refreshSettlement() {
+      const read = ++settlementRead.current;
+      try {
+        await manualWrites;
+        if (!current || read !== settlementRead.current || settlementEdit.current) return;
+        const values = await chrome.storage.local.get(settlementKey);
+        const previous = latest.current;
+        if (!current || read !== settlementRead.current || settlementEdit.current || !previous) return;
+        const settlement = manualSettlement(values[settlementKey]);
+        if (settlement.revision === previous.manualSettlement.revision && settlement.session === previous.manualSettlement.session &&
+            settlement.settlement === previous.manualSettlement.settlement) return;
+        fixingEdit.current = undefined;
+        latest.current = { ...previous, manualSettlement: settlement, manualFixing: "" };
+        setSettings(latest.current);
+        const key = manualFixingKey(settlement);
+        if (key) void refreshFixing(key);
+      } catch {
+        if (current && read === settlementRead.current) setIssue("No se pudo recuperar la liquidación guardada.");
+      }
+    }
+    async function refreshFixing(key: string) {
+      const read = ++fixingRead.current;
+      try {
+        await manualWrites;
+        if (!current || read !== fixingRead.current || fixingEdit.current?.key === key) return;
+        // A delayed notification may describe a value that has already been replaced.
+        const values = await chrome.storage.local.get(key);
+        const previous = latest.current;
+        if (!current || read !== fixingRead.current || fixingEdit.current?.key === key || !previous || manualFixingKey(previous.manualSettlement) !== key) return;
+        const value = date(values[key]);
+        if (value === previous.manualFixing) return;
+        latest.current = { ...previous, manualFixing: value };
+        setSettings(latest.current);
+      } catch {
+        if (current && read === fixingRead.current) setIssue("No se pudo recuperar la fecha CER guardada.");
+      }
     }
     async function load() {
       try {
@@ -171,12 +212,25 @@ export function useCurveViewPreferences() {
     if (!previous) return;
     const value = typeof change === "function" ? change(previous[key]) : change;
     if (value === previous[key]) return;
-    const oldFixingKey = key === "manualSettlement" && previous.manualFixing ? manualFixingKey(previous.manualSettlement) : undefined;
-    latest.current = { ...previous, [key]: value, manualFixing: key === "manualSettlement" ? "" : previous.manualFixing };
+    if (key === "manualSettlement") {
+      const edit = manualSettlement(value);
+      const oldFixingKey = previous.manualFixing ? manualFixingKey(previous.manualSettlement) : undefined;
+      settlementEdit.current = edit;
+      fixingEdit.current = undefined;
+      settlementRead.current++;
+      fixingRead.current++;
+      latest.current = { ...previous, manualSettlement: edit, manualFixing: "" };
+      setSettings(latest.current);
+      manualWrites = manualWrites.then(async () => {
+        if (settlementEdit.current !== edit || !(await save(settlementKey, edit))) return;
+        if (oldFixingKey) discardFixings([oldFixingKey]);
+        if (settlementEdit.current === edit) settlementEdit.current = undefined;
+      });
+      return;
+    }
+    latest.current = { ...previous, [key]: value };
     setSettings(latest.current);
-    void save(storageKey(key), value).then(saved => {
-      if (saved && oldFixingKey) discardFixings([oldFixingKey]);
-    });
+    void save(storageKey(key), value);
   };
 
   const setHidden: CurveViewProps["setHidden"] = (key, id, hidden) => {
@@ -189,7 +243,7 @@ export function useCurveViewPreferences() {
     void save(`${storageKey(key)}:${id}`, hidden);
   };
 
-  const setManualFixing: SetManualFixing = async (session, settlement, revision, value) => {
+  const setManualFixing: SetManualFixing = (session, settlement, revision, value) => {
     if (revision === undefined) {
       update("automaticCerFixing", { session, settlement, fixing: value });
       return;
@@ -199,19 +253,25 @@ export function useCurveViewPreferences() {
     const active = previous.manualSettlement;
     const key = manualFixingKey(active);
     if (!key || active.session !== session || active.settlement !== settlement || active.revision !== revision || value === previous.manualFixing) return;
+    const edit = { key };
+    fixingEdit.current = edit;
+    fixingRead.current++;
     latest.current = { ...previous, manualFixing: value };
     setSettings(latest.current);
-    const storage = chrome.storage.local;
-    try {
-      const currentRevision = async () => manualSettlement((await storage.get(settlementKey))[settlementKey]).revision;
-      if ((await currentRevision()) !== revision) return;
-      if (latest.current?.manualSettlement.revision !== revision || latest.current.manualFixing !== value) return;
-      if (value) await storage.set({ [key]: value });
-      else await storage.remove(key);
-      if ((await currentRevision()) !== revision) discardFixings([key]);
-    } catch {
-      setIssue("No se pudo guardar un ajuste de las curvas.");
-    }
+    manualWrites = manualWrites.then(async () => {
+      if (fixingEdit.current !== edit) return;
+      const storage = chrome.storage.local;
+      try {
+        const currentRevision = async () => manualSettlement((await storage.get(settlementKey))[settlementKey]).revision;
+        if ((await currentRevision()) !== revision || fixingEdit.current !== edit) return;
+        if (value) await storage.set({ [key]: value });
+        else await storage.remove(key);
+        if ((await currentRevision()) !== revision) discardFixings([key]);
+        if (fixingEdit.current === edit) fixingEdit.current = undefined;
+      } catch {
+        setIssue("No se pudo guardar un ajuste de las curvas.");
+      }
+    });
   };
 
   return { settings, update, setHidden, setManualFixing, issue };

@@ -347,9 +347,23 @@ async (page, _group, peer) => {
   check(access.writes === 1 && access.reads === 1,
     'La edición escribe una vez y la reapertura recupera la fecha en la lectura conjunta de ajustes');
   const fixing = section.getByLabel('Fecha CER (10 hábiles previos)');
+  await page.evaluate(() => {
+    const storage = chrome.storage.local;
+    const { set } = storage;
+    storage.set = async values => {
+      if (Object.entries(values).some(([key, value]) => key.startsWith('curveView:cerFixing:') && value === '2026-12-17')) {
+        await new Promise(resolve => { window.releaseFirstFixing = resolve; });
+      }
+      return set(values);
+    };
+  });
+  await fixing.fill('2026-12-17');
+  await page.waitForFunction(() => typeof window.releaseFirstFixing === 'function');
   await fixing.fill('2026-12-18');
+  await page.evaluate(() => window.releaseFirstFixing());
   await page.waitForFunction(async () => Object.entries(await chrome.storage.local.get(null))
     .some(([key, value]) => key.startsWith('curveView:cerFixing:') && value === '2026-12-18'));
+  check(await fixing.inputValue() === '2026-12-18', 'Una escritura atrasada conserva la última fecha CER ingresada');
   await openOn('2027-01-04');
   await fixing.waitFor();
   check(await settlement.inputValue() === '2027-01-05' && await fixing.inputValue() === '2026-12-18',

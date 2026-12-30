@@ -444,7 +444,7 @@ completá **Liquidación 24 h según Matriz**. La fecha se guarda para esa rueda
 se comparte con Bonos CER y Bonos USD y habilita el cálculo de la TEM con el
 último precio operado de la rueda. [Calendario de BYMA](https://www.byma.com.ar/mercado/calendario-bursatil)
 
-El 30/12/2026, el grupo `bonos-cer` pasó 63 comprobaciones en claro y 63 en
+El 30/12/2026, el grupo `bonos-cer` pasó 64 comprobaciones en claro y 64 en
 oscuro. Las tres curvas calcularon la liquidación del 30/12/2026 el 04/01/2027.
 Durante el cierre de Año Nuevo, Letras
 conserva la cotización de la última rueda. Al reabrir BYMA, el promedio de
@@ -638,6 +638,7 @@ viernes durante el fin de semana. La reapertura descarta las claves de fijacione
 que quedaron obsoletas. Bonos USD conserva el MEP del viernes ante lecturas
 parciales durante el fin de semana. CER mantiene la fecha ingresada en memoria
 y muestra el aviso de guardado si falla el almacenamiento local.
+Una escritura demorada se prueba con dos ediciones seguidas de la fecha CER.
 
 ### Inflación implícita en Curva y tabla
 
@@ -1264,7 +1265,8 @@ El cruce confirmado del 30/12/2026 es una fecha incluida en el código. La
 revisión confirmó que se resuelve al calcular la liquidación, mediante la misma
 consulta CER y los mismos lotes históricos que se usan para las demás ruedas
 confirmadas.
-Los cambios de almacenamiento actualizan las pestañas abiertas sin otra lectura.
+Las notificaciones de cambios manuales recuperan el valor vigente para las
+pestañas abiertas. Las escrituras de fechas se procesan en orden.
 Al editar una fijación CER manual se valida la revisión vigente antes y después
 de escribir. La reapertura conserva sólo la fijación de la liquidación activa,
 sin agregar lecturas al lote de ajustes. La prueba de limpieza pasa de 31
