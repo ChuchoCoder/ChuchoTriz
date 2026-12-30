@@ -827,12 +827,13 @@ una selección duplicada y la recuperación del par y los ajustes al recargar.
 `ratio-quantity` automatiza el recorrido en los dos temas y comprueba que
 los controles quepan en 360 × 180 px.
 
-El 30/12/2026, `ratio-quantity` pasó 73 comprobaciones en claro y 73 en oscuro
+El 30/12/2026, `ratio-quantity` pasó 75 comprobaciones en claro y 75 en oscuro
 con datos simulados en el perfil de Chrome compartido. Incluye el intercambio de
 A y B en un solo guardado, la selección del campo calculado al cambiar una
 cotización, el cambio de sentido al reingresar el mismo valor y el
-desplazamiento del autocompletado con flechas. Verifica el anuncio accesible del
-resultado y el aviso ante una escritura fallida de la cantidad aunque el
+desplazamiento del autocompletado con flechas. Verifica los anuncios accesibles
+del resultado, de las búsquedas sin coincidencias y de los errores del catálogo.
+También cubre el aviso ante una escritura fallida de la cantidad aunque el
 guardado de la fuente de precio tenga éxito.
 
 El 30/12/2026 la escala del Monitor de Ratios pasó en oscuro y en claro
@@ -1252,8 +1253,8 @@ el nominal y el tamaño de la grilla en el DOM, con seis cambios por pasada.
 
 Los rangos se solapan en reposo y actualización. La cadencia de cotizaciones
 se mantuvo alrededor de 1,5 s. La medición excluye la red del broker y la
-pintura final. Los ajustes posteriores se ejecutan al escribir una cantidad o
-al navegar por el autocompletado con flechas. Conservan la ruta medida de
+pintura final. Los ajustes posteriores se ejecutan al escribir una cantidad
+o al buscar y navegar por el autocompletado. Conservan la ruta medida de
 actualización de precios y la frecuencia de consulta.
 
 El 30/12/2026 se reprodujo en claro y oscuro la pérdida de hora y escala al

@@ -227,6 +227,27 @@ async (page, _group, peer) => {
     activeOption.optionBottom > activeOption.menuHeight + 1) throw Error('Keyboard autocomplete geometry: ' + JSON.stringify(activeOption));
   checks.push('Arrow Down scrolls the active ticker fully into view');
   await picker('B').press('Escape');
+  await picker('B').fill('ZZZZSINCOINCIDENCIAS');
+  const noMatches = 'Sin coincidencias en el catálogo de Matriz';
+  await widget.getByRole('status').filter({ hasText: noMatches }).waitFor();
+  assert(await list.getByText(noMatches, { exact: true }).isVisible() && !await list.getAttribute('aria-busy'),
+    'A completed search without matches is visible and announced');
+  await page.evaluate(() => {
+    const catalogue = window.mainStore.securityStore.securities;
+    catalogue.map = function (callback, ...args) {
+      if (callback.name === 'instrument') {
+        delete catalogue.map;
+        throw Error('Catálogo simulado no disponible.');
+      }
+      return Array.prototype.map.call(this, callback, ...args);
+    };
+  });
+  await picker('B').fill('AL30');
+  const catalogueError = 'Catálogo simulado no disponible.';
+  await widget.getByRole('status').filter({ hasText: catalogueError }).waitFor();
+  assert(await list.getByText(catalogueError, { exact: true }).isVisible() && !await list.getAttribute('aria-busy'),
+    'A failed catalogue search is visible and announced without saving an instrument');
+  await picker('B').press('Escape');
   await picker('B').fill('AL30');
   await widget.getByRole('option', { name: /^AL30 BYMA/ }).waitFor();
   await expected('BMA', '55', 'Typing in the picker keeps using the confirmed pair');

@@ -227,6 +227,7 @@ export function InstrumentPicker({ label, value, onChange, search, disabled, aut
   const id = useId(), [query, setQuery] = useState(value?.symbol || ""), [options, setOptions] = useState<RatioInstrument[]>([]);
   const [open, setOpen] = useState(false), [active, setActive] = useState(0), [issue, setIssue] = useState("");
   const [resolving, setResolving] = useState(false);
+  const [completedQuery, setCompletedQuery] = useState<string>();
   const generation = useRef(0), latestQuery = useRef(query);
   const input = useRef<HTMLInputElement>(null), list = useRef<HTMLUListElement>(null);
   const focused = useRef(false), tabbingForward = useRef(false);
@@ -245,13 +246,21 @@ export function InstrumentPicker({ label, value, onChange, search, disabled, aut
     let closed = false;
     const timer = setTimeout(() => {
       setIssue("");
-      void search(query).then(items => { if (!closed) { setOptions(items); setActive(0); } }).catch(error => { if (!closed) { setOptions([]); setIssue(error.message); } });
+      void search(query).then(items => {
+        if (closed) return;
+        setOptions(items); setActive(0);
+        if (selectFromList) setCompletedQuery(query);
+      }).catch(error => {
+        if (closed) return;
+        setOptions([]); setIssue(error instanceof Error ? error.message : "No se pudo buscar el instrumento.");
+        if (selectFromList) setCompletedQuery(query);
+      });
     }, 180);
     return () => { closed = true; clearTimeout(timer); };
-  }, [query, open, search]);
+  }, [query, open, search, selectFromList]);
   const closeList = () => {
     setOpen(false);
-    if (selectFromList) { setQuery(value?.symbol ?? ""); setOptions([]); setIssue(""); }
+    if (selectFromList) { setQuery(value?.symbol ?? ""); setOptions([]); setIssue(""); setCompletedQuery(undefined); }
   };
   const choose = (item: RatioInstrument) => {
     if (disabled) return;
@@ -281,6 +290,9 @@ export function InstrumentPicker({ label, value, onChange, search, disabled, aut
     finally { if (request === generation.current) setResolving(false); }
   };
   const expanded = open && !!query.trim();
+  const noMatches = issue || "Sin coincidencias en el catálogo de Matriz";
+  const searchDone = completedQuery === query;
+  const searchFeedback = expanded && searchDone && !options.length ? noMatches : "";
   return <div className="ct-ratio-picker">
     <label htmlFor={id}>{shortLabel ?? label}</label>
     <input ref={input} id={id} role="combobox" aria-expanded={expanded} aria-controls={`${id}-options`} aria-autocomplete="list"
@@ -289,7 +301,13 @@ export function InstrumentPicker({ label, value, onChange, search, disabled, aut
       value={query} disabled={disabled && !selectFromList} readOnly={disabled && selectFromList} autoComplete="off" maxLength={60}
       placeholder={shortLabel ? "Buscar" : "Buscar instrumento"} title={selectFromList && value ? describe(value) : undefined}
       data-has-suffix={!open && suffix ? true : undefined}
-      onChange={event => { generation.current++; setResolving(false); latestQuery.current = event.target.value; setOptions([]); setActive(0); setIssue(""); setQuery(event.target.value); if (!selectFromList) onChange(undefined); setOpen(true); }}
+      onChange={event => {
+        generation.current++; setResolving(false); latestQuery.current = event.target.value; setOptions([]); setActive(0); setIssue("");
+        setQuery(event.target.value);
+        if (selectFromList) setCompletedQuery(undefined);
+        else onChange(undefined);
+        setOpen(true);
+      }}
       onFocus={event => {
         if (disabled) return;
         if (selectFromList) event.currentTarget.select();
@@ -318,13 +336,15 @@ export function InstrumentPicker({ label, value, onChange, search, disabled, aut
         if (event.key === "Enter" && open && options[active]) { event.preventDefault(); choose(options[active]); }
       }} />
     {!open && suffix && <span className="ct-ratio-picker-suffix" aria-hidden="true">{suffix}</span>}
-    {!selectFromList && <small title={value?.id} role="status">{value ? describe(value) : resolving ? "Buscando ticker…" : issue || "Ingresá el ticker o elegí un instrumento"}</small>}
-    {expanded && <ul ref={list} id={`${id}-options`} role="listbox" aria-label={`Resultados de ${label}`}>
+    {selectFromList ? <span className="ct-ratios-sr" role="status">{searchFeedback}</span>
+      : <small title={value?.id} role="status">{value ? describe(value) : resolving ? "Buscando ticker…" : issue || "Ingresá el ticker o elegí un instrumento"}</small>}
+    {expanded && <ul ref={list} id={`${id}-options`} role="listbox" aria-label={`Resultados de ${label}`}
+      aria-busy={selectFromList && !searchDone ? true : undefined}>
       {options.map((item, index) => <li key={item.id} id={`${id}-option-${index}`} role="option" aria-selected={active === index}
         onMouseDown={event => event.preventDefault()} onMouseEnter={selectFromList ? undefined : () => setActive(index)} onClick={() => choose(item)}>
         <strong>{item.symbol}</strong><span>{describe(item)}</span>
       </li>)}
-      {!options.length && <li role="presentation">{issue || "Sin coincidencias en el catálogo de Matriz"}</li>}
+      {!options.length && <li role="presentation">{selectFromList && !searchDone ? "Buscando instrumentos…" : noMatches}</li>}
     </ul>}
   </div>;
 }
