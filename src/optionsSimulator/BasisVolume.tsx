@@ -118,7 +118,9 @@ function ChainVolume({ underlyingId, symbol, contracts, ambiguous, history, issu
       {reference && <b className="bv-spot" title={(reference.live ? "Último de " : "Cierre de ") + symbol + " al " + shortDate(reference.day)}>{number(reference.underlying?.close)}</b>}
       <div className="ct-bases-segment" role="group" aria-label="Tipo de opción">
         {(["both","call","put"] as const).map(kind => <button type="button" key={kind}
-          aria-pressed={side === kind} onClick={() => chooseSide(kind)}>{labels[kind]}</button>)}
+          aria-pressed={side === kind} onClick={() => chooseSide(kind)}>
+          <span className="bv-side-swatch" data-side={kind} aria-hidden="true" />{labels[kind]}
+        </button>)}
       </div>
       <label>Ruedas<select aria-label="Ruedas" value={size} onChange={event => setSize(Number(event.target.value))}>
         {sizes.map(n => <option key={n} value={n}>{n === 60 ? "Todas" : n}</option>)}
@@ -284,6 +286,27 @@ function SideCells({ bar, kind, peak }: { bar?: Bar; kind: "call" | "put"; peak:
 }
 
 const metrics = { volume: "Volumen", close: "Cierre", range: "Rango %" };
+
+function VolumeLegend({ max, scale }: { max: number; scale: number }) {
+  const marks: { value: number; position: number }[] = [];
+  for (let value = 10 ** Math.floor(Math.log10(max)); value >= 1 && marks.length < 2; value /= 10) {
+    const position = Math.log1p(value) / scale;
+    if (position < .17) break;
+    if (position > .84 || (marks.length && marks[0].position - position < .20)) continue;
+    marks.unshift({ value, position });
+  }
+  return <span className="bv-volume-legend" role="img"
+    aria-label={`Escala logarítmica de volumen nominal de 0 a ${number(max)}`}>
+    <span aria-hidden="true">0</span>
+    <span className="bv-legend-track" aria-hidden="true">
+      <i className="bv-gradient" />
+      {marks.map(({ value, position }) => <span className="bv-legend-mark" key={value} data-value={value}
+        style={{ left: position * 100 + "%" }}>{number(value)}</span>)}
+    </span>
+    {max > 0 && <span aria-hidden="true">{number(max)}</span>}
+  </span>;
+}
+
 type MapRows = ReturnType<typeof indexVolume>["rows"];
 // Stable closed sessions skip rendering on a live tick unless the shared
 // color scale changes. The current row always gets the new snapshot.
@@ -304,7 +327,7 @@ const VolumeMapRow = memo(function VolumeMapRow({ session, rows, side, metric, n
         data-atm={row.strike === atm} data-strong={strength > .57} onClick={() => select(row.strike, day)}
         onMouseEnter={e => { e.currentTarget.title = [shortDate(day) + " · Base " + number(row.strike),
           ...visibleSides(side).map(kind => (row[kind]?.symbol ?? labels[kind]) + " · " + describe(row[kind]?.bars.get(day)))].join("\n"); }}
-        style={value === undefined ? undefined : { "--heat": (8 + 92 * strength) + "%" } as CSSProperties}>
+        style={value === undefined ? undefined : { "--heat": (metric === "volume" ? 100 * strength : 8 + 92 * strength) + "%" } as CSSProperties}>
         {numbers ? label : value === undefined ? label === "s/r" ? label : "·" : null}
       </button></td>;
     })}
@@ -316,13 +339,14 @@ const VolumeMap = memo(function VolumeMap({ period, closedRows, side, metric, ch
   numbers: boolean; setNumbers: (value: boolean) => void; symbol: string; strike: number; select: SelectDetail;
 }) {
   const { rows, sessions } = period;
+  const scaleSide = metric === "volume" ? "both" : side;
   const max = useMemo(() => {
     if (metric === "range") return 100;
     let peak = 0;
     for (const { day } of sessions) for (const row of rows)
-      peak = Math.max(peak, metricAt(row, day, side, metric) ?? 0);
+      peak = Math.max(peak, metricAt(row, day, scaleSide, metric) ?? 0);
     return peak;
-  }, [rows, sessions, side, metric]);
+  }, [rows, sessions, scaleSide, metric]);
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = box.current;
@@ -334,7 +358,7 @@ const VolumeMap = memo(function VolumeMap({ period, closedRows, side, metric, ch
   }, [numbers, strike, rows.length]);
   const log = metric === "volume";
   const scale = (log ? Math.log1p(max) : max) || 1;
-  return <div className="bv-card" data-map={side}>
+  return <div className="bv-card" data-map={side} data-metric={metric}>
     <div className="bv-head"><strong>Por rueda</strong>
       <div className="ct-bases-segment">{(Object.keys(metrics) as Metric[]).map(key =>
         <button type="button" key={key} aria-pressed={metric === key} onClick={() => chooseMetric(key)}>
@@ -344,7 +368,8 @@ const VolumeMap = memo(function VolumeMap({ period, closedRows, side, metric, ch
       <small>{side === "both" ? "Calls + Puts" : labels[side]}</small>
       <span className="bv-right bv-spot" title="Base más cercana al precio del subyacente en cada rueda">□ ATM</span>
       <small>Escala {log ? "logarítmica" : "lineal"}</small>
-      <span>0 <i className="bv-gradient" /> {number(max)}{metric === "range" && "%"}</span>
+      {log ? <VolumeLegend max={max} scale={scale} />
+        : <span>0 <i className="bv-gradient" /> {number(max)}{metric === "range" && "%"}</span>}
     </div>
     <div className="bv-scroll" ref={box}>
       <table className="bv-map" data-values={numbers} aria-label="Mapa de volumen por base"

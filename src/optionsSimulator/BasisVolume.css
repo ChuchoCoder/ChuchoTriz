@@ -31,6 +31,12 @@
 .ct-volume .bv-summary :is(.call,.put)::before {
   content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: currentColor; margin-right: 4px;
 }
+.ct-volume .bv-side-swatch {
+  display: inline-block; width: 10px; height: 7px; border-radius: 2px; margin-inline-end: 4px;
+  background: linear-gradient(90deg,var(--call) 50%,var(--put) 50%);
+}
+.ct-volume .bv-side-swatch[data-side=call] { background: var(--call); }
+.ct-volume .bv-side-swatch[data-side=put] { background: var(--put); }
 .ct-volume .bv-content {
   flex: 1; min-height: 190px; position: relative; container: chart / size;
 }
@@ -98,6 +104,26 @@
 .ct-volume [data-map=call] { --tone: var(--call); }
 .ct-volume [data-map=put] { --tone: var(--put); }
 .ct-volume .bv-gradient { display: inline-block; height: 9px; width: 82px; background: linear-gradient(90deg,var(--sim-field),var(--tone)); }
+.ct-volume [data-metric=volume] {
+  --heat-low: #34438d; --heat-mid: #7269ca; --heat-high: #f1baff;
+  --heat-low-text: #fff; --heat-high-text: #000;
+}
+.ct-free-settings-panel[data-color-scheme=light] .ct-volume [data-metric=volume] {
+  --heat-low: #b8cafe; --heat-high: #462886; --heat-low-text: #000; --heat-high-text: #fff;
+}
+.ct-volume .bv-volume-legend {
+  display: inline-flex; gap: 4px; align-items: flex-start;
+  color: var(--sim-muted); font-size: 10px; line-height: 12px;
+}
+.ct-volume .bv-legend-track { position: relative; width: clamp(152px,14cqw,190px); height: 20px; }
+.ct-volume .bv-volume-legend .bv-gradient {
+  position: absolute; inset: 0 0 auto; width: 100%; height: 7px; border-radius: 2px;
+  background: linear-gradient(90deg in srgb,var(--sim-field),var(--heat-low) 36%,var(--heat-mid) 57%,var(--heat-high));
+}
+.ct-volume .bv-legend-mark { position: absolute; top: 8px; transform: translateX(-50%); white-space: nowrap; }
+.ct-volume .bv-legend-mark::before {
+  content: ""; position: absolute; bottom: 100%; left: 50%; height: 3px; border-left: 1px solid currentColor;
+}
 .ct-volume .bv-scroll table.bv-map { table-layout: fixed; font-size: 11px; }
 .ct-volume .bv-map col:nth-child(-n+4) { width: 56px; }
 .ct-volume .bv-scroll .bv-map :is(td,th) { text-align: center; height: auto; padding: 0; line-height: 1; border: 0; }
@@ -120,8 +146,17 @@
 }
 .ct-volume .bv-map[data-values=true] tbody button { height: clamp(15px,calc((var(--ct-bv-height) - 55px)/var(--bv-count)),32px); }
 .ct-volume .bv-map button[data-strong=true] { color: var(--sim-field); }
+.ct-volume [data-metric=volume] .bv-map tbody button {
+  /* The stops match the legend at 0%, 36%, 57% and 100%. */
+  --cell-low: color-mix(in srgb,var(--heat-low) clamp(0%,calc(var(--heat,0%) / .36),100%),var(--sim-field));
+  --cell-mid: color-mix(in srgb,var(--heat-mid) clamp(0%,calc((var(--heat,0%) - 36%) / .21),100%),var(--cell-low));
+  --cell: color-mix(in srgb,var(--heat-high) clamp(0%,calc((var(--heat,0%) - 57%) / .43),100%),var(--cell-mid));
+  color: var(--heat-low-text);
+}
+.ct-volume [data-metric=volume] .bv-map tbody button[data-strong=true] { color: var(--heat-high-text); }
 @supports (color: contrast-color(black)) {
-  .ct-volume .bv-map tbody button[data-strong] { color: contrast-color(var(--cell)); }
+  .ct-volume .bv-map tbody button[data-strong],
+  .ct-volume [data-metric=volume] .bv-map tbody button[data-strong] { color: contrast-color(var(--cell)); }
 }
 .ct-volume .bv-map button[data-atm=true] { box-shadow: inset 0 0 0 1px var(--bases-warm); }
 .ct-volume .bv-map button:hover, .ct-volume .bv-map button[aria-pressed=true] { outline: 2px solid var(--sim-theory); outline-offset: -2px; }

@@ -2157,8 +2157,31 @@ async (page, group) => {
     const volumeMap = volume.getByRole('table', { name: 'Mapa de volumen por base' });
     await volumeMap.waitFor();
     await volume.getByRole('button', { name: 'Valores', exact: true }).click();
-    await volume.getByRole('button', { name: 'Rango %', exact: true }).click();
-    const minContrast = await volumeMap.locator('tbody tr').first().getByRole('button', { name: / · 100 · 50,0%/ }).evaluate(cell => {
+    const optionFilters = volume.getByRole('group', { name: 'Tipo de opción' });
+    const swatch = name => optionFilters.getByRole('button', { name, exact: true }).locator('.bv-side-swatch');
+    const swatchStyle = (name, property) => swatch(name).evaluate((el, key) => getComputedStyle(el)[key], property);
+    assert((await swatchStyle('Ambos', 'backgroundImage')).startsWith('linear-gradient'), 'Both filters show a split swatch');
+    assert(await swatchStyle('Calls', 'backgroundColor') !== await swatchStyle('Puts', 'backgroundColor'), 'Each side has its own swatch');
+    const legend = volume.getByRole('img', { name: /Escala logarítmica de volumen nominal/ });
+    const legendLabel = await legend.getAttribute('aria-label');
+    const mark = legend.locator('.bv-legend-mark[data-value="10"]');
+    equal(await mark.textContent(), '10', 'Intermediate nominal volume value in legend');
+    assert(Math.abs(parseFloat(await mark.evaluate(el => el.style.left)) - 100 * Math.log1p(10) / Math.log1p(20)) < .01,
+      'Legend marks use the same logarithmic scale as the cells');
+    const mapRow = volumeMap.locator('tbody tr').first();
+    const callVolume = mapRow.getByRole('button', { name: / · 40 · 10$/ });
+    const peakVolume = mapRow.getByRole('button', { name: / · 110 · 20$/ });
+    const cellColor = cell => cell.evaluate(el => getComputedStyle(el).backgroundColor);
+    const callColor = await cellColor(callVolume);
+    assert(callColor !== await cellColor(peakVolume), 'Different volumes have different intensity');
+    await optionFilters.getByRole('button', { name: 'Calls', exact: true }).click();
+    equal(await cellColor(callVolume), callColor, 'Same volume keeps the same color when filtering Calls');
+    equal(await legend.getAttribute('aria-label'), legendLabel, 'Shared maximum in Calls');
+    await optionFilters.getByRole('button', { name: 'Puts', exact: true }).click();
+    equal(await cellColor(mapRow.getByRole('button', { name: / · 110 · 10$/ })), callColor, 'Same volume keeps the same color in Puts');
+    equal(await legend.getAttribute('aria-label'), legendLabel, 'Shared maximum in Puts');
+    await optionFilters.getByRole('button', { name: 'Ambos', exact: true }).click();
+    const heatContrast = cell => cell.evaluate(cell => {
       const ctx = document.createElement('canvas').getContext('2d');
       const luminance = color => {
         ctx.fillStyle = color;
@@ -2170,15 +2193,22 @@ async (page, group) => {
         return .2126 * r + .7152 * g + .0722 * b;
       };
       const original = cell.style.getPropertyValue('--heat');
-      const ratios = [8, 38, 54, 61, 76, 100].map(heat => {
+      const originalStrong = cell.dataset.strong;
+      const ratios = [0, 8, 36, 54, 57, 61, 76, 100].map(heat => {
         cell.style.setProperty('--heat', heat + '%');
+        cell.dataset.strong = String(heat > 57);
         const style = getComputedStyle(cell);
         const a = luminance(style.color), b = luminance(style.backgroundColor);
         return (Math.max(a,b) + .05) / (Math.min(a,b) + .05);
       });
       cell.style.setProperty('--heat', original);
+      cell.dataset.strong = originalStrong;
       return Math.min(...ratios);
     });
+    const volumeContrast = await heatContrast(callVolume);
+    assert(volumeContrast >= 4.5, 'Volume text contrast ' + volumeContrast);
+    await volume.getByRole('button', { name: 'Rango %', exact: true }).click();
+    const minContrast = await heatContrast(mapRow.getByRole('button', { name: / · 100 · 50,0%/ }));
     assert(minContrast >= 4.5, 'Heatmap text contrast ' + minContrast);
     await volumeMap.locator('tbody tr').first().getByRole('button', { name: / · 100 · 50,0%/ }).click();
     await detail.locator('tbody tr[data-focus=true]').waitFor();
@@ -2211,7 +2241,7 @@ async (page, group) => {
     equal(await page.evaluate(() => window.basesHistoryReads), readCount, 'No new native reads on local interactions');
     await volumeButton('Radar').click();
     await radar.waitFor();
-    pass('bases-volume', 'Perfil, mapa, rango, detalle y espejo reutilizan los datos sin pedir libros nuevos.');
+    pass('bases-volume', 'Perfil, mapa y espejo reutilizan las lecturas. La escala y el contraste del mapa se verifican al cambiar de filtro.');
     await page.route(/\/assets\/BasisVolume-[\w-]+\.js$/, route => route.abort(), { times: 1 });
     await reset();
     await seedBases();

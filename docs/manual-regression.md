@@ -909,7 +909,11 @@ cuando cambian las patas para evitar recorrerlas todas en cada cotización.
 
 En **Entre bases → Volumen**, el caso `bases-volume` comprueba el detalle
 diario, el cambio de lado, el rango en Mapa, la selección en Espejo y la
-reutilización de históricos. Comprueba el contraste en seis intensidades.
+reutilización de históricos. Verifica los indicadores de Ambos, Calls y Puts,
+las marcas logarítmicas y que un mismo volumen conserve su color al cambiar
+de filtro. Comprueba el contraste del texto a ocho intensidades en Volumen
+y Rango %. Pasaron los 23 casos de `option-bases` en claro y los 23 en oscuro
+con la escala nueva.
 En Espejo verifica el orden inicial por base ascendente, la continuidad entre
 las dos tablas y la recuperación del orden al volver desde Volumen.
 En `bases-volume-today` se verifica la rueda parcial, el volumen nominal
