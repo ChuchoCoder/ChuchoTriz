@@ -281,6 +281,17 @@ En claro y oscuro, comprobar que los botones junto a cada ticker y el botón
 el orden A/B. Verificar que cada encabezado centre la cotización y que los dos
 ratios y la inversión estén entre las patas en escritorio y arriba en ancho
 reducido. Verificar foco, contraste y ajuste a 420, 1024 y 1440 px.
+En **Calcular desde**, comprobar que A sea la base inicial y que se pueda
+elegir B con el teclado. Con precios de 8.365 y 2.832,50, ingresar 10.000
+en B y verificar 3.386 en A para un lote de una unidad. Revisar el redondeo
+con un lote mayor, la copia de nominales con moneda distinta y el registro
+de ambas cantidades. **Fijar ambas** debe habilitar los dos campos y
+conservar las cantidades al actualizar puntas. Volver a A recupera el
+cálculo de B. Revisar que los botones entren en los tres anchos anteriores.
+Con el paquete Free compilado y el fixture local, `ratio-operations` pasó
+73 comprobaciones en claro y 73 en oscuro. Se verificó el foco por teclado,
+el contraste de la selección y del resultado, y el registro del cálculo
+desde B con el factor monetario y el lote de A.
 Comprobar que comisión, fecha de apertura y ratio objetivo entren en el
 panel derecho a 1024 y 1440 px. En formularios con referencia C, comprobar
 que C quede debajo de las patas y el panel de datos siga a la derecha.
@@ -1257,6 +1268,12 @@ se mantuvo alrededor de 1,5 s. La medición excluye la red del broker y la
 pintura final. Los ajustes posteriores se ejecutan al escribir una cantidad
 o al buscar y navegar por el autocompletado. Conservan la ruta medida de
 actualización de precios y la frecuencia de consulta.
+
+La selección de la cantidad base en la apertura de Ratios reutiliza los
+precios de entrada y los factores que ya tiene el formulario. La revisión de
+código constató hasta un cálculo de contrapartida por render en modo automático,
+cero en modo fijo y las mismas lecturas, suscripciones y rutas de carga al
+arrancar o en reposo. El cambio agrega controles locales a la apertura.
 
 El 30/12/2026 se reprodujo en claro y oscuro la pérdida de hora y escala al
 cambiar el precio de AL30 con un adelanto de 1.042 ms. Para medir el costo

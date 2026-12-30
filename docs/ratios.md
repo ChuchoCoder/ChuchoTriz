@@ -374,17 +374,23 @@ movimiento reducido se usa una marca estática breve.
   para la Short. **Actualizar puntas** vuelve a cargar las mejores puntas para
   el sentido actual. En una apertura con fecha histórica se conservan los
   precios ingresados.
-  Esos precios actualizan el dimensionamiento de B cuando es automática y
-  conservan la cantidad A.
+  Esos precios actualizan la cantidad calculada y conservan los nominales
+  ingresados.
   Los precios quedan fijos hasta otra selección. Si falta una punta, deja ese
   precio vacío y avisa; admite ingreso manual o reintento, sin sustituirlo por
   último ni niveles más profundos. Elegir la dirección no registra la apertura.
+- En **Calcular desde**, elegí **A** o **B** e ingresá los nominales de esa
+  pata. La otra se calcula con los precios de entrada y factores de ambos
+  instrumentos. Si comparten moneda, iguala los montos al lote más cercano
+  de la pata calculada. Si tienen monedas distintas, copia los nominales y
+  ambas cantidades deben respetar su lote. **Fijar ambas** conserva los
+  valores visibles y permite editar las dos cantidades por separado.
 - En una apertura, tocar el precio o volumen de un nivel del book copia ambos
   a esa pata y prepara instrumento, precio y nominales en el Mini Order Form.
   El aviso indica si corresponde comprar o vender según el lado de la pata.
-  B sigue automática hasta que se carga desde su book o se edita su cantidad.
-  **Volver a automática** restaura el dimensionamiento. El envío sigue siendo
-  una acción del usuario en el Mini Order Form.
+  Si copiás un nivel de la pata calculada, la apertura fija las dos
+  cantidades. Volvé a elegir **A** o **B** para reanudar el cálculo.
+  El envío sigue siendo una acción del usuario en el Mini Order Form.
 - Cada pata usa la comisión de General al abrir y cerrar. Editar el porcentaje aplica una tarifa común. Las operaciones guardadas conservan sus tarifas. Los DDMM de cada pata son editables y aparecen antes
   de su Monto A/B, en la misma fila del resumen debajo de los books.
 - En un ratio simple, el ratio y su objetivo se expresan como `(A/B − 1) × 100`
