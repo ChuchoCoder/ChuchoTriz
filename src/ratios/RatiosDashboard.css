@@ -80,6 +80,7 @@
 .ct-quantity-widget .ct-ratio-picker input[data-has-suffix] { padding-inline-end:30px; }
 .ct-ratio-picker-suffix { position:absolute; right:6px; color:inherit; font-size:10px; pointer-events:none; }
 .ct-quantity-widget .ct-ratio-picker ul { top:calc(100% + 3px); min-width:max(100%,164px); max-height:154px; }
+.ct-quantity-widget .ct-ratio-picker li[role=option]:hover { text-decoration:underline; }
 .ct-quantity-leg:nth-child(2) .ct-ratio-picker ul { left:auto; right:0; }
 .ct-quantity-toggles { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
 .ct-quantity-toggles button {

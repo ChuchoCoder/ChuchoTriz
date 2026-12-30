@@ -87,6 +87,14 @@ async (page, _group, peer) => {
     await toggle('Precio de B · BBAR', 'Ask').getByText('6.100,00', { exact: true }).isVisible(), 'Shows all six prices beside their sources');
   await quantity('BMA').fill('100');
   await expected('BBAR', '200', '100 BMA at last prices equates to 200 BBAR');
+  await quantity('BBAR').focus();
+  await quantity('BBAR').evaluate(input => input.setSelectionRange(2, 3));
+  await quantity('BBAR').press('0');
+  await page.evaluate(() => window.ratiosFixture.price('BMA-2', 15000));
+  await expected('BMA', '80', 'Replacing a digit with the same text still makes that field the origin');
+  assert(await quantity('BBAR').inputValue() === '200', 'The re-entered estimate stays fixed as quotes change');
+  await page.evaluate(() => window.ratiosFixture.price('BMA-2', 12000));
+  await expected('BMA', '100', 'Restoring the quote recalculates from the same entered quantity');
   await quantity('BMA').fill('1.000');
   await expected('BBAR', '2.000', 'Accepts quantities with Argentine thousands separators');
   await quantity('BMA').fill('100');
@@ -198,6 +206,27 @@ async (page, _group, peer) => {
   await expectedRatio('1,830769', 'Fresh market data restores the ratio after reconnecting');
   const subscribed = await page.evaluate(() => [...new Set(window.quantitySubscriptions)].sort().join(','));
   assert(subscribed === 'md.BBAR-2,md.BMA-2', 'The calculator subscribes to the exact catalogue IDs');
+  await picker('B').fill('A');
+  const list = widget.getByRole('listbox', { name: 'Resultados de Instrumento B' });
+  const options = list.getByRole('option');
+  await options.last().waitFor();
+  const optionCount = await options.count();
+  assert(optionCount > 5 && await list.evaluate(menu => menu.scrollHeight > menu.clientHeight),
+    'The catalogue query produces a scrollable autocomplete list');
+  for (let index = 1; index < optionCount; index++) await picker('B').press('ArrowDown');
+  const activeOption = await options.last().evaluate(option => {
+    const menu = option.parentElement;
+    const top = menu.getBoundingClientRect().top + menu.clientTop;
+    const box = option.getBoundingClientRect();
+    return {
+      selected: option.getAttribute('aria-selected'), scrollTop: menu.scrollTop,
+      optionTop: box.top - top, optionBottom: box.bottom - top, menuHeight: menu.clientHeight,
+    };
+  });
+  if (activeOption.selected !== 'true' || activeOption.scrollTop <= 0 || activeOption.optionTop < -1 ||
+    activeOption.optionBottom > activeOption.menuHeight + 1) throw Error('Keyboard autocomplete geometry: ' + JSON.stringify(activeOption));
+  checks.push('Arrow Down scrolls the active ticker fully into view');
+  await picker('B').press('Escape');
   await picker('B').fill('AL30');
   await widget.getByRole('option', { name: /^AL30 BYMA/ }).waitFor();
   await expected('BMA', '55', 'Typing in the picker keeps using the confirmed pair');

@@ -827,11 +827,13 @@ una selección duplicada y la recuperación del par y los ajustes al recargar.
 `ratio-quantity` automatiza el recorrido en los dos temas y comprueba que
 los controles quepan en 360 × 180 px.
 
-El 30/12/2026, `ratio-quantity` pasó 68 comprobaciones en claro y 68 en oscuro
+El 30/12/2026, `ratio-quantity` pasó 73 comprobaciones en claro y 73 en oscuro
 con datos simulados en el perfil de Chrome compartido. Incluye el intercambio de
 A y B en un solo guardado, la selección del campo calculado al cambiar una
-cotización, el anuncio accesible del resultado y el aviso ante una escritura
-fallida de la cantidad aunque el guardado de la fuente de precio tenga éxito.
+cotización, el cambio de sentido al reingresar el mismo valor y el
+desplazamiento del autocompletado con flechas. Verifica el anuncio accesible del
+resultado y el aviso ante una escritura fallida de la cantidad aunque el
+guardado de la fuente de precio tenga éxito.
 
 El 30/12/2026 la escala del Monitor de Ratios pasó en oscuro y en claro
 44 comprobaciones por tema de `ratio-deviation`, 81 de `ratio-history`,
@@ -1233,6 +1235,26 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 `tool-loading` en claro y oscuro, con 282 comprobaciones en el fixture.
 
 ## Rendimiento
+
+El 30/12/2026 se comparó la calculadora de `ac92f87` con la edición directa
+de `179b3e2`, en dos pasadas alternadas por versión. Se usó Chrome compartido
+en oscuro a 1440 × 900, sin limitar CPU, con una calculadora y dos instrumentos
+simulados. La actualización mide desde la consulta hasta constatar el ratio,
+el nominal y el tamaño de la grilla en el DOM, con seis cambios por pasada.
+
+| Medición | Base | Edición directa |
+| --- | ---: | ---: |
+| Navegación hasta mostrar el acceso | 116–132 ms | 112–120 ms |
+| Clic en el acceso hasta mostrar el primer campo | 860–878 ms | 832–869 ms |
+| Tiempo del hilo principal en 3 s de reposo | 6–9 ms | 7–12 ms |
+| Consultas en cada ventana de 3 s | 2 | 2 |
+| Consulta hasta el DOM, mediana y rango | 3,0 ms (1,2–4,2) | 2,7 ms (1,2–5,1) |
+
+Los rangos se solapan en reposo y actualización. La cadencia de cotizaciones
+se mantuvo alrededor de 1,5 s. La medición excluye la red del broker y la
+pintura final. Los ajustes posteriores se ejecutan al escribir una cantidad o
+al navegar por el autocompletado con flechas. Conservan la ruta medida de
+actualización de precios y la frecuencia de consulta.
 
 El 30/12/2026 se reprodujo en claro y oscuro la pérdida de hora y escala al
 cambiar el precio de AL30 con un adelanto de 1.042 ms. Para medir el costo

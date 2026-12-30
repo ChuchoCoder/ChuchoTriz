@@ -228,7 +228,8 @@ export function InstrumentPicker({ label, value, onChange, search, disabled, aut
   const [open, setOpen] = useState(false), [active, setActive] = useState(0), [issue, setIssue] = useState("");
   const [resolving, setResolving] = useState(false);
   const generation = useRef(0), latestQuery = useRef(query);
-  const input = useRef<HTMLInputElement>(null), focused = useRef(false), tabbingForward = useRef(false);
+  const input = useRef<HTMLInputElement>(null), list = useRef<HTMLUListElement>(null);
+  const focused = useRef(false), tabbingForward = useRef(false);
   useEffect(() => {
     if (autoFocus && !disabled && !focused.current) {
       input.current?.focus();
@@ -300,14 +301,27 @@ export function InstrumentPicker({ label, value, onChange, search, disabled, aut
         if (event.key === "Escape" && (!escapeClosesParent || (open && query.trim()))) {
           event.preventDefault(); event.stopPropagation(); closeList();
         }
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setOpen(true); setActive(n => Math.max(0, Math.min(options.length - 1, n + (event.key === "ArrowDown" ? 1 : -1)))); }
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          setOpen(true);
+          const next = Math.max(0, Math.min(options.length - 1, active + (event.key === "ArrowDown" ? 1 : -1)));
+          setActive(next);
+          const menu = list.current, option = menu?.children[next];
+          if (selectFromList && menu && option instanceof HTMLElement) {
+            const viewportTop = menu.getBoundingClientRect().top + menu.clientTop;
+            const viewportBottom = viewportTop + menu.clientHeight;
+            const bounds = option.getBoundingClientRect();
+            if (bounds.top < viewportTop) menu.scrollTop -= Math.ceil(viewportTop - bounds.top);
+            else if (bounds.bottom > viewportBottom) menu.scrollTop += Math.ceil(bounds.bottom - viewportBottom);
+          }
+        }
         if (event.key === "Enter" && open && options[active]) { event.preventDefault(); choose(options[active]); }
       }} />
     {!open && suffix && <span className="ct-ratio-picker-suffix" aria-hidden="true">{suffix}</span>}
     {!selectFromList && <small title={value?.id} role="status">{value ? describe(value) : resolving ? "Buscando ticker…" : issue || "Ingresá el ticker o elegí un instrumento"}</small>}
-    {expanded && <ul id={`${id}-options`} role="listbox" aria-label={`Resultados de ${label}`}>
+    {expanded && <ul ref={list} id={`${id}-options`} role="listbox" aria-label={`Resultados de ${label}`}>
       {options.map((item, index) => <li key={item.id} id={`${id}-option-${index}`} role="option" aria-selected={active === index}
-        onMouseDown={event => event.preventDefault()} onMouseEnter={() => setActive(index)} onClick={() => choose(item)}>
+        onMouseDown={event => event.preventDefault()} onMouseEnter={selectFromList ? undefined : () => setActive(index)} onClick={() => choose(item)}>
         <strong>{item.symbol}</strong><span>{describe(item)}</span>
       </li>)}
       {!options.length && <li role="presentation">{issue || "Sin coincidencias en el catálogo de Matriz"}</li>}
@@ -713,9 +727,9 @@ function QuantityWidget({ widget, snapshot, command, search, busy, settingsKey }
                   }}
                   onSelect={event => { if (!origin) rememberSelection(leg, event.currentTarget); }}
                   onBlur={() => { selection.current = null; }}
-                  onChange={event => {
+                  onInput={event => {
                     selection.current = null;
-                    settings.save({ from: leg, quantity: event.target.value });
+                    settings.save({ from: leg, quantity: event.currentTarget.value });
                   }} />
               </div>
             </div>;
