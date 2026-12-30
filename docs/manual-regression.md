@@ -1190,6 +1190,17 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 
 ## Rendimiento
 
+El 30/12/2026 se reprodujo en claro y oscuro la pérdida de hora y escala al
+cambiar el precio de AL30 con un adelanto de 1.042 ms. Para medir el costo
+del ajuste se comparó el lector de `650bed1` con el corregido usando el
+fixture de Node de `ratio-operations-reader`. Se alternaron 25 tandas de
+10 lecturas de 100 instrumentos tras 5 de calentamiento, con precios nuevos
+y 10 horas adelantadas 696 ms por lote. La mediana por lectura pasó de
+1,24 a 1,36 ms. La prueba abarca el lector y la copia de la respuesta,
+excluye el renderizado y la red. Se mantienen el intervalo de consulta y
+las suscripciones. La comprobación del día se agrega solo al recibir una
+hora adelantada dentro del margen permitido.
+
 El 30/12/2026 se comparó el Monitor de `9562663` con la escala y el orden
 por desvío absoluto en Chrome compartido, oscuro, 1440 × 1000, sin limitar
 CPU. Se usaron builds de producción en loopback con los órdenes iniciales

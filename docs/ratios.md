@@ -458,6 +458,9 @@ de los precios que forman el ratio (A/B, incluyendo C si se usa una referencia).
 Se puede ordenar por esa hora. No es la hora del refresco de pantalla; si falta
 alguna hora o no puede calcularse el ratio, muestra **—**. El tooltip incluye
 la fecha y hora completas para distinguir cotizaciones de días anteriores.
+Cuando el reloj de la PC está atrasado, Ratios admite operaciones hasta dos
+segundos por delante dentro del mismo día de Buenos Aires. Conserva la hora
+publicada por Matriz tanto para **Últ. valor** como para el desvío.
 
 ### Orden y lectura de las grillas
 

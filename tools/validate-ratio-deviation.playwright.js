@@ -56,6 +56,17 @@ async page => {
   assert(await filter.evaluate(node => node.closest('th') === node.closest('tr').lastElementChild &&
     node.getBoundingClientRect().height <= 26 && node.closest('thead').rows.length === 1),
   'The compact chips replace Acciones in the only header row');
+  const setMarketTime = (price, offset) => page.evaluate(({ price, offset }) => {
+    window.ratiosFixture.price('AL30-2', price);
+    const { md } = window.mainStore.securityStore.securities.find(s => s.id === 'AL30-2');
+    md.lstdStr = new Date(Date.now() + offset).toISOString();
+  }, { price, offset });
+  await setMarketTime(48400, 1042);
+  await mep.locator('.ro-ratio').filter({ hasText: '968' }).waitFor({ timeout: 6000 });
+  assert(await mep.locator('.ro-updated').innerText() === '17:43:01' && await mep.locator('.ro-deviation-chip circle').isVisible(),
+    'A price tick just ahead of the PC clock keeps both its market time and deviation marker');
+  await setMarketTime(48500, 0);
+  await mep.locator('.ro-updated').filter({ hasText: '17:43:00' }).waitFor({ timeout: 6000 });
   const deviationHeader = press(monitor, 'Ordenar por Desvío');
   const order = () => rows.evaluateAll(items => items.map(item => {
     const title = item.querySelector('.ro-deviation-chip')?.title;
