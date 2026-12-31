@@ -4,7 +4,7 @@
   if (!channel) return;
   if (window.__chuchotrizRatioOperations) { window.__chuchotrizRatioOperations.attach(channel); return; }
   const channels = new Set([channel]), retired = new Set(), subscribed = new Set(), sequences = new Map();
-  const lastTrades = new Map();
+  const lastTrades = new Map(), curveLastTrades = new Map();
   const alertWatches = new Map();
   let identity, contextId, reading;
   const SPOT = "rx_DDF_DLR_SPOT";
@@ -27,6 +27,7 @@
     sequences.clear();
     datedSequences.clear();
     lastTrades.clear();
+    curveLastTrades.clear();
   }
   function context() {
     const ms = window.mainStore, ss = ms?.securityStore;
@@ -405,9 +406,15 @@
       const scale = spot ? factor ?? 1 : 1;
       const reference = spot && positive(md?.refp) && dailyDate(md.refdStr || md.refd) === day && positive(md.refp * scale)
         ? md.refp * scale : undefined;
-      const at = tradeTime(md?.lstdStr || md?.lstd, capturedAt);
+      const reportedAt = tradeTime(md?.lstdStr, capturedAt) ?? tradeTime(md?.lstd, capturedAt);
+      const previous = curveLastTrades.get(security.id);
+      const repeatedLast = !(md?.lstdStr || md?.lstd) && previous?.value === md?.lst;
+      const at = reportedAt ?? (repeatedLast ? previous?.at : undefined);
       const inSession = at >= opens && marketDate.format(at) === today;
       const last = inSession && positive(md?.lst) && positive(md.lst * scale) ? { value: md.lst * scale, at } : undefined;
+      if (last) {
+        if (previous?.value !== md.lst || previous.at !== at) curveLastTrades.set(security.id, { value: md.lst, at });
+      } else if (previous) curveLastTrades.delete(security.id);
       const state = security.securityState;
       const adjustment = family === "futures" && !spot;
       const closeDay = adjustment ? state?.settlementDateTimeStr : state?.closingDateTimeStr;
@@ -598,6 +605,7 @@
     sequences.clear();
     datedSequences.clear();
     lastTrades.clear();
+    curveLastTrades.clear();
   }
   function quote(s, instrument, skewMs = 0) {
     const md = s.md || {}, book = s.book || {};

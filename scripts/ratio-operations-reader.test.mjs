@@ -335,6 +335,16 @@ test('projects only dated trades and closing prices for the authorized curve spe
   assert.match((await f.quotes([fixed.id])).result.instruments.fixed.issue, /secuencia/);
   fixed.md = { seq: 3, lst: 145, lstdStr: '2026-12-30T17:00:00Z' };
   assert.deepEqual((await f.request('curveSessionPrices', inflation)).result.prices.fixed, { value: 145, at: now, factor: .01 });
+  fixed.md = { seq: 4, lst: 145 };
+  assert.deepEqual((await f.request('curveSessionPrices', inflation)).result.prices.fixed, { value: 145, at: now, factor: .01 });
+  fixed.md = { seq: 5, lst: 146 };
+  assert.equal((await f.request('curveSessionPrices', inflation)).result.prices.fixed, undefined);
+  fixed.md = { seq: 6, lst: 146, lstdStr: 'invalid', lstd: new FixedDate(now) };
+  assert.deepEqual((await f.request('curveSessionPrices', inflation)).result.prices.fixed, { value: 146, at: now, factor: .01 });
+  f.ms.dmaWebSocket.socket = {};
+  const nextContext = (await f.request('inflationCatalog')).result.contextId;
+  fixed.md = { seq: 7, lst: 146 };
+  assert.equal((await f.request('curveSessionPrices', { ...inflation, contextId: nextContext })).result.prices.fixed, undefined);
   f.ms.webSocketConnectionStatus = false;
   assert.match((await f.request('curveSessionPrices', inflation)).error, /Cotizaciones/);
   assert.ok((await f.request('inflationCatalog')).result.contextId);
