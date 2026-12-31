@@ -319,6 +319,8 @@ test('projects only dated trades and closing prices for the authorized curve spe
   assert.deepEqual((await f.request('curveSessionPrices', inflation)).result.prices.cer, { close: 133, factor: .01 });
   cer.md = { von: 0, vol: 0, lstdStr: '2026-12-29T11:00:00Z' };
   assert.equal((await f.request('curveSessionPrices', inflation)).result.prices.cer, undefined);
+  cer.md = { lst: 0, lstdStr: when };
+  assert.deepEqual((await f.request('curveSessionPrices', inflation)).result.prices.cer, { close: 133, factor: .01 });
   const fixed = f.securities.find(s => s.id === 'fixed');
   fixed.md = { seq: 99, lst: 144, lstdStr: when };
   assert.equal((await f.request('curveMarket', { tickers: ['T30A7'] })).result.quotes.T30A7.value, 144);
@@ -327,6 +329,10 @@ test('projects only dated trades and closing prices for the authorized curve spe
   fixed.md = { seq: 200, lst: 144, lstdStr: when };
   await f.request('curveSessionPrices', inflation);
   now += 86400000;
+  fixed.md = { seq: 99, bsz: 20, bid: 144, lst: 144, lstdStr: when };
+  assert.equal((await f.quotes([fixed.id])).result.instruments.fixed.bid.price, 144);
+  fixed.md = { seq: 90, bsz: 10, bid: 143, lst: 144, lstdStr: when };
+  assert.match((await f.quotes([fixed.id])).result.instruments.fixed.issue, /secuencia/);
   fixed.md = { seq: 3, lst: 145, lstdStr: '2026-12-30T17:00:00Z' };
   assert.deepEqual((await f.request('curveSessionPrices', inflation)).result.prices.fixed, { value: 145, at: now, factor: .01 });
   f.ms.webSocketConnectionStatus = false;

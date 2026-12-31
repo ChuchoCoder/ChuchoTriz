@@ -10,7 +10,7 @@
   const SPOT = "rx_DDF_DLR_SPOT";
   const DAY = 86400000, DAILY_LOOKBACK = 90 * DAY, DAILY_MAX_LOOKBACK = 365 * DAY, DAILY_MAX_RANGE = 366 * DAY;
   const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
-  const dailyHistory = new Map(), curveSubscribed = new Set();
+  const dailyHistory = new Map(), curveSubscribed = new Set(), datedSequences = new Map();
   // Two active expiries can exceed 120 series. Keep their short (<= 60 day)
   // histories separate so switching chains cannot evict the ratios' coverage.
   const optionHistory = new Map();
@@ -25,6 +25,7 @@
     subscribed.clear();
     curveSubscribed.clear();
     sequences.clear();
+    datedSequences.clear();
     lastTrades.clear();
   }
   function context() {
@@ -398,25 +399,25 @@
     let spotReference;
     const prices = Object.fromEntries(securities.flatMap(security => {
       const md = security.md;
-      if (finite(md?.seq) && md.seq < (sequences.get(security.id) ?? -Infinity)) return [];
+      if (finite(md?.seq) && md.seq < (datedSequences.get(security.id) ?? -Infinity)) return [];
       const factor = descriptor(security)?.priceFactor;
       const spot = security.id === SPOT;
       const scale = spot ? factor ?? 1 : 1;
       const reference = spot && positive(md?.refp) && dailyDate(md.refdStr || md.refd) === day && positive(md.refp * scale)
         ? md.refp * scale : undefined;
       const at = tradeTime(md?.lstdStr || md?.lstd, capturedAt);
-      const last = at >= opens && marketDate.format(at) === today && positive(md?.lst) && positive(md.lst * scale)
-        ? { value: md.lst * scale, at } : undefined;
+      const inSession = at >= opens && marketDate.format(at) === today;
+      const last = inSession && positive(md?.lst) && positive(md.lst * scale) ? { value: md.lst * scale, at } : undefined;
       const state = security.securityState;
       const adjustment = family === "futures" && !spot;
       const closeDay = adjustment ? state?.settlementDateTimeStr : state?.closingDateTimeStr;
       const closingPrice = adjustment ? state?.settlementPrice : state?.closingPrice;
       // Closing MD can have traded volume and no timestamp for the last trade.
       const closingVolume = !(md?.lstdStr || md?.lstd) && (positive(md?.von) || positive(md?.vol));
-      const close = closeDay === today && (spot || last || closingVolume) && positive(closingPrice) && positive(closingPrice * scale)
+      const close = closeDay === today && (spot || inSession || closingVolume) && positive(closingPrice) && positive(closingPrice * scale)
         ? closingPrice * scale : undefined;
       if (reference === undefined && !last && close === undefined) return [];
-      if (finite(md?.seq)) sequences.set(security.id, md.seq);
+      if (finite(md?.seq)) datedSequences.set(security.id, md.seq);
       if (reference !== undefined) spotReference = reference;
       if (!last && close === undefined) return [];
       const result = { ...last, factor, ...(close !== undefined && { close }) };
@@ -595,6 +596,7 @@
     if (quoteDayStart !== undefined && now >= quoteDayStart && now < quoteDayStart + DAY) return;
     quoteDayStart = Date.parse(marketDate.format(now) + "T00:00:00-03:00");
     sequences.clear();
+    datedSequences.clear();
     lastTrades.clear();
   }
   function quote(s, instrument, skewMs = 0) {
@@ -602,8 +604,19 @@
     const now = Date.now();
     resetQuoteDay(now);
     const tradedAt = tradeTime(md.lstdStr || md.lstd, now, skewMs);
-    if (finite(md.seq) && md.seq < (sequences.get(s.id) ?? -Infinity)) return { issue: "Esperando una secuencia de mercado actual." };
-    if (finite(md.seq) && (tradedAt === undefined || tradedAt >= quoteDayStart)) sequences.set(s.id, md.seq);
+    const ref = md.refdStr || md.refd;
+    const referenceAt = ref instanceof Date ? ref.getTime() : typeof ref === "string" ? Date.parse(ref) : NaN;
+    if (finite(md.seq)) {
+      // A fresh book may carry the last trade from yesterday. Its sequence
+      // still protects depth, but cannot raise today's dated-price watermark.
+      const currentReference = positive(md.refp) && referenceAt <= now &&
+        (referenceAt % DAY === 0 ? referenceAt === quoteDayStart - 3 * 3600000 : referenceAt >= quoteDayStart);
+      const dated = tradedAt >= quoteDayStart || currentReference;
+      if (md.seq < (sequences.get(s.id) ?? -Infinity) ||
+        (dated && md.seq < (datedSequences.get(s.id) ?? -Infinity))) return { issue: "Esperando una secuencia de mercado actual." };
+      sequences.set(s.id, md.seq);
+      if (dated) datedSequences.set(s.id, md.seq);
+    }
     const level = (side, size, index) => {
       // Matriz's best level lives in md; Book1..4 are the following four levels.
       const source = index === 0 ? md : book;
@@ -611,8 +624,6 @@
       return positive(p) && positive(q) ? { price: p, size: q } : undefined;
     };
     const depth = Array.from({ length: 5 }, (_, i) => ({ bid: level("bid", "bsz", i), ask: level("ask", "asz", i) }));
-    const ref = md.refdStr || md.refd;
-    const referenceAt = ref instanceof Date ? ref.getTime() : typeof ref === "string" ? Date.parse(ref) : NaN;
     return { last: positive(md.lst) ? md.lst : undefined, bid: depth[0].bid, ask: depth[0].ask, depth,
       reference: positive(md.refp) ? md.refp : undefined,
       referenceDate: finite(referenceAt) && referenceAt <= now ? new Date(referenceAt).toISOString().slice(0, 10) : undefined,
