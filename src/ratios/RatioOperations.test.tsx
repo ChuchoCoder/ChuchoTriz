@@ -188,17 +188,20 @@ it.each([
 });
 
 it.each([
-  ["light", "static"], ["dark", "static"], ["light", "moving"], ["dark", "moving"],
-] as const)("actualiza la rueda en Histórico abierto en %s con bandas %s", async (theme, mode) => {
+  ["light", "static", false], ["dark", "static", false], ["light", "moving", false], ["dark", "moving", false],
+  ["light", "static", true], ["dark", "static", true], ["light", "moving", true], ["dark", "moving", true],
+] as const)("actualiza la rueda en Histórico abierto en %s con bandas %s (cierre demorado: %s)", async (theme, mode, delayedClose) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(document, "hidden", "get").mockReturnValue(false);
   const beforeMidnight = Date.parse("2026-11-30T23:59:59-03:00");
   const nextTrade = Date.parse("2026-12-01T11:00:00-03:00");
   const clock = vi.spyOn(Date, "now").mockReturnValue(beforeMidnight);
   const days = Array.from({ length: 92 }, (_, offset) => Date.UTC(2026, 8, 1 + offset));
+  const closedDay = Date.UTC(2026, 10, 30);
+  let closeAvailable = !delayedClose;
   const readHistory = vi.fn<ReadDailyHistory>(async ({ ids, from, to, exact }) => Object.fromEntries(ids.map(id => [id, {
-    points: days.flatMap((day, i) => day > to || (exact && day < from) ? [] : [{
-      day, value: id === a.id ? day === Date.UTC(2026, 10, 30) ? 162 : 150 + i % 13 : 100,
+    points: days.flatMap((day, i) => day > to || (exact && day < from) || (day === closedDay && !closeAvailable) ? [] : [{
+      day, value: id === a.id ? day === closedDay ? 162 : 150 + i % 13 : 100,
     }]),
   }])));
   const originalMarket = { ...market };
@@ -220,6 +223,9 @@ it.each([
   const render = () => act(async () => root.render(<RatioOperations active />));
   const history = () => host.querySelector(".ct-ratio-history");
   const point = () => host.querySelector(".ct-ratio-history-point");
+  const moveCursor = (key: string) => act(async () => {
+    history()!.querySelector("svg[role=img]")!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  });
   try {
     await render();
     await act(async () => host.querySelector<HTMLButtonElement>(".ro-history-button")!.click());
@@ -231,10 +237,11 @@ it.each([
     clock.mockReturnValue(beforeMidnight + 1_000);
     await render();
     expect(history()).toBe(opened);
-    expect(point()?.textContent).toContain("30 nov 2026 · 62%");
+    expect(point()?.textContent).toContain(delayedClose ? "29 nov 2026" : "30 nov 2026 · 62%");
     expect(point()?.textContent).not.toContain("En curso");
-    expect(readHistory.mock.calls.slice(beforeRollover).some(([request]) => request.to === Date.UTC(2026, 10, 30))).toBe(true);
+    expect(readHistory.mock.calls.slice(beforeRollover).some(([request]) => request.to === closedDay)).toBe(true);
 
+    closeAvailable = true;
     clock.mockReturnValue(nextTrade);
     market.quotes = { [a.id]: { last: 164, tradedAt: nextTrade }, [b.id]: { last: 100, tradedAt: nextTrade } };
     await render();
@@ -243,6 +250,9 @@ it.each([
     expect(host.querySelector('[aria-label="Tipo de bandas"] button[aria-pressed=true]')?.textContent)
       .toBe(mode === "static" ? "Estáticas" : "Móviles");
     expect(host.querySelector('[aria-label="Rango histórico"] button[aria-pressed=true]')?.textContent).toBe("1 mes");
+    await moveCursor("ArrowLeft");
+    expect(point()?.textContent).toContain("30 nov 2026 · 62%");
+    await moveCursor("ArrowRight");
     const totalReads = readHistory.mock.calls.length;
     market.quotes = { ...market.quotes, [a.id]: { last: 165, tradedAt: nextTrade } };
     await render();

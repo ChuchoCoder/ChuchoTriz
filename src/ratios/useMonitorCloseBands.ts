@@ -6,10 +6,10 @@ interface MonitorPair extends HistoryPair { id: string }
 interface Snapshot { key: string; from: number; history: DailyHistory; readAt: Map<string, number> }
 // Missing key = still reading. An explicit undefined lets the chart fall back
 // to independent history if the first read cannot produce a band.
-type PairBands = Map<string, CloseBand | undefined>;
+type PairBands = Map<string, (CloseBand & { oldestReadAt: number }) | undefined>;
 interface MonitorBands { key: string; from: number; to: number; selection: MonitorPair[]; bands: PairBands }
 
-const noBands = new Map<string, CloseBand>();
+const noBands: PairBands = new Map();
 const recentCacheMs = 5 * 60_000;
 const retryDelayMs = 31_000; // The reader caches empty results and failures for 30 seconds.
 const recentLookback = 90 * dayMilliseconds; // Prefix returned by ratioDailyHistory for a recent request.
@@ -74,8 +74,10 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
       };
       const bands: PairBands = new Map();
       const updateBand = (pair: MonitorPair) => {
-        if (!pairIds(pair).every(id => hasSeries(data.history, id))) return;
-        bands.set(pair.id, closeBand(pair, data.history, { from, to }, today, official, reference));
+        const ids = pairIds(pair);
+        if (!ids.every(id => hasSeries(data.history, id))) return;
+        const band = closeBand(pair, data.history, { from, to }, today, official, reference);
+        bands.set(pair.id, band && { ...band, oldestReadAt: Math.min(...ids.map(id => data.readAt.get(id) ?? 0)) });
       };
       const publish = () => {
         cache.current = data;
