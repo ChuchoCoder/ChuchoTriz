@@ -11,6 +11,7 @@ export type InflationRow = {
   pair: InflationPair; day: string; settlement?: string; paidFixing?: string; published?: IpcPublication; known?: string;
   fixedPrice?: number; cerPrice?: number; residual?: number; monthly?: number; remResidual?: number; remMonthly?: number;
   remDay?: string; period?: string; status: string;
+  tradeTimes?: readonly [number, number];
 };
 export type InflationMetric = "monthly" | "residual";
 
@@ -72,7 +73,7 @@ function monthlyWeights(start: string, end: string) {
 }
 
 export function inflationRows(pairs: InflationPair[], fixed: DailyHistory, cer: DailyHistory, rates: OfficialDollar,
-  publications: IpcPublication[], rem: RemEdition[], closures: ReadonlySet<string>) {
+  publications: IpcPublication[], rem: RemEdition[], closures: ReadonlySet<string>, observationHour?: number) {
   const quotes = (history: DailyHistory) => new Map(Object.entries(history).map(([ticker, entry]) =>
     [ticker, new Map(entry.points.map(point => [isoDay(point.day), point.value]))]));
   const fixedCloses = quotes(fixed), cerCloses = quotes(cer);
@@ -87,7 +88,8 @@ export function inflationRows(pairs: InflationPair[], fixed: DailyHistory, cer: 
       return { ...base, status: "Liquidación sin derecho al pago" };
     }
     const paidFixing = estimatedFixing(pair.bond.flows[0].date, closures);
-    const published = publications.findLast(item => item.day < day || item.day === day && item.hour < (day.endsWith("-12-24") ? 15 : 17));
+    const cutoff = observationHour ?? (day.endsWith("-12-24") ? 15 : 17);
+    const published = publications.findLast(item => item.day < day || item.day === day && item.hour < cutoff);
     if (!published) return { ...base, paidFixing, status: "Publicación de IPC sin confirmar" };
     const known = monthOffset(published.month, 2) + "-15";
     const data = { ...base, paidFixing, published, known };

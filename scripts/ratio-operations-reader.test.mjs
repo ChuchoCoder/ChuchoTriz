@@ -275,6 +275,103 @@ test('reads negotiated DLR closes and joins daily or explicitly dated DLR/SPOT r
   assert.match((await f.request('dollarFuturesHistory', { from, to: Date.parse('2026-12-03') })).error, /Período/);
 });
 
+test('projects only dated trades and closing prices for the authorized curve species', async () => {
+  const when = '2026-12-29T17:00:00Z';
+  let now = Date.parse(when);
+  class FixedDate extends Date { static now() { return now; } }
+  const f = fixture('4.24.7', FixedDate);
+  const add = (id, symbolStr, md, extra = {}) => f.securities.push({
+    id, symbolStr, marketId: 'bm', currency: 'ARS', cfiCode: 'DBXXXX', settlementType: '2',
+    refData: { factor: .01 }, md, ...extra,
+  });
+  add('fixed', 'T30A7', { lst: 144, lstdStr: when });
+  add('cer', 'TZXA7', { lst: 133, lstdStr: '2026-12-28T17:00:00Z' }, {
+    securityState: { closingPrice: 133, closingDateTimeStr: '2026-12-29' },
+  });
+  add('ci', 'T30A7', { lst: 99, lstdStr: when }, { settlementType: '1' });
+  add('rx_DDF_DLR_DIC26', 'DLR/DIC26', { lst: 1628, lstdStr: when }, {
+    cfiCode: 'FXXXSX', marketId: 'rx', refData: { maturityDateStr: '20261230' },
+    securityState: { settlementPrice: 1627, settlementDateTimeStr: '2026-12-29' },
+  });
+  add('rx_DDF_DLR_SPOT', 'DLR/SPOT', { lst: 162900, lstdStr: when }, { marketId: 'rx' });
+  const { contextId } = (await f.request('inflationCatalog')).result;
+  const inflation = { family: 'inflation', contextId, ids: ['fixed', 'cer', 'ci'] };
+  const at = Date.parse(when);
+  assert.deepEqual((await f.request('curveSessionPrices', inflation)).result.prices, { fixed: { value: 144, at, factor: .01 } });
+  assert.deepEqual((await f.request('curveSessionPrices', { family: 'futures' })).result.prices, {
+    rx_DDF_DLR_DIC26: { value: 1628, at, factor: undefined, close: 1627 },
+    rx_DDF_DLR_SPOT: { value: 1629, at, factor: .01 },
+  });
+  await f.request('curveSessionPrices', inflation);
+  assert.deepEqual(structuredClone(f.subscriptions.map(([, ids]) => ids)), [['md.fixed', 'md.cer'], ['md.rx_DDF_DLR_DIC26', 'md.rx_DDF_DLR_SPOT']]);
+  const spot = f.securities.find(s => s.id === 'rx_DDF_DLR_SPOT');
+  spot.md = { seq: 90, refp: 161200, refdStr: '2026-12-29' };
+  const dated = (await f.request('curveSessionPrices', { family: 'futures' })).result;
+  assert.equal(dated.spotReference, 1612);
+  assert.equal(dated.prices[spot.id], undefined);
+  spot.md = { seq: 80, refp: 161100, refdStr: '2026-12-29' };
+  assert.equal((await f.request('curveSessionPrices', { family: 'futures' })).result.spotReference, undefined);
+  spot.md.refdStr = '2026-12-28';
+  spot.md.seq = 91;
+  assert.equal((await f.request('curveSessionPrices', { family: 'futures' })).result.spotReference, undefined);
+  const cer = f.securities.find(s => s.id === 'cer');
+  cer.md = { von: 12 };
+  assert.deepEqual((await f.request('curveSessionPrices', inflation)).result.prices.cer, { close: 133, factor: .01 });
+  cer.md = { von: 0, vol: 0, lstdStr: '2026-12-29T11:00:00Z' };
+  assert.equal((await f.request('curveSessionPrices', inflation)).result.prices.cer, undefined);
+  cer.md = { lst: 0, lstdStr: when };
+  assert.deepEqual((await f.request('curveSessionPrices', inflation)).result.prices.cer, { close: 133, factor: .01 });
+  const fixed = f.securities.find(s => s.id === 'fixed');
+  fixed.md = { seq: 99, lst: 144, lstdStr: when };
+  assert.equal((await f.request('curveMarket', { tickers: ['T30A7'] })).result.quotes.T30A7.value, 144);
+  fixed.md = { seq: 90, lst: 140, lstdStr: when };
+  assert.equal((await f.request('curveSessionPrices', inflation)).result.prices.fixed, undefined);
+  fixed.md = { seq: 200, lst: 144, lstdStr: when };
+  await f.request('curveSessionPrices', inflation);
+  now += 86400000;
+  fixed.md = { seq: 99, bsz: 20, bid: 144, lst: 144, lstdStr: when };
+  assert.equal((await f.quotes([fixed.id])).result.instruments.fixed.bid.price, 144);
+  fixed.md = { seq: 90, bsz: 10, bid: 143, lst: 144, lstdStr: when };
+  assert.match((await f.quotes([fixed.id])).result.instruments.fixed.issue, /secuencia/);
+  fixed.md = { seq: 3, lst: 145, lstdStr: '2026-12-30T17:00:00Z' };
+  assert.deepEqual((await f.request('curveSessionPrices', inflation)).result.prices.fixed, { value: 145, at: now, factor: .01 });
+  fixed.md = { seq: 4, lst: 145 };
+  assert.deepEqual((await f.request('curveSessionPrices', inflation)).result.prices.fixed, { value: 145, at: now, factor: .01 });
+  fixed.md = { seq: 5, lst: 146 };
+  assert.equal((await f.request('curveSessionPrices', inflation)).result.prices.fixed, undefined);
+  fixed.md = { seq: 6, lst: 146, lstdStr: 'invalid', lstd: new FixedDate(now) };
+  assert.deepEqual((await f.request('curveSessionPrices', inflation)).result.prices.fixed, { value: 146, at: now, factor: .01 });
+  f.ms.dmaWebSocket.socket = {};
+  const nextContext = (await f.request('inflationCatalog')).result.contextId;
+  fixed.md = { seq: 7, lst: 146 };
+  assert.equal((await f.request('curveSessionPrices', { ...inflation, contextId: nextContext })).result.prices.fixed, undefined);
+  f.ms.webSocketConnectionStatus = false;
+  assert.match((await f.request('curveSessionPrices', inflation)).error, /Cotizaciones/);
+  assert.ok((await f.request('inflationCatalog')).result.contextId);
+});
+
+test('shares a single spot subscription between the futures history and session prices in either order', async () => {
+  const now = Date.parse('2026-12-29T17:00:00Z'), day = Date.parse('2026-12-29'), from = day - 86400000;
+  class FixedDate extends Date { static now() { return now; } }
+  for (const first of ["history", "prices"]) {
+    const f = fixture('4.24.7', FixedDate);
+    f.securities.push(
+      { id: 'rx_DDF_DLR_DIC26', symbolStr: 'DLR/DIC26', marketId: 'rx', currency: 'ARS',
+        cfiCode: 'FXXXSX', refData: { maturityDateStr: '20261230' } },
+      { id: 'rx_DDF_DLR_SPOT', marketId: 'rx', currency: 'ARS', md: { refp: 1620, refdStr: '2026-12-28' } },
+    );
+    f.ms.seriesStore = { getDailySeries: async () => ({ series: [] }) };
+    const requests = {
+      history: () => f.request('dollarFuturesHistory', { from, to: from }),
+      prices: () => f.request('curveSessionPrices', { family: 'futures' }),
+    };
+    const firstResult = await requests[first]();
+    const secondResult = await requests[first === "history" ? "prices" : "history"]();
+    assert.ok(firstResult.result && secondResult.result);
+    assert.equal(f.subscriptions.flatMap(([, topics]) => topics).filter(topic => topic === 'md.rx_DDF_DLR_SPOT').length, 1);
+  }
+});
+
 test('preserves available futures closes when another contract misses the shared deadline', async () => {
   class FixedDate extends Date { static now() { return Date.parse('2026-12-03T20:00:00Z'); } }
   const f = fixture('4.24.5', FixedDate);

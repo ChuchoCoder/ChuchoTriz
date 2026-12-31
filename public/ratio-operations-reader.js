@@ -4,17 +4,17 @@
   if (!channel) return;
   if (window.__chuchotrizRatioOperations) { window.__chuchotrizRatioOperations.attach(channel); return; }
   const channels = new Set([channel]), retired = new Set(), subscribed = new Set(), sequences = new Map();
-  const lastTrades = new Map();
+  const lastTrades = new Map(), curveLastTrades = new Map();
   const alertWatches = new Map();
   let identity, contextId, reading;
   const SPOT = "rx_DDF_DLR_SPOT";
   const DAY = 86400000, DAILY_LOOKBACK = 90 * DAY, DAILY_MAX_LOOKBACK = 365 * DAY, DAILY_MAX_RANGE = 366 * DAY;
   const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
-  const dailyHistory = new Map(), curveSubscribed = new Set();
+  const dailyHistory = new Map(), curveSubscribed = new Set(), datedSequences = new Map();
   // Two active expiries can exceed 120 series. Keep their short (<= 60 day)
   // histories separate so switching chains cannot evict the ratios' coverage.
   const optionHistory = new Map();
-  let dailyScope, dailyReadRevision = 0;
+  let dailyScope, quoteDayStart, dailyReadRevision = 0;
   const finite = n => typeof n === "number" && Number.isFinite(n);
   const positive = n => finite(n) && n > 0;
   const text = (s, max = 240) => typeof s === "string" && s.length > 0 && s.length <= max && !/[\u0000-\u001f\u007f]/.test(s);
@@ -25,7 +25,9 @@
     subscribed.clear();
     curveSubscribed.clear();
     sequences.clear();
+    datedSequences.clear();
     lastTrades.clear();
+    curveLastTrades.clear();
   }
   function context() {
     const ms = window.mainStore, ss = ms?.securityStore;
@@ -289,10 +291,7 @@
     validate();
     return Object.fromEntries(entries);
   }
-  async function dollarFuturesHistory(c, { from, to, refresh }, op) {
-    const market = dailyMarket(c);
-    check(!document.hidden && Number.isSafeInteger(from) && Number.isSafeInteger(to) && from % DAY === 0 && to % DAY === 0 &&
-      from >= market.today - DAILY_LOOKBACK && from <= to && to < market.today, "Período de futuros inválido o pausado.");
+  function dollarFuturesCatalog(c, cutoff) {
     const catalog = new Map();
     const months = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
     for (const security of c.ss.securities) {
@@ -304,11 +303,17 @@
         raw.slice(2, 4) !== series[2] || Number(raw.slice(4, 6)) !== months.indexOf(series[1]) + 1) continue;
       const maturity = raw.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
       const stamp = Date.parse(maturity);
-      if (finite(stamp) && stamp > to && new Date(stamp).toISOString().slice(0, 10) === maturity) {
-        catalog.set(security.id, { id: security.id, ticker, maturity });
+      if (finite(stamp) && stamp > cutoff && new Date(stamp).toISOString().slice(0, 10) === maturity) {
+        catalog.set(security.id, { id: security.id, ticker, maturity, security });
       }
     }
-    const contracts = [...catalog.values()].sort((a, b) => a.maturity.localeCompare(b.maturity)).slice(0, 24);
+    return [...catalog.values()].sort((a, b) => a.maturity.localeCompare(b.maturity)).slice(0, 24);
+  }
+  async function dollarFuturesHistory(c, { from, to, refresh }, op) {
+    const market = dailyMarket(c);
+    check(!document.hidden && Number.isSafeInteger(from) && Number.isSafeInteger(to) && from % DAY === 0 && to % DAY === 0 &&
+      from >= market.today - DAILY_LOOKBACK && from <= to && to < market.today, "Período de futuros inválido o pausado.");
+    const contracts = dollarFuturesCatalog(c, to);
     const rows = contracts.map(({ ticker, maturity }) => ({ ticker, maturity, points: [], issue: "Matriz no completó los cierres del contrato." }));
     const spotId = "rx_DDF_DLR_SPOT";
     const spot = c.ss.securities.find(security => security?.id === spotId && descriptor(security)?.settlement === "Referencia");
@@ -317,7 +322,7 @@
     let spotReady, quoteTimer, spotTimer;
     if (spot && contracts.length && c.connected && !subscribed.has(spotId) && typeof c.ms.dmaWebSocket?.addSubscription === "function") {
       try {
-        c.ms.dmaWebSocket.addSubscription("md", ["md." + spotId]);
+        if (!curveSubscribed.has(spotId)) c.ms.dmaWebSocket.addSubscription("md", ["md." + spotId]);
         subscribed.add(spotId);
         // The optional spot snapshot can arrive after the contract history.
         if (!positive(spot.md?.refp) || dailyDate(spot.md?.refdStr || spot.md?.refd) !== to) {
@@ -360,6 +365,73 @@
       clearTimeout(spotTimer);
       op.finished = true;
     }
+  }
+  function curveSessionPrices(c, { family, ids, contextId }, op) {
+    check(!document.hidden && c.connected, "Cotizaciones de la rueda no disponibles.");
+    const today = marketDate.format(Date.now());
+    const day = Date.parse(today);
+    const opens = Date.parse(today + "T00:00:00-03:00") + (family === "futures" ? 10 : 10.5) * 3600000;
+    let securities;
+    if (family === "futures") {
+      securities = dollarFuturesCatalog(c, Date.parse(today)).map(({ security }) => security);
+      const spot = c.ss.securities.find(security => security?.id === SPOT && descriptor(security)?.settlement === "Referencia");
+      if (spot) securities.push(spot);
+    } else {
+      check(family === "inflation" && location.origin === "https://matriz.cocos.xoms.com.ar" && contextId === c.contextId &&
+        Array.isArray(ids) && ids.length > 0 && ids.length <= 160 && ids.every(id => text(id)), "Selección de inflación inválida.");
+      const wanted = new Set(ids), selected = new Map();
+      for (const security of c.ss.securities) {
+        if (!wanted.has(security?.id) || !(curveInstrument(security, cerTickers) ?? curveInstrument(security))) continue;
+        selected.set(security.id, selected.has(security.id) ? undefined : security);
+      }
+      securities = [...selected.values()].filter(Boolean);
+    }
+    const fresh = [...new Set(securities.filter(s => !curveSubscribed.has(s.id) && !subscribed.has(s.id)).map(s => s.id))];
+    if (fresh.length) {
+      check(typeof c.ms.dmaWebSocket?.addSubscription === "function", "Suscripciones de mercado no disponibles.");
+      for (let start = 0; start < fresh.length; start += 100) {
+        c.ms.dmaWebSocket.addSubscription("md", fresh.slice(start, start + 100).map(id => "md." + id));
+      }
+      fresh.forEach(id => curveSubscribed.add(id));
+    }
+    const capturedAt = Date.now();
+    check(today === marketDate.format(capturedAt), "Cambió la rueda durante la lectura.");
+    resetQuoteDay(capturedAt);
+    let spotReference;
+    const prices = Object.fromEntries(securities.flatMap(security => {
+      const md = security.md;
+      if (finite(md?.seq) && md.seq < (datedSequences.get(security.id) ?? -Infinity)) return [];
+      const factor = descriptor(security)?.priceFactor;
+      const spot = security.id === SPOT;
+      const scale = spot ? factor ?? 1 : 1;
+      const reference = spot && positive(md?.refp) && dailyDate(md.refdStr || md.refd) === day && positive(md.refp * scale)
+        ? md.refp * scale : undefined;
+      const reportedAt = tradeTime(md?.lstdStr, capturedAt) ?? tradeTime(md?.lstd, capturedAt);
+      const previous = curveLastTrades.get(security.id);
+      const repeatedLast = !(md?.lstdStr || md?.lstd) && previous?.value === md?.lst;
+      const at = reportedAt ?? (repeatedLast ? previous?.at : undefined);
+      const inSession = at >= opens && marketDate.format(at) === today;
+      const last = inSession && positive(md?.lst) && positive(md.lst * scale) ? { value: md.lst * scale, at } : undefined;
+      if (last) {
+        if (previous?.value !== md.lst || previous.at !== at) curveLastTrades.set(security.id, { value: md.lst, at });
+      } else if (previous) curveLastTrades.delete(security.id);
+      const state = security.securityState;
+      const adjustment = family === "futures" && !spot;
+      const closeDay = adjustment ? state?.settlementDateTimeStr : state?.closingDateTimeStr;
+      const closingPrice = adjustment ? state?.settlementPrice : state?.closingPrice;
+      // Closing MD can have traded volume and no timestamp for the last trade.
+      const closingVolume = !(md?.lstdStr || md?.lstd) && (positive(md?.von) || positive(md?.vol));
+      const close = closeDay === today && (spot || inSession || closingVolume) && positive(closingPrice) && positive(closingPrice * scale)
+        ? closingPrice * scale : undefined;
+      if (reference === undefined && !last && close === undefined) return [];
+      if (finite(md?.seq)) datedSequences.set(security.id, md.seq);
+      if (reference !== undefined) spotReference = reference;
+      if (!last && close === undefined) return [];
+      const result = { ...last, factor, ...(close !== undefined && { close }) };
+      return [[security.id, result]];
+    }));
+    current(op);
+    return { capturedAt, prices, spotReference };
   }
   const cerTickers = new Set([
     "X29E7", "TZXM7", "TZXA7", "TZXY7", "TZX27", "TZXS7", "TZXO7", "TZXD7", "TZXM8", "TZX28",
@@ -527,10 +599,32 @@
     if (!finite(at) || at > now + skewMs) return;
     if (at <= now || marketDate.format(at) === marketDate.format(now)) return at;
   }
+  function resetQuoteDay(now) {
+    if (quoteDayStart !== undefined && now >= quoteDayStart && now < quoteDayStart + DAY) return;
+    quoteDayStart = Date.parse(marketDate.format(now) + "T00:00:00-03:00");
+    sequences.clear();
+    datedSequences.clear();
+    lastTrades.clear();
+    curveLastTrades.clear();
+  }
   function quote(s, instrument, skewMs = 0) {
     const md = s.md || {}, book = s.book || {};
-    if (finite(md.seq) && md.seq < (sequences.get(s.id) ?? -Infinity)) return { issue: "Esperando una secuencia de mercado actual." };
-    if (finite(md.seq)) sequences.set(s.id, md.seq);
+    const now = Date.now();
+    resetQuoteDay(now);
+    const tradedAt = tradeTime(md.lstdStr || md.lstd, now, skewMs);
+    const ref = md.refdStr || md.refd;
+    const referenceAt = ref instanceof Date ? ref.getTime() : typeof ref === "string" ? Date.parse(ref) : NaN;
+    if (finite(md.seq)) {
+      // A fresh book may carry the last trade from yesterday. Its sequence
+      // still protects depth, but cannot raise today's dated-price watermark.
+      const currentReference = positive(md.refp) && referenceAt <= now &&
+        (referenceAt % DAY === 0 ? referenceAt === quoteDayStart - 3 * 3600000 : referenceAt >= quoteDayStart);
+      const dated = tradedAt >= quoteDayStart || currentReference;
+      if (md.seq < (sequences.get(s.id) ?? -Infinity) ||
+        (dated && md.seq < (datedSequences.get(s.id) ?? -Infinity))) return { issue: "Esperando una secuencia de mercado actual." };
+      sequences.set(s.id, md.seq);
+      if (dated) datedSequences.set(s.id, md.seq);
+    }
     const level = (side, size, index) => {
       // Matriz's best level lives in md; Book1..4 are the following four levels.
       const source = index === 0 ? md : book;
@@ -538,13 +632,10 @@
       return positive(p) && positive(q) ? { price: p, size: q } : undefined;
     };
     const depth = Array.from({ length: 5 }, (_, i) => ({ bid: level("bid", "bsz", i), ask: level("ask", "asz", i) }));
-    const now = Date.now();
-    const ref = md.refdStr || md.refd;
-    const referenceAt = ref instanceof Date ? ref.getTime() : typeof ref === "string" ? Date.parse(ref) : NaN;
     return { last: positive(md.lst) ? md.lst : undefined, bid: depth[0].bid, ask: depth[0].ask, depth,
       reference: positive(md.refp) ? md.refp : undefined,
       referenceDate: finite(referenceAt) && referenceAt <= now ? new Date(referenceAt).toISOString().slice(0, 10) : undefined,
-      tradedAt: tradeTime(md.lstdStr || md.lstd, now, skewMs),
+      tradedAt,
       amountFactor: instrument.amountFactor, priceFactor: instrument.priceFactor };
   }
   function ratioQuote(security, instrument) {
@@ -693,10 +784,14 @@
         check(location.origin === "https://matriz.cocos.xoms.com.ar", "Entre bases está disponible solo para usuarios de Cocos Pro.");
       }
       const daily = ["ratioDailyHistory", "curveHistory", "cerCurveHistory", "dollarFuturesHistory", "optionDailyHistory"].includes(m.method);
-      check(daily || ["ratioContext", "ratioHistoryContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "ratioWatchAlerts", "curveMarket", "bondCurveMarket", "inflationCatalog"].includes(m.method), "Método no permitido por el lector de ratios.");
+      check(daily || ["ratioContext", "ratioHistoryContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "ratioWatchAlerts", "curveMarket", "bondCurveMarket", "inflationCatalog", "curveSessionPrices"].includes(m.method), "Método no permitido por el lector de ratios.");
       const c = context(), p = m.params || {}, op = { channel: m.channel, id: m.id, contextId: c.contextId, deadline: Date.now() + (daily ? 20000 : 14000) };
+      if (m.method === "curveSessionPrices") {
+        reply({ result: curveSessionPrices(c, p, op) });
+        return;
+      }
       if (m.method === "inflationCatalog") {
-        check(location.origin === "https://matriz.cocos.xoms.com.ar" && c.connected && !document.hidden,
+        check(location.origin === "https://matriz.cocos.xoms.com.ar" && !document.hidden,
           "Conectá una cuenta activa en Matriz de Cocos Pro.");
         reply({ result: { contextId: c.contextId, fixed: curveCatalog(c).map(({ instrument }) => instrument),
           cer: curveCatalog(c, cerTickers).map(({ instrument }) => instrument) } });
@@ -724,7 +819,8 @@
       }
       if (m.method === "cerCurveHistory") {
         current(op);
-        check(c.connected && p.contextId === c.contextId && !document.hidden, "Cambió o se pausó la lectura de la curva CER.");
+        const offlineInflation = p.allowOffline === true && location.origin === "https://matriz.cocos.xoms.com.ar";
+        check((c.connected || offlineInflation) && p.contextId === c.contextId && !document.hidden, "Cambió o se pausó la lectura de la curva CER.");
         check(Array.isArray(p.tickers) && p.tickers.length > 0 && p.tickers.length <= 4 &&
           p.tickers.every(ticker => cerTickers.has(ticker)) && new Set(p.tickers).size === p.tickers.length, "Selección histórica CER inválida.");
         const wanted = new Set(p.tickers);

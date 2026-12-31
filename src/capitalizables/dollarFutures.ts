@@ -36,12 +36,12 @@ export function readDollarReferences(values: Record<string, unknown>, prefix: st
   }));
 }
 
-export function dollarReferenceSeries(mode: DollarReferenceMode, spot: Close[], latestClose: number | undefined,
+export function dollarReferenceSeries(mode: DollarReferenceMode, spot: Close[], provisionalDays: ReadonlySet<number>,
   imported: Record<string, number>, manual: Record<string, number>): ReferenceSeries {
   const rates = new Map<number, DollarReference>();
   if (mode !== "bcra") {
     for (const { day, value } of spot) {
-      if ((mode === "matriz" || day === latestClose) && Number.isSafeInteger(day) && day % dayMilliseconds === 0 && positive(value)) {
+      if ((mode === "matriz" || provisionalDays.has(day)) && Number.isSafeInteger(day) && day % dayMilliseconds === 0 && positive(value)) {
         rates.set(day, { value, source: "matriz" });
       }
     }
@@ -102,26 +102,47 @@ export function closeDates(contracts: DollarFuture[]) {
     point.day < Date.parse(contract.maturity)).map(point => point.day)))].sort((a, b) => a - b);
 }
 
+export function lastContractClose(contract: DollarFuture) {
+  const maturity = Date.parse(contract.maturity);
+  return contract.points.reduce<number | undefined>((day, point) =>
+    point.day < maturity && positive(point.value) && (day === undefined || point.day > day) ? point.day : day, undefined);
+}
+
 export function sessionDates(dates: number[], spot: ReferenceSeries) {
   const paired = dates.filter(day => spot.has(day));
   return { latest: paired.at(-1) ?? dates.at(-1), latestClose: dates.at(-1), available: paired };
 }
 
-export function futureRow(contract: DollarFuture, day: number, spot: ReferenceSeries, comparisons: number[]) {
+export function futureRow(contract: DollarFuture, day: number, spot: ReferenceSeries, comparisons: number[],
+  observation?: { value: number; at?: number }) {
   const maturity = Date.parse(contract.maturity);
   const days = (maturity - day) / dayMilliseconds;
   const closes = new Map(contract.points.map(point => [point.day, point.value]));
-  const price = closes.get(day);
+  const price = observation?.value ?? closes.get(day);
   const reference = spot.get(day);
   const rate = futureRate(price, reference?.value, days);
-  const observations = comparisons.flatMap(date => {
+  const observations = comparisons.filter(date => date < day).flatMap(date => {
     const historical = spot.get(date);
     const value = futureRate(closes.get(date), historical?.value, (maturity - date) / dayMilliseconds);
     return value === undefined || !historical ? [] : [{ value, source: historical.source }];
   });
   const prior = observations.length ? observations.reduce((total, item) => total + item.value, 0) / observations.length : undefined;
   const mixedSources = rate !== undefined && observations.some(item => item.source !== reference?.source);
-  return { ticker: contract.ticker, expiry: contract.maturity, x: maturity / dayMilliseconds, days, price, rate, prior,
+  return { ticker: contract.ticker, expiry: contract.maturity, x: maturity / dayMilliseconds, day, days, price, rate, prior,
+    at: observation?.at, reference,
     samples: observations.length, mixedSources, change: rate === undefined || prior === undefined ? undefined : (rate - prior) * 100,
     issue: contract.issue };
+}
+
+export function futureValuation(contract: DollarFuture, latest: number, today: number, references: ReferenceSeries,
+  comparisons: number[], observation?: { value: number; at?: number }) {
+  const newest = observation && today < Date.parse(contract.maturity)
+    ? futureRow(contract, today, references, comparisons, observation) : undefined;
+  if (newest?.rate !== undefined) return newest;
+  const matched = contract.points.reduce<number | undefined>((day, point) =>
+    point.day <= latest && references.has(point.day) && (day === undefined || point.day > day) ? point.day : day, undefined);
+  if (matched !== undefined) return futureRow(contract, matched, references, comparisons);
+  const lastClose = lastContractClose(contract);
+  if (lastClose !== undefined) return futureRow(contract, lastClose, references, comparisons);
+  return newest ?? futureRow(contract, latest, references, comparisons);
 }

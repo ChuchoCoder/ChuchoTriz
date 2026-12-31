@@ -5,6 +5,7 @@ import type { DailyHistory } from "../ratios/dailyRatioHistory";
 import { inflationPermissionGranted, inflationPermissionPage } from "../matrizHost";
 import ToolbarIcon from "../ToolbarIcon";
 import { dayMilliseconds, marketDay } from "./calendar";
+import { curveTradeTime, sessionPrice, useCurveSession } from "./curveSession";
 import { inflationPairs, inflationRows, type InflationMetric, type InflationRow } from "./inflation";
 import type { Instrument } from "./model";
 import { useCapitalizablesPreferences } from "./preferences";
@@ -24,7 +25,15 @@ const reference = (row: InflationRow, metric: InflationMetric) => metric === "mo
 const gap = (value?: number, rem?: number) => value === undefined || rem === undefined ? "—" : `${signed.format((value - rem) * 100)} pp`;
 const colors = ["--curve-inflation-1", "--curve-inflation-2", "--curve-inflation-3", "--curve-inflation-4", "--curve-inflation-5"];
 
-type Snapshot = { sessions?: Session[]; permission?: boolean; issue?: string; macroIssue?: string };
+type Inputs = Parameters<typeof inflationRows>;
+type Calculation = readonly [Inputs[3], Inputs[4], Inputs[5], Inputs[6]];
+type Snapshot = {
+  sessions?: Session[]; pairs?: Parameters<typeof inflationRows>[0]; calculation?: Calculation;
+  contextId?: string; macroAt?: number; permission?: boolean; issue?: string; macroIssue?: string;
+};
+const priceSource = (row: InflationRow) => row.tradeTimes
+  ? `Últimos · ${row.tradeTimes.map(curveTradeTime).join(" / ")} ART`
+  : `${row.fixedPrice === undefined && row.cerPrice === undefined ? "Sin precios" : "Cierre"} · ${dateText(row.day)}`;
 type Point = { row: InflationRow; x: number; value: number; rem?: boolean; color: string };
 type Box = { left: number; top: number; right: number; bottom: number };
 const labelHeight = 14;
@@ -58,9 +67,10 @@ function inflationLabels(points: Point[], size: { width: number; height: number 
   });
 }
 
-function InflationPlot({ sessions, session, metric, trend, selected, select, showRem, toggleRem }: {
+function InflationPlot({ sessions, session, metric, trend, selected, selectedDay, select, selectPair, showRem, toggleRem }: {
   sessions: Session[]; session: Session; metric: InflationMetric; trend: boolean; selected: string;
-  select: (row: InflationRow) => void; showRem: boolean; toggleRem: () => void;
+  selectedDay: string; select: (row: InflationRow) => void; selectPair: (pair: string) => void;
+  showRem: boolean; toggleRem: () => void;
 }) {
   const plot = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -131,7 +141,7 @@ function InflationPlot({ sessions, session, metric, trend, selected, select, sho
     if (theme) themeObserver.observe(theme, { attributes: true, attributeFilter: ["data-color-scheme"] });
     return () => themeObserver.disconnect();
   });
-  const labels = inflationLabels(points, size, y, selected, session.day, trend);
+  const labels = inflationLabels(points, size, y, selected, selectedDay, trend);
   const regimes = trend ? series.flatMap((item, index) => {
     const first = item.rows.find(row => row.published)?.published;
     if (index === 0 || !first || series[index - 1].rows.some(row => row.published?.day === first.day)) return [];
@@ -154,11 +164,11 @@ function InflationPlot({ sessions, session, metric, trend, selected, select, sho
         {trend && <canvas ref={canvas} aria-hidden="true" />}
         {points.map(point => {
           const { row, x, value, rem, color } = point;
-          const active = !rem && pairName(row) === selected && row.day === session.day;
-          const label = `${pairName(row)} · ${dateText(row.day)} · ${rem ? "REM" : "Implícita"} ${print(value)}`;
+          const active = !rem && pairName(row) === selected && row.day === selectedDay;
+          const label = `${pairName(row)} · ${priceSource(row)} · ${rem ? "REM" : "Implícita"} ${print(value)}`;
           return <button type="button" className={`ct-inflation-dot${rem ? " ct-inflation-rem" : ""}`} aria-pressed={active} aria-label={label} title={label}
             style={{ left: `${100 * x}%`, top: `${100 * y(value)}%`, color: `var(${color}, ${rem ? "#bd8a14" : "var(--curve-current)"})` }}
-            key={pointKey(point)} onClick={() => select(row)} />;
+            key={pointKey(point)} onClick={() => trend ? select(row) : selectPair(pairName(row))} />;
         })}
         {labels.map(({ point, text, left, top, width }) => <span key={pointKey(point)} aria-hidden="true" className="ct-inflation-plot-label"
           style={{ left, top, width, color: `var(${point.color})` }}>{text}</span>)}
@@ -170,7 +180,7 @@ function InflationPlot({ sessions, session, metric, trend, selected, select, sho
       </div>
     </> : <p role="status" className="ct-curve-empty">Sin inflación implícita comparable en el período.</p>}
     <div className="ct-inflation-legend">
-      {session.rows.map(row => <button key={pairName(row)} type="button" aria-pressed={pairName(row) === selected} onClick={() => select(row)}>
+      {session.rows.map(row => <button key={pairName(row)} type="button" aria-pressed={pairName(row) === selected} onClick={() => selectPair(pairName(row))}>
         <span aria-hidden="true" className="ct-inflation-key" style={{ color: `var(${colors[pairNames.indexOf(pairName(row)) % colors.length]}, var(--curve-current))` }} />
         {pairName(row)}
       </button>)}
@@ -215,12 +225,16 @@ export default function InflationCurve() {
   const { items, issue: preferencesIssue } = useCapitalizablesPreferences();
   const [snapshot, setSnapshot] = useState<Snapshot>({});
   const [reload, setReload] = useState(0);
-  const [day, setDay] = useState("");
+  const [pickedSession, setPickedSession] = useState<{ day: string; phase: ReturnType<typeof useCurveSession>["current"]["phase"] }>();
+  const day = pickedSession?.day ?? "";
   const [pair, setPair] = useState("");
   const [count, setCount] = useState(11);
   const [trend, setTrend] = useState(true);
   const [showRem, setShowRem] = useState(true);
   const [metric, setMetric] = useState<InflationMetric>("monthly");
+  const ids = useMemo(() => [...new Set(snapshot.pairs?.flatMap(({ fixed, cer }) => [fixed.id, cer.id]))], [snapshot.pairs]);
+  const { current, prices, capturedAt } = useCurveSession("inflation", !!snapshot.contextId, reload, snapshot.contextId, ids);
+  const setDay = (value: string) => setPickedSession(value ? { day: value, phase: current.phase } : undefined);
   const remCache = useRef<{ contents?: string; schedule?: string; latest?: string; from: string; parsed: RemEdition[] }>(undefined);
   useEffect(() => {
     if (!items) return;
@@ -229,6 +243,7 @@ export default function InflationCurve() {
     let reader: MarketReader | undefined;
     let scope: string | undefined;
     let refreshedAt = 0;
+    let historyDay = 0;
     const cancel = () => { clearTimeout(next); task?.abort(); reader?.dispose(); reader = undefined; };
     async function load() {
       if (document.hidden) return;
@@ -236,7 +251,8 @@ export default function InflationCurve() {
       const options = { signal: controller.signal, canDispatch: () => !document.hidden };
       const client = reader ??= new MarketReader("ratio-operations-reader.js");
       try {
-        if (scope && refreshedAt && Date.now() - refreshedAt < 5 * 60_000) {
+        const today = Date.parse(marketDay(Date.now()));
+        if (scope && historyDay === today && refreshedAt && Date.now() - refreshedAt < 5 * 60_000) {
           const current = await client.call<{ contextId: string }>("ratioHistoryContext", {}, options);
           if (scope === current.contextId) return;
         }
@@ -255,7 +271,6 @@ export default function InflationCurve() {
           if (!controller.signal.aborted) setSnapshot({ sessions: [], issue: "Sin pares CER y tasa fija con el mismo vencimiento y rescate confirmado." });
           return;
         }
-        const today = Date.parse(marketDay(Date.now()));
         const from = Math.max(Date.UTC(2026, 0, 1), today - 62 * dayMilliseconds);
         const bounds = { from, to: today - dayMilliseconds, contextId: catalog.contextId };
         const fixed = [...new Map(pairs.map(item => [item.fixed.ticker, item.fixed])).values()];
@@ -275,7 +290,7 @@ export default function InflationCurve() {
         };
         const [plain, indexed, sources] = await Promise.all([
           reads(fixed, instruments => client.call<DailyHistory>("curveHistory", { ...bounds, instruments }, options)),
-          reads(cer, tickers => client.call<DailyHistory>("cerCurveHistory", { ...bounds, tickers }, options)),
+          reads(cer, tickers => client.call<DailyHistory>("cerCurveHistory", { ...bounds, tickers, allowOffline: true }, options)),
           sourceRequest,
         ]);
         if (controller.signal.aborted) return;
@@ -297,11 +312,15 @@ export default function InflationCurve() {
         if (!controller.signal.aborted) {
           scope = catalog.contextId;
           refreshedAt = Date.now();
-          setSnapshot({ sessions: inflationRows(pairs, plain, indexed, sources.cer ?? {}, publications, projected, bankClosures(sources.bank)), macroIssue });
+          historyDay = today;
+          const calculation = [sources.cer ?? {}, publications, projected, bankClosures(sources.bank)] as const;
+          setSnapshot({ sessions: inflationRows(pairs, plain, indexed, ...calculation), pairs,
+            calculation, contextId: scope, macroAt: refreshedAt, macroIssue });
         }
       } catch (error) {
         refreshedAt = 0;
-        if (!controller.signal.aborted) setSnapshot({ issue: error instanceof Error ? error.message : "No se pudo actualizar inflación implícita." });
+        if (!controller.signal.aborted) setSnapshot(previous => ({ sessions: previous.sessions, macroIssue: previous.macroIssue,
+          issue: error instanceof Error ? error.message : "No se pudo actualizar inflación implícita." }));
       } finally {
         if (!controller.signal.aborted) next = setTimeout(() => void load(), 60_000);
       }
@@ -309,8 +328,7 @@ export default function InflationCurve() {
     const visible = () => {
       cancel();
       refreshedAt = 0;
-      if (document.hidden) setSnapshot({});
-      else void load();
+      if (!document.hidden) void load();
     };
     const permissionGranted = (message: unknown, sender: chrome.runtime.MessageSender) => {
       if (sender.id === chrome.runtime.id && sender.url === chrome.runtime.getURL(inflationPermissionPage) &&
@@ -328,8 +346,54 @@ export default function InflationCurve() {
     };
   }, [items, reload]);
 
-  const sessions = useMemo(() => snapshot.sessions?.slice(-count) ?? [], [snapshot.sessions, count]);
-  const session = sessions.find(item => item.day === day) ?? sessions.at(-1);
+  const currentDay = isoDay(current.day);
+  const currentRows = useMemo(() => {
+    const calculation = snapshot.calculation;
+    if (!snapshot.pairs || !calculation || !capturedAt) return [];
+    return snapshot.pairs.flatMap(pair => {
+      const fixed = sessionPrice(prices[pair.fixed.id], current, capturedAt, pair.fixed.priceFactor);
+      const cer = sessionPrice(prices[pair.cer.id], current, capturedAt, pair.cer.priceFactor);
+      if (!fixed || !cer || (fixed.at === undefined) !== (cer.at === undefined)) return [];
+      const point = (value: number) => ({ points: [{ day: current.day, value }] });
+      const observedAt = Math.max(capturedAt, snapshot.macroAt ?? 0);
+      const hour = fixed.at === undefined ? undefined : (observedAt - Date.parse(currentDay + "T00:00:00-03:00")) / 3_600_000;
+      const row = inflationRows([pair], { [pair.fixed.ticker]: point(fixed.value) },
+        { [pair.cer.ticker]: point(cer.value) }, ...calculation, hour)[0]?.rows[0];
+      const tradeTimes = fixed.at !== undefined && cer.at !== undefined ? [fixed.at, cer.at] as const : undefined;
+      return row ? [{ ...row, tradeTimes }] : [];
+    });
+  }, [capturedAt, current.day, current.opens, current.phase, currentDay, prices, snapshot.pairs, snapshot.calculation, snapshot.macroAt]);
+  const sessions = useMemo(() => {
+    const history = snapshot.sessions ?? [];
+    return (currentRows.length ? [...history, { day: currentDay, rows: currentRows }] : history).slice(-count);
+  }, [snapshot.sessions, currentRows, currentDay, count]);
+  useEffect(() => {
+    // Today's selected row can briefly disappear while the feed resumes.
+    const pausedToday = day === currentDay && pickedSession?.phase === current.phase;
+    if (day && !pausedToday && snapshot.sessions && !sessions.some(item => item.day === day)) setPickedSession(undefined);
+  }, [current.phase, currentDay, day, pickedSession?.phase, sessions, snapshot.sessions]);
+  const lastSession = sessions.at(-1);
+  const session = useMemo(() => {
+    const selected = day && sessions.find(item => item.day === day);
+    if (selected) return selected;
+    if (!lastSession || !snapshot.pairs) return lastSession;
+    const latest = new Map<string, InflationRow>();
+    const available = new Map<string, InflationRow>();
+    for (const entry of [...(snapshot.sessions ?? []), ...(currentRows.length ? [{ rows: currentRows }] : [])]) {
+      for (const row of entry.rows) {
+        const name = pairName(row);
+        available.set(name, row);
+        if (row.fixedPrice !== undefined && row.cerPrice !== undefined) latest.set(name, row);
+      }
+    }
+    const rows = snapshot.pairs.flatMap(item => {
+      if (item.maturity <= lastSession.day) return [];
+      const name = `${item.fixed.ticker} / ${item.cer.ticker}`;
+      const row = latest.get(name) ?? available.get(name);
+      return [row ?? { pair: item, day: lastSession.day, status: "Sin precios comparables" }];
+    });
+    return { ...lastSession, rows };
+  }, [currentRows, day, lastSession, sessions, snapshot.pairs, snapshot.sessions]);
   const chosen = session?.rows.find(row => pairName(row) === pair) ?? session?.rows[0];
   const select = (row: InflationRow) => { setDay(row.day); setPair(pairName(row)); };
   const currentRem = chosen && reference(chosen, metric);
@@ -345,8 +409,11 @@ export default function InflationCurve() {
       <label>Últimas <select value={count} onChange={event => setCount(Number(event.currentTarget.value))}>
         {[5, 11, 20, 30].map(value => <option key={value}>{value}</option>)}
       </select> ruedas{snapshot.sessions && sessions.length < count && <small> ({sessions.length} disponibles)</small>}</label>
-      {session && <label>Rueda <select value={session.day} onChange={event => setDay(event.currentTarget.value)}>
-        {[...sessions].reverse().map(item => <option key={item.day} value={item.day}>{dateText(item.day)}</option>)}
+      {session && <label>Rueda <select value={day === session.day ? day : ""} onChange={event => setDay(event.currentTarget.value)}>
+        <option value="">Última disponible</option>
+        {[...sessions].reverse().map(item => <option key={item.day} value={item.day}>
+          {dateText(item.day)}{item.rows.some(row => row.tradeTimes) ? " · Últimos" : ""}
+        </option>)}
       </select></label>}
       <div className="ct-inflation-metric" role="group" aria-label="Indicador del gráfico">
         <button type="button" aria-pressed={metric === "monthly"} onClick={() => setMetric("monthly")}>Mensual equivalente</button>
@@ -361,13 +428,14 @@ export default function InflationCurve() {
     {session && chosen && <>
       <div className="ct-inflation-grid">
         <section className="ct-curve-card"><InflationPlot sessions={sessions} session={session} metric={metric} trend={trend}
-          selected={pairName(chosen)} select={select} showRem={showRem} toggleRem={() => setShowRem(visible => !visible)} /></section>
+          selected={pairName(chosen)} selectedDay={chosen.day} select={select} selectPair={setPair}
+          showRem={showRem} toggleRem={() => setShowRem(visible => !visible)} /></section>
         <section className="ct-curve-card ct-inflation-detail" aria-label="Detalle del par">
           <h3>{pairName(chosen)} <small>{dateText(chosen.day)}</small></h3>
           <div className="ct-inflation-values"><span>Implícita<strong>{print(chosen[metric])}</strong></span>
             <span>REM<strong>{print(currentRem)}</strong></span><span>Implícita − REM<strong>{gap(chosen[metric], currentRem)}</strong></span></div>
           <p className="ct-curve-muted">{chosen.status === "Comparable" ? `IPC ${chosen.period}` : chosen.status}</p>
-          <p className="ct-curve-muted">Cierres fijo / CER · {priceText(chosen.fixedPrice)} / {priceText(chosen.cerPrice)}</p>
+          <p className="ct-curve-muted">{priceSource(chosen)} · Fijo / CER {priceText(chosen.fixedPrice)} / {priceText(chosen.cerPrice)}</p>
           <details><summary>Datos de cálculo</summary><dl>
             {chosen.settlement && <div><dt>Liquidación</dt><dd>{dateText(chosen.settlement)}</dd></div>}
             {chosen.known && <div><dt>CER publicado hasta</dt><dd>{dateText(chosen.known)}</dd></div>}
@@ -376,13 +444,13 @@ export default function InflationCurve() {
           </dl></details>
         </section>
       </div>
-      <details className="ct-curve-card ct-inflation-table"><summary>Cierres y cálculo por par · {session.rows.filter(row => row.monthly !== undefined).length} de {session.rows.length} comparables</summary>
-        <div><table><thead><tr><th>Par</th><th>Vencimiento</th><th>Cierres fijo / CER</th><th>Implícita</th><th>REM</th><th>Brecha</th><th>Estado</th></tr></thead>
-          <tbody>{session.rows.map(row => <tr key={pairName(row)}><td><button type="button" onClick={() => select(row)}>{pairName(row)}</button></td><td>{dateText(row.pair.maturity)}</td>
-            <td>{priceText(row.fixedPrice)} / {priceText(row.cerPrice)}</td><td>{print(row[metric])}</td><td>{print(reference(row, metric))}</td>
+      <details className="ct-curve-card ct-inflation-table"><summary>Precios y cálculo por par · {session.rows.filter(row => row.monthly !== undefined).length} de {session.rows.length} comparables</summary>
+        <div><table><thead><tr><th>Par</th><th>Vencimiento</th><th>Fijo / CER</th><th>Implícita</th><th>REM</th><th>Brecha</th><th>Estado</th></tr></thead>
+          <tbody>{session.rows.map(row => <tr key={pairName(row)}><td><button type="button" onClick={() => setPair(pairName(row))}>{pairName(row)}</button></td><td>{dateText(row.pair.maturity)}</td>
+            <td>{priceText(row.fixedPrice)} / {priceText(row.cerPrice)}<small className="ct-curve-samples">{priceSource(row)}</small></td><td>{print(row[metric])}</td><td>{print(reference(row, metric))}</td>
             <td>{gap(row[metric], reference(row, metric))}</td><td>{row.status}</td></tr>)}</tbody></table></div>
       </details>
-      <p className="ct-curve-muted">Cierres negociados BYMA · Pesos a 24 h · Vencimientos iguales · Sin costos · Fixings futuros estimados</p>
+      <p className="ct-curve-muted">BYMA · Pesos a 24 h · Vencimientos iguales · Sin costos · Fixings futuros estimados</p>
     </>}
   </section>;
 }
