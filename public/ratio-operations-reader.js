@@ -10,11 +10,11 @@
   const SPOT = "rx_DDF_DLR_SPOT";
   const DAY = 86400000, DAILY_LOOKBACK = 90 * DAY, DAILY_MAX_LOOKBACK = 365 * DAY, DAILY_MAX_RANGE = 366 * DAY;
   const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
-  const dailyHistory = new Map(), curveSubscribed = new Set();
+  const dailyHistory = new Map(), curveSubscribed = new Set(), curvePriceSequences = new Map();
   // Two active expiries can exceed 120 series. Keep their short (<= 60 day)
   // histories separate so switching chains cannot evict the ratios' coverage.
   const optionHistory = new Map();
-  let dailyScope, dailyReadRevision = 0;
+  let dailyScope, curvePriceDay, dailyReadRevision = 0;
   const finite = n => typeof n === "number" && Number.isFinite(n);
   const positive = n => finite(n) && n > 0;
   const text = (s, max = 240) => typeof s === "string" && s.length > 0 && s.length <= max && !/[\u0000-\u001f\u007f]/.test(s);
@@ -24,6 +24,7 @@
   function resetQuoteState() {
     subscribed.clear();
     curveSubscribed.clear();
+    curvePriceSequences.clear();
     sequences.clear();
     lastTrades.clear();
   }
@@ -320,7 +321,7 @@
     let spotReady, quoteTimer, spotTimer;
     if (spot && contracts.length && c.connected && !subscribed.has(spotId) && typeof c.ms.dmaWebSocket?.addSubscription === "function") {
       try {
-        c.ms.dmaWebSocket.addSubscription("md", ["md." + spotId]);
+        if (!curveSubscribed.has(spotId)) c.ms.dmaWebSocket.addSubscription("md", ["md." + spotId]);
         subscribed.add(spotId);
         // The optional spot snapshot can arrive after the contract history.
         if (!positive(spot.md?.refp) || dailyDate(spot.md?.refdStr || spot.md?.refd) !== to) {
@@ -367,6 +368,10 @@
   function curveSessionPrices(c, { family, ids, contextId }, op) {
     check(!document.hidden && c.connected, "Cotizaciones de la rueda no disponibles.");
     const today = marketDate.format(Date.now());
+    if (curvePriceDay !== today) {
+      curvePriceSequences.clear();
+      curvePriceDay = today;
+    }
     let securities;
     if (family === "futures") {
       securities = dollarFuturesCatalog(c, Date.parse(today)).map(({ security }) => security);
@@ -394,21 +399,28 @@
     let spotReference;
     const prices = Object.fromEntries(securities.flatMap(security => {
       const md = security.md;
+      if (finite(md?.seq) && md.seq < (curvePriceSequences.get(security.id) ?? -Infinity)) return [];
       const factor = descriptor(security)?.priceFactor;
-      const scale = security.id === SPOT ? factor ?? 1 : 1;
-      if (security.id === SPOT && positive(md?.refp) && dailyDate(md.refdStr || md.refd) === Date.parse(today) && positive(md.refp * scale)) {
-        spotReference = md.refp * scale;
-      }
+      const spot = security.id === SPOT;
+      const scale = spot ? factor ?? 1 : 1;
+      const reference = spot && positive(md?.refp) && dailyDate(md.refdStr || md.refd) === Date.parse(today) && positive(md.refp * scale)
+        ? md.refp * scale : undefined;
       const at = tradeTime(md?.lstdStr || md?.lstd, capturedAt);
-      if (!positive(md?.lst) || at === undefined || marketDate.format(at) !== today ||
-        (finite(md.seq) && md.seq < (sequences.get(security.id) ?? -Infinity))) return [];
-      if (finite(md.seq)) sequences.set(security.id, md.seq);
+      const tradedToday = at !== undefined && marketDate.format(at) === today;
+      const last = tradedToday && positive(md?.lst) && positive(md.lst * scale) ? { value: md.lst * scale, at } : undefined;
       const state = security.securityState;
-      const adjustment = family === "futures" && security.id !== SPOT;
+      const adjustment = family === "futures" && !spot;
       const closeDay = adjustment ? state?.settlementDateTimeStr : state?.closingDateTimeStr;
-      const close = adjustment ? state?.settlementPrice : state?.closingPrice;
-      // A dated valuation by itself can exist even for a security without trades.
-      const result = { value: md.lst * scale, at, factor, ...(closeDay === today && positive(close) && { close: close * scale }) };
+      const closingPrice = adjustment ? state?.settlementPrice : state?.closingPrice;
+      // Closing MD can have traded volume and no timestamp for the last trade.
+      const closingVolume = !(md?.lstdStr || md?.lstd) && (positive(md?.von) || positive(md?.vol));
+      const close = closeDay === today && (spot || tradedToday || closingVolume) && positive(closingPrice) && positive(closingPrice * scale)
+        ? closingPrice * scale : undefined;
+      if (reference === undefined && !last && close === undefined) return [];
+      if (finite(md?.seq)) curvePriceSequences.set(security.id, md.seq);
+      if (reference !== undefined) spotReference = reference;
+      if (!last && close === undefined) return [];
+      const result = { ...last, factor, ...(close !== undefined && { close }) };
       return [[security.id, result]];
     }));
     current(op);

@@ -32,7 +32,8 @@ type Snapshot = {
   contextId?: string; macroAt?: number; permission?: boolean; issue?: string; macroIssue?: string;
 };
 const priceSource = (row: InflationRow) => row.tradeTimes
-  ? `Últimos · ${row.tradeTimes.map(curveTradeTime).join(" / ")} ART` : `Cierre · ${dateText(row.day)}`;
+  ? `Últimos · ${row.tradeTimes.map(curveTradeTime).join(" / ")} ART`
+  : `${row.fixedPrice === undefined && row.cerPrice === undefined ? "Sin precios" : "Cierre"} · ${dateText(row.day)}`;
 type Point = { row: InflationRow; x: number; value: number; rem?: boolean; color: string };
 type Box = { left: number; top: number; right: number; bottom: number };
 const labelHeight = 14;
@@ -364,22 +365,28 @@ export default function InflationCurve() {
     const history = snapshot.sessions ?? [];
     return (currentRows.length ? [...history, { day: currentDay, rows: currentRows }] : history).slice(-count);
   }, [snapshot.sessions, currentRows, currentDay, count]);
+  useEffect(() => {
+    if (day && snapshot.sessions && !sessions.some(item => item.day === day)) setDay("");
+  }, [day, sessions, snapshot.sessions]);
   const lastSession = sessions.at(-1);
   const session = useMemo(() => {
     const selected = day && sessions.find(item => item.day === day);
     if (selected) return selected;
     if (!lastSession || !snapshot.pairs) return lastSession;
     const latest = new Map<string, InflationRow>();
+    const available = new Map<string, InflationRow>();
     for (const entry of [...(snapshot.sessions ?? []), ...(currentRows.length ? [{ rows: currentRows }] : [])]) {
       for (const row of entry.rows) {
-        if (row.fixedPrice !== undefined && row.cerPrice !== undefined) latest.set(pairName(row), row);
+        const name = pairName(row);
+        available.set(name, row);
+        if (row.fixedPrice !== undefined && row.cerPrice !== undefined) latest.set(name, row);
       }
     }
     const rows = snapshot.pairs.flatMap(item => {
       if (item.maturity <= lastSession.day) return [];
       const name = `${item.fixed.ticker} / ${item.cer.ticker}`;
-      const row = latest.get(name) ?? lastSession.rows.find(row => pairName(row) === name);
-      return row ? [row] : [];
+      const row = latest.get(name) ?? available.get(name);
+      return [row ?? { pair: item, day: lastSession.day, status: "Sin precios comparables" }];
     });
     return { ...lastSession, rows };
   }, [currentRows, day, lastSession, sessions, snapshot.pairs, snapshot.sessions]);

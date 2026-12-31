@@ -254,6 +254,17 @@ async page => {
     check(!await detail.getByText(/Últimos/).count() &&
       await feature.getByRole('combobox', { name:'Rueda', exact:true }).inputValue() === '',
       'Al cierre reducido de BYMA vuelve al modo automático con los cierres anteriores');
+    await page.evaluate(() => {
+      for (const [ticker, closingPrice] of [['T30J7',137],['TZX27',432]]) {
+        const security = window.mainStore.securityStore.securities.find(item => item.symbolStr === ticker);
+        security.md = { von: 20 };
+        security.securityState = { closingPrice, closingDateTimeStr:'2026-12-24' };
+      }
+    });
+    await detail.getByText(/Cierre · 24\/12\/2026 · Fijo \/ CER 137 \/ 432/).waitFor({ timeout:9000 });
+    check(await feature.getByRole('combobox', { name:'Rueda', exact:true }).inputValue() === '' &&
+      await feature.locator('.ct-inflation-legend').getByRole('button',{ name:/T30A7 \/ TZXA7/ }).isVisible(),
+      'El cierre sin hora de último se incorpora sin reactivar la selección anterior ni quitar los otros pares');
     const after = await page.evaluate(() => window.inflationReads);
     check(after.closes.length === reads.closes.length && after.sources === reads.sources && after.prices > 0,
       `La actualización de últimos conserva ${after.closes.length} consultas de cierres y ${after.sources} consulta macro`);

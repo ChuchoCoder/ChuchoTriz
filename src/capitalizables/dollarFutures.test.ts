@@ -18,6 +18,7 @@ it("aplica horarios argentinos por mercado y vuelve al cierre aunque el último 
   const end = stamp("2026-12-30T15:00");
   expect(sessionPrice(trade, curveSession("futures", end), end)).toBeUndefined();
   expect(sessionPrice({ ...trade, close: 1632 }, curveSession("futures", end), end)).toEqual({ value: 1632, at: undefined });
+  expect(sessionPrice({ close: 1632 }, curveSession("futures", end), end)).toEqual({ value: 1632, at: undefined });
 });
 
 it("respalda cada futuro con su cierre y referencia compatibles", () => {

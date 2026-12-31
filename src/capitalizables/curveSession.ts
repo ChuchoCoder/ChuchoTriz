@@ -5,7 +5,7 @@ import { positive } from "./model";
 
 export type CurveFamily = "futures" | "inflation";
 type Phase = "before" | "open" | "after" | "closed";
-export type SessionPrice = { value: number; at: number; close?: number; factor?: number };
+export type SessionPrice = { value?: number; at?: number; close?: number; factor?: number };
 type Snapshot = { capturedAt: number; prices: Record<string, SessionPrice>; spotReference?: number };
 
 // BYMA calendario 2027 and A3 / BYMA year-end notices. Check special sessions
@@ -35,11 +35,12 @@ export function curveSession(family: CurveFamily, now: number) {
 }
 
 export function sessionPrice(price: SessionPrice | undefined, current: ReturnType<typeof curveSession>, capturedAt: number, factor?: number) {
-  if (!price || !positive(price.value) || !Number.isFinite(price.at) ||
-    marketDay(price.at) !== marketDay(current.opens) || price.at < current.opens || price.at > capturedAt ||
-    (factor !== undefined && factor !== price.factor)) return;
-  if (current.phase === "open" && price.close === undefined) return { value: price.value, at: price.at };
+  if (!price || (factor !== undefined && factor !== price.factor)) return;
   if ((current.phase === "open" || current.phase === "after") && positive(price.close)) return { value: price.close, at: undefined };
+  if (current.phase === "open" && positive(price.value) && positive(price.at) &&
+    marketDay(price.at) === marketDay(current.opens) && price.at >= current.opens && price.at <= capturedAt) {
+    return { value: price.value, at: price.at };
+  }
 }
 
 const noPrices: Record<string, SessionPrice> = {};
@@ -52,7 +53,10 @@ function isSnapshot(value: unknown, now: number): value is Snapshot {
   return entries.length <= 160 && entries.every(item => {
     if (typeof item !== "object" || item === null) return false;
     const price = item as Partial<SessionPrice>;
-    return positive(price.value) && positive(price.at) && (price.close === undefined || positive(price.close)) &&
+    const last = positive(price.value) && positive(price.at);
+    const close = positive(price.close);
+    return (last || close) && (last || price.value === undefined && price.at === undefined) &&
+      (price.close === undefined || close) &&
       (price.factor === undefined || positive(price.factor));
   });
 }

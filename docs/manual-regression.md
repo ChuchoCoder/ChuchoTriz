@@ -1287,6 +1287,28 @@ rueda visible y solo las suscripciones de las especies seleccionadas. Los
 cambios intradiarios y el paso a cierre reutilizan el histórico y las fuentes
 macro. Son conteos del fixture con datos simulados.
 
+La revisión midió el sondeo en Chrome oscuro, con CPU limitada a 4×, un
+catálogo de 10.240 especies, 18 contratos listados y cuatro pares de
+inflación. Se compararon `71ca0ee` y `5e9b2ce` en dos ventanas de 5,5 s por
+estado. En actividad, el fixture cambió los precios cada 500 ms.
+
+| Vista y estado | Hilo principal base → cambio (ms) | JavaScript base → cambio (ms) |
+| --- | ---: | ---: |
+| Futuros, precio estable | 10,24–67,64 → 26,77–36,77 | 3,06–4,12 → 6,99–12,64 |
+| Futuros, precio cambiante | 18,51–25,35 → 51,90–74,66 | 2,16–6,10 → 16,43–19,47 |
+| Inflación, precio estable | 13,03–37,64 → 37,25–50,03 | 2,10–4,98 → 10,55–13,34 |
+| Inflación, precio cambiante | 20,75–29,48 → 19,79–70,67 | 2,02–4,29 → 2,71–28,81 |
+
+En la muestra con cambios, el máximo medido fue 74,66 ms del hilo principal
+en una ventana de 5,5 s. Inflación tuvo una ventana sin una actualización
+por la alineación del temporizador. Ambas vistas conservaron el número total
+de lecturas iniciales del fixture grande, 23 series diarias en Futuros y 27
+en Inflación, incluida la vista previa de Letras. Durante la medición no hubo
+relecturas diarias ni macro. Solo se midió una apertura por vista y versión.
+La lectura de Inflación recorre el catálogo una vez y valida únicamente los
+IDs seleccionados. Una prueba del lector controla la deduplicación de DLR/SPOT
+en ambos órdenes de apertura.
+
 El 30/12/2026 se comparó la calculadora de `ac92f87` con la edición directa
 de `179b3e2`, en dos pasadas alternadas por versión. Se usó Chrome compartido
 en oscuro a 1440 × 900, sin limitar CPU, con una calculadora y dos instrumentos
