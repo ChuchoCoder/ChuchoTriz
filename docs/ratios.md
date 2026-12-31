@@ -609,8 +609,10 @@ diciembre se ven en el gráfico y recién entran en la muestra en enero.
 El desvío es poblacional (divisor N). El indicador compara el ratio actual con
 la media y divide la diferencia por ese desvío, antes de redondear los valores
 para mostrarlos. Si falla la consulta,
-**Histórico parcial** muestra los cierres disponibles y permite reintentar. La
-vista estática de la señal mantiene la fecha en la que se abrió. En **Móviles**,
+**Histórico parcial** muestra los cierres disponibles y permite reintentar.
+Con el gráfico abierto, el rango automático acompaña el cambio de fecha en
+Argentina. Si el cierre anterior llega con demora, el gráfico lo incorpora
+cuando aparece en una actualización del Monitor. En **Móviles**,
 las bandas de cada rueda usan los cierres del período de **1 mes** o **3 meses**
 anterior a esa rueda. Si hay datos válidos de hoy, su punto muestra los niveles
 que usó el indicador. **Fechas** muestra el intervalo graficado. Elegí otro

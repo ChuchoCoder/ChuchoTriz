@@ -389,19 +389,43 @@ async page => {
   await threeMonthChip.click();
   await chart.locator('.ct-ratio-history-in-progress').waitFor();
   await history.getByText('Cargando cierres diarios…', { exact: true }).waitFor({ state: 'hidden' });
-  await page.evaluate(() => {
-    window.ratioQaNow = Date.parse('2027-01-04T18:00:00Z');
-    for (const id of ['AL30-2', 'AL30D-2']) {
+  await history.evaluate(node => { window.ratioHistoryBeforeRollover = node; });
+  const readsBeforeRollover = await mepHistoryReads();
+  const latestPoint = history.locator('.ct-ratio-history-point');
+  const pointOn = day => latestPoint.filter({ has: page.locator(`time[datetime="${day}"]`) });
+  await page.evaluate(() => { window.ratioQaNow = Date.parse('2026-12-29T03:00:00Z'); });
+  await chart.locator('.ct-ratio-history-in-progress').waitFor({ state: 'detached' });
+  await pointOn('2026-12-28').waitFor();
+  assert(!(await latestPoint.innerText()).includes('En curso') &&
+    await history.evaluate(node => node === window.ratioHistoryBeforeRollover) &&
+    await historyMonths.getAttribute('aria-pressed') === 'true' &&
+    await press(history, 'Estáticas').getAttribute('aria-pressed') === 'true',
+  'At midnight in Argentina the open chart keeps the panel and band choices and plots the previous close');
+  const rolloverReads = (await mepHistoryCalls()).slice(readsBeforeRollover);
+  const lastClosedSecond = Date.parse('2026-12-29') / 1000 - 1;
+  assert(rolloverReads.length === 2 && new Set(rolloverReads.map(({ id }) => id)).size === 2 &&
+    rolloverReads.every(({ to }) => to === lastClosedSecond),
+    `Rollover reads daily closes once per leg, through the previous day (${JSON.stringify(rolloverReads)})`);
+  const tickInNewSession = price => page.evaluate(price => {
+    window.ratioQaNow = Date.parse('2026-12-29T18:00:00Z');
+    for (const [id, value] of [['AL30-2', price], ['AL30D-2', 50]]) {
       const security = window.mainStore.securityStore.securities.find(item => item.id === id);
       security.md.lstdStr = new Date().toISOString();
-      window.ratiosFixture.price(id, security.md.lst);
+      window.ratiosFixture.price(id, value);
     }
-  });
-  await chart.locator('.ct-ratio-history-in-progress').waitFor({ state: 'detached' });
+  }, price);
+  await tickInNewSession(48000);
+  await pointOn('2026-12-29').filter({ hasText: 'En curso' }).waitFor();
+  await findChip(mep, '↓2σ').waitFor();
+  const readsBeforePriceChange = await mepHistoryReads();
+  await tickInNewSession(47500);
+  await pointOn('2026-12-29').filter({ hasText: /950\b/ }).waitFor();
+  assert(await mepHistoryReads() === readsBeforePriceChange, 'Price changes reuse the daily series');
   await dates.click();
-  assert(await history.getByLabel('Hasta').inputValue() === '2026-12-28' &&
-    await history.locator('.ct-ratio-history-point time').getAttribute('datetime') === '2026-12-27',
-  'A new market month keeps the original static chart range and excludes new live quotes');
+  assert(await history.getByLabel('Hasta').inputValue() === '2026-12-29', 'The rolling range ends on the new session');
+  await page.evaluate(() => {
+    delete window.ratioHistoryBeforeRollover;
+  });
   await press(history, 'Cerrar histórico de Ratios').click();
   await page.setViewportSize({ width: 420, height: 900 });
   await two.scrollIntoViewIfNeeded();

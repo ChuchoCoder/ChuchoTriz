@@ -186,3 +186,159 @@ it.each([
     vi.unstubAllGlobals();
   }
 });
+
+it.each(["light", "dark"])("abre en tres meses en %s si el Monitor no tiene una banda", async theme => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-28T15:00:00Z"));
+  const day = Date.UTC(2026, 10, 12);
+  const readHistory: ReadDailyHistory = async ({ ids, from }) => Object.fromEntries(ids.map(id => [id, {
+    points: from > day ? [] : [{ day, value: id === a.id ? 161 : 100 }],
+  }]));
+  const originalMarket = { ...market };
+  Object.assign(market, { context: { storageScope: scope, connected: true, contextId: "market" }, readHistory });
+  const stored: Record<string, unknown> = {
+    [tradingStorageKey(scope)]: { ...emptyBook(), schema: 2, revision: "test", watchDefaults: 1, watch: [{ id: "pair", a, b }] },
+    [`RatioMonitorBandsV1:${scope}`]: { mode: "static", months: 1 },
+  };
+  vi.stubGlobal("chrome", { storage: {
+    local: { get: async (key: string) => ({ [key]: stored[key] }) },
+    onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
+  } });
+  const host = document.createElement("div");
+  host.className = "ct-free-settings-panel";
+  host.dataset.colorScheme = theme;
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<RatioOperations active />));
+    await act(async () => host.querySelector<HTMLButtonElement>(".ro-history-button")!.click());
+    expect(host.querySelector('[aria-label="Rango histórico"] button[aria-pressed=true]')?.textContent).toBe("3 meses");
+    expect(host.querySelector(".ct-ratio-history-point")?.textContent).toContain("12 nov 2026 · 61%");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    Object.assign(market, originalMarket);
+    Reflect.deleteProperty(market, "readHistory");
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
+});
+
+const rolloverCases = (["light", "dark"] as const).flatMap(theme =>
+  (["static", "moving"] as const).flatMap(mode =>
+    (["a tiempo", "al operar", "con caché vigente", "tras la primera relectura", "al retomar con rueda iniciada", "sin desvío"] as const)
+      .map(timing => [theme, mode, timing] as const)));
+
+it.each(rolloverCases)("actualiza la rueda en Histórico abierto en %s con bandas %s (cierre %s)", async (theme, mode, timing) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const visibility = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const beforeMidnight = Date.parse("2026-11-30T23:59:59-03:00");
+  const nextTrade = timing === "con caché vigente" ? beforeMidnight + 60_000 : Date.parse("2026-12-01T11:00:00-03:00");
+  const clock = vi.spyOn(Date, "now").mockReturnValue(beforeMidnight);
+  const days = Array.from({ length: 92 }, (_, offset) => Date.UTC(2026, 8, 1 + offset));
+  const closedDay = Date.UTC(2026, 10, 30);
+  let closeAvailable = timing === "a tiempo";
+  const readHistory = vi.fn<ReadDailyHistory>(async ({ ids, from, to, exact }) => Object.fromEntries(ids.map(id => [id, {
+    points: days.flatMap((day, i) => day > to || (exact && day < from) || (day === closedDay && !closeAvailable) ? [] : [{
+      day, value: id === a.id ? day === closedDay || (timing === "sin desvío" && day >= Date.UTC(2026, 10, 1)) ? 162 : 150 + i % 13 : 100,
+    }]),
+  }])));
+  const originalMarket = { ...market };
+  Object.assign(market, { context: { storageScope: scope, connected: true, contextId: "market" }, readHistory,
+    quotes: { [a.id]: { last: 161, tradedAt: beforeMidnight }, [b.id]: { last: 100, tradedAt: beforeMidnight } } });
+  const stored: Record<string, unknown> = {
+    [tradingStorageKey(scope)]: { ...emptyBook(), schema: 2, revision: "test", watchDefaults: 1, watch: [{ id: "pair", a, b }] },
+    [`RatioMonitorBandsV1:${scope}`]: { mode, months: 1 },
+  };
+  vi.stubGlobal("chrome", { storage: {
+    local: { get: async (key: string) => ({ [key]: stored[key] }) },
+    onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
+  } });
+  const host = document.createElement("div");
+  host.className = "ct-free-settings-panel";
+  host.dataset.colorScheme = theme;
+  document.body.append(host);
+  const root = createRoot(host);
+  const render = () => act(async () => root.render(<RatioOperations active />));
+  const history = () => host.querySelector(".ct-ratio-history");
+  const point = () => host.querySelector(".ct-ratio-history-point");
+  const moveCursor = (key: string) => act(async () => {
+    history()!.querySelector("svg[role=img]")!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  });
+  try {
+    await render();
+    await act(async () => host.querySelector<HTMLButtonElement>(".ro-history-button")!.click());
+    const opened = history();
+    expect(point()?.textContent).toContain("30 nov 2026 · 61% · En curso");
+    const beforeRollover = readHistory.mock.calls.length;
+
+    const resumeAfterOpen = timing === "al retomar con rueda iniciada";
+    if (!resumeAfterOpen) {
+      // The quotes have not yet advanced. The former live point should now use the closed bar.
+      clock.mockReturnValue(beforeMidnight + 1_000);
+      await render();
+      expect(history()).toBe(opened);
+      expect(point()?.textContent).toContain(closeAvailable ? "30 nov 2026 · 62%" : "29 nov 2026");
+      expect(point()?.textContent).not.toContain("En curso");
+      expect(readHistory.mock.calls.slice(beforeRollover).some(([request]) => request.to === closedDay)).toBe(true);
+    }
+
+    closeAvailable = timing !== "tras la primera relectura" && timing !== "sin desvío" && !resumeAfterOpen;
+    clock.mockReturnValue(nextTrade);
+    market.quotes = { [a.id]: { last: 164, tradedAt: nextTrade }, [b.id]: { last: 100, tradedAt: nextTrade } };
+    await render();
+    expect(history()).toBe(opened);
+    expect(point()?.textContent).toContain("1 dic 2026 · 64% · En curso");
+    expect(host.querySelector('[aria-label="Tipo de bandas"] button[aria-pressed=true]')?.textContent)
+      .toBe(mode === "static" ? "Estáticas" : "Móviles");
+    expect(host.querySelector('[aria-label="Rango histórico"] button[aria-pressed=true]')?.textContent).toBe("1 mes");
+    if (timing === "sin desvío") {
+      expect(history()?.textContent).toContain("Sin bandas del Monitor para este rango.");
+      expect(history()?.querySelector("path.ct-ratio-history-mean")).toBeNull();
+    }
+    if (timing === "con caché vigente") {
+      expect(readHistory.mock.calls.filter(([request]) => request.refresh).map(([request]) => request.ids)).toEqual([[a.id, b.id]]);
+    }
+    if (!closeAvailable) {
+      await moveCursor("ArrowLeft");
+      expect(point()?.textContent).toContain("29 nov 2026");
+      await moveCursor("ArrowRight");
+      closeAvailable = true;
+      clock.mockReturnValue(nextTrade + 301_000);
+      await act(async () => {
+        visibility.mockReturnValue(true);
+        document.dispatchEvent(new Event("visibilitychange"));
+        visibility.mockReturnValue(false);
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(history()).toBe(opened);
+    }
+    await moveCursor("ArrowLeft");
+    expect(point()?.textContent).toContain("30 nov 2026 · 62%");
+    await moveCursor("ArrowRight");
+    const totalReads = readHistory.mock.calls.length;
+    market.quotes = { ...market.quotes, [a.id]: { last: 165, tradedAt: nextTrade } };
+    await render();
+    expect(point()?.textContent).toContain("1 dic 2026 · 65% · En curso");
+    expect(readHistory).toHaveBeenCalledTimes(totalReads);
+
+    // Explicit dates remain fixed when the next session starts.
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Rango histórico"] button:last-of-type')!.click());
+    const form = host.querySelector<HTMLFormElement>("form.ct-ratio-history-controls")!;
+    form.querySelector<HTMLInputElement>('[name="from"]')!.value = "2026-11-29";
+    form.querySelector<HTMLInputElement>('[name="to"]')!.value = "2026-11-30";
+    await act(async () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    clock.mockReturnValue(Date.parse("2026-12-02T11:00:00-03:00"));
+    await render();
+    expect(point()?.textContent).toContain("30 nov 2026 · 62%");
+    expect(host.querySelector(".ct-ratio-history-in-progress")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    Object.assign(market, originalMarket);
+    Reflect.deleteProperty(market, "readHistory");
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
+});

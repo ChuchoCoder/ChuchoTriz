@@ -59,7 +59,7 @@ function useA3500Sync(current: string[], previous: string[], visible: boolean) {
 const rangePresets = [["1", "1 mes"], ["3", "3 meses"], ["6", "6 meses"], ["12", "12 meses"]] as const;
 type PlotPoints = ReturnType<typeof historicalBands>;
 type ChartPoint = PlotPoints[number] & { inProgress?: true; breakBefore?: boolean };
-type HistoryReply = { key: string; history?: DailyHistory; error?: string; signalSample?: DailyPoint[] };
+type HistoryReply = { key: string; history?: DailyHistory; error?: string; signalSample?: DailyPoint[] | string };
 const limits = [-2, -1, 1, 2] as const;
 const descendingLevels = [2, 1, 0, -1, -2] as const;
 const recentLookback = 90 * dayMilliseconds;
@@ -287,9 +287,11 @@ function ImportOfficialDollar({ from, to, onImported }: DailyRange & { onImporte
 
 export type RatioHistoryCloseWindow = CloseBand & MonitorBandPreferences;
 
-export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read, official, closeWindow, opening, waitingForBand, reuseMonitorCloses, onLeaveCloseWindow, onClose }: {
+export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read, official, closeWindow, closeRevision, sessionDay, monitorPreferences,
+  opening, waitingForBand, reuseMonitorCloses, onLeaveCloseWindow, onClose }: {
   id: string; pair: RatioPair; reverse: boolean; label: string; contextId: string; quotes?: Record<string, RatioQuote>;
   read: ReadDailyHistory; official?: OfficialDollar; closeWindow?: RatioHistoryCloseWindow; reuseMonitorCloses?: boolean;
+  closeRevision?: string; sessionDay?: number; monitorPreferences?: MonitorBandPreferences;
   opening?: number; waitingForBand?: boolean; onLeaveCloseWindow?(): void; onClose(): void;
 }) {
   const titleId = useId(), dateFormId = useId();
@@ -311,14 +313,16 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     document.addEventListener("visibilitychange", syncVisibility);
     return () => document.removeEventListener("visibilitychange", syncVisibility);
   }, []);
-  const end = marketDay(Date.now());
+  const end = sessionDay ?? marketDay(Date.now());
   const movingSignal = closeWindow?.mode === "moving" ? closeWindow : undefined;
   const staticSignal = closeWindow?.mode === "static" ? closeWindow : undefined;
-  const activePreset = closeWindow ? String(closeWindow.months) : preset;
+  const monitorBands = closeWindow ?? monitorPreferences;
+  const monitorWithoutBand = !!monitorPreferences && !closeWindow;
+  const activePreset = monitorBands ? String(monitorBands.months) : preset;
   const staticEnd = staticSignal?.range.to ?? end;
   const range = useMemo(() => movingSignal?.range ?? (activePreset === "custom" && custom ? custom : monthRange(staticEnd, Number(activePreset))),
     [movingSignal, activePreset, custom, staticEnd]);
-  const mode = closeWindow?.mode ?? bandMode;
+  const mode = monitorBands?.mode ?? bandMode;
   const { from, to } = range;
   const { from: closeFrom, to: closeTo } = closedHistoryRange(range, staticEnd);
   const hasClosedDays = from <= closeTo;
@@ -345,7 +349,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   const key = JSON.stringify([contextId, pairId, ids, readFrom, readTo, exact]);
   const attempt = retry?.key === key ? retry.attempt : 0;
   const requestKey = key + ":" + attempt;
-  const signalSample = closeWindow?.closes;
+  const signalSample = closeWindow?.closes ?? closeRevision;
   // Manual bands can reuse the same visible closes. A new Monitor sample must
   // pick up any corrections even when the requested dates are unchanged.
   const currentResponse = needsHistory && !waitingForBand && response?.key === requestKey &&
@@ -381,10 +385,10 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     }
     return [...available.values()].sort((left, right) => left.day - right.day);
   }, [movingSignal, staticSignal, incompleteSignal, marketCloses, format]);
-  const needsOlder = useMemo(() => !closeWindow && mode === "moving" && !!history &&
+  const needsOlder = useMemo(() => !monitorBands && mode === "moving" && !!history &&
     (hasToday || aligned.some(point => point.day >= from && point.value !== undefined)) &&
     aligned.filter(point => point.day < from && point.value !== undefined).length < movingCloseCount,
-  [closeWindow, mode, history, hasToday, aligned, from]);
+  [monitorBands, mode, history, hasToday, aligned, from]);
   const older = olderResponse?.key === requestKey ? olderResponse : undefined;
   useEffect(() => {
     if (!visible || document.hidden || !needsOlder || older) return;
@@ -440,6 +444,12 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       const closed = aligned.map(point => ({ ...point, band: undefined }));
       return { closed, count: closeWindow.closes.length, observed: closed.length, todayBand };
     }
+    if (monitorWithoutBand) {
+      const visible = aligned.filter(point => point.day >= from && point.day <= closeTo);
+      const matched = visible.filter(point => point.value !== undefined);
+      const closed = (spot ? visible : matched).map(point => ({ ...point, band: undefined }));
+      return { closed, count: matched.length, observed: visible.length };
+    }
     const series = mode === "moving" && older?.history && history
       ? dailyRatioPoints(historyPair, mergeDailyHistory(older.history, history), official, spotReference)
       : [...aligned];
@@ -449,7 +459,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     const todayBand = includesToday ? points.pop()?.band : undefined;
     const matched = points.filter(point => point.value !== undefined);
     return { closed: spot ? points : matched, count: matched.length, observed: points.length, todayBand };
-  }, [closeWindow, movingSignal, history, aligned, range, mode, older?.history, historyPair, format, percent, official, spot, spotReference, includesToday, from, closeTo, end]);
+  }, [closeWindow, movingSignal, history, aligned, range, mode, older?.history, historyPair, format, percent, official, spot, spotReference, includesToday, from, closeTo, end, monitorWithoutBand]);
   const points = useMemo<ChartPoint[]>(() => todayValue !== undefined
     ? [...closed, { day: end, value: todayValue, priceA, priceB, priceC, source, band: todayBand, inProgress: true, breakBefore: incompleteSignal }]
     : closed, [closed, end, todayValue, priceA, priceB, priceC, source, todayBand, incompleteSignal]);
@@ -476,7 +486,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   }
   function changeBandMode(nextMode: BandMode) {
     if (nextMode === mode) return;
-    if (closeWindow) {
+    if (monitorBands) {
       setCustom(range); setPreset("custom");
       setEditing(undefined); setDateIssue("");
     }
@@ -504,7 +514,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
         <span>Rango</span>
         {rangePresets.map(([value, caption]) => <button key={value} type="button" aria-pressed={activePreset === value} onClick={() => {
           setEditing(undefined); setDateIssue("");
-          if (closeWindow && activePreset === value) return;
+          if (monitorBands && activePreset === value) return;
           setPreset(value);
           leaveSignal(mode);
         }}>{caption}</button>)}
@@ -552,7 +562,8 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
         {` · ${staticSignal.closes.length} cierres coincidentes`}
         {lastBand && ` · Media ${formatBandAmount(lastBand.mean)}${percent ? "%" : ""} · σ ${formatBandSigma(lastBand.sigma)}${percent ? " p.p." : ""}`}
       </p>}
-      {mode === "moving" && <p className="ct-ratio-history-summary">
+      {monitorWithoutBand && <p className="ct-ratio-history-summary">Sin bandas del Monitor para este rango.</p>}
+      {!monitorWithoutBand && mode === "moving" && <p className="ct-ratio-history-summary">
         {movingSignal ? `Ventana móvil de ${movingSignal.months === 1 ? "1 mes" : "3 meses"} por punto.`
           : needsOlder && !older ? "Buscando cierres previos…" : hasBands ? `Bandas de los ${movingCloseCount} cierres coincidentes previos.`
           : `Se necesitan ${movingCloseCount} cierres previos para las bandas móviles.`}
