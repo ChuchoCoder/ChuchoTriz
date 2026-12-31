@@ -293,6 +293,10 @@ it.each(rolloverCases)("actualiza la rueda en Histórico abierto en %s con banda
     expect(host.querySelector('[aria-label="Tipo de bandas"] button[aria-pressed=true]')?.textContent)
       .toBe(mode === "static" ? "Estáticas" : "Móviles");
     expect(host.querySelector('[aria-label="Rango histórico"] button[aria-pressed=true]')?.textContent).toBe("1 mes");
+    if (timing === "sin desvío") {
+      expect(history()?.textContent).toContain("Sin bandas del Monitor para este rango.");
+      expect(history()?.querySelector("path.ct-ratio-history-mean")).toBeNull();
+    }
     if (timing === "con caché vigente") {
       expect(readHistory.mock.calls.filter(([request]) => request.refresh).map(([request]) => request.ids)).toEqual([[a.id, b.id]]);
     }

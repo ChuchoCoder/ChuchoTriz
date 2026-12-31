@@ -317,6 +317,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   const movingSignal = closeWindow?.mode === "moving" ? closeWindow : undefined;
   const staticSignal = closeWindow?.mode === "static" ? closeWindow : undefined;
   const monitorBands = closeWindow ?? monitorPreferences;
+  const monitorWithoutBand = !!monitorPreferences && !closeWindow;
   const activePreset = monitorBands ? String(monitorBands.months) : preset;
   const staticEnd = staticSignal?.range.to ?? end;
   const range = useMemo(() => movingSignal?.range ?? (activePreset === "custom" && custom ? custom : monthRange(staticEnd, Number(activePreset))),
@@ -384,10 +385,10 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     }
     return [...available.values()].sort((left, right) => left.day - right.day);
   }, [movingSignal, staticSignal, incompleteSignal, marketCloses, format]);
-  const needsOlder = useMemo(() => !closeWindow && mode === "moving" && !!history &&
+  const needsOlder = useMemo(() => !monitorBands && mode === "moving" && !!history &&
     (hasToday || aligned.some(point => point.day >= from && point.value !== undefined)) &&
     aligned.filter(point => point.day < from && point.value !== undefined).length < movingCloseCount,
-  [closeWindow, mode, history, hasToday, aligned, from]);
+  [monitorBands, mode, history, hasToday, aligned, from]);
   const older = olderResponse?.key === requestKey ? olderResponse : undefined;
   useEffect(() => {
     if (!visible || document.hidden || !needsOlder || older) return;
@@ -443,6 +444,12 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
       const closed = aligned.map(point => ({ ...point, band: undefined }));
       return { closed, count: closeWindow.closes.length, observed: closed.length, todayBand };
     }
+    if (monitorWithoutBand) {
+      const visible = aligned.filter(point => point.day >= from && point.day <= closeTo);
+      const matched = visible.filter(point => point.value !== undefined);
+      const closed = (spot ? visible : matched).map(point => ({ ...point, band: undefined }));
+      return { closed, count: matched.length, observed: visible.length };
+    }
     const series = mode === "moving" && older?.history && history
       ? dailyRatioPoints(historyPair, mergeDailyHistory(older.history, history), official, spotReference)
       : [...aligned];
@@ -452,7 +459,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     const todayBand = includesToday ? points.pop()?.band : undefined;
     const matched = points.filter(point => point.value !== undefined);
     return { closed: spot ? points : matched, count: matched.length, observed: points.length, todayBand };
-  }, [closeWindow, movingSignal, history, aligned, range, mode, older?.history, historyPair, format, percent, official, spot, spotReference, includesToday, from, closeTo, end]);
+  }, [closeWindow, movingSignal, history, aligned, range, mode, older?.history, historyPair, format, percent, official, spot, spotReference, includesToday, from, closeTo, end, monitorWithoutBand]);
   const points = useMemo<ChartPoint[]>(() => todayValue !== undefined
     ? [...closed, { day: end, value: todayValue, priceA, priceB, priceC, source, band: todayBand, inProgress: true, breakBefore: incompleteSignal }]
     : closed, [closed, end, todayValue, priceA, priceB, priceC, source, todayBand, incompleteSignal]);
@@ -555,7 +562,8 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
         {` · ${staticSignal.closes.length} cierres coincidentes`}
         {lastBand && ` · Media ${formatBandAmount(lastBand.mean)}${percent ? "%" : ""} · σ ${formatBandSigma(lastBand.sigma)}${percent ? " p.p." : ""}`}
       </p>}
-      {mode === "moving" && <p className="ct-ratio-history-summary">
+      {monitorWithoutBand && <p className="ct-ratio-history-summary">Sin bandas del Monitor para este rango.</p>}
+      {!monitorWithoutBand && mode === "moving" && <p className="ct-ratio-history-summary">
         {movingSignal ? `Ventana móvil de ${movingSignal.months === 1 ? "1 mes" : "3 meses"} por punto.`
           : needsOlder && !older ? "Buscando cierres previos…" : hasBands ? `Bandas de los ${movingCloseCount} cierres coincidentes previos.`
           : `Se necesitan ${movingCloseCount} cierres previos para las bandas móviles.`}
