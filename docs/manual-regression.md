@@ -865,7 +865,7 @@ cuando las patas tienen precios de la rueda nueva. Las pruebas de React
 cubren las bandas móviles, un rango manual con fechas fijas y un cierre
 anterior demorado, con la caché vigente, después de la primera relectura y
 al volver a la pestaña con la rueda ya iniciada. También cubren una ventana
-sin desvío y la reanudación de una lectura cancelada al ocultar la pestaña.
+sin desvío y la apertura con el rango de tres meses cuando aún no hay señal.
 
 En el dashboard, agregá la **Calculadora de ratios** y elegí A y B en sus
 campos, con clic o Enter. Escribí una cantidad en A y después editá la de B.
@@ -1297,7 +1297,9 @@ el sondeo existente del Monitor y su pausa al ocultar la pestaña. Los conteos
 son del fixture con datos simulados. Si falta el cierre anterior y la primera
 operación encuentra vigente la caché, el Monitor relee una sola vez las patas
 del gráfico abierto. Si el cierre sigue pendiente, el gráfico acepta las
-actualizaciones posteriores del Monitor y reutiliza su cobertura.
+actualizaciones posteriores del Monitor y reutiliza su cobertura. Las pruebas
+verifican el reintento de una lectura cancelada al ocultar la pestaña y que
+un error transitorio reintenta solo la pata afectada.
 
 Para Futuros e Inflación implícita, se comparó `71ca0ee` con el cambio usando
 los fixtures de ambas curvas en Chrome compartido. La carga inicial mantuvo

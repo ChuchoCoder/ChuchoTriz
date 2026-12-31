@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { dayMilliseconds, monitorBandRange, type MonitorBandPreferences, type ReadDailyHistory } from "./dailyRatioHistory";
@@ -118,6 +118,44 @@ it("reintenta la comprobación del cierre si se oculta la pestaña durante la le
   expect(firstRecheck.aborted).toBe(true);
   expect(read.mock.calls.filter(([request]) => request.refresh).map(([request]) => request.ids)).toEqual([["a", "b"], ["a", "b"]]);
   expect(container.textContent).toBe("Cierre disponible");
+});
+
+it("comprueba el cierre cuando la muestra incompleta llega después de la primera cotización", async () => {
+  const read = vi.fn<ReadDailyHistory>().mockResolvedValue(history);
+  let deliver!: (series: Awaited<ReturnType<ReadDailyHistory>>) => void;
+  read.mockImplementationOnce(() => new Promise(resolve => { deliver = resolve; }));
+  function Monitor({ live }: { live: boolean }) {
+    const [checkedAt, setCheckedAt] = useState<number>();
+    const samples = useMonitorCloseBands("account", today, monitorBandRange(today, defaultPreferences), pairs, read,
+      undefined, undefined, "pair", checkedAt);
+    const sample = samples.get("pair");
+    useEffect(() => {
+      if (live && sample && checkedAt === undefined) setCheckedAt(sample.oldestReadAt);
+    }, [live, sample, checkedAt]);
+    return null;
+  }
+  await act(async () => root.render(<Monitor live={false} />));
+  await act(async () => root.render(<Monitor live />));
+  expect(read).toHaveBeenCalledTimes(1);
+  await act(async () => deliver(history));
+  expect(read.mock.calls.map(([request]) => request.refresh)).toEqual([false, true]);
+});
+
+it("vuelve a consultar la pata con error aunque conserve datos anteriores en caché", async () => {
+  const read = vi.fn<ReadDailyHistory>().mockResolvedValueOnce(history)
+    .mockResolvedValueOnce({ a: { points: [], issue: "Error" }, b: history.b }).mockResolvedValueOnce({ a: history.a });
+  const premarketReadAt = Date.now();
+  function Monitor({ live }: { live: boolean }) {
+    useMonitorCloseBands("account", today, monitorBandRange(today, defaultPreferences), pairs, read,
+      undefined, undefined, "pair", live ? premarketReadAt : undefined);
+    return null;
+  }
+  await act(async () => root.render(<Monitor live={false} />));
+  await advance(1_000);
+  await act(async () => root.render(<Monitor live />));
+  expect(read).toHaveBeenCalledTimes(2);
+  await advance(31_000);
+  expect(read.mock.calls.filter(([request]) => request.refresh).map(([request]) => request.ids)).toEqual([["a", "b"], ["a"]]);
 });
 
 it("no publica una muestra vencida mientras espera los cierres corregidos", async () => {

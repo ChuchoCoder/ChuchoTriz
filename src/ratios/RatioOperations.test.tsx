@@ -187,6 +187,44 @@ it.each([
   }
 });
 
+it.each(["light", "dark"])("abre en tres meses en %s si el Monitor no tiene una banda", async theme => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-28T15:00:00Z"));
+  const day = Date.UTC(2026, 10, 12);
+  const readHistory: ReadDailyHistory = async ({ ids, from }) => Object.fromEntries(ids.map(id => [id, {
+    points: from > day ? [] : [{ day, value: id === a.id ? 161 : 100 }],
+  }]));
+  const originalMarket = { ...market };
+  Object.assign(market, { context: { storageScope: scope, connected: true, contextId: "market" }, readHistory });
+  const stored: Record<string, unknown> = {
+    [tradingStorageKey(scope)]: { ...emptyBook(), schema: 2, revision: "test", watchDefaults: 1, watch: [{ id: "pair", a, b }] },
+    [`RatioMonitorBandsV1:${scope}`]: { mode: "static", months: 1 },
+  };
+  vi.stubGlobal("chrome", { storage: {
+    local: { get: async (key: string) => ({ [key]: stored[key] }) },
+    onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
+  } });
+  const host = document.createElement("div");
+  host.className = "ct-free-settings-panel";
+  host.dataset.colorScheme = theme;
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<RatioOperations active />));
+    await act(async () => host.querySelector<HTMLButtonElement>(".ro-history-button")!.click());
+    expect(host.querySelector('[aria-label="Rango histórico"] button[aria-pressed=true]')?.textContent).toBe("3 meses");
+    expect(host.querySelector(".ct-ratio-history-point")?.textContent).toContain("12 nov 2026 · 61%");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    Object.assign(market, originalMarket);
+    Reflect.deleteProperty(market, "readHistory");
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
+});
+
 const rolloverCases = (["light", "dark"] as const).flatMap(theme =>
   (["static", "moving"] as const).flatMap(mode =>
     (["a tiempo", "al operar", "con caché vigente", "tras la primera relectura", "al retomar con rueda iniciada", "sin desvío"] as const)

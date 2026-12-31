@@ -26,6 +26,7 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
   const priority = useRef({ id: selectedId, provisionalReadAt });
   priority.current = { id: selectedId, provisionalReadAt };
   const attemptedCloseCheck = useRef<string>(undefined);
+  const checkClose = useRef<() => void>(undefined);
   const key = contextId && `${contextId}:${today}`;
   const cache = useRef<Snapshot>(undefined);
   const [result, setResult] = useState<MonitorBands>();
@@ -45,6 +46,7 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
     const ids = [...byInstrument.keys()];
     let controller: AbortController | undefined;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let closeCheckQueued = false;
     function pause() {
       controller?.abort();
       controller = undefined;
@@ -53,6 +55,7 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
 
     const start = () => {
       if (document.hidden || controller) return;
+      closeCheckQueued = false;
       const run = new AbortController();
       controller = run;
       const { signal } = run;
@@ -71,6 +74,7 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
         readAt: new Map(ids.map(id => [id, previous?.readAt.get(id) ?? 0])),
       };
       const bands: PairBands = new Map();
+      const failedCloseCheck = new Set<string>();
       const updateBand = (pair: MonitorPair) => {
         const ids = pairIds(pair);
         if (!ids.every(id => hasSeries(data.history, id))) return;
@@ -92,9 +96,9 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
         // Recheck only those legs, once, using the MarketReader's existing refresh option.
         const check = priority.current;
         const provisionalPair = !retry && check.provisionalReadAt !== undefined && selection.find(pair => pair.id === check.id);
-        const checkIds = provisionalPair ? [...new Set(pairIds(provisionalPair))] : [];
+        const checkIds = retry ? [...failedCloseCheck] : provisionalPair ? [...new Set(pairIds(provisionalPair))] : [];
         const checkKey = provisionalPair && JSON.stringify([key, provisionalPair.id, check.provisionalReadAt]);
-        let recheck = !!checkKey && attemptedCloseCheck.current !== checkKey && checkIds.some(id => !missing.has(id)) &&
+        let recheck = retry ? checkIds.length > 0 : !!checkKey && attemptedCloseCheck.current !== checkKey && checkIds.some(id => !missing.has(id)) &&
           Math.min(...checkIds.map(id => data.readAt.get(id) ?? 0)) === check.provisionalReadAt;
         if (recheck) checkIds.forEach(id => missing.add(id));
         let needsRetry = false;
@@ -102,12 +106,12 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
         while (missing.size && !signal.aborted) {
           const refresh = recheck;
           recheck = false;
-          const selected = refresh ? provisionalPair : selection.find(pair => pair.id === priority.current.id);
+          const selected = selection.find(pair => pair.id === priority.current.id);
           const batch: string[] = [];
-          if (selected) {
-            for (const id of pairIds(selected)) if (missing.delete(id)) batch.push(id);
-          }
-          if (!refresh) {
+          if (refresh) {
+            for (const id of checkIds) if (missing.delete(id)) batch.push(id);
+          } else {
+            if (selected) for (const id of pairIds(selected)) if (missing.delete(id)) batch.push(id);
             for (const id of missing) {
               if (batch.length === 3) break;
               batch.push(id);
@@ -119,9 +123,10 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
             response = await read({ contextId, ids: batch, from: data.from, to: lastClose, refresh }, signal);
           } catch { response = {}; }
           if (signal.aborted) return;
-          if (refresh) attemptedCloseCheck.current = checkKey || undefined;
+          if (refresh && checkKey) attemptedCloseCheck.current = checkKey;
           for (const id of batch) {
             if (!hasSeries(response, id) || response[id].issue) {
+              if (refresh) failedCloseCheck.add(id);
               needsRetry = true;
               for (const pair of byInstrument.get(id) ?? []) bands.set(pair.id, undefined);
               continue;
@@ -135,17 +140,25 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
         }
         if (signal.aborted) return;
         if (!retry && needsRetry) retryTimer = setTimeout(() => void readSelection(true), retryDelayMs);
-        else if (controller === run) controller = undefined;
+        else if (controller === run) {
+          controller = undefined;
+          if (closeCheckQueued) start();
+        }
       };
       selection.forEach(updateBand);
       publish();
       void readSelection(false);
     };
+    checkClose.current = () => { closeCheckQueued = true; start(); };
     const syncVisibility = () => { if (document.hidden) pause(); else start(); };
     document.addEventListener("visibilitychange", syncVisibility);
     start();
-    return () => { document.removeEventListener("visibilitychange", syncVisibility); pause(); };
+    return () => { checkClose.current = undefined; document.removeEventListener("visibilitychange", syncVisibility); pause(); };
   }, [contextId, key, today, from, to, selection, read, official, spotDay, spotValue]);
+
+  useEffect(() => {
+    if (provisionalReadAt !== undefined) checkClose.current?.();
+  }, [provisionalReadAt, selectedId]);
 
   return result?.key === key && result?.from === from && result?.to === to && result?.selection === selection ? result.bands : noBands;
 }

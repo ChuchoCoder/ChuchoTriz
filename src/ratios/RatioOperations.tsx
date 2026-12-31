@@ -45,7 +45,7 @@ interface HistorySelection {
   pairId: string;
   opening: number;
   reuseMonitorCloses: boolean;
-  sample?: { closes?: HistoryCloseSample; scope: string; pair: TradingPair; provisionalReadAt?: number };
+  sample?: { closes?: HistoryCloseSample; scope: string; pair: TradingPair; useSignalPreferences: boolean; provisionalReadAt?: number };
   trigger?: HTMLButtonElement;
 }
 
@@ -440,11 +440,12 @@ export default function RatioOperations({ active }: { active: boolean }) {
     const rolloverReadAt = pendingPair && selectedSample?.closes ? nextCloses.oldestReadAt : undefined;
     setHistorySelection(current => current && current.sample === selectedSample
       ? { ...current, sample: { scope, pair: nextPair, closes: historyCloseSample(nextCloses, indicator.value),
+        useSignalPreferences: !!(selectedSample?.useSignalPreferences || nextCloses.band),
         provisionalReadAt: nextCloses.hasPreviousClose ? undefined : provisionalReadAt ?? rolloverReadAt } } : current);
   }, [nextPair, nextCloses, scope, selectedSample, indicator.value, pendingPair, provisionalReadAt, refreshPair, historyCloses]);
   function openMonitorHistory(pair: TradingPair, trigger?: HTMLButtonElement) {
     const closes = historyCloseSample(monitorCloses.get(pair.id), indicator.value);
-    const sample = scope && indicatorEnabled ? { scope, pair, closes } : undefined;
+    const sample = scope && indicatorEnabled ? { scope, pair, closes, useSignalPreferences: !!closes?.band } : undefined;
     setHistorySelection(current => ({ pairId: pair.id, opening: (current?.opening ?? 0) + 1,
       trigger, sample, reuseMonitorCloses: indicator.value.mode === "static" }));
   }
@@ -1639,7 +1640,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
         label={pairLabel(historyChartPair)} contextId={marketContextId} quotes={historyQuotes}
         read={market.readHistory} official={official} closeWindow={historyCloses?.band} waitingForBand={waitingForBand}
         closeRevision={historyCloses && `${historyCloses.oldestReadAt}:${historyCloses.hasPreviousClose}`}
-        sessionDay={marketToday} monitorPreferences={historyCloses ?? (selectedSample ? indicator.value : undefined)}
+        sessionDay={marketToday} monitorPreferences={selectedSample?.useSignalPreferences ? historyCloses ?? indicator.value : undefined}
         reuseMonitorCloses={historySelection?.reuseMonitorCloses}
         onLeaveCloseWindow={() => setHistorySelection(selection => selection?.sample ? { ...selection, sample: undefined } : selection)} onClose={() => {
           const trigger = historySelection?.trigger;
