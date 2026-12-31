@@ -1,0 +1,25 @@
+.ct-ratio-ops .ro-scan-toggle[aria-pressed=true]{background:var(--ro-grid-selected);border-color:var(--ro-grid-accent);color:var(--ro-text)}
+.ro-scan-toggle::before{content:"○";margin-right:4px}
+.ro-scan-toggle[aria-pressed=true]::before{content:"●";color:var(--ro-grid-accent)}
+.ro-scan-controls,.ro-scan-controls label,.ro-scan-detail>div,.ro-net-order{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.ct-ratio-ops .ro-scan-controls label{display:flex;align-items:center;gap:4px;flex-direction:row;white-space:nowrap}
+.ro-scan-controls{max-width:100%;font-size:11px;padding:3px 0}
+.ct-ratio-ops .ro-scan-controls :is(select,input),.ct-ratio-ops .ro-scan-detail select,.ct-ratio-ops table[data-scanning] select{background:var(--ro-input);color:var(--ro-text);border:1px solid var(--ro-line);border-radius:4px;font:inherit;width:auto;min-width:0;min-height:25px;padding:3px}
+.ct-ratio-ops .ro-scan-controls input[type=number]{width:74px}
+.ct-ratio-ops .ro-scan-controls input[type=checkbox]{min-height:0}
+.ct-ratio-ops .ro-monitor-table[data-scanning] :is(td,th:not(:first-child)){padding-inline:4px}
+.ct-ratio-ops .ro-monitor-table[data-scanning] :is(.ro-sort-button,.ro-actions){gap:3px}
+.ct-ratio-ops .ro-monitor-table .ro-sides{text-align:left;font-size:11px}
+.ct-ratio-ops .ro-monitor-table .ro-scan-net{background:color-mix(in srgb,var(--ct-sigma-one) 6%,transparent)}
+.ro-scan-net small,.ro-scan-detail b,.ro-monitor-table[data-scanning] td small{display:block}
+.ro-scan-detail .ro-up,.ro-scan-detail .ro-down{display:inline}
+.ct-ratio-ops .ro-net-order button{min-height:22px;background:transparent;border:0;padding:0;font-size:11px;color:inherit}
+.ct-ratio-ops .ro-net-order button[aria-pressed=true]{color:var(--ro-grid-accent)}
+.ro-scan-history,.ro-monitor-content--history>*{min-width:0}
+.ro-scan-detail{border:1px solid var(--ro-line);border-radius:5px;padding:8px;margin-bottom:6px;font-size:11px}
+.ro-scan-detail>div{justify-content:space-between;margin-block:4px;gap:8px}
+.ro-scan-note{display:block;max-width:100%;white-space:normal;color:var(--ro-muted);margin:5px 0}
+.ro-blocked{color:var(--ro-muted)}
+@container ratio-monitor (min-width:1280px){
+.ro-monitor-content--history:has([data-scanning]){grid-template-columns:minmax(0,1fr) minmax(340px,26%)}
+}

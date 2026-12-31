@@ -538,6 +538,40 @@ Tests específicos: `src/ratios/trading*.test.ts` y
 fixture loopback de `tools/preview-free.mjs`, con catálogo/precios sintéticos;
 se ejecuta con Playwright MCP compartido. Ver `docs/manual-regression.md`.
 
+### Oportunidades en el Monitor
+
+En Matriz de Cocos Pro, activá **Oportunidades**. El Monitor conserva los
+grupos y los filtros de desvío. El orden inicial del buscador es por neto en
+USD. Pulsá **%** para comparar rendimientos y **Solo cumplen** para exigir
+ambos mínimos y un resultado positivo. Al desactivar el buscador recuperás
+el orden habitual. El acceso se determina por el origen exacto de Matriz
+de Cocos, como en Entre bases.
+
+- **USD / pata** es el presupuesto por instrumento. Se inicia en 500.000
+  para dos títulos de deuda y en 100.000 para los demás. Se guarda localmente
+  por cuenta y par. En pesos, **ARS/USD** vacío toma el MEP AL30 del Monitor
+  si hay factores de precio válidos y ambas patas operaron hoy con hasta
+  30 segundos de diferencia. Podés ingresar un cambio manual para esta sesión.
+- Para A/B en pesos o con ambas especies en dólar local (sufijo D),
+  debajo de la media se compra A y se vende B. Por encima se invierten los lados. La entrada pondera hasta
+  cinco niveles del libro por lado y respeta lotes y factores. Si falta
+  profundidad, faltan datos o los últimos difieren en más de 30 segundos,
+  se muestra el motivo. Las referencias C, monedas mixtas y cauciones
+  conservan el seguimiento habitual sin estimación de resultado.
+- **Media** y **Banda ±1σ** toman la muestra y período del indicador.
+  El objetivo de banda requiere estar afuera de ±1σ y volver a la banda
+  del mismo lado. El objetivo tiene que quedar por delante de la entrada.
+- El resultado supone B y dólar constantes al cierre. Descuenta las comisiones
+  de General y los derechos de ambas patas a la entrada y la salida. **Extra %**
+  permite sumar préstamo, financiación y deslizamiento estimados como porcentaje
+  total del monto efectivo de A. El buscador no verifica disponibilidad del
+  préstamo ni garantiza ejecución. El desfase entre últimos no mide la antigüedad
+  de las puntas.
+- **Histórico** muestra el desglose. **Abrir operación** carga los lados,
+  cantidades fijas, precios promedio y objetivo en el formulario editable.
+  El extra del escenario no modifica los costos del registro. Revisá el
+  borrador antes de guardar. No se envían órdenes al broker.
+
 ### Histórico diario de Ratios
 
 El encabezado de la última columna tiene tres chips, **Todos**, **±1σ** y

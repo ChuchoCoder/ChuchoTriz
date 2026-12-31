@@ -25,6 +25,8 @@ import { observeTradingRegister, registerQuantityClose, updateReviewedClose, upd
 import { applyDefaultWatch, bestBookPrice, closeOperation, needsCloseReference, partialCloseQuantities, validateIndependentClose, closedQuantity, correctOperation, counterpart, createWatchGroup, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, invertWatchPair, isMonitorOnly, isRateInstrument, resolveDefaultWatch, resolveOperationFactor, resolveReferenceFactor,
   canEstimateSecuritiesLoan, canTradeReference, closeMetrics, currentSpread, DEFAULT_SECURITIES_LOAN_RATE, defaultSecuritiesLoan, dollarFuturePesoLeg, earliestSecuritiesLoanDate, effectiveSecuritiesLoan, formatGoalInput, goalComparison, goalReached, instrumentKind, isClosed, MAX_OPERATIONS, MAX_WATCH, operationPnl, pairRatioLabel, parseGoal, quoteUnitChanged, remaining, removeWatchGroup, sameCurrency,
   MAX_WATCH_GROUP_NAME, parseSpreadGoal, recordedCloses, reviseRecordedClose, securitiesLoanDays, spreadAt, spreadGoalInput, spreadGoalReached, suggestedReferenceQuantity, tradingLegNames, validateOperation, type CloseCorrection, type OperationReference, type SecuritiesLoan, type TradingLegIndex, type RatioOperation, type TradingBook, type TradingInstrument, type TradingLeg, type TradingPair, type TradingQuote } from "./trading";
+import { ScanCells, ScanControls, ScanDetail, useScanner } from "./OpportunityPanel";
+import { scanRows, monitoredFx, type Signal } from "./opportunities";
 import { brokerPercent, useBrokerFees } from "../brokerFees";
 import styles from "./RatioOperations.css?inline";
 import { installToolStyles } from "../toolStyles";
@@ -387,7 +389,16 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const threshold = deviationFilter?.scope === scope ? deviationFilter?.threshold ?? 0 : 0;
   const operationPreferences = useGridColumns(ready ? scope : undefined, "operations", operationColumns);
   const showMonitor = monitorPreferences.has, showOperation = operationPreferences.has;
-  const indicatorEnabled = showMonitor("ratio") || threshold > 0;
+  const scanner = useScanner(ready ? scope : undefined);
+  const scan = scanner.options;
+  // Avoid pairing a frozen chart from an older indicator setting with a new trade target.
+  useEffect(() => {
+    const snapshot = historySample?.band;
+    if (scan.enabled && snapshot && (snapshot.months !== indicator.value.months || snapshot.mode !== indicator.value.mode)) {
+      setHistorySelection(undefined);
+    }
+  }, [scan.enabled, historySample, indicator.value]);
+  const indicatorEnabled = scan.enabled || showMonitor("ratio") || threshold > 0;
   const monitorRatios = indicatorEnabled && indicator.ready && ready && view === "monitor" && market.context?.connected;
   const today = monitorRatios ? marketDay(Date.now()) : 0;
   const showCloseBands = monitorRatios && Object.values(quotes).some(quote => quote.tradedAt !== undefined && marketDay(quote.tradedAt) === today);
@@ -417,8 +428,8 @@ export default function RatioOperations({ active }: { active: boolean }) {
       trigger, sample, reuseMonitorCloses: indicator.value.mode === "static" }));
   }
   const hasReference = book.watch.some(p => p.c);
-  const selectedMonitorSort = monitorOrdering.sort;
-  const monitorSort = selectedMonitorSort && (selectedMonitorSort.column === "pair" ||
+  const selectedMonitorSort = scan.enabled ? scanner.sort : monitorOrdering.sort;
+  const monitorSort = selectedMonitorSort && (selectedMonitorSort.column === "pair" || selectedMonitorSort.column === "usd" || selectedMonitorSort.column === "net" ||
     showMonitor(selectedMonitorSort.column === "deviation" ? "ratio" : selectedMonitorSort.column) && (selectedMonitorSort.column !== "c" || hasReference)) ? selectedMonitorSort : undefined;
   useEffect(() => {
     const dialog = watchDialog.current;
@@ -639,7 +650,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
   function clearGridDrag() { gridDragRef.current = undefined; setGridDrag(undefined); setDropTarget(undefined); }
   function changeGridSort(kind: GridKind, column?: string) {
     gridSortVersion.current[kind]++; clearGridDrag();
-    if (kind === "watch") void monitorOrdering.change(column ? nextGridSort(monitorSort, column) : undefined);
+    if (kind === "watch" && scan.enabled) {
+      scanner.order(!column ? undefined : column === "usd" || column === "net"
+        ? { column, direction: monitorSort?.column === column && monitorSort.direction === "desc" ? "asc" : "desc" }
+        : nextGridSort(monitorSort, column));
+    } else if (kind === "watch") void monitorOrdering.change(column ? nextGridSort(monitorSort, column) : undefined);
     else setOperationsSort(previous => column ? nextGridSort(previous, column) : undefined);
   }
   const projectGrid = useCallback(function projectGrid<T extends { id: string }>(
@@ -661,7 +676,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
     });
     if (ok && sortVersion === gridSortVersion.current[drag.kind]) {
       if (drag.kind === "watch") {
-        if (monitorSort) void monitorOrdering.change();
+        if (scan.enabled) scanner.order(); else if (monitorSort) void monitorOrdering.change();
       } else setOperationsSort(undefined);
     }
   }
@@ -713,11 +728,14 @@ export default function RatioOperations({ active }: { active: boolean }) {
       sourceB: waitForQuotes && !quoteB ? `pending-${sideB}` : sideB,
     } satisfies Pick<Draft, "direction" | "pa" | "pb" | "sourceA" | "sourceB">;
   }
-  function begin({ a, b, c }: TradingPair) {
+  function begin({ a, b, c }: TradingPair, signal?: Signal) {
     if (isMonitorOnly(a) || isMonitorOnly(b)) { setIssue("Las cauciones y referencias sólo se monitorean."); return; }
     const initial = emptyDraft(), step = a.quantityStep ?? 1;
     const prices = entryPrices(initial.direction, a, b, market.context?.connected);
     setEdit(undefined); setDraft({ ...initial, ...prices, a, b, reference: c ? referenceDraft(c) : undefined, qa: String(Math.ceil(100 / step) * step),
+      ...(signal ? { direction: signal.direction, quantityMode: "fixed" as const,
+        pa: input(signal.A.price), pb: input(signal.B.price), qa: String(signal.A.qty), qb: String(signal.B.qty),
+        sourceA: "manual" as const, sourceB: "manual" as const, target: formatGoalInput(signal.goal, a, b) } : {}),
       fa: input(a.amountFactor), fb: input(b.amountFactor), sa: input(a.quantityStep), sb: input(b.quantityStep), ddmma: input(defaultMarketRights(a)), ddmmb: input(defaultMarketRights(b)) });
     setPickerSession(n => n + 1); setView("opening"); setIssue(""); setNotice("");
   }
@@ -1254,11 +1272,29 @@ export default function RatioOperations({ active }: { active: boolean }) {
   }, [view, monitorOrdering.ready, visibleWatch, quotes, closeBands, today]);
   const filteredMonitorValues = useMemo(() => threshold ? monitorValues.filter(row => (row.deviation?.level ?? 0) >= threshold) : monitorValues,
     [monitorValues, threshold]);
+
+  const autoFx = scan.enabled && !scan.fx ? monitoredFx(watch, quotes, today) : undefined;
+  const scanInputs = useMemo(() => scan.enabled ? { scan, fx: scan.fx ? Number(scan.fx) : autoFx,
+    fees: broker.ready && !broker.error ? broker.rates : undefined } : undefined,
+    [scan, autoFx, broker.ready, broker.error, broker.rates]);
+  const previousScan = useRef<{ params: typeof scanInputs; rows: ReturnType<typeof scanRows> } | undefined>(undefined);
+  const snapshot = useMemo(() => {
+    if (!scanInputs) return;
+    const previous = previousScan.current;
+    return { params: scanInputs, rows: scanRows(filteredMonitorValues, scanInputs.scan, scanInputs.fx, scanInputs.fees,
+      previous?.params === scanInputs ? previous.rows : undefined) };
+  }, [filteredMonitorValues, scanInputs]);
+  useEffect(() => { previousScan.current = snapshot; }, [snapshot]);
+  const opportunities = snapshot?.rows.results;
+  const candidates = useMemo(() => opportunities && scan.only ? filteredMonitorValues.filter(row => opportunities.get(row.id)?.pass) :
+    filteredMonitorValues, [opportunities, scan.only, filteredMonitorValues]);
   useEffect(() => {
     const drag = gridDragRef.current;
-    if (threshold && drag?.kind === "watch" && !filteredMonitorValues.some(row => row.id === drag.from)) clearGridDrag();
-  }, [filteredMonitorValues, threshold]);
-  const monitorRows = useMemo(() => projectGrid(filteredMonitorValues, "watch", monitorSort, ({ pair, a, b, c, result, updatedAt, deviation }, column) => {
+    if (drag?.kind === "watch" && !candidates.some(row => row.id === drag.from)) clearGridDrag();
+  }, [candidates]);
+  const selectedResult = opportunities && historyPair && candidates.some(r => r.id === historyPair.id) && opportunities.get(historyPair.id);
+  const monitorRows = useMemo(() => projectGrid(candidates, "watch", monitorSort, ({ pair, a, b, c, result, updatedAt, deviation }, column) => {
+    if (column === "usd" || column === "net") return opportunities?.get(pair.id)?.trade?.[column];
     if (column === "deviation") return deviation?.z;
     if (column === "pair") return pairLabel(pair);
     if (column === "updated") return updatedAt;
@@ -1266,7 +1302,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
     if (column === "b") return b?.issue ? undefined : b?.last;
     if (column === "c") return c?.issue ? undefined : c?.last;
     return column === "daily" ? result.change : shownRatio(result.ratio, !!pair.c || sameCurrency(pair.a, pair.b));
-  }), [filteredMonitorValues, monitorSort, projectGrid]);
+  }), [candidates, opportunities, monitorSort, projectGrid]);
   const pnlCurrencies = [...new Set(book.operations.flatMap(o => o.legs.map(l => l.instrument.currency)))].sort();
   const sortCurrency = pnlCurrencies.includes(pnlCurrency) ? pnlCurrency : pnlCurrencies[0] || "ARS";
   const operationsRows = projectGrid(book.operations.filter(o => all || !isClosed(o)), "operations", operationsSort, (operation, column) => {
@@ -1410,6 +1446,10 @@ export default function RatioOperations({ active }: { active: boolean }) {
           <label><input type="checkbox" checked={alertPreferences.popups} disabled={alertPreferences.disabled || !alertPreferences.enabled}
             onChange={event => void alertPreferences.change("popups", event.target.checked)} />Mostrar aviso emergente</label>
         </div>
+        {scanner.allowed && <button type="button" className="ro-scan-toggle" aria-label="Oportunidades" aria-pressed={scan.enabled}
+          disabled={!scanner.ready} onClick={() => {
+            clearGridDrag(); setHistorySelection(undefined); scanner.change({ enabled: !scan.enabled });
+          }}>Oportunidades</button>}
         <button type="button" className="ro-manual-order" disabled={!monitorOrdering.ready || !monitorSort} onClick={() => changeGridSort("watch")}>Orden manual</button>
       </div>
       {monitorOrdering.error && <p className="ro-issue" role="alert">{monitorOrdering.error}</p>}
@@ -1444,6 +1484,9 @@ export default function RatioOperations({ active }: { active: boolean }) {
             </button>
           </div>
         </div>
+        {opportunities && <ScanControls value={scan} change={scanner.change} autoFx={autoFx} pending={!indicator.ready || indicator.busy}
+          count={[...opportunities.values()].filter(o => o.pass).length} signal={indicator.value}
+          period={n => { setHistorySelection(undefined); void indicator.change("months", n); }}/>}
         <div className="ro-watch-group-actions" role="group" aria-label="Administrar grupos del Monitor">
           <button type="button" aria-haspopup="dialog" disabled={!available}
             onClick={event => openWatchEditor({ kind: "group" }, event.currentTarget)}>
@@ -1466,9 +1509,10 @@ export default function RatioOperations({ active }: { active: boolean }) {
         {watchNotice.destination !== undefined && monitorFilter !== undefined && monitorFilter !== watchNotice.destination && <button type="button"
           onClick={() => changeWatchFilter(watchNotice.destination, true)}>Ver {watchGroupLabel(watchNotice.destination)}</button>}
       </div>}
+      {scan.enabled && scanner.error && <p role="alert">{scanner.error}</p>}
       <div className={historyPair ? "ro-monitor-content--history" : undefined}>
       <div>
-      <div ref={watchTable} className="ro-table-wrap ro-grid-wrap ro-monitor-wrap"><table className="ro-monitor-table"><thead><tr>
+      <div ref={watchTable} className="ro-table-wrap ro-grid-wrap ro-monitor-wrap"><table className="ro-monitor-table" data-scanning={scan.enabled || undefined}><thead><tr>
         <GridSortHeader label="Par A/B" column="pair" sort={monitorSort} disabled={!monitorOrdering.ready} onSort={key => changeGridSort("watch", key)}
           leading={<><GridColumnPicker label="Monitor" columns={monitorColumns} preferences={monitorPreferences} iconOnly>
             <div className="ro-band-settings">
@@ -1494,7 +1538,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
           <GridSortHeader label={label} column={column} sort={monitorSort} disabled={!monitorOrdering.ready} onSort={key => changeGridSort("watch", key)} />
           {column === "ratio" && <GridSortHeader label="Desvío" column="deviation" sort={monitorSort} disabled={!monitorOrdering.ready} onSort={key => changeGridSort("watch", key)} />}
         </Fragment>)}
-        <th scope="col">Grupo</th>
+        {scan.enabled ? <><th scope="col">Operación</th><th scope="col">USD / pata</th><th scope="col">Entrada</th><th scope="col">Objetivo</th>
+          <th scope="col"><div className="ro-net-order">{["usd", "net"].map(key => <button key={key} type="button"
+            aria-pressed={monitorSort?.column === key} onClick={() => changeGridSort("watch", key)}>
+            {key === "usd" ? "Neto USD" : "%"} {monitorSort?.column === key ? monitorSort.direction === "desc" ? "↓" : "↑" : "↕"}</button>)}</div></th>
+          <th scope="col">Estado</th></> : <th scope="col">Grupo</th>}
         <th scope="col" aria-label="Acciones del par"><div className="ro-deviation-filter" role="group" aria-label="Filtrar ratios por desvío">
           <ToolbarIcon name="filter" size={13} />
           {deviationFilters.map(([limit, caption, name]) => <button key={limit} type="button" aria-label={name} title={name}
@@ -1509,6 +1557,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
         const reference = referenceCFormula(p.c);
         const deviationLabel = deviation && band && `${formatRatioDeviation(deviation.z)} · ${band.closes.length} cierres coincidentes · ${indicator.value.mode === "static" ? "Estáticas" : "Móviles"} · ${indicator.value.months === 1 ? "1 mes" : "3 meses"}`;
         const selectedHistory = historyPair === p;
+        const candidate = opportunities?.get(p.id);
         const alert = monitorAlerts.markers.get(p.id);
         return <tr key={p.id} ref={restoreMonitorFocus} data-row-id={p.id} {...rowDrop("watch", p.id)} onClick={event => {
           if (!(event.target as Element).closest("button,input,select,a")) openMonitorHistory(p);
@@ -1540,25 +1589,30 @@ export default function RatioOperations({ active }: { active: boolean }) {
           </td>}
           {showMonitor("daily") && <td className={`ro-daily ${signed(result.change)}`} title={result.referenceIssue || result.issue || "(Ratio actual / ratio de referencia diaria − 1) × 100"}>{result.change === undefined ? "—" : dailyLabel(result.change)}</td>}
           {showMonitor("updated") && <td className="ro-updated" title={`Hora de mercado del último precio de A/B${p.c ? "/C" : ""}: ${tradeLabel(updatedAt)}`}>{ratioTimeLabel(updatedAt)}</td>}
-          <td className="ro-watch-group-name">{watchGroupLabel(p.groupId ?? "")}</td>
+          {candidate ? <ScanCells p={p} result={candidate} settings={scan} change={scanner.change}/> :
+            <td className="ro-watch-group-name">{watchGroupLabel(p.groupId ?? "")}</td>}
           <td><div className="ro-actions">
             <RatioChartLink pair={chartPair} />
             <IntradayChartButton pair={{ ...chartPair, format: defaultRatioFormat(chartPair.a, chartPair.b) }} />
             <button type="button" className="ro-history-button" ref={selectedHistory ? historyButton : undefined} aria-pressed={selectedHistory}
               aria-controls={selectedHistory ? historyPanelId : undefined}
               aria-label={`Histórico diario de ${label}`} onClick={() => selectedHistory ? setHistorySelection(undefined) : openMonitorHistory(p)}>Histórico</button>
-            <button type="button" className="ro-monitor-operation" disabled={!available || monitorOnly} title={monitorOnly ? "A y B deben admitir el registro de una posición." : undefined} onClick={() => begin(p)}>{monitorOnly ? "Sólo monitor" : "Abrir operación"}</button>
+            <button type="button" className="ro-monitor-operation" disabled={!available || monitorOnly || !!candidate && !candidate.trade} title={monitorOnly ? "A y B deben admitir el registro de una posición." : undefined} onClick={() => begin(p, candidate?.trade)}>{monitorOnly ? "Sólo monitor" : "Abrir operación"}</button>
             <button type="button" aria-label={`Editar ${label}`} title="Editar ratio" aria-haspopup="dialog" disabled={!available}
               onClick={event => openWatchEditor({ kind: "pair", pairId: p.id }, event.currentTarget)}><GridActionIcon action="edit" /></button>
             <button type="button" disabled={!available || !!p.c} aria-label={`Invertir ${label}`} title={p.c ? "Comparación (A/B)/C; agregá otra fórmula para cambiar el sentido" : "Invertir A/B"} onClick={() => void commit(base => invertWatchPair(base, p.id))}><ToolbarIcon name="exchange" size={14} /></button>
             <button type="button" disabled={!available} aria-label={`Quitar par ${label}`} onClick={() => void commit(base => ({ ...base, watch: base.watch.filter(x => x.id !== p.id) }))}><ToolbarIcon name="close" /></button>
           </div></td></tr>;
       })}</tbody></table></div>
-      {ready && monitorOrdering.ready && !monitorRows.length && <p className="ro-empty">{threshold > 0 && visibleWatch.length ?
+      {ready && monitorOrdering.ready && !monitorRows.length && <p className="ro-empty">{scan.enabled && scan.only ? "Ningún par cumple con estos filtros." : threshold > 0 ?
         `No hay ratios fuera de ±${threshold}σ con los datos disponibles.` : monitorFilter === undefined ?
         "Agregá un par al Monitor. Cuando decidas entrar, pulsá Abrir operación." : "Todavía no hay ratios en este grupo."}</p>}
+      {scan.enabled && <small className="ro-scan-note">Estimación por pata · B y dólar constantes · Comisiones y DDMM de ida y vuelta. Sumá préstamo y deslizamiento en Extra %. Disponibilidad de préstamo sin verificar. {autoFx ? "MEP AL30 " + numberLabel(autoFx) : scan.fx ? "Dólar manual" : "Ingresá ARS/USD para pares en pesos."}</small>}
       </div>
-      {historyChartPair && marketContextId && <RatioHistory id={historyPanelId} opening={historySelection?.opening}
+      {historyChartPair && marketContextId && <div className="ro-scan-history">
+      {historyPair && selectedResult && <ScanDetail p={historyPair} settings={scan} change={scanner.change} result={selectedResult}
+        signal={indicator.value} available={available} begin={() => begin(historyPair, selectedResult.trade)}/>}
+      <RatioHistory id={historyPanelId} opening={historySelection?.opening}
         pair={{ ...historyChartPair, format: historyChartPair.c ? "percent" : defaultRatioFormat(historyChartPair.a, historyChartPair.b) }}
         reverse={monitorChartPair(historyChartPair) !== historyChartPair}
         label={pairLabel(historyChartPair)} contextId={marketContextId} quotes={historyQuotes}
@@ -1568,7 +1622,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
           const trigger = historySelection?.trigger;
           (trigger?.isConnected ? trigger : historyButton.current ?? watchTable.current?.querySelector<HTMLButtonElement>(".ro-deviation-filter button[aria-pressed=true]"))?.focus();
           setHistorySelection(undefined);
-        }} />}
+        }} /></div>}
       </div>
     </div>}
     {view === "opening" && <form aria-label={edit ? "Editar operación de ratio" : "Abrir operación de ratio"} onSubmit={e => { e.preventDefault(); void saveEntry(); }}>
