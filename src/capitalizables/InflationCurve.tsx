@@ -225,7 +225,8 @@ export default function InflationCurve() {
   const { items, issue: preferencesIssue } = useCapitalizablesPreferences();
   const [snapshot, setSnapshot] = useState<Snapshot>({});
   const [reload, setReload] = useState(0);
-  const [day, setDay] = useState("");
+  const [pickedSession, setPickedSession] = useState<{ day: string; phase: ReturnType<typeof useCurveSession>["current"]["phase"] }>();
+  const day = pickedSession?.day ?? "";
   const [pair, setPair] = useState("");
   const [count, setCount] = useState(11);
   const [trend, setTrend] = useState(true);
@@ -233,6 +234,7 @@ export default function InflationCurve() {
   const [metric, setMetric] = useState<InflationMetric>("monthly");
   const ids = useMemo(() => [...new Set(snapshot.pairs?.flatMap(({ fixed, cer }) => [fixed.id, cer.id]))], [snapshot.pairs]);
   const { current, prices, capturedAt } = useCurveSession("inflation", !!snapshot.contextId, reload, snapshot.contextId, ids);
+  const setDay = (value: string) => setPickedSession(value ? { day: value, phase: current.phase } : undefined);
   const remCache = useRef<{ contents?: string; schedule?: string; latest?: string; from: string; parsed: RemEdition[] }>(undefined);
   useEffect(() => {
     if (!items) return;
@@ -366,8 +368,10 @@ export default function InflationCurve() {
     return (currentRows.length ? [...history, { day: currentDay, rows: currentRows }] : history).slice(-count);
   }, [snapshot.sessions, currentRows, currentDay, count]);
   useEffect(() => {
-    if (day && snapshot.sessions && !sessions.some(item => item.day === day)) setDay("");
-  }, [day, sessions, snapshot.sessions]);
+    // Today's selected row can briefly disappear while the feed resumes.
+    const pausedToday = day === currentDay && pickedSession?.phase === current.phase;
+    if (day && !pausedToday && snapshot.sessions && !sessions.some(item => item.day === day)) setPickedSession(undefined);
+  }, [current.phase, currentDay, day, pickedSession?.phase, sessions, snapshot.sessions]);
   const lastSession = sessions.at(-1);
   const session = useMemo(() => {
     const selected = day && sessions.find(item => item.day === day);

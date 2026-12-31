@@ -317,9 +317,13 @@ test('projects only dated trades and closing prices for the authorized curve spe
   const cer = f.securities.find(s => s.id === 'cer');
   cer.md = { von: 12 };
   assert.deepEqual((await f.request('curveSessionPrices', inflation)).result.prices.cer, { close: 133, factor: .01 });
-  cer.md = { von: 0 };
+  cer.md = { von: 0, vol: 0, lstdStr: '2026-12-29T11:00:00Z' };
   assert.equal((await f.request('curveSessionPrices', inflation)).result.prices.cer, undefined);
   const fixed = f.securities.find(s => s.id === 'fixed');
+  fixed.md = { seq: 99, lst: 144, lstdStr: when };
+  assert.equal((await f.request('curveMarket', { tickers: ['T30A7'] })).result.quotes.T30A7.value, 144);
+  fixed.md = { seq: 90, lst: 140, lstdStr: when };
+  assert.equal((await f.request('curveSessionPrices', inflation)).result.prices.fixed, undefined);
   fixed.md = { seq: 200, lst: 144, lstdStr: when };
   await f.request('curveSessionPrices', inflation);
   now += 86400000;

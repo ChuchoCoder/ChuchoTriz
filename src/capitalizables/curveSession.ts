@@ -61,14 +61,14 @@ function isSnapshot(value: unknown, now: number): value is Snapshot {
   });
 }
 
-const samePrices = (previous: Snapshot | undefined, next: Snapshot) => {
+export function sameSessionPrices(previous: Snapshot | undefined, next: Snapshot) {
   if (!previous || previous.spotReference !== next.spotReference ||
     Object.keys(previous.prices).length !== Object.keys(next.prices).length) return false;
   return Object.entries(next.prices).every(([id, price]) => {
     const old = previous.prices[id];
-    return old?.value === price.value && old.at === price.at && old.close === price.close && old.factor === price.factor;
+    return !!old && old.value === price.value && old.at === price.at && old.close === price.close && old.factor === price.factor;
   });
-};
+}
 
 export function useCurveSession(family: CurveFamily, active: boolean, refresh: number, contextId?: string, ids?: string[]) {
   const selection = JSON.stringify(ids ?? []);
@@ -93,7 +93,7 @@ export function useCurveSession(family: CurveFamily, active: boolean, refresh: n
       const controller = task = new AbortController(), { signal } = controller;
       const publish = (snapshot?: Snapshot) => setState(previous => {
         if (previous?.key === key && previous.day === current.day && previous.phase === current.phase &&
-          (snapshot ? samePrices(previous.snapshot, snapshot) : !previous.snapshot)) return previous;
+          (snapshot ? sameSessionPrices(previous.snapshot, snapshot) : !previous.snapshot)) return previous;
         return { key, day: current.day, phase: current.phase, snapshot };
       });
       const canDispatch = () => !signal.aborted && !document.hidden;

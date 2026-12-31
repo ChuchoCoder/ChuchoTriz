@@ -268,8 +268,26 @@ async page => {
     const after = await page.evaluate(() => window.inflationReads);
     check(after.closes.length === reads.closes.length && after.sources === reads.sources && after.prices > 0,
       `La actualización de últimos conserva ${after.closes.length} consultas de cierres y ${after.sources} consulta macro`);
+    const sessionSelect = feature.getByRole('combobox', { name:'Rueda', exact:true });
+    await sessionSelect.selectOption('2026-12-24');
+    try {
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable:true, value:true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await page.waitForFunction(() => ![...document.querySelectorAll('.ct-inflation select option')].some(option => option.value === '2026-12-24'));
+    } finally {
+      await page.evaluate(() => {
+        Reflect.deleteProperty(document, 'hidden');
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    }
+    await page.waitForFunction(() => [...document.querySelectorAll('.ct-inflation select')].some(select => select.value === '2026-12-24'));
+    check(await detail.getByText(/Cierre · 24\/12\/2026/).isVisible(), 'Ocultar y volver a la pestaña recupera la rueda elegida');
+    const sourcesBeforeExit = await page.evaluate(() => window.inflationReads.sources);
     await page.getByRole('button', { name:'Bonos USD', exact:true }).last().click();
-    check(await feature.count() === 0 && await page.evaluate(() => window.inflationReads.sources === 1), 'Salir desmonta la vista sin otra consulta oficial');
+    check(await feature.count() === 0 && await page.evaluate(count => window.inflationReads.sources === count, sourcesBeforeExit),
+      'Salir desmonta la vista sin otra consulta oficial');
 
     await page.goto(`${origin}/index.html?inflation-sources=1`);
     const access = page.locator('.ct-inflation-access');

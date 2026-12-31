@@ -1,6 +1,14 @@
 import { expect, it } from "vitest";
 import { closeDates, dollarReferenceSeries, futureRate, futureRow, futureValuation, lastContractClose, parseDollarReferences, parseOfficialDollar, sessionDates, type DollarFuture } from "./dollarFutures";
-import { curveSession, sessionPrice } from "./curveSession";
+import { curveSession, sameSessionPrices, sessionPrice } from "./curveSession";
+
+it("detecta un cambio de instrumento entre dos capturas de solo cierres", () => {
+  const capturedAt = Date.parse("2026-12-30T20:01:00Z");
+  const before = { capturedAt, prices: { TZX27: { close: 430 } } };
+  const after = { capturedAt, prices: { TZXA7: { close: 133 } } };
+  expect(sameSessionPrices(before, after)).toBe(false);
+  expect(sameSessionPrices(before, { ...before, capturedAt: capturedAt + 100 })).toBe(true);
+});
 
 it("aplica horarios argentinos por mercado y vuelve al cierre aunque el último de hoy siga disponible", () => {
   const stamp = (value: string) => Date.parse(value + "-03:00");
