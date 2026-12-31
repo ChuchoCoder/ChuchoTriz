@@ -59,7 +59,7 @@ function useA3500Sync(current: string[], previous: string[], visible: boolean) {
 const rangePresets = [["1", "1 mes"], ["3", "3 meses"], ["6", "6 meses"], ["12", "12 meses"]] as const;
 type PlotPoints = ReturnType<typeof historicalBands>;
 type ChartPoint = PlotPoints[number] & { inProgress?: true; breakBefore?: boolean };
-type HistoryReply = { key: string; history?: DailyHistory; error?: string; signalSample?: DailyPoint[] };
+type HistoryReply = { key: string; history?: DailyHistory; error?: string; signalSample?: DailyPoint[] | string };
 const limits = [-2, -1, 1, 2] as const;
 const descendingLevels = [2, 1, 0, -1, -2] as const;
 const recentLookback = 90 * dayMilliseconds;
@@ -287,11 +287,11 @@ function ImportOfficialDollar({ from, to, onImported }: DailyRange & { onImporte
 
 export type RatioHistoryCloseWindow = CloseBand & MonitorBandPreferences;
 
-export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read, official, closeWindow, sessionDay, monitorPreferences,
+export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read, official, closeWindow, closeRevision, sessionDay, monitorPreferences,
   opening, waitingForBand, reuseMonitorCloses, onLeaveCloseWindow, onClose }: {
   id: string; pair: RatioPair; reverse: boolean; label: string; contextId: string; quotes?: Record<string, RatioQuote>;
   read: ReadDailyHistory; official?: OfficialDollar; closeWindow?: RatioHistoryCloseWindow; reuseMonitorCloses?: boolean;
-  sessionDay?: number; monitorPreferences?: MonitorBandPreferences;
+  closeRevision?: string; sessionDay?: number; monitorPreferences?: MonitorBandPreferences;
   opening?: number; waitingForBand?: boolean; onLeaveCloseWindow?(): void; onClose(): void;
 }) {
   const titleId = useId(), dateFormId = useId();
@@ -348,7 +348,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   const key = JSON.stringify([contextId, pairId, ids, readFrom, readTo, exact]);
   const attempt = retry?.key === key ? retry.attempt : 0;
   const requestKey = key + ":" + attempt;
-  const signalSample = closeWindow?.closes;
+  const signalSample = closeWindow?.closes ?? closeRevision;
   // Manual bands can reuse the same visible closes. A new Monitor sample must
   // pick up any corrections even when the requested dates are unchanged.
   const currentResponse = needsHistory && !waitingForBand && response?.key === requestKey &&

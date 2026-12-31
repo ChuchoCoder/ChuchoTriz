@@ -14,7 +14,7 @@ let container: HTMLDivElement, root: Root;
 const defaultPreferences: MonitorBandPreferences = { mode: "moving", months: 1 };
 function Probe({ read, active, preferences }: { read: ReadDailyHistory; active: boolean; preferences: MonitorBandPreferences }) {
   const bands = useMonitorCloseBands(active ? "account" : undefined, today, monitorBandRange(today, preferences), pairs, read);
-  return <output>{bands.get("pair")?.mean.toFixed(2)}</output>;
+  return <output>{bands.get("pair")?.band?.mean.toFixed(2)}</output>;
 }
 
 beforeEach(() => {
@@ -81,6 +81,43 @@ it("reuses recent series across short interruptions and looks for new closes on 
   await render(read);
   expect(read).toHaveBeenCalledTimes(2);
   expect(container.textContent).toBe("11.95");
+});
+
+it("reintenta la comprobación del cierre si se oculta la pestaña durante la lectura", async () => {
+  const premarketReadAt = Date.now();
+  const watch = [...pairs, { id: "other", a: "c", b: "d" }];
+  const day = today - dayMilliseconds;
+  const revised = {
+    a: { points: [...history.a.points, { day, value: 41 }] },
+    b: { points: [...history.b.points, { day, value: 1 }] },
+  };
+  const read = vi.fn<ReadDailyHistory>()
+    .mockResolvedValueOnce(history)
+    .mockImplementationOnce((_, signal) => new Promise(resolve => {
+      signal.addEventListener("abort", () => resolve({}), { once: true });
+    }))
+    .mockResolvedValueOnce(revised)
+    .mockResolvedValueOnce({ c: history.a, d: history.b });
+  function Monitor({ live }: { live: boolean }) {
+    const samples = useMonitorCloseBands("account", today, monitorBandRange(today, defaultPreferences), live ? watch : pairs,
+      read, undefined, undefined, "pair", live ? premarketReadAt : undefined);
+    return <output>{samples.get("pair")?.hasPreviousClose ? "Cierre disponible" : "Cierre pendiente"}</output>;
+  }
+  await act(async () => root.render(<Monitor live={false} />));
+  expect(container.textContent).toBe("Cierre pendiente");
+  await advance(1_000);
+  await act(async () => root.render(<Monitor live />));
+  const firstRecheck = read.mock.calls[1][1];
+  const hidden = vi.spyOn(document, "hidden", "get");
+  await act(async () => {
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(firstRecheck.aborted).toBe(true);
+  expect(read.mock.calls.filter(([request]) => request.refresh).map(([request]) => request.ids)).toEqual([["a", "b"], ["a", "b"]]);
+  expect(container.textContent).toBe("Cierre disponible");
 });
 
 it("no publica una muestra vencida mientras espera los cierres corregidos", async () => {

@@ -864,7 +864,8 @@ las bandas elegidas, incorpora el cierre anterior y agrega **En curso**
 cuando las patas tienen precios de la rueda nueva. Las pruebas de React
 cubren las bandas móviles, un rango manual con fechas fijas y un cierre
 anterior demorado, con la caché vigente, después de la primera relectura y
-al volver a la pestaña con la rueda ya iniciada.
+al volver a la pestaña con la rueda ya iniciada. También cubren una ventana
+sin desvío y la reanudación de una lectura cancelada al ocultar la pestaña.
 
 En el dashboard, agregá la **Calculadora de ratios** y elegí A y B en sus
 campos, con clic o Enter. Escribí una cantidad en A y después editá la de B.

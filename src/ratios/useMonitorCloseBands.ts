@@ -4,10 +4,10 @@ import { spotId, type OfficialDollar } from "./officialDollar";
 
 interface MonitorPair extends HistoryPair { id: string }
 interface Snapshot { key: string; from: number; history: DailyHistory; readAt: Map<string, number> }
-export type MonitorCloseBand = CloseBand & { oldestReadAt: number; hasPreviousClose: boolean };
+export interface MonitorCloseSample { day: number; band?: CloseBand; oldestReadAt: number; hasPreviousClose: boolean }
 // Missing key = still reading. An explicit undefined lets the chart fall back
 // to independent history if the first read cannot produce a band.
-type PairBands = Map<string, MonitorCloseBand | undefined>;
+type PairBands = Map<string, MonitorCloseSample | undefined>;
 interface MonitorBands { key: string; from: number; to: number; selection: MonitorPair[]; bands: PairBands }
 
 const noBands: PairBands = new Map();
@@ -76,7 +76,7 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
         if (!ids.every(id => hasSeries(data.history, id))) return;
         const points = dailyRatioPoints(pair, data.history, official, reference);
         const band = monitorCloseBand(points, { from, to }, today, pair.c === spotId);
-        bands.set(pair.id, band && { ...band, oldestReadAt: Math.min(...ids.map(id => data.readAt.get(id) ?? 0)),
+        bands.set(pair.id, { day: today, band, oldestReadAt: Math.min(...ids.map(id => data.readAt.get(id) ?? 0)),
           hasPreviousClose: points.some(point => point.day === lastClose && point.value !== undefined) });
       };
       const publish = () => {
@@ -107,9 +107,7 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
           if (selected) {
             for (const id of pairIds(selected)) if (missing.delete(id)) batch.push(id);
           }
-          if (refresh) {
-            attemptedCloseCheck.current = checkKey || undefined;
-          } else {
+          if (!refresh) {
             for (const id of missing) {
               if (batch.length === 3) break;
               batch.push(id);
@@ -121,6 +119,7 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
             response = await read({ contextId, ids: batch, from: data.from, to: lastClose, refresh }, signal);
           } catch { response = {}; }
           if (signal.aborted) return;
+          if (refresh) attemptedCloseCheck.current = checkKey || undefined;
           for (const id of batch) {
             if (!hasSeries(response, id) || response[id].issue) {
               needsRetry = true;

@@ -189,7 +189,7 @@ it.each([
 
 const rolloverCases = (["light", "dark"] as const).flatMap(theme =>
   (["static", "moving"] as const).flatMap(mode =>
-    (["a tiempo", "al operar", "con caché vigente", "tras la primera relectura", "al retomar con rueda iniciada"] as const)
+    (["a tiempo", "al operar", "con caché vigente", "tras la primera relectura", "al retomar con rueda iniciada", "sin desvío"] as const)
       .map(timing => [theme, mode, timing] as const)));
 
 it.each(rolloverCases)("actualiza la rueda en Histórico abierto en %s con bandas %s (cierre %s)", async (theme, mode, timing) => {
@@ -203,7 +203,7 @@ it.each(rolloverCases)("actualiza la rueda en Histórico abierto en %s con banda
   let closeAvailable = timing === "a tiempo";
   const readHistory = vi.fn<ReadDailyHistory>(async ({ ids, from, to, exact }) => Object.fromEntries(ids.map(id => [id, {
     points: days.flatMap((day, i) => day > to || (exact && day < from) || (day === closedDay && !closeAvailable) ? [] : [{
-      day, value: id === a.id ? day === closedDay ? 162 : 150 + i % 13 : 100,
+      day, value: id === a.id ? day === closedDay || (timing === "sin desvío" && day >= Date.UTC(2026, 10, 1)) ? 162 : 150 + i % 13 : 100,
     }]),
   }])));
   const originalMarket = { ...market };
@@ -246,7 +246,7 @@ it.each(rolloverCases)("actualiza la rueda en Histórico abierto en %s con banda
       expect(readHistory.mock.calls.slice(beforeRollover).some(([request]) => request.to === closedDay)).toBe(true);
     }
 
-    closeAvailable = timing !== "tras la primera relectura" && !resumeAfterOpen;
+    closeAvailable = timing !== "tras la primera relectura" && timing !== "sin desvío" && !resumeAfterOpen;
     clock.mockReturnValue(nextTrade);
     market.quotes = { [a.id]: { last: 164, tradedAt: nextTrade }, [b.id]: { last: 100, tradedAt: nextTrade } };
     await render();
