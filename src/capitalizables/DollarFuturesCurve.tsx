@@ -6,9 +6,9 @@ import { formatDate } from "./Configuration";
 import CurveCardHeading from "./CurveCardHeading";
 import { YieldChart } from "./CurveChart";
 import { curveTradeTime, sessionPrice, useCurveSession } from "./curveSession";
-import { closeDates, dollarReferencePrefix, dollarReferenceSeries, futureValuation, futuresLookback, isoDay, officialDollarPrefix,
+import { closeDates, dollarReferencePrefix, dollarReferenceSeries, futureValuation, futuresLookback, isoDay, lastContractClose, officialDollarPrefix,
   officialDollarSource, parseDollarReferences, parseOfficialDollar, readDollarReferences, referenceLabels, sessionDates,
-  type DollarFuturesHistory, type DollarReferenceMode } from "./dollarFutures";
+  type DollarFuturesHistory, type DollarReferenceMode, type DollarReferenceSource } from "./dollarFutures";
 import { openDollarFuturesHistoryReader } from "./dollarFuturesMarket";
 
 const numbers = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -87,13 +87,18 @@ export default function DollarFuturesCurve() {
   const contracts = historyData?.contracts;
   const closes = useMemo(() => contracts && closeDates(contracts), [contracts]);
   const latestClose = closes?.at(-1);
-  const closedSpot = useMemo(() => dollarReferenceSeries(source, marketSpot ?? [], latestClose, references.official, references.manual),
-    [source, marketSpot, latestClose, references]);
+  const provisionalDays = useMemo(() => new Set(contracts?.flatMap(contract => {
+    const day = lastContractClose(contract);
+    return day === undefined ? [] : [day];
+  })), [contracts]);
+  const closedSpot = useMemo(() => dollarReferenceSeries(source, marketSpot ?? [], provisionalDays, references.official, references.manual),
+    [source, marketSpot, provisionalDays, references]);
   const dates = useMemo(() => closes && sessionDates(closes, closedSpot), [closes, closedSpot]);
   const { current: marketSession, prices, capturedAt } = market;
   const liveSpot = sessionPrice(prices.rx_DDF_DLR_SPOT, marketSession, capturedAt);
-  const todaySpot = dollarReferenceSeries(source, liveSpot ? [{ day: marketSession.day, value: liveSpot.value }] : [],
-    marketSession.day, references.official, references.manual).get(marketSession.day);
+  const spotValue = liveSpot?.value ?? (marketSession.phase === "after" ? market.spotReference : undefined);
+  const todaySpot = dollarReferenceSeries(source, spotValue === undefined ? [] : [{ day: marketSession.day, value: spotValue }],
+    new Set([marketSession.day]), references.official, references.manual).get(marketSession.day);
   const spot = new Map(closedSpot);
   if (todaySpot) spot.set(marketSession.day, todaySpot);
   const observations = new Map(contracts?.flatMap(contract => {
@@ -104,7 +109,9 @@ export default function DollarFuturesCurve() {
   const latest = hasToday ? marketSession.day : dates?.latest;
   const current = latest === undefined ? undefined : spot.get(latest);
   const provisional = source === "auto" && current?.source === "matriz";
-  const currentLabel = current && referenceLabels[current.source] + (provisional ? " (provisoria)" : "");
+  const referenceLabel = (kind: DollarReferenceSource) =>
+    referenceLabels[kind] + (source === "auto" && kind === "matriz" ? " (provisoria)" : "");
+  const currentLabel = current && referenceLabel(current.source);
   const older = dates && latest !== undefined ? dates.available.filter(day => day < latest) : [];
   const latestPrevious = older.at(-1);
   const previous = older.find(day => isoDay(day) === comparison) ?? latestPrevious;
@@ -124,15 +131,16 @@ export default function DollarFuturesCurve() {
   const priceSource = (row: typeof rows[number]) => row.at === undefined ? `Cierre · ${date(row.day)}` : `Último · ${curveTradeTime(row.at)} ART`;
   const points = (column: "rate" | "prior") => rows.flatMap(row =>
     row[column] === undefined ? [] : [{ ticker: row.ticker, x: row.x, y: row[column],
-      source: column === "rate" ? priceSource(row) : undefined }]);
+      source: column === "rate" && row.reference ? `${priceSource(row)} · ${referenceLabel(row.reference.source)}` : undefined }]);
   const sourceName = rows.some(row => row.day !== latest) ? (rows.some(row => row.at !== undefined) ? "Últimos y cierres por contrato" : "Cierres por contrato") :
     rows.some(row => row.at !== undefined) ? "Último operado" : `Cierres · ${date(latest)}`;
+  const valuationSources = [...new Set(rows.flatMap(row => row.reference ? [referenceLabel(row.reference.source)] : []))];
   const comparisonLabel = comparing && history.length > 0
     ? mode === "average" ? `Promedio · ${history.length} ruedas` : date(previous)
     : undefined;
   const historicalLabels = [...new Set(history.flatMap(day => {
     const reference = spot.get(day);
-    return reference ? [referenceLabels[reference.source]] : [];
+    return reference ? [referenceLabel(reference.source)] : [];
   }))];
   const comparisonName = comparisonLabel && [comparisonLabel, ...historicalLabels].join(" · ");
   const mixedSources = rows.some(row => row.mixedSources);
@@ -141,9 +149,10 @@ export default function DollarFuturesCurve() {
   const selectedManual = manualDates.includes(removeDate) ? removeDate : manualDates[0];
 
   function toggleReferences() {
-    if (!editingReferences && !importingOfficial && !referenceText && latestClose !== undefined &&
-      (!spot.has(latestClose) || provisional)) {
-      setReferenceText(isoDay(latestClose) + ";");
+    const missingDay = hasToday && !current ? latest : latestClose;
+    const reviewDay = provisional ? latest : missingDay !== undefined && !spot.has(missingDay) ? missingDay : undefined;
+    if (!editingReferences && !importingOfficial && !referenceText && reviewDay !== undefined) {
+      setReferenceText(isoDay(reviewDay) + ";");
     }
     setEditingReferences(value => !value);
   }
@@ -275,7 +284,7 @@ export default function DollarFuturesCurve() {
           La carga manual tiene prioridad.
           {source !== "matriz" && <> <a href={officialDollarSource} target="_blank" rel="noreferrer">Serie A 3500 del BCRA</a>.</>}
         </CurveCardHeading>
-        <YieldChart futures current={points("rate")} historical={points("prior")} currentName={sourceName} comparisonName={comparisonName}
+        <YieldChart futures current={points("rate")} historical={points("prior")} currentName={[sourceName, ...valuationSources].join(" · ")} comparisonName={comparisonName}
           selected={active?.ticker ?? ""} onSelect={setSelected} />
       </section>
       <section className="ct-curve-card ct-futures-table" aria-label="Contratos de futuros">
@@ -291,7 +300,7 @@ export default function DollarFuturesCurve() {
               <th scope="row"><button type="button" onClick={() => setSelected(row.ticker)}
                 aria-pressed={row.ticker === active?.ticker}>{row.ticker}</button></th>
               <td>{formatDate(row.expiry)}</td><td>{row.days}</td>
-              <td title={row.reference && `${referenceLabels[row.reference.source]} · ${display(row.reference.value, " ARS/USD")}`}>
+              <td title={row.reference && `${referenceLabel(row.reference.source)} · ${display(row.reference.value, " ARS/USD")}`}>
                 <span>{display(row.price)}</span>{row.price !== undefined && <small className="ct-curve-samples">{priceSource(row)}</small>}
               </td><td>{display(row.rate, " %")}</td>
               {comparing && <><td>{display(row.prior, " %")}</td><td>{row.change === undefined ? "—" : differences.format(row.change)}

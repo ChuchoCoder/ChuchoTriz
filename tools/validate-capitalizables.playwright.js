@@ -895,28 +895,34 @@ async page => {
 
     await page.evaluate(() => {
       const all = window.mainStore.securityStore.securities;
-      all.find(s => s.id === 'rx_DDF_DLR_DIC26').md = { lst: 1670, lstdStr: '2026-12-01T16:58:00Z' };
-      all.find(s => s.id === 'rx_DDF_DLR_SPOT').md = { lst: 1615, lstdStr: '2026-12-01T16:59:00Z' };
+      window.curveTestNow = Date.parse('2026-12-03T17:00:00Z');
+      all.find(s => s.id === 'rx_DDF_DLR_DIC26').md = { lst: 1670, lstdStr: '2026-12-03T16:58:00Z' };
+      all.find(s => s.id === 'rx_DDF_DLR_SPOT').md = { lst: 1615, lstdStr: '2026-12-03T16:59:00Z' };
       all.find(s => s.id === 'rx_DDF_DLR_ENE27').md = { lst: 1700, lstdStr: '2026-11-30T17:00:00Z' };
     });
-    const closeCalls = await page.evaluate(() => window.curveFixture.futures.calls.length);
     await dec.getByText('Último · 13:58 ART', { exact:true }).waitFor({ timeout:9000 });
+    await refreshFutures.and(page.locator(':enabled')).waitFor();
+    const closeCalls = await page.evaluate(() => window.curveFixture.futures.calls.length);
     check(await dec.getByText('1.670,00', { exact:true }).isVisible() &&
       !await contracts.getByText('1.700,00', { exact:true }).count(),
       'Futuros toma el último de esta rueda con DLR/SPOT de hoy y descarta el último del día anterior');
-    await page.evaluate(() => { window.curveTestNow = Date.parse('2026-12-01T18:01:00Z'); });
+    await futures.getByRole('button', { name:'Cargar referencia', exact:true }).click();
+    check(await futures.getByRole('textbox', { name:/Fecha y valor en ARS\/USD/ }).inputValue() === '2026-12-03;',
+      'La carga manual de una referencia provisoria usa la fecha del último operado');
+    await futures.getByRole('button', { name:'Cargar referencia', exact:true }).click();
+    await page.evaluate(() => { window.curveTestNow = Date.parse('2026-12-03T18:01:00Z'); });
     await dec.getByText('1.642,00', { exact:true }).waitFor({ timeout:9000 });
     check(!await dec.getByText('Último · 13:58 ART', { exact:true }).count(),
       'Al cerrar A3 vuelve al cierre previo aunque Matriz conserve el último de hoy');
     await page.evaluate(() => {
       const all = window.mainStore.securityStore.securities;
-      all.find(s => s.id === 'rx_DDF_DLR_DIC26').securityState = { settlementPrice:1668, settlementDateTimeStr:'2026-12-01' };
-      all.find(s => s.id === 'rx_DDF_DLR_SPOT').securityState = { closingPrice:1616, closingDateTimeStr:'2026-12-01' };
+      all.find(s => s.id === 'rx_DDF_DLR_DIC26').securityState = { settlementPrice:1668, settlementDateTimeStr:'2026-12-03' };
+      all.find(s => s.id === 'rx_DDF_DLR_SPOT').md = { refp:1616, refdStr:'2026-12-03' };
     });
-    await dec.getByText('Cierre · 01/12/2026', { exact:true }).waitFor({ timeout:9000 });
+    await dec.getByText('Cierre · 03/12/2026', { exact:true }).waitFor({ timeout:9000 });
     const updateMetrics = await page.evaluate(() => ({ history:window.curveFixture.futures.calls.length, prices:window.curveFixture.futures.quoteReads }));
     check(await dec.getByText('1.668,00', { exact:true }).isVisible() && updateMetrics.history === closeCalls && updateMetrics.prices > 0,
-      `El ajuste fechado reemplaza el último y no relee cierres diarios (${closeCalls} antes y ${updateMetrics.history} después)`);
+      `El ajuste con DLR/SPOT fechado reemplaza el último y no relee cierres diarios (${closeCalls} antes y ${updateMetrics.history} después)`);
     await page.evaluate(() => { window.curveTestNow = Date.parse('2026-12-01T17:00:00Z'); });
 
     await curve.getByRole('button', { name: 'Letras y capitalizables', exact: true }).click();

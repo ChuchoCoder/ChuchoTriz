@@ -6,7 +6,7 @@ import { positive } from "./model";
 export type CurveFamily = "futures" | "inflation";
 type Phase = "before" | "open" | "after" | "closed";
 export type SessionPrice = { value: number; at: number; close?: number; factor?: number };
-type Snapshot = { capturedAt: number; prices: Record<string, SessionPrice> };
+type Snapshot = { capturedAt: number; prices: Record<string, SessionPrice>; spotReference?: number };
 
 // BYMA calendario 2027 and A3 / BYMA year-end notices. Check special sessions
 // independently of regular hours. Dates beyond published coverage use closes.
@@ -46,7 +46,8 @@ const noPrices: Record<string, SessionPrice> = {};
 function isSnapshot(value: unknown, now: number): value is Snapshot {
   if (typeof value !== "object" || value === null || !("capturedAt" in value) || !("prices" in value) ||
     !positive(value.capturedAt) || value.capturedAt > now ||
-    typeof value.prices !== "object" || value.prices === null || Array.isArray(value.prices)) return false;
+    typeof value.prices !== "object" || value.prices === null || Array.isArray(value.prices) ||
+    ("spotReference" in value && value.spotReference !== undefined && !positive(value.spotReference))) return false;
   const entries = Object.values(value.prices) as unknown[];
   return entries.length <= 160 && entries.every(item => {
     if (typeof item !== "object" || item === null) return false;
@@ -57,7 +58,8 @@ function isSnapshot(value: unknown, now: number): value is Snapshot {
 }
 
 const samePrices = (previous: Snapshot | undefined, next: Snapshot) => {
-  if (!previous || Object.keys(previous.prices).length !== Object.keys(next.prices).length) return false;
+  if (!previous || previous.spotReference !== next.spotReference ||
+    Object.keys(previous.prices).length !== Object.keys(next.prices).length) return false;
   return Object.entries(next.prices).every(([id, price]) => {
     const old = previous.prices[id];
     return old?.value === price.value && old.at === price.at && old.close === price.close && old.factor === price.factor;
@@ -99,8 +101,10 @@ export function useCurveSession(family: CurveFamily, active: boolean, refresh: n
           const result = await reader.call<unknown>("curveSessionPrices",
             { family, contextId, ids: JSON.parse(selection) }, { signal, canDispatch });
           const readAt = Date.now(), observed = curveSession(family, readAt);
-          if (canDispatch()) publish(observed.day === current.day && observed.phase === current.phase && isSnapshot(result, readAt) &&
-            curveSession(family, result.capturedAt).phase === current.phase ? result : undefined);
+          if (canDispatch() && observed.day === current.day && observed.phase === current.phase && isSnapshot(result, readAt)) {
+            const captured = curveSession(family, result.capturedAt);
+            publish(captured.day === current.day && captured.phase === current.phase ? result : undefined);
+          } else if (canDispatch()) publish();
         } else publish();
       } catch {
         if (canDispatch()) publish();
@@ -130,5 +134,5 @@ export function useCurveSession(family: CurveFamily, active: boolean, refresh: n
 
   const current = curveSession(family, Date.now());
   const data = active && state?.key === key && state.day === current.day && state.phase === current.phase ? state.snapshot : undefined;
-  return { current, prices: data?.prices ?? noPrices, capturedAt: data?.capturedAt ?? 0 };
+  return { current, prices: data?.prices ?? noPrices, capturedAt: data?.capturedAt ?? 0, spotReference: data?.spotReference };
 }

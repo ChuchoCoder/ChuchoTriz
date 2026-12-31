@@ -303,6 +303,13 @@ test('projects only dated trades and closing prices for the authorized curve spe
   });
   await f.request('curveSessionPrices', inflation);
   assert.deepEqual(structuredClone(f.subscriptions.map(([, ids]) => ids)), [['md.fixed', 'md.cer'], ['md.rx_DDF_DLR_DIC26', 'md.rx_DDF_DLR_SPOT']]);
+  const spot = f.securities.find(s => s.id === 'rx_DDF_DLR_SPOT');
+  spot.md = { refp: 161200, refdStr: '2026-12-29' };
+  const dated = (await f.request('curveSessionPrices', { family: 'futures' })).result;
+  assert.equal(dated.spotReference, 1612);
+  assert.equal(dated.prices[spot.id], undefined);
+  spot.md.refdStr = '2026-12-28';
+  assert.equal((await f.request('curveSessionPrices', { family: 'futures' })).result.spotReference, undefined);
   f.ms.webSocketConnectionStatus = false;
   assert.match((await f.request('curveSessionPrices', inflation)).error, /Cotizaciones/);
   assert.ok((await f.request('inflationCatalog')).result.contextId);

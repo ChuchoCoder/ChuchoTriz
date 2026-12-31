@@ -239,13 +239,21 @@ async page => {
     });
     await detail.getByText(/Últimos · 14:27 \/ 14:28 ART/).waitFor({ timeout:9000 });
     check(await detail.getByText(/Fijo \/ CER 138 \/ 435/).isVisible(), 'Inflación usa los últimos de hoy y muestra ambas horas');
+    const fallbackPoint = feature.getByRole('button', { name:/T30A7 \/ TZXA7 · Cierre · 23\/12\/2026 · Implícita/ });
+    await fallbackPoint.click();
+    check(await feature.getByRole('combobox', { name:'Rueda', exact:true }).inputValue() === '' &&
+      await feature.getByRole('button', { name:/T30J7 \/ TZX27 · Últimos ·.*Implícita/ }).isVisible(),
+      'Elegir un cierre en el gráfico de vencimientos conserva los pares de hoy y el modo automático');
     await feature.locator('.ct-inflation-legend').getByRole('button', { name:/T30A7 \/ TZXA7/ }).click();
     check(await detail.getByText(/Cierre · 23\/12\/2026 · Fijo \/ CER 144,12 \/ 133,55/).isVisible(),
       'Si falta una pata de hoy usa ambos cierres de la última rueda común');
     await feature.locator('.ct-inflation-legend').getByRole('button', { name:/T30J7 \/ TZX27/ }).click();
+    await feature.getByRole('combobox', { name:'Rueda', exact:true }).selectOption('2026-12-24');
     await page.evaluate(() => { window.inflationTestNow = Date.parse('2026-12-24T18:01:00Z'); });
     await detail.getByText(/Cierre · 23\/12\/2026 · Fijo \/ CER 136,45 \/ 430,45/).waitFor({ timeout:9000 });
-    check(!await detail.getByText(/Últimos/).count(), 'Al cierre reducido de BYMA el par vuelve a sus cierres anteriores');
+    check(!await detail.getByText(/Últimos/).count() &&
+      await feature.getByRole('combobox', { name:'Rueda', exact:true }).inputValue() === '',
+      'Al cierre reducido de BYMA vuelve al modo automático con los cierres anteriores');
     const after = await page.evaluate(() => window.inflationReads);
     check(after.closes.length === reads.closes.length && after.sources === reads.sources && after.prices > 0,
       `La actualización de últimos conserva ${after.closes.length} consultas de cierres y ${after.sources} consulta macro`);

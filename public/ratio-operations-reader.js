@@ -375,8 +375,12 @@
     } else {
       check(family === "inflation" && location.origin === "https://matriz.cocos.xoms.com.ar" && contextId === c.contextId &&
         Array.isArray(ids) && ids.length > 0 && ids.length <= 160 && ids.every(id => text(id)), "Selección de inflación inválida.");
-      const wanted = new Set(ids);
-      securities = [...curveCatalog(c), ...curveCatalog(c, cerTickers)].flatMap(({ security }) => wanted.has(security.id) ? [security] : []);
+      const wanted = new Set(ids), selected = new Map();
+      for (const security of c.ss.securities) {
+        if (!wanted.has(security?.id) || !(curveInstrument(security, cerTickers) ?? curveInstrument(security))) continue;
+        selected.set(security.id, selected.has(security.id) ? undefined : security);
+      }
+      securities = [...selected.values()].filter(Boolean);
     }
     const fresh = [...new Set(securities.filter(s => !curveSubscribed.has(s.id) && !subscribed.has(s.id)).map(s => s.id))];
     if (fresh.length) {
@@ -387,8 +391,14 @@
       fresh.forEach(id => curveSubscribed.add(id));
     }
     const capturedAt = Date.now();
+    let spotReference;
     const prices = Object.fromEntries(securities.flatMap(security => {
       const md = security.md;
+      const factor = descriptor(security)?.priceFactor;
+      const scale = security.id === SPOT ? factor ?? 1 : 1;
+      if (security.id === SPOT && positive(md?.refp) && dailyDate(md.refdStr || md.refd) === Date.parse(today) && positive(md.refp * scale)) {
+        spotReference = md.refp * scale;
+      }
       const at = tradeTime(md?.lstdStr || md?.lstd, capturedAt);
       if (!positive(md?.lst) || at === undefined || marketDate.format(at) !== today ||
         (finite(md.seq) && md.seq < (sequences.get(security.id) ?? -Infinity))) return [];
@@ -398,14 +408,12 @@
       const closeDay = adjustment ? state?.settlementDateTimeStr : state?.closingDateTimeStr;
       const close = adjustment ? state?.settlementPrice : state?.closingPrice;
       // A dated valuation by itself can exist even for a security without trades.
-      const factor = descriptor(security)?.priceFactor;
-      const scale = security.id === SPOT ? factor ?? 1 : 1;
       const result = { value: md.lst * scale, at, factor, ...(closeDay === today && positive(close) && { close: close * scale }) };
       return [[security.id, result]];
     }));
     current(op);
     check(today === marketDate.format(capturedAt), "Cambió la rueda durante la lectura.");
-    return { capturedAt, prices };
+    return { capturedAt, prices, spotReference };
   }
   const cerTickers = new Set([
     "X29E7", "TZXM7", "TZXA7", "TZXY7", "TZX27", "TZXS7", "TZXO7", "TZXD7", "TZXM8", "TZX28",

@@ -167,7 +167,7 @@ function InflationPlot({ sessions, session, metric, trend, selected, selectedDay
           const label = `${pairName(row)} · ${priceSource(row)} · ${rem ? "REM" : "Implícita"} ${print(value)}`;
           return <button type="button" className={`ct-inflation-dot${rem ? " ct-inflation-rem" : ""}`} aria-pressed={active} aria-label={label} title={label}
             style={{ left: `${100 * x}%`, top: `${100 * y(value)}%`, color: `var(${color}, ${rem ? "#bd8a14" : "var(--curve-current)"})` }}
-            key={pointKey(point)} onClick={() => select(row)} />;
+            key={pointKey(point)} onClick={() => trend ? select(row) : selectPair(pairName(row))} />;
         })}
         {labels.map(({ point, text, left, top, width }) => <span key={pointKey(point)} aria-hidden="true" className="ct-inflation-plot-label"
           style={{ left, top, width, color: `var(${point.color})` }}>{text}</span>)}
@@ -366,7 +366,8 @@ export default function InflationCurve() {
   }, [snapshot.sessions, currentRows, currentDay, count]);
   const lastSession = sessions.at(-1);
   const session = useMemo(() => {
-    if (day) return sessions.find(item => item.day === day) ?? lastSession;
+    const selected = day && sessions.find(item => item.day === day);
+    if (selected) return selected;
     if (!lastSession || !snapshot.pairs) return lastSession;
     const latest = new Map<string, InflationRow>();
     for (const entry of [...(snapshot.sessions ?? []), ...(currentRows.length ? [{ rows: currentRows }] : [])]) {
