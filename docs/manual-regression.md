@@ -863,7 +863,8 @@ durante el cambio de fecha en Argentina. El gráfico conserva el panel y
 las bandas elegidas, incorpora el cierre anterior y agrega **En curso**
 cuando las patas tienen precios de la rueda nueva. Las pruebas de React
 cubren las bandas móviles, un rango manual con fechas fijas y un cierre
-anterior que recién aparece al actualizar las series en la rueda nueva.
+anterior demorado, tanto con la caché vigente como después de la primera
+relectura de la rueda nueva.
 
 En el dashboard, agregá la **Calculadora de ratios** y elegí A y B en sus
 campos, con clic o Enter. Escribí una cantidad en A y después editá la de B.
@@ -1292,8 +1293,10 @@ lecturas y dejó el gráfico en la rueda anterior. El cambio hizo dos lecturas
 de la ventana de cierres, una por pata del par abierto, hasta el día previo.
 Los ticks de la rueda nueva reutilizaron los cierres cargados. El cambio usa
 el sondeo existente del Monitor y su pausa al ocultar la pestaña. Los conteos
-son del fixture con datos simulados. Al corregir la muestra provisional, el
-gráfico espera a que el Monitor renueve su lectura y reutiliza esa cobertura.
+son del fixture con datos simulados. Si falta el cierre anterior y la primera
+operación encuentra vigente la caché, el Monitor relee una sola vez las patas
+del gráfico abierto. Si el cierre sigue pendiente, el gráfico acepta las
+actualizaciones posteriores del Monitor y reutiliza su cobertura.
 
 Para Futuros e Inflación implícita, se comparó `71ca0ee` con el cambio usando
 los fixtures de ambas curvas en Chrome compartido. La carga inicial mantuvo

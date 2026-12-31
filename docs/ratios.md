@@ -612,7 +612,7 @@ para mostrarlos. Si falla la consulta,
 **Histórico parcial** muestra los cierres disponibles y permite reintentar.
 Con el gráfico abierto, el rango automático acompaña el cambio de fecha en
 Argentina. Si el cierre anterior llega con demora, el gráfico lo incorpora
-cuando el Monitor actualiza la muestra al empezar la rueda. En **Móviles**,
+cuando aparece en una actualización del Monitor. En **Móviles**,
 las bandas de cada rueda usan los cierres del período de **1 mes** o **3 meses**
 anterior a esa rueda. Si hay datos válidos de hoy, su punto muestra los niveles
 que usó el indicador. **Fechas** muestra el intervalo graficado. Elegí otro

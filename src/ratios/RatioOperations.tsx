@@ -19,7 +19,7 @@ import { useMonitorAlerts, useMonitorAlertPreferences } from "./useMonitorAlerts
 import { alertPairKey, type AlertPair, type RatioAlert } from "./monitorAlertSignals";
 import { closedHistoryRange, dailyRatioPoints, datedSpotReference, formatRatioDeviation, marketDay, monitorBandRange, monthRange, ratioDeviation, staticCloseBand } from "./dailyRatioHistory";
 import { useMonitorBandPreferences } from "./useMonitorBandPreferences";
-import { useMonitorCloseBands } from "./useMonitorCloseBands";
+import { useMonitorCloseBands, type MonitorCloseBand } from "./useMonitorCloseBands";
 import { spotId, useOfficialDollar } from "./officialDollar";
 import { observeTradingRegister, registerQuantityClose, updateReviewedClose, updateReviewedSecuritiesLoan, updateTradingRegister, type TradingRegisterSession, type TradingRegisterSnapshot } from "./tradingRegister";
 import { applyDefaultWatch, bestBookPrice, closeOperation, needsCloseReference, partialCloseQuantities, validateIndependentClose, closedQuantity, correctOperation, counterpart, createWatchGroup, currentRatio, dailyPriceChange, defaultMarketRights, emptyBook, goalInput, invertWatchPair, isMonitorOnly, isRateInstrument, resolveDefaultWatch, resolveOperationFactor, resolveReferenceFactor,
@@ -45,7 +45,7 @@ interface HistorySelection {
   pairId: string;
   opening: number;
   reuseMonitorCloses: boolean;
-  sample?: { band?: RatioHistoryCloseWindow; scope: string; pair: TradingPair; provisionalReadAt?: number };
+  sample?: { band?: RatioHistoryCloseWindow & MonitorCloseBand; scope: string; pair: TradingPair; provisionalReadAt?: number };
   trigger?: HTMLButtonElement;
 }
 
@@ -408,8 +408,9 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const showCloseBands = monitorRatios && Object.values(quotes).some(quote => quote.tradedAt !== undefined && marketDay(quote.tradedAt) === today);
   const pendingPair = monitorRatios && selectedSample && !historySample && historyPair ? historyPair : undefined;
   const provisionalReadAt = historySample?.provisionalReadAt;
+  const historyBand = historySample?.band;
   const refreshPair = showCloseBands && historyPair && provisionalReadAt !== undefined &&
-    historySample?.band?.mode === indicator.value.mode && historySample.band.months === indicator.value.months ? historyPair : undefined;
+    historyBand?.mode === indicator.value.mode && historyBand.months === indicator.value.months ? historyPair : undefined;
   const nextPair = pendingPair ?? refreshPair;
   const bandPairs = showCloseBands ? watch : pendingPair ? [pendingPair] : [];
   const bandRange = useMemo(() => monitorBandRange(today, indicator.value), [today, indicator.value]);
@@ -418,21 +419,21 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const closeBands = useMonitorCloseBands(bandPairs.length ? marketContextId : undefined, today, bandRange,
     bandPairs.flatMap(p => !canReadBand(p) ? [] : [{
       id: p.id, a: p.a.id, b: p.b.id, c: p.c?.id, priceFactor: p.c?.priceFactor, reverse: monitorChartPair(p) !== p,
-    }]), market.readHistory, official, bandPairs.length ? datedSpotReference(quotes[spotId]) : undefined, nextPair?.id);
+    }]), market.readHistory, official, bandPairs.length ? datedSpotReference(quotes[spotId]) : undefined,
+    nextPair?.id, refreshPair ? provisionalReadAt : undefined);
   // A row can open before its closes arrive or before both legs have traded today.
   const nextBand = nextPair && closeBands.get(nextPair.id);
   const waitingForBand = !!pendingPair && canReadBand(pendingPair) &&
     (!!nextBand || !closeBands.has(pendingPair.id));
   useEffect(() => {
     if (!nextPair || !nextBand || !scope) return;
-    // The premarket sample may be missing a close. Keep it until the Monitor
-    // has read its legs again, even if it republishes the cached band first.
-    if (provisionalReadAt !== undefined && nextBand.oldestReadAt <= provisionalReadAt) return;
-    const provisional = !showCloseBands && selectedSample?.band;
+    // Reuse newer Monitor samples until the previous close is available.
+    if (refreshPair && !nextBand.hasPreviousClose && nextBand.oldestReadAt <= (historyBand?.oldestReadAt ?? 0)) return;
+    const premarketRead = !showCloseBands && selectedSample?.band ? nextBand.oldestReadAt : undefined;
     setHistorySelection(current => current && current.sample === selectedSample
       ? { ...current, sample: { scope, pair: nextPair, band: { ...nextBand, ...indicator.value },
-        provisionalReadAt: provisional ? nextBand.oldestReadAt : undefined } } : current);
-  }, [nextPair, nextBand, scope, selectedSample, indicator.value, showCloseBands, provisionalReadAt]);
+        provisionalReadAt: nextBand.hasPreviousClose ? undefined : provisionalReadAt ?? premarketRead } } : current);
+  }, [nextPair, nextBand, scope, selectedSample, indicator.value, showCloseBands, provisionalReadAt, refreshPair, historyBand]);
   function openMonitorHistory(pair: TradingPair, trigger?: HTMLButtonElement) {
     const band = closeBands.get(pair.id);
     const sample = scope && indicatorEnabled ? { scope, pair, band: band && { ...band, ...indicator.value } } : undefined;

@@ -4,9 +4,10 @@ import { spotId, type OfficialDollar } from "./officialDollar";
 
 interface MonitorPair extends HistoryPair { id: string }
 interface Snapshot { key: string; from: number; history: DailyHistory; readAt: Map<string, number> }
+export type MonitorCloseBand = CloseBand & { oldestReadAt: number; hasPreviousClose: boolean };
 // Missing key = still reading. An explicit undefined lets the chart fall back
 // to independent history if the first read cannot produce a band.
-type PairBands = Map<string, (CloseBand & { oldestReadAt: number }) | undefined>;
+type PairBands = Map<string, MonitorCloseBand | undefined>;
 interface MonitorBands { key: string; from: number; to: number; selection: MonitorPair[]; bands: PairBands }
 
 const noBands: PairBands = new Map();
@@ -16,18 +17,15 @@ const recentLookback = 90 * dayMilliseconds; // Prefix returned by ratioDailyHis
 const pairIds = ({ a, b, c }: HistoryPair) => c === undefined ? [a, b] : [a, b, c];
 const hasSeries = (history: DailyHistory, id: string) => Object.hasOwn(history, id);
 
-function closeBand(pair: HistoryPair, history: DailyHistory, range: DailyRange, today: number, official?: OfficialDollar, spotQuote?: DailyClose) {
-  return monitorCloseBand(dailyRatioPoints(pair, history, official, spotQuote), range, today, pair.c === spotId);
-}
-
 export function useMonitorCloseBands(contextId: string | undefined, today: number, { from, to }: DailyRange, pairs: MonitorPair[], read: ReadDailyHistory,
-  official?: OfficialDollar, spotQuote?: DailyClose, selectedId?: string) {
+  official?: OfficialDollar, spotQuote?: DailyClose, selectedId?: string, provisionalReadAt?: number) {
   // Live quotes recreate the watch rows. Only changes to the historical formula change this selection.
   const pairKey = JSON.stringify(pairs);
   const selection = useMemo<MonitorPair[]>(() => JSON.parse(pairKey), [pairKey]);
   // A click can reprioritize the next batch without restarting a read in progress.
-  const priority = useRef(selectedId);
-  priority.current = selectedId;
+  const priority = useRef({ id: selectedId, provisionalReadAt });
+  priority.current = { id: selectedId, provisionalReadAt };
+  const attemptedCloseCheck = useRef<string>(undefined);
   const key = contextId && `${contextId}:${today}`;
   const cache = useRef<Snapshot>(undefined);
   const [result, setResult] = useState<MonitorBands>();
@@ -76,8 +74,10 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
       const updateBand = (pair: MonitorPair) => {
         const ids = pairIds(pair);
         if (!ids.every(id => hasSeries(data.history, id))) return;
-        const band = closeBand(pair, data.history, { from, to }, today, official, reference);
-        bands.set(pair.id, band && { ...band, oldestReadAt: Math.min(...ids.map(id => data.readAt.get(id) ?? 0)) });
+        const points = dailyRatioPoints(pair, data.history, official, reference);
+        const band = monitorCloseBand(points, { from, to }, today, pair.c === spotId);
+        bands.set(pair.id, band && { ...band, oldestReadAt: Math.min(...ids.map(id => data.readAt.get(id) ?? 0)),
+          hasPreviousClose: points.some(point => point.day === lastClose && point.value !== undefined) });
       };
       const publish = () => {
         cache.current = data;
@@ -88,22 +88,37 @@ export function useMonitorCloseBands(contextId: string | undefined, today: numbe
         const now = Date.now();
         const missing = new Set(ids.filter(id => !hasSeries(data.history, id) || id !== spotId && !data.history[id].points.length ||
           now - (data.readAt.get(id) ?? 0) >= recentCacheMs));
+        // The first live tick can arrive while the incomplete premarket read is still cached.
+        // Recheck only those legs, once, using the MarketReader's existing refresh option.
+        const check = priority.current;
+        const provisionalPair = !retry && check.provisionalReadAt !== undefined && selection.find(pair => pair.id === check.id);
+        const checkIds = provisionalPair ? [...new Set(pairIds(provisionalPair))] : [];
+        const checkKey = provisionalPair && JSON.stringify([key, provisionalPair.id, check.provisionalReadAt]);
+        let recheck = !!checkKey && attemptedCloseCheck.current !== checkKey && checkIds.some(id => !missing.has(id)) &&
+          Math.min(...checkIds.map(id => data.readAt.get(id) ?? 0)) === check.provisionalReadAt;
+        if (recheck) checkIds.forEach(id => missing.add(id));
         let needsRetry = false;
         // The historical reader accepts at most three legs. Finish each batch before starting the next.
         while (missing.size && !signal.aborted) {
-          const selected = priority.current && selection.find(pair => pair.id === priority.current);
+          const refresh = recheck;
+          recheck = false;
+          const selected = refresh ? provisionalPair : selection.find(pair => pair.id === priority.current.id);
           const batch: string[] = [];
           if (selected) {
             for (const id of pairIds(selected)) if (missing.delete(id)) batch.push(id);
           }
-          for (const id of missing) {
-            if (batch.length === 3) break;
-            batch.push(id);
-            missing.delete(id);
+          if (refresh) {
+            attemptedCloseCheck.current = checkKey || undefined;
+          } else {
+            for (const id of missing) {
+              if (batch.length === 3) break;
+              batch.push(id);
+              missing.delete(id);
+            }
           }
           let response: DailyHistory;
           try {
-            response = await read({ contextId, ids: batch, from: data.from, to: lastClose, refresh: false }, signal);
+            response = await read({ contextId, ids: batch, from: data.from, to: lastClose, refresh }, signal);
           } catch { response = {}; }
           if (signal.aborted) return;
           for (const id of batch) {
