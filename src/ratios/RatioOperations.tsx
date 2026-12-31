@@ -429,11 +429,11 @@ export default function RatioOperations({ active }: { active: boolean }) {
     if (!nextPair || !nextBand || !scope) return;
     // Reuse newer Monitor samples until the previous close is available.
     if (refreshPair && !nextBand.hasPreviousClose && nextBand.oldestReadAt <= (historyBand?.oldestReadAt ?? 0)) return;
-    const premarketRead = !showCloseBands && selectedSample?.band ? nextBand.oldestReadAt : undefined;
+    const rolloverReadAt = pendingPair && selectedSample?.band ? nextBand.oldestReadAt : undefined;
     setHistorySelection(current => current && current.sample === selectedSample
       ? { ...current, sample: { scope, pair: nextPair, band: { ...nextBand, ...indicator.value },
-        provisionalReadAt: nextBand.hasPreviousClose ? undefined : provisionalReadAt ?? premarketRead } } : current);
-  }, [nextPair, nextBand, scope, selectedSample, indicator.value, showCloseBands, provisionalReadAt, refreshPair, historyBand]);
+        provisionalReadAt: nextBand.hasPreviousClose ? undefined : provisionalReadAt ?? rolloverReadAt } } : current);
+  }, [nextPair, nextBand, scope, selectedSample, indicator.value, pendingPair, provisionalReadAt, refreshPair, historyBand]);
   function openMonitorHistory(pair: TradingPair, trigger?: HTMLButtonElement) {
     const band = closeBands.get(pair.id);
     const sample = scope && indicatorEnabled ? { scope, pair, band: band && { ...band, ...indicator.value } } : undefined;

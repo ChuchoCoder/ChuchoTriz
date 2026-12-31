@@ -189,7 +189,8 @@ it.each([
 
 const rolloverCases = (["light", "dark"] as const).flatMap(theme =>
   (["static", "moving"] as const).flatMap(mode =>
-    (["a tiempo", "al operar", "con caché vigente", "tras la primera relectura"] as const).map(timing => [theme, mode, timing] as const)));
+    (["a tiempo", "al operar", "con caché vigente", "tras la primera relectura", "al retomar con rueda iniciada"] as const)
+      .map(timing => [theme, mode, timing] as const)));
 
 it.each(rolloverCases)("actualiza la rueda en Histórico abierto en %s con bandas %s (cierre %s)", async (theme, mode, timing) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -234,15 +235,18 @@ it.each(rolloverCases)("actualiza la rueda en Histórico abierto en %s con banda
     expect(point()?.textContent).toContain("30 nov 2026 · 61% · En curso");
     const beforeRollover = readHistory.mock.calls.length;
 
-    // The quotes have not yet advanced. The former live point should now use the closed bar.
-    clock.mockReturnValue(beforeMidnight + 1_000);
-    await render();
-    expect(history()).toBe(opened);
-    expect(point()?.textContent).toContain(closeAvailable ? "30 nov 2026 · 62%" : "29 nov 2026");
-    expect(point()?.textContent).not.toContain("En curso");
-    expect(readHistory.mock.calls.slice(beforeRollover).some(([request]) => request.to === closedDay)).toBe(true);
+    const resumeAfterOpen = timing === "al retomar con rueda iniciada";
+    if (!resumeAfterOpen) {
+      // The quotes have not yet advanced. The former live point should now use the closed bar.
+      clock.mockReturnValue(beforeMidnight + 1_000);
+      await render();
+      expect(history()).toBe(opened);
+      expect(point()?.textContent).toContain(closeAvailable ? "30 nov 2026 · 62%" : "29 nov 2026");
+      expect(point()?.textContent).not.toContain("En curso");
+      expect(readHistory.mock.calls.slice(beforeRollover).some(([request]) => request.to === closedDay)).toBe(true);
+    }
 
-    closeAvailable = timing !== "tras la primera relectura";
+    closeAvailable = timing !== "tras la primera relectura" && !resumeAfterOpen;
     clock.mockReturnValue(nextTrade);
     market.quotes = { [a.id]: { last: 164, tradedAt: nextTrade }, [b.id]: { last: 100, tradedAt: nextTrade } };
     await render();

@@ -863,8 +863,8 @@ durante el cambio de fecha en Argentina. El gráfico conserva el panel y
 las bandas elegidas, incorpora el cierre anterior y agrega **En curso**
 cuando las patas tienen precios de la rueda nueva. Las pruebas de React
 cubren las bandas móviles, un rango manual con fechas fijas y un cierre
-anterior demorado, tanto con la caché vigente como después de la primera
-relectura de la rueda nueva.
+anterior demorado, con la caché vigente, después de la primera relectura y
+al volver a la pestaña con la rueda ya iniciada.
 
 En el dashboard, agregá la **Calculadora de ratios** y elegí A y B en sus
 campos, con clic o Enter. Escribí una cantidad en A y después editá la de B.
