@@ -510,16 +510,19 @@ inconclusa la comparación del tiempo total de desplazamiento.
 
 ### Curva de futuros de dólar
 
-En **Curva y tabla → Futuros de dólar**, la primera curva toma la última rueda
-anterior al día en curso con cierres negociados DLR en Matriz y referencia
-para esa fecha. El modo **Automática** usa el A 3500 por rueda.
-Si falta para el cierre más reciente, toma el DLR/SPOT de esa misma fecha
-y lo rotula como provisorio. La TNA es
-`(cierre / referencia - 1) × 365 / días corridos al vencimiento`.
+En **Curva y tabla → Futuros de dólar**, la curva usa el último operado de cada
+contrato durante la rueda si hay una referencia del mismo día. Al cerrar A3 o
+si falta una de las dos cotizaciones, usa el último cierre con referencia de
+su rueda. El ajuste de hoy entra como cierre cuando Matriz lo fecha y también
+hay una referencia compatible. El modo **Automática** usa el A 3500 por rueda.
+Si falta, admite el DLR/SPOT de la misma fecha y lo rotula como provisorio.
+La TNA usa `(precio / referencia - 1) × 365 / días corridos al vencimiento`.
 La comparación toma una rueda o promedia las TNA de las ruedas disponibles
 en el período. Cada observación usa la referencia y los días de esa rueda.
 La comparación muestra los contratos todavía vigentes en la rueda base.
-La vista consulta hasta 90 días al abrirse, sin sondeo recurrente. Si falta
+La vista consulta hasta 90 días al abrirse. Con la pantalla visible, consulta
+los últimos de la rueda cada 5 s y revisa el ajuste con reintentos acotados
+después del cierre. El gráfico y la tabla indican la fuente y hora o fecha. Si falta
 una referencia, **Cargar referencia** permite ingresar fecha y valor en
 ARS/USD separados por tabulación o punto y coma. La carga se guarda en la
 extensión y tiene prioridad para esa fecha. **Quitar referencia manual** recupera
@@ -535,6 +538,20 @@ sin calcular tasas. El grupo
 en ambos temas. También comprueba que una respuesta inválida conserve el último
 cierre válido, que **Actualizar cierres** recupere el histórico y que salir de
 Futuros retire una lectura en curso.
+El 31/12/2026 pasaron 147 comprobaciones en claro y 147 en oscuro en Chrome
+compartido. Se simularon último de hoy, cierre de A3 y llegada del ajuste
+fechado. Las consultas de cierres en ese tramo quedaron en 18.
+
+La detección usa el calendario y los horarios argentinos publicados. A3 DLR
+opera habitualmente de 10 a 15 h. BYMA renta fija a 24 h opera de 10:30 a 17 h.
+El 24/12/2026 BYMA cerró a las 15 h y A3 no negoció DLR. Ambos cerraron el 31/12.
+Validar los cambios de horario, feriados y ruedas especiales al actualizar la
+cobertura de `curveSession.ts`.
+[Horarios de A3](https://a3mercados.com.ar/info-de-mercado/datos-de-mercado) ·
+[A3 24/12](https://a3mercados.com.ar/api/site-docs/circular-nro-1263-26-actividad-del-24-de-diciembre-de-2026) ·
+[A3 31/12](https://a3mercados.com.ar/api/site-docs/circular-nro-1265-26-actividad-del-31-de-diciembre-de-2026) ·
+[Horarios de BYMA](https://www.byma.com.ar/mercado/horarios) ·
+[Calendario de BYMA](https://www.byma.com.ar/mercado/calendario-bursatil)
 
 ### Curva y detalle de bonos USD
 
@@ -655,6 +672,16 @@ las fechas confirmadas en otra pestaña vuelven a actualizar el cálculo.
 También se comprueba el orden de las ediciones al cerrar y reabrir Curva y tabla.
 
 ### Inflación implícita en Curva y tabla
+
+**Última disponible** usa los últimos de ambas patas de la rueda durante la
+negociación. Si falta una pata o cierra el mercado, usa ambos cierres de la
+última rueda común. El detalle, los puntos y la tabla indican la fecha del
+cierre o las dos horas de última operación. En Evolución, un cierre anterior
+conserva su fecha y la selección de una rueda histórica muestra esa rueda.
+El fixture alterna rueda abierta, una pata sin último de hoy y cierre reducido.
+El 31/12/2026 pasaron 34 comprobaciones en claro y 34 en oscuro en Chrome
+compartido. Se conservaron las consultas iniciales de cierres y fuentes macro
+durante la transición de últimos a cierres.
 
 `node tools/qa/run.mjs --group=inflacion-implicita` ejercita la vista en tema
 claro y oscuro. El caso comprueba el aviso en otro bróker sin consultas de
@@ -1248,6 +1275,17 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 `tool-loading` en claro y oscuro, con 282 comprobaciones en el fixture.
 
 ## Rendimiento
+
+Para Futuros e Inflación implícita, se comparó `71ca0ee` con el cambio usando
+los fixtures de ambas curvas en Chrome compartido. La carga inicial mantuvo
+cero consultas antes de abrir cada vista. Futuros hizo tres lecturas diarias
+iniciales en ambas versiones. Inflación hizo ocho lecturas diarias de su
+ventana y una carga de fuentes macro en ambas versiones. Las cuatro lecturas
+de Letras previas a entrar en Inflación pertenecen a la pantalla que la abre.
+La actualización de precios agrega una consulta local de mercado cada 5 s de
+rueda visible y solo las suscripciones de las especies seleccionadas. Los
+cambios intradiarios y el paso a cierre reutilizan el histórico y las fuentes
+macro. Son conteos del fixture con datos simulados.
 
 El 30/12/2026 se comparó la calculadora de `ac92f87` con la edición directa
 de `179b3e2`, en dos pasadas alternadas por versión. Se usó Chrome compartido

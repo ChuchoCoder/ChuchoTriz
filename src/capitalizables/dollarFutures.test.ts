@@ -1,5 +1,39 @@
 import { expect, it } from "vitest";
-import { closeDates, dollarReferenceSeries, futureRate, futureRow, parseDollarReferences, parseOfficialDollar, sessionDates, type DollarFuture } from "./dollarFutures";
+import { closeDates, dollarReferenceSeries, futureRate, futureRow, futureValuation, parseDollarReferences, parseOfficialDollar, sessionDates, type DollarFuture } from "./dollarFutures";
+import { curveSession, sessionPrice } from "./curveSession";
+
+it("aplica horarios argentinos por mercado y vuelve al cierre aunque el último de hoy siga disponible", () => {
+  const stamp = (value: string) => Date.parse(value + "-03:00");
+  const first = stamp("2026-12-30T10:15");
+  expect(curveSession("futures", first).phase).toBe("open");
+  expect(curveSession("inflation", first).phase).toBe("before");
+  expect(curveSession("futures", stamp("2026-12-24T14:00")).phase).toBe("closed");
+  expect(curveSession("inflation", stamp("2026-12-24T15:00")).phase).toBe("after");
+  expect(curveSession("futures", stamp("2026-12-31T12:00")).phase).toBe("closed");
+  expect(curveSession("inflation", stamp("2027-01-04T12:00")).phase).toBe("open");
+  expect(curveSession("inflation", stamp("2027-02-08T12:00")).phase).toBe("closed");
+  const trade = { value: 1630, at: first, factor: 1 };
+  expect(sessionPrice(trade, curveSession("futures", first), first)).toMatchObject({ value: 1630, at: first });
+  expect(sessionPrice(trade, curveSession("futures", first), first, .01)).toBeUndefined();
+  const end = stamp("2026-12-30T15:00");
+  expect(sessionPrice(trade, curveSession("futures", end), end)).toBeUndefined();
+  expect(sessionPrice({ ...trade, close: 1632 }, curveSession("futures", end), end)).toEqual({ value: 1632, at: undefined });
+});
+
+it("respalda cada futuro con su cierre y referencia compatibles", () => {
+  const yesterday = Date.parse("2026-12-28"), today = Date.parse("2026-12-29");
+  const contract: DollarFuture = { ticker: "DLR/ENE27", maturity: "2027-01-29", points: [{ day: yesterday, value: 1650 }] };
+  const spot = new Map(dollarReferenceSeries("auto", [{ day: yesterday, value: 1620 }], yesterday, {}, {}));
+  const last = { value: 1670, at: Date.parse("2026-12-29T16:00:00Z") };
+  expect(futureValuation(contract, yesterday, today, spot, [], last)).toMatchObject({
+    day: yesterday, price: 1650, days: 32, rate: futureRate(1650, 1620, 32),
+  });
+  const reference = { value: 1630, source: "matriz" as const };
+  spot.set(today, reference);
+  expect(futureValuation(contract, today, today, spot, [], last)).toMatchObject({
+    day: today, price: 1670, days: 31, rate: futureRate(1670, 1630, 31), at: last.at,
+  });
+});
 
 it("reproduce la TNA ACT/365 del ejemplo usando el spot y los días informados", () => {
   expect(futureRate(1639, 1618, 27)).toBeCloseTo(17.55, 2);

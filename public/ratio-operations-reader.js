@@ -289,10 +289,7 @@
     validate();
     return Object.fromEntries(entries);
   }
-  async function dollarFuturesHistory(c, { from, to, refresh }, op) {
-    const market = dailyMarket(c);
-    check(!document.hidden && Number.isSafeInteger(from) && Number.isSafeInteger(to) && from % DAY === 0 && to % DAY === 0 &&
-      from >= market.today - DAILY_LOOKBACK && from <= to && to < market.today, "Período de futuros inválido o pausado.");
+  function dollarFuturesCatalog(c, cutoff) {
     const catalog = new Map();
     const months = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
     for (const security of c.ss.securities) {
@@ -304,11 +301,17 @@
         raw.slice(2, 4) !== series[2] || Number(raw.slice(4, 6)) !== months.indexOf(series[1]) + 1) continue;
       const maturity = raw.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
       const stamp = Date.parse(maturity);
-      if (finite(stamp) && stamp > to && new Date(stamp).toISOString().slice(0, 10) === maturity) {
-        catalog.set(security.id, { id: security.id, ticker, maturity });
+      if (finite(stamp) && stamp > cutoff && new Date(stamp).toISOString().slice(0, 10) === maturity) {
+        catalog.set(security.id, { id: security.id, ticker, maturity, security });
       }
     }
-    const contracts = [...catalog.values()].sort((a, b) => a.maturity.localeCompare(b.maturity)).slice(0, 24);
+    return [...catalog.values()].sort((a, b) => a.maturity.localeCompare(b.maturity)).slice(0, 24);
+  }
+  async function dollarFuturesHistory(c, { from, to, refresh }, op) {
+    const market = dailyMarket(c);
+    check(!document.hidden && Number.isSafeInteger(from) && Number.isSafeInteger(to) && from % DAY === 0 && to % DAY === 0 &&
+      from >= market.today - DAILY_LOOKBACK && from <= to && to < market.today, "Período de futuros inválido o pausado.");
+    const contracts = dollarFuturesCatalog(c, to);
     const rows = contracts.map(({ ticker, maturity }) => ({ ticker, maturity, points: [], issue: "Matriz no completó los cierres del contrato." }));
     const spotId = "rx_DDF_DLR_SPOT";
     const spot = c.ss.securities.find(security => security?.id === spotId && descriptor(security)?.settlement === "Referencia");
@@ -360,6 +363,49 @@
       clearTimeout(spotTimer);
       op.finished = true;
     }
+  }
+  function curveSessionPrices(c, { family, ids, contextId }, op) {
+    check(!document.hidden && c.connected, "Cotizaciones de la rueda no disponibles.");
+    const today = marketDate.format(Date.now());
+    let securities;
+    if (family === "futures") {
+      securities = dollarFuturesCatalog(c, Date.parse(today)).map(({ security }) => security);
+      const spot = c.ss.securities.find(security => security?.id === SPOT && descriptor(security)?.settlement === "Referencia");
+      if (spot) securities.push(spot);
+    } else {
+      check(family === "inflation" && location.origin === "https://matriz.cocos.xoms.com.ar" && contextId === c.contextId &&
+        Array.isArray(ids) && ids.length > 0 && ids.length <= 160 && ids.every(id => text(id)), "Selección de inflación inválida.");
+      const wanted = new Set(ids);
+      securities = [...curveCatalog(c), ...curveCatalog(c, cerTickers)].flatMap(({ security }) => wanted.has(security.id) ? [security] : []);
+    }
+    const fresh = [...new Set(securities.filter(s => !curveSubscribed.has(s.id) && !subscribed.has(s.id)).map(s => s.id))];
+    if (fresh.length) {
+      check(typeof c.ms.dmaWebSocket?.addSubscription === "function", "Suscripciones de mercado no disponibles.");
+      for (let start = 0; start < fresh.length; start += 100) {
+        c.ms.dmaWebSocket.addSubscription("md", fresh.slice(start, start + 100).map(id => "md." + id));
+      }
+      fresh.forEach(id => curveSubscribed.add(id));
+    }
+    const capturedAt = Date.now();
+    const prices = Object.fromEntries(securities.flatMap(security => {
+      const md = security.md;
+      const at = tradeTime(md?.lstdStr || md?.lstd, capturedAt);
+      if (!positive(md?.lst) || at === undefined || marketDate.format(at) !== today ||
+        (finite(md.seq) && md.seq < (sequences.get(security.id) ?? -Infinity))) return [];
+      if (finite(md.seq)) sequences.set(security.id, md.seq);
+      const state = security.securityState;
+      const adjustment = family === "futures" && security.id !== SPOT;
+      const closeDay = adjustment ? state?.settlementDateTimeStr : state?.closingDateTimeStr;
+      const close = adjustment ? state?.settlementPrice : state?.closingPrice;
+      // A dated valuation by itself can exist even for a security without trades.
+      const factor = descriptor(security)?.priceFactor;
+      const scale = security.id === SPOT ? factor ?? 1 : 1;
+      const result = { value: md.lst * scale, at, factor, ...(closeDay === today && positive(close) && { close: close * scale }) };
+      return [[security.id, result]];
+    }));
+    current(op);
+    check(today === marketDate.format(capturedAt), "Cambió la rueda durante la lectura.");
+    return { capturedAt, prices };
   }
   const cerTickers = new Set([
     "X29E7", "TZXM7", "TZXA7", "TZXY7", "TZX27", "TZXS7", "TZXO7", "TZXD7", "TZXM8", "TZX28",
@@ -693,10 +739,14 @@
         check(location.origin === "https://matriz.cocos.xoms.com.ar", "Entre bases está disponible solo para usuarios de Cocos Pro.");
       }
       const daily = ["ratioDailyHistory", "curveHistory", "cerCurveHistory", "dollarFuturesHistory", "optionDailyHistory"].includes(m.method);
-      check(daily || ["ratioContext", "ratioHistoryContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "ratioWatchAlerts", "curveMarket", "bondCurveMarket", "inflationCatalog"].includes(m.method), "Método no permitido por el lector de ratios.");
+      check(daily || ["ratioContext", "ratioHistoryContext", "ratioSearch", "ratioQuotes", "ratioReferenceFactors", "ratioWatchAlerts", "curveMarket", "bondCurveMarket", "inflationCatalog", "curveSessionPrices"].includes(m.method), "Método no permitido por el lector de ratios.");
       const c = context(), p = m.params || {}, op = { channel: m.channel, id: m.id, contextId: c.contextId, deadline: Date.now() + (daily ? 20000 : 14000) };
+      if (m.method === "curveSessionPrices") {
+        reply({ result: curveSessionPrices(c, p, op) });
+        return;
+      }
       if (m.method === "inflationCatalog") {
-        check(location.origin === "https://matriz.cocos.xoms.com.ar" && c.connected && !document.hidden,
+        check(location.origin === "https://matriz.cocos.xoms.com.ar" && !document.hidden,
           "Conectá una cuenta activa en Matriz de Cocos Pro.");
         reply({ result: { contextId: c.contextId, fixed: curveCatalog(c).map(({ instrument }) => instrument),
           cer: curveCatalog(c, cerTickers).map(({ instrument }) => instrument) } });
@@ -724,7 +774,8 @@
       }
       if (m.method === "cerCurveHistory") {
         current(op);
-        check(c.connected && p.contextId === c.contextId && !document.hidden, "Cambió o se pausó la lectura de la curva CER.");
+        const offlineInflation = p.allowOffline === true && location.origin === "https://matriz.cocos.xoms.com.ar";
+        check((c.connected || offlineInflation) && p.contextId === c.contextId && !document.hidden, "Cambió o se pausó la lectura de la curva CER.");
         check(Array.isArray(p.tickers) && p.tickers.length > 0 && p.tickers.length <= 4 &&
           p.tickers.every(ticker => cerTickers.has(ticker)) && new Set(p.tickers).size === p.tickers.length, "Selección histórica CER inválida.");
         const wanted = new Set(p.tickers);

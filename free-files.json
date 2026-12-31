@@ -1,4 +1,5 @@
 [
+  "src/capitalizables/curveSession.ts",
   "src/capitalizables/inflation.test.ts",
   "tools/validate-inflation.playwright.js",
   "src/capitalizables/InflationCurve.tsx",

@@ -39,10 +39,10 @@ async page => {
   try {
     await page.addInitScript(host => {
       if (location.origin !== host || !location.search.includes('scenario=regression')) return;
-      const fixed = Date.parse('2026-12-24T18:00:00Z');
+      window.inflationTestNow = Date.parse('2026-12-24T17:30:00Z');
       window.Date = new Proxy(Date, {
-        construct: (target,args) => Reflect.construct(target,args.length ? args : [fixed]),
-        get: (target,key,receiver) => key === 'now' ? () => fixed : Reflect.get(target,key,receiver),
+        construct: (target,args) => Reflect.construct(target,args.length ? args : [window.inflationTestNow]),
+        get: (target,key,receiver) => key === 'now' ? () => window.inflationTestNow : Reflect.get(target,key,receiver),
       });
     }, origin);
     await page.addInitScript(host => {
@@ -78,7 +78,11 @@ async page => {
         refData:{ factor:.01, maturityDateStr },
       }));
       window.mainStore.securityStore.securities = securities;
-      window.inflationReads = { closes:[], sources:0 };
+      window.inflationReads = { closes:[], sources:0, prices:0 };
+      window.addEventListener('message', event => {
+        if (event.source === window && event.origin === location.origin &&
+          event.data?.kind === 'request' && event.data.method === 'curveSessionPrices') window.inflationReads.prices++;
+      });
       window.inflationPermission = false;
       window.inflationPermissionReads = 0;
       window.inflationOpens = 0;
@@ -116,7 +120,8 @@ async page => {
           schedules:[schedule('Noviembre','Octubre',12),schedule('Diciembre','Noviembre',15)] });
       };
     }, remWorkbook);
-    check(await page.evaluate(() => window.inflationReads.sources === 0 && window.inflationReads.closes.length === 0), 'El arranque no activa la nueva vista');
+    check(await page.evaluate(() => window.inflationReads.sources === 0 && window.inflationReads.closes.length === 0 && window.inflationReads.prices === 0),
+      'El arranque no activa la nueva vista');
     await open();
     const feature = page.locator('.ct-inflation');
     await feature.getByRole('heading', { name:'Falta autorizar las fuentes oficiales' }).waitFor();
@@ -224,6 +229,26 @@ async page => {
     const requested = reads.closes.filter(item => item.from === Date.parse('2026-10-23') / 1000);
     check(requested.length === 8 && new Set(requested.map(item => item.id)).size === 8 && reads.sources === 1,
       `Una lectura oficial y un cierre por especie al abrir: ${JSON.stringify(reads)}`);
+    await page.evaluate(() => {
+      window.inflationTestNow = Date.parse('2026-12-24T17:30:00Z');
+      const all = window.mainStore.securityStore.securities;
+      for (const [ticker, lst, lstdStr] of [
+        ['T30J7',138,'2026-12-24T17:27:00Z'], ['TZX27',435,'2026-12-24T17:28:00Z'],
+        ['T30A7',144,'2026-12-24T17:29:00Z'], ['TZXA7',133,'2026-12-23T17:29:00Z'],
+      ]) all.find(s => s.symbolStr === ticker).md = { lst, lstdStr };
+    });
+    await detail.getByText(/Últimos · 14:27 \/ 14:28 ART/).waitFor({ timeout:9000 });
+    check(await detail.getByText(/Fijo \/ CER 138 \/ 435/).isVisible(), 'Inflación usa los últimos de hoy y muestra ambas horas');
+    await feature.locator('.ct-inflation-legend').getByRole('button', { name:/T30A7 \/ TZXA7/ }).click();
+    check(await detail.getByText(/Cierre · 23\/12\/2026 · Fijo \/ CER 144,12 \/ 133,55/).isVisible(),
+      'Si falta una pata de hoy usa ambos cierres de la última rueda común');
+    await feature.locator('.ct-inflation-legend').getByRole('button', { name:/T30J7 \/ TZX27/ }).click();
+    await page.evaluate(() => { window.inflationTestNow = Date.parse('2026-12-24T18:01:00Z'); });
+    await detail.getByText(/Cierre · 23\/12\/2026 · Fijo \/ CER 136,45 \/ 430,45/).waitFor({ timeout:9000 });
+    check(!await detail.getByText(/Últimos/).count(), 'Al cierre reducido de BYMA el par vuelve a sus cierres anteriores');
+    const after = await page.evaluate(() => window.inflationReads);
+    check(after.closes.length === reads.closes.length && after.sources === reads.sources && after.prices > 0,
+      `La actualización de últimos conserva ${after.closes.length} consultas de cierres y ${after.sources} consulta macro`);
     await page.getByRole('button', { name:'Bonos USD', exact:true }).last().click();
     check(await feature.count() === 0 && await page.evaluate(() => window.inflationReads.sources === 1), 'Salir desmonta la vista sin otra consulta oficial');
 

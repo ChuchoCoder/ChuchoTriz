@@ -11,7 +11,7 @@ const position = (value: number) => `${value}%`;
 const tickerLineHeight = 15;
 const rateLineHeight = 13;
 type Box = { left: number; top: number; width: number; height: number };
-type ChartPoint = { ticker: string; label?: string; x: number; y: number; bondSeries?: string };
+type ChartPoint = { ticker: string; label?: string; source?: string; x: number; y: number; bondSeries?: string };
 type ChartGroup = { id: string; label: string; mark: string; fit?: boolean };
 type ChartProps = { comparisonName?: string; selected: string; onSelect: (ticker: string) => void };
 
@@ -129,9 +129,9 @@ export function YieldChart({ current, historical = noPoints, currentName = "Actu
                 points={fit.map(point => `${x(point.days)},${y(point.tem)}`).join(" ")} vectorEffect="non-scaling-stroke" />)}
           </svg>
           {data.map(({ key, name, style, points, group }) => <g key={key} className={`ct-curve-${style}`}>
-            {points.map(({ ticker, label: displayed = ticker, x: horizontal, y: rate }) => {
+            {points.map(({ ticker, label: displayed = ticker, source, x: horizontal, y: rate }) => {
               const tenor = futures ? "" : `${format.format(horizontal)} ${durationAxis ? "años" : "días"} · `;
-              const label = `${displayed} · ${name} · ${tenor}${metric} ${format.format(rate)} %${group ? ` · ${group.label}` : ""}`;
+              const label = `${displayed} · ${source ?? name} · ${tenor}${metric} ${format.format(rate)} %${group ? ` · ${group.label}` : ""}`;
               return <g className="ct-curve-point" key={ticker} role="button" aria-label={label} data-bond-series={group?.id}
                 aria-pressed={selected === ticker} tabIndex={0}
                 onClick={() => onSelect(ticker)} onKeyDown={event => {
