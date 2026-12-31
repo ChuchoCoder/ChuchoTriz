@@ -343,12 +343,6 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const operationToRemove = ready && removeRequest?.scope === scope ? removeRequest?.operation : undefined;
   const historyPair = ready && view === "monitor" && visibleWatch.find(pair => pair.id === historySelection?.pairId);
   const marketContextId = market.context?.contextId;
-  const selectedSample = historySelection?.sample;
-  const historySample = historyPair && selectedSample?.band && selectedSample.scope === scope &&
-    pairKey(historyPair) === pairKey(selectedSample.pair) ? selectedSample : undefined;
-  const historyChartPair = historySample?.pair ?? historyPair;
-  const historyQuotes = market.context?.connected && (!historySample ||
-    (historyPair && historyPair.c?.priceFactor === historySample.pair.c?.priceFactor)) ? quotes : undefined;
   const alertPreferences = useMonitorAlertPreferences(ready ? scope : undefined);
   const alertContext = ready && view === "monitor" && alertPreferences.enabled ? marketContextId : undefined;
   const alertPairs = useMemo(() => alertContext ? watch.map(monitorAlertPair) : noAlertPairs, [alertContext, watch]);
@@ -391,6 +385,18 @@ export default function RatioOperations({ active }: { active: boolean }) {
   const showMonitor = monitorPreferences.has, showOperation = operationPreferences.has;
   const scanner = useScanner(ready ? scope : undefined);
   const scan = scanner.options;
+  const indicatorEnabled = scan.enabled || showMonitor("ratio") || threshold > 0;
+  const monitorRatios = indicatorEnabled && indicator.ready && ready && view === "monitor" && market.context?.connected;
+  const marketToday = monitorRatios || historyPair ? marketDay(Date.now()) : 0;
+  const sample = historySelection?.sample;
+  const selectedSample = historyPair && sample && sample.scope === scope &&
+    pairKey(historyPair) === pairKey(sample.pair) ? sample : undefined;
+  // Keep the Monitor sample stable within the session that produced it.
+  // The open chart can adopt the next sample without resetting its controls.
+  const historySample = selectedSample?.band?.range.to === marketToday ? selectedSample : undefined;
+  const historyChartPair = historySample?.pair ?? historyPair;
+  const historyQuotes = market.context?.connected && (!historySample ||
+    (historyPair && historyPair.c?.priceFactor === historySample.pair.c?.priceFactor)) ? quotes : undefined;
   // Avoid pairing a frozen chart from an older indicator setting with a new trade target.
   useEffect(() => {
     const snapshot = historySample?.band;
@@ -398,12 +404,9 @@ export default function RatioOperations({ active }: { active: boolean }) {
       setHistorySelection(undefined);
     }
   }, [scan.enabled, historySample, indicator.value]);
-  const indicatorEnabled = scan.enabled || showMonitor("ratio") || threshold > 0;
-  const monitorRatios = indicatorEnabled && indicator.ready && ready && view === "monitor" && market.context?.connected;
-  const today = monitorRatios ? marketDay(Date.now()) : 0;
+  const today = monitorRatios ? marketToday : 0;
   const showCloseBands = monitorRatios && Object.values(quotes).some(quote => quote.tradedAt !== undefined && marketDay(quote.tradedAt) === today);
-  const pendingPair = monitorRatios && historyPair && selectedSample && !selectedSample.band && selectedSample.scope === scope &&
-    pairKey(historyPair) === pairKey(selectedSample.pair) ? historyPair : undefined;
+  const pendingPair = monitorRatios && selectedSample && !historySample && historyPair ? historyPair : undefined;
   const bandPairs = showCloseBands ? watch : pendingPair ? [pendingPair] : [];
   const bandRange = useMemo(() => monitorBandRange(today, indicator.value), [today, indicator.value]);
   const official = useOfficialDollar(!!(historyChartPair && historyChartPair.c?.id === spotId ||
@@ -1617,6 +1620,7 @@ export default function RatioOperations({ active }: { active: boolean }) {
         reverse={monitorChartPair(historyChartPair) !== historyChartPair}
         label={pairLabel(historyChartPair)} contextId={marketContextId} quotes={historyQuotes}
         read={market.readHistory} official={official} closeWindow={historySample?.band} waitingForBand={waitingForBand}
+        sessionDay={marketToday} monitorPreferences={selectedSample ? indicator.value : undefined}
         reuseMonitorCloses={historySelection?.reuseMonitorCloses}
         onLeaveCloseWindow={() => setHistorySelection(selection => selection?.sample ? { ...selection, sample: undefined } : selection)} onClose={() => {
           const trigger = historySelection?.trigger;

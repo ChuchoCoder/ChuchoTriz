@@ -856,6 +856,14 @@ usa su propio grupo de concurrencia. También podés ejecutarla localmente con
 
 ## Temas claro y oscuro
 
+El 31/12/2026, con el paquete local y datos simulados en Chrome compartido,
+pasaron 52 comprobaciones de `ratio-deviation` y 81 de `ratio-history` en
+claro, y las mismas en oscuro. En el Monitor, dejá abierto el Histórico
+durante el cambio de fecha en Argentina. El gráfico conserva el panel y
+las bandas elegidas, incorpora el cierre anterior y agrega **En curso**
+cuando las patas tienen precios de la rueda nueva. Las pruebas de React
+cubren también las bandas móviles y un rango manual con fechas fijas.
+
 En el dashboard, agregá la **Calculadora de ratios** y elegí A y B en sus
 campos, con clic o Enter. Escribí una cantidad en A y después editá la de B.
 Comprobá que se inviertan **Ingresada** y **Calculada** y que se usen los
@@ -1275,6 +1283,15 @@ Al integrar `main` en `9166463`, pasaron `columns`, `theme-controls` y
 `tool-loading` en claro y oscuro, con 282 comprobaciones en el fixture.
 
 ## Rendimiento
+
+Con el fixture del Monitor, `e7fe005` y el cambio abrieron el Histórico sin
+lecturas nativas adicionales cuando el Monitor ya tenía cobertura. Al avanzar
+el reloj a las 00:00 de Argentina con el gráfico abierto, `e7fe005` hizo cero
+lecturas y dejó el gráfico en la rueda anterior. El cambio hizo dos lecturas
+de la ventana de cierres, una por pata del par abierto, hasta el día previo.
+Los ticks de la rueda nueva reutilizaron los cierres cargados. El cambio usa
+el sondeo existente del Monitor y su pausa al ocultar la pestaña. Los conteos
+son del fixture con datos simulados.
 
 Para Futuros e Inflación implícita, se comparó `71ca0ee` con el cambio usando
 los fixtures de ambas curvas en Chrome compartido. La carga inicial mantuvo

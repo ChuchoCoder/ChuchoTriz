@@ -287,9 +287,11 @@ function ImportOfficialDollar({ from, to, onImported }: DailyRange & { onImporte
 
 export type RatioHistoryCloseWindow = CloseBand & MonitorBandPreferences;
 
-export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read, official, closeWindow, opening, waitingForBand, reuseMonitorCloses, onLeaveCloseWindow, onClose }: {
+export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read, official, closeWindow, sessionDay, monitorPreferences,
+  opening, waitingForBand, reuseMonitorCloses, onLeaveCloseWindow, onClose }: {
   id: string; pair: RatioPair; reverse: boolean; label: string; contextId: string; quotes?: Record<string, RatioQuote>;
   read: ReadDailyHistory; official?: OfficialDollar; closeWindow?: RatioHistoryCloseWindow; reuseMonitorCloses?: boolean;
+  sessionDay?: number; monitorPreferences?: MonitorBandPreferences;
   opening?: number; waitingForBand?: boolean; onLeaveCloseWindow?(): void; onClose(): void;
 }) {
   const titleId = useId(), dateFormId = useId();
@@ -311,14 +313,15 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
     document.addEventListener("visibilitychange", syncVisibility);
     return () => document.removeEventListener("visibilitychange", syncVisibility);
   }, []);
-  const end = marketDay(Date.now());
+  const end = sessionDay ?? marketDay(Date.now());
   const movingSignal = closeWindow?.mode === "moving" ? closeWindow : undefined;
   const staticSignal = closeWindow?.mode === "static" ? closeWindow : undefined;
-  const activePreset = closeWindow ? String(closeWindow.months) : preset;
+  const monitorBands = closeWindow ?? monitorPreferences;
+  const activePreset = monitorBands ? String(monitorBands.months) : preset;
   const staticEnd = staticSignal?.range.to ?? end;
   const range = useMemo(() => movingSignal?.range ?? (activePreset === "custom" && custom ? custom : monthRange(staticEnd, Number(activePreset))),
     [movingSignal, activePreset, custom, staticEnd]);
-  const mode = closeWindow?.mode ?? bandMode;
+  const mode = monitorBands?.mode ?? bandMode;
   const { from, to } = range;
   const { from: closeFrom, to: closeTo } = closedHistoryRange(range, staticEnd);
   const hasClosedDays = from <= closeTo;
@@ -476,7 +479,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
   }
   function changeBandMode(nextMode: BandMode) {
     if (nextMode === mode) return;
-    if (closeWindow) {
+    if (monitorBands) {
       setCustom(range); setPreset("custom");
       setEditing(undefined); setDateIssue("");
     }
@@ -504,7 +507,7 @@ export function RatioHistory({ id, pair, reverse, label, contextId, quotes, read
         <span>Rango</span>
         {rangePresets.map(([value, caption]) => <button key={value} type="button" aria-pressed={activePreset === value} onClick={() => {
           setEditing(undefined); setDateIssue("");
-          if (closeWindow && activePreset === value) return;
+          if (monitorBands && activePreset === value) return;
           setPreset(value);
           leaveSignal(mode);
         }}>{caption}</button>)}
